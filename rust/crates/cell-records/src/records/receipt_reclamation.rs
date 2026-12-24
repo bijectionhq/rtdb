@@ -694,7 +694,7 @@ impl ControlRecords {
                     scanned += 1;
                     continue;
                 }
-                Err(error) if is_per_row_decode_error(&error) => {
+                Err(error) if crate::errors::is_of_one_row(&error) => {
                     pass_incomplete = true;
                     deferred += 1;
                     last_processed = Some(full.clone());
@@ -995,12 +995,6 @@ impl ControlRecords {
         self.sweep_expired_receipts_page(cell, &lease, page_limit, delete_limit)
             .await
     }
-}
-
-fn is_per_row_decode_error(error: &Anomaly) -> bool {
-    error.code == rtdb_store::errors::FORMAT_UNSUPPORTED
-        || error.code == rtdb_store::errors::CODEC
-        || error.code == rtdb_store::errors::KEY
 }
 
 #[cfg(test)]
@@ -1468,9 +1462,10 @@ mod tests {
             async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
             async fn abort(&self, token: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
             async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+            fn certifies_tagged_absence(&self) -> bool { true }
         }
 
-        let blob = Arc::new(MemoryBlobStore::new());
+        let blob = MemoryBlobStore::new("receipt-reclamation");
         let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
         let target: Arc<Mutex<Option<ObjectKey>>> = Arc::new(Mutex::new(None));
         let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {

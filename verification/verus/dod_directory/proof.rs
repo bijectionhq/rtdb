@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/format/src/dod/directory.rs"]
 mod directory;
 
+#[path = "../../../rust/crates/format/src/field.rs"]
+mod field;
+
 mod laws;
 
 fn main() {}

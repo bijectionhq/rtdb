@@ -69,6 +69,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "reactiondebtslot_due_confuses_armed_at": {
+      "defect": "`due` answers `None` where it must answer `Some(at)` for `Self::Armed(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "find": "Self::Armed(at) => Some(at),",
+          "replace": "Self::Armed(at) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "function": "due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reactiondebtcounts_has_armed_inverts_armed_0": {
+      "defect": "`has_armed` compares `self.armed != 0` with `==` in place of `!=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "find": "pub fn has_armed(self) -> bool { self.armed != 0 }",
+          "replace": "pub fn has_armed(self) -> bool { self.armed == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "function": "has_armed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reactiondebtcounts_is_empty_without_armed_0": {
+      "defect": "`is_empty` no longer asks for `self.armed == 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "find": "pub fn is_empty(self) -> bool { self.armed == 0 && self.fired == 0 }",
+          "replace": "pub fn is_empty(self) -> bool { self.fired == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reactiondebt_armed_always_0": {
+      "defect": "`armed` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "find": "pub fn armed(&self) -> u64 { self.counts.armed }",
+          "replace": "pub fn armed(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "function": "armed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reactiondebt_fired_always_0": {
+      "defect": "`fired` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "find": "pub fn fired(&self) -> u64 { self.counts.fired }",
+          "replace": "pub fn fired(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "function": "fired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reactiondebt_earliest_armed_at_micros_always_none": {
+      "defect": "`earliest_armed_at_micros` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "find": "pub fn earliest_armed_at_micros(&self) -> Option<i64> { self.earliest_armed_at_micros }",
+          "replace": "pub fn earliest_armed_at_micros(&self) -> Option<i64> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "function": "earliest_armed_at_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

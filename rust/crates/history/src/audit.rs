@@ -15,13 +15,14 @@ mod bound_step;
 
 use bound_step::{Shows, anchor_holds, frame_shows, proves_every_row};
 use logkeeper_contract::IdentityVerifier;
+use rtdb_value::codec::image;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
     certificate::{Invalid, OpenedFrame, SealedFrame},
     fence_evidence::{FenceClaim, FencedCheckpoint},
     frame_header::{audit_row_salt, verify_record_opening},
-    merkle::{self, Hash, RangeProof, TreeRoot},
+    merkle::{self, Hash, RangeProof, TreeRoot, stored::{DirectoryCommitment, PageLeaf, RowLeaf}},
     writer_evidence::admit_segment,
 };
 
@@ -41,30 +42,22 @@ pub const CANONICAL_ROW_VERSION: u8 = 1;
 
 /// Computes the salted RFC 6962 leaf hash of one canonical row at `row_index`.
 pub fn audit_row_leaf(salt: &[u8; 32], row_index: u32, canonical_row_bytes: &[u8]) -> Hash {
-    let mut payload = Vec::with_capacity(32 + 4 + canonical_row_bytes.len());
-    payload.extend_from_slice(salt);
-    payload.extend_from_slice(&row_index.to_be_bytes());
+    let mut payload = image(&RowLeaf { salt: *salt, row: row_index });
     payload.extend_from_slice(canonical_row_bytes);
     merkle::leaf_hash(AUDIT_ROW_DOMAIN, &payload)
 }
 
 /// Computes the RFC 6962 leaf hash of one page entry inside a `PageDirectory`'s audit tree.
 pub fn audit_page_leaf(page_index: u32, page_digest: &[u8; 32], page_salt: &[u8; 32], row_root: &TreeRoot) -> Hash {
-    let mut payload = Vec::with_capacity(4 + 32 + 32 + 40);
-    payload.extend_from_slice(&page_index.to_be_bytes());
-    payload.extend_from_slice(page_digest);
-    payload.extend_from_slice(page_salt);
-    row_root.encode_into(&mut payload);
-    merkle::leaf_hash(AUDIT_PAGE_DOMAIN, &payload)
+    let leaf = PageLeaf { page: page_index, digest: *page_digest, salt: *page_salt, rows: *row_root };
+    merkle::leaf_hash(AUDIT_PAGE_DOMAIN, &image(&leaf))
 }
 
 /// Computes the salted commitment to a `PageDirectory`'s audit Merkle tree (`dir_tree`).
 /// Stored in `Publication.File.dir_commitment`; hiding whenever `dir_salt` is erased.
 pub fn audit_dir_commitment(dir_salt: &[u8; 32], dir_tree: &TreeRoot) -> Hash {
     let mut hash = Sha256::new_with_prefix(AUDIT_DIR_DOMAIN);
-    hash.update(dir_salt);
-    hash.update(dir_tree.root);
-    hash.update(dir_tree.size.to_be_bytes());
+    hash.update(image(&DirectoryCommitment { salt: *dir_salt, pages: *dir_tree }));
     hash.finalize().into()
 }
 

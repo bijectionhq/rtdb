@@ -10,7 +10,7 @@ use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, Un
 use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::occupancy;
 use crate::residency::held_step::{Asking, AskingAct, AskingNews};
-use crate::residency::visit_step::{Owed, Pauses, SeatUse, next_visit, park_at};
+use crate::residency::visit_step::{Owed, Pauses, SeatUse, crowded_pause, next_visit, park_at};
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentGeneration};
 use rtdb_maintenance::jobs::JobDispatcher;
 use tokio::{sync::watch::Receiver, time::Instant};
@@ -657,7 +657,7 @@ impl NodeServing {
             let permit = self.attachments.reserve_open()?.ok_or_else(|| {
                 ResidencyOverload::AwakeState.into_anomaly_with("The node has no free database open slot")
             })?;
-            let placement = AttachmentGeneration { database: db.0, writer_epoch };
+            let placement = AttachmentGeneration { database: db_id, writer_epoch };
             let erase_only = if seated.transient_erase() {
                 erase_only_refusal(seated.grant, &self.log().database(db.0).db)
             } else {
@@ -1251,20 +1251,11 @@ fn nanos_from(now: Instant, at: Instant) -> i64 {
     }
 }
 
-/// High-water open-slot utilization above which `idle_park` tightens adaptively.
-const IDLE_PARK_HIGH_WATER: f64 = 0.75;
-
-/// Tightens `base` idle-park delay smoothly once open-slot utilization exceeds 75%,
-/// flooring at `MIN_TICK.min(base)` when saturated and never exceeding `base`.
+/// How long an idle seat stays on a node where `open` of `max_open` places are taken ([`crowded_pause`]).
 pub(crate) fn adaptive_idle_park(base: Duration, open: usize, max_open: usize) -> Duration {
-    let utilization = if max_open == 0 { 1.0 } else { (open as f64) / (max_open as f64) };
-    if utilization <= IDLE_PARK_HIGH_WATER {
-        return base;
-    }
-    let pressure = ((utilization - IDLE_PARK_HIGH_WATER) / (1.0 - IDLE_PARK_HIGH_WATER)).clamp(0.0, 1.0);
-    let scale = (1.0 - 0.95 * pressure).clamp(0.05, 1.0);
-    let floor = MIN_TICK.min(base);
-    base.mul_f64(scale).max(floor).min(base)
+    let count = |places: usize| u32::try_from(places).unwrap_or(u32::MAX);
+    let nanos = |pause: Duration| u64::try_from(pause.as_nanos()).unwrap_or(u64::MAX);
+    crowded_pause(nanos(base), nanos(MIN_TICK), count(open), count(max_open)).map_or(base, Duration::from_nanos)
 }
 
 /// The writer a request for a handed-off database goes to: the one `db`'s checked head names, if not `me`. `None`
@@ -1409,7 +1400,9 @@ async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due
     let now = Instant::now();
     let deadline = now + Duration::from_secs(60);
     let residency = Residency::new(10, 10);
-    let refusal = Anomaly::suspended([1; 16], 1, None);
+    let refusal = Anomaly::suspended(&rtdb_value::error::HeldScope {
+        database: [1; 16], writer_epoch: 1, pool: "pool".into(), cell: "cell".into(),
+    }, None);
     attach_for_test(&residency, db, Arc::new(Seat::new(cell.reader(db.uuid()).await)), Some(refusal), deadline);
     let mut holdings = residency.holdings.lock();
     let refused = holdings.enter(db, false).unwrap().unwrap_err();

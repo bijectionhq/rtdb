@@ -27,7 +27,7 @@ use crate::{invalid, CandidateIids, Head, IidScope, JoinFilterHeaders, JoinFilte
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, RowVisibility,
     SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
     file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
-    observation::visit_arrow_buffers, page_temporal, projection::no_batch, summarize_headers};
+    observation::visit_arrow_buffers, projection::no_batch, summarize_headers};
 
 const SCAN_BATCH_PAGES: usize = 4;
 
@@ -103,7 +103,7 @@ impl TextPredicate {
 }
 
 pub trait PartitionFilter: Send + Sync {
-    fn text_predicate(&self) -> Option<&TextPredicate> { None }
+    fn text_predicate(&self) -> Option<&TextPredicate>;
     fn schema(&self) -> &Schema;
 }
 
@@ -112,7 +112,7 @@ pub trait ScanEvaluator: BatchWork + Clone + Send + 'static {
     type Narrowing: PartitionNarrowing;
     type Filter: PartitionFilter;
 
-    fn cancellation(&self) -> Option<[&CancellationToken; 2]> { None }
+    fn cancellation(&self) -> Option<[&CancellationToken; 2]>;
 
     /// The session zone, in which `select_filter` places dates and local timestamps.
     fn zone(&self) -> ZoneId;
@@ -182,7 +182,7 @@ impl FileDescriptors {
             .and_then(|bytes| bytes.checked_add(256))
             .ok_or_else(|| invalid(crate::errors::SCAN_FILE_SIZE, "Scan file descriptor capacity exceeds addressable memory"))?;
         let reservation = memory.reserve(bytes)?;
-        self.entries.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_FILE_SIZE, error))?;
+        self.entries.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_FILE_SIZE, error.to_string()))?;
         self._reservation = Some(reservation);
         Ok(())
     }
@@ -231,7 +231,7 @@ impl PageDescriptors {
             let bytes = capacity.checked_mul(std::mem::size_of::<Page>())
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
             let reservation = memory.reserve(bytes)?;
-            self.entries.try_reserve_exact(capacity - self.entries.len()).map_err(|error| invalid(crate::errors::SCAN_PAGE_SIZE, error))?;
+            self.entries.try_reserve_exact(capacity - self.entries.len()).map_err(|error| invalid(crate::errors::SCAN_PAGE_SIZE, error.to_string()))?;
             self.capacity = capacity;
             self._reservation = Some(reservation);
         }
@@ -258,7 +258,7 @@ impl MetadataStack {
             let bytes = capacity.checked_mul(std::mem::size_of::<MetadataVisit>())
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
             let reservation = memory.reserve(bytes)?;
-            self.entries.try_reserve_exact(capacity - self.entries.len()).map_err(|error| invalid(crate::errors::SCAN_METADATA_SIZE, error))?;
+            self.entries.try_reserve_exact(capacity - self.entries.len()).map_err(|error| invalid(crate::errors::SCAN_METADATA_SIZE, error.to_string()))?;
             self.capacity = capacity;
             self._reservation = Some(reservation);
         }
@@ -527,7 +527,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let visibility_test = PageTest::for_visibility(&self.visibility, seed);
         let zone_map_query = self.scan_zone_map_query();
         let table = &self.read.scan.table.name.table;
-        let catalog = self.read.snapshot.trie_catalog();
         let pruning = self.pruning();
         // A trie without rows has no temporal bounds to record, and a candidate without bounds stops the selection below
         // from pruning any other: compaction writes such a current trie whenever every row it merges has a finite recency.
@@ -540,7 +539,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             live_segment_count += 1;
             segment.trie().try_visit_leaves(|leaf| {
                 if leaf.is_empty() { return Ok(()); }
-                let (lower, upper) = path_range(leaf.path().as_slice())?;
+                let (lower, upper) = path_range(leaf.path())?;
                 if !self.path_matches(lower, upper) { return Ok(()); }
                 let rows = if let Some(iids) = self.read.scan.access.points()
                     .filter(|iids| iids.len().saturating_mul(LOCATED_IID_FRACTION) < leaf.len())
@@ -558,7 +557,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     summary: PageSummary { page_index: 0, temporal, recency: Some(Timestamp::MAX), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.evaluator.memory())
             })?;
         }
-        let hot_tries: Vec<&CatalogTrie> = catalog.iter_tries(table).filter(|trie| candidate(trie)).collect();
+        let hot_tries: Vec<&CatalogTrie> = self.read.snapshot.trie_entries(table)?.into_iter().filter(|trie| candidate(trie)).collect();
         let cold_tries = load_scan_cold_tries(
             &self.read.snapshot, &self.read.storage, self.read.evaluator.memory(), table, pruning, &hot_tries, &pages.entries,
         ).await?;
@@ -569,31 +568,31 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             Some(self.read.evaluator.memory().reserve(bytes)?)
         };
         let mut tries = Vec::new();
-        tries.try_reserve_exact(trie_count).map_err(|error| invalid(crate::errors::SCAN_CANDIDATE_SIZE, error))?;
+        tries.try_reserve_exact(trie_count).map_err(|error| invalid(crate::errors::SCAN_CANDIDATE_SIZE, error.to_string()))?;
         tries.extend(hot_tries);
         tries.extend(cold_tries.iter().filter(|trie| candidate(trie)));
         tries.sort_unstable_by(|left, right| right.key.through().cmp(&left.key.through()).then_with(|| left.key.cmp(&right.key)));
         let memory = self.read.evaluator.memory();
         let mut summary_reservation = if tries.is_empty() { None } else { Some(memory.reserve(summary_bytes(tries.len())?)?) };
         let mut combined = Vec::new();
-        combined.try_reserve_exact(tries.len()).map_err(|error| invalid(crate::errors::SCAN_SUMMARY_SIZE, error))?;
+        combined.try_reserve_exact(tries.len()).map_err(|error| invalid(crate::errors::SCAN_SUMMARY_SIZE, error.to_string()))?;
         for (index, trie) in tries.iter().enumerate() {
             let temporal = trie_temporal(trie);
             // Without a recency, the selection prunes nothing by time.
             let trie_recency = trie.bounding_recency();
-            combined.push(PageSummary { page_index: u32::try_from(index).map_err(|error| invalid(crate::errors::FILE_COUNT, error))?, temporal,
+            combined.push(PageSummary { page_index: u32::try_from(index).map_err(|error| invalid(crate::errors::FILE_COUNT, error.to_string()))?, temporal,
                 recency: trie_recency, iid_range: Some(file_iid_range(trie)?), iid_filter: None });
         }
         let live_count = pages.entries.len();
         if live_count != 0 {
             let count = tries.len().checked_add(live_count).ok_or_else(|| invalid(crate::errors::PAGE_COUNT, "Candidate count overflow"))?;
             let reservation = memory.reserve(summary_bytes(count)?)?;
-            combined.try_reserve_exact(live_count).map_err(|error| invalid(crate::errors::SCAN_SUMMARY_SIZE, error))?;
+            combined.try_reserve_exact(live_count).map_err(|error| invalid(crate::errors::SCAN_SUMMARY_SIZE, error.to_string()))?;
             summary_reservation = Some(reservation);
         }
         for (index, page) in pages.entries.iter().enumerate() {
             let mut summary = page.summary.clone();
-            summary.page_index = u32::try_from(tries.len().checked_add(index).ok_or_else(|| invalid(crate::errors::PAGE_COUNT, "Candidate count overflow"))?).map_err(|error| invalid(crate::errors::PAGE_COUNT, error))?;
+            summary.page_index = u32::try_from(tries.len().checked_add(index).ok_or_else(|| invalid(crate::errors::PAGE_COUNT, "Candidate count overflow"))?).map_err(|error| invalid(crate::errors::PAGE_COUNT, error.to_string()))?;
             combined.push(summary);
         }
         let (selected, selected_reservation) = {
@@ -606,7 +605,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             };
             let references = || -> Result<_> {
                 let mut entries = Vec::new();
-                entries.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_SELECTOR_SIZE, error))?;
+                entries.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_SELECTOR_SIZE, error.to_string()))?;
                 Ok(entries)
             };
             let mut eligible = references()?;
@@ -622,7 +621,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 Some(memory.reserve(bytes)?)
             };
             let mut selected = Vec::new();
-            selected.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_SELECTED_FILE_SIZE, error))?;
+            selected.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_SELECTED_FILE_SIZE, error.to_string()))?;
             selected.extend(emitted.iter().map(|summary| summary.page_index as usize));
             (selected, selected_reservation)
         };
@@ -693,7 +692,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                             None => true,
                         };
                         let content_matches = self.leaf_matches(columns, &predicate_test, visibility, zone_map_matches)?;
-                        let temporal = page_temporal(columns);
+                        let temporal = TemporalSummary::of_leaf(&columns.times());
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches,
                             source: PageSource::File { file, page: *data_page_index, rows: columns.rows(), trie: Arc::clone(&trie_key), cap: trie.fork_cap, owned: trie.owned.clone() },
                             summary: PageSummary { page_index: 0, temporal,
@@ -706,7 +705,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         drop(tries);
         drop(cold_tries);
         drop(candidate_reservation);
-        for (index, page) in pages.entries.iter_mut().enumerate() { page.summary.page_index = u32::try_from(index).map_err(|error| invalid(crate::errors::PAGE_COUNT, error))?; }
+        for (index, page) in pages.entries.iter_mut().enumerate() { page.summary.page_index = u32::try_from(index).map_err(|error| invalid(crate::errors::PAGE_COUNT, error.to_string()))?; }
         self.tasks = Some(ScanTaskPlan::new(pages.entries.iter().map(|page|PageRange { lower: page.lower,upper: page.upper }),self.read.evaluator.memory())?);
         self.files = Arc::new(files);
         self.pages = Arc::new(pages);
@@ -948,7 +947,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             drop(reservation);
             self.read.evaluator.check_cancelled()?;
             if resolved.iter().any(|(result, _, _)| result.as_ref().is_err_and(|error| {
-                error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted))
+                error.is_memory_exhausted()
             })) {
                 self.retry = tasks;
                 continue;
@@ -1511,6 +1510,7 @@ mod pruning_tests {
     struct TestFilter(Schema);
     impl PartitionFilter for TestFilter {
         fn schema(&self) -> &Schema { &self.0 }
+        fn text_predicate(&self) -> Option<&TextPredicate> { None }
     }
 
     #[derive(Clone)]
@@ -1530,6 +1530,7 @@ mod pruning_tests {
         async fn select_filter(&self, _: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection> {
             PredicateSelection::from_bits(std::iter::repeat_n(true, input.len), &self.0)
         }
+        fn cancellation(&self) -> Option<[&tokio_util::sync::CancellationToken; 2]> { None }
     }
 
     struct RecordingObservation(parking_lot::Mutex<ScanCounts>);

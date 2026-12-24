@@ -1,5 +1,5 @@
 {
-  "summary": "A maintained ranked window keeps exactly the entries of its source that rank before its cutoff, whatever is offered or retracted, and it answers only where its first entries are those of the source. The two maps are taken as ordered maps.",
+  "summary": "A maintained ranked window keeps exactly the entries of its source that rank before its cutoff, whatever is offered or retracted, and it answers only where its first entries are those of the source. A window that gave up its entries shows none, and is not taken for a whole one. The two maps are taken as ordered maps.",
   "caller_sources": [
     "rust/crates/typed/src/maintained/top_k.rs",
     "rust/crates/typed/src/maintained/window_maps.rs"
@@ -22,7 +22,15 @@
     "proof::production::Window::admit": "rust/crates/typed/src/maintained/window.rs",
     "proof::production::Window::is_certified": "rust/crates/typed/src/maintained/window.rs",
     "proof::production::Window::lost": "rust/crates/typed/src/maintained/window.rs",
-    "proof::laws::a_changed_key_is_answered": "verification/verus/ranked_window/laws.rs"
+    "proof::laws::a_changed_key_is_answered": "verification/verus/ranked_window/laws.rs",
+    "proof::production::Window::end": "rust/crates/typed/src/maintained/window.rs",
+    "proof::production::Window::is_over": "rust/crates/typed/src/maintained/window.rs",
+    "proof::production::Window::is_whole": "rust/crates/typed/src/maintained/window.rs",
+    "proof::production::Window::len": "rust/crates/typed/src/maintained/window.rs",
+    "proof::production::Window::runs_past": "rust/crates/typed/src/maintained/window.rs",
+    "proof::production::Window::score": "rust/crates/typed/src/maintained/window.rs",
+    "proof::production::Window::knows": "rust/crates/typed/src/maintained/window.rs",
+    "proof::laws::an_ended_window_shows_nothing": "verification/verus/ranked_window/laws.rs"
   },
   "controls": {
     "a_full_window_forgets_what_it_refused": {
@@ -90,6 +98,210 @@
           "file": "rust/crates/typed/src/maintained/window.rs",
           "function": "offer",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "window_is_before_cutoff_answers_false_for_none": {
+      "defect": "`is_before_cutoff` answers `false` where it must answer `true` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "is_before_cutoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_retract_answers_false": {
+      "defect": "`retract` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "}\n        true",
+          "replace": "}\n        false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "retract",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_window_keeps_its_places": {
+      "defect": "A window that gave up its entries still finds a key in them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "        self.places = maps::no_places();\n        self.retained_bytes = 0;\n",
+          "replace": "        self.retained_bytes = 0;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_with_a_cutoff_is_whole": {
+      "defect": "A window that left entries out says that it keeps all of its source.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "{ !self.is_over() && self.cutoff.is_none() }",
+          "replace": "{ !self.is_over() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_window_is_whole": {
+      "defect": "A window that gave up its entries passes for a source without entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "{ !self.is_over() && self.cutoff.is_none() }",
+          "replace": "{ self.cutoff.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_window_is_not_over": {
+      "defect": "A window that gave up its entries says that it stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "{ self.ended.is_some() }",
+          "replace": "{ self.ended.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_page_is_truncated": {
+      "defect": "A window with exactly the entries of its page says that more remain.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "{ self.len() > limit }",
+          "replace": "{ self.len() >= limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "runs_past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_known_key_is_unknown": {
+      "defect": "A key that has an entry is told as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "{ self.score(key).is_some() }",
+          "replace": "{ self.score(key).is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "knows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "pub(super) fn len(&self) -> usize { maps::len(&self.entries) }",
+          "replace": "pub(super) fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_score_always_none": {
+      "defect": "`score` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "pub(super) fn score(&self, key: &K) -> Option<&S> { maps::score(&self.places, key) }",
+          "replace": "pub(super) fn score(&self, key: &K) -> Option<&S> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "score",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_admit_omits_retained_max_bytes": {
+      "defect": "`admit` omits the check `retained > self.max_bytes`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "if retained > self.max_bytes { return false; }",
+          "replace": "if false && retained > self.max_bytes { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_certified_window_refuses": {
+      "defect": "A window that keeps enough entries never answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "        let out = certified(complete, kept, limit);\n",
+          "replace": "        let out = false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "is_certified",
+          "category": "postcondition not satisfied"
         }
       ]
     }

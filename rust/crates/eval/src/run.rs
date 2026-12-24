@@ -32,7 +32,7 @@ use rtdb_value::{
 use crate::parameters::{ArrowBinding, OverlayValue, ParameterValues};
 use crate::program::{BoundKernel, BoundOperator, LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot};
 use crate::regex_cache::compile_like_pattern;
-use crate::selection::{RowMask, SelectionNode};
+use crate::{row_mask::RowMask, selection::SelectionNode};
 
 mod arrays;
 mod column;
@@ -299,10 +299,10 @@ impl<'a> ProgramRun<'a> {
         if let EvalInput::Batch(batch) = input {
             return self.read_vector_values(node, batch, mask, ctx);
         }
-        match node {
+        crate::nested(|| match node {
             ProgramNode::Lowered(lowered) => self.eval_lowered(lowered, input, mask, ctx),
             ProgramNode::RowOnly(row_only) => self.eval_row_only(row_only, input, mask, ctx),
-        }
+        })
     }
 
     fn eval_row_only(

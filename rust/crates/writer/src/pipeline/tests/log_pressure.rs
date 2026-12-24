@@ -161,7 +161,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     let erase = |key: u8, more: Option<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
         fence_lineage: None, blinding: None, database_id, guards: vec![], alternative: None, within: None,
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
-        ops: [Mutation::Erase(EraseUnits { units: [vec![key]].into(), permit: [7; 32], hold: None, requested_at: None })].into_iter().chain(more).collect(),
+        ops: [Mutation::Erase(EraseUnits { units: [vec![key; 8]].into(), permit: [7; 32], hold: None, requested_at: None })].into_iter().chain(more).collect(),
     });
     let table = rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() };
     let def = rtdb_typed::model::TableDef {
@@ -174,7 +174,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     let row = |id: &[u8], unit: u8| Mutation::Put {
         table: table.clone(),
         row: rtdb_typed::submit::PutRow {
-            bound_debits: Default::default(), id: id.to_vec(), place: b"tenant".to_vec(), units: [vec![unit]].into(),
+            bound_debits: Default::default(), id: id.to_vec(), place: b"tenant".to_vec(), units: [vec![unit; 8]].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Binary(vec![unit])))].into(),
         },
@@ -185,7 +185,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
         ops: vec![Mutation::Define(def), row(b"a", 5)],
     })).await.unwrap();
     writer.kept_evidence.measured(u64::MAX);
-    writer.apply_transaction(&erase(1, None)).await.expect("the evidence of other writes holds back no erase");
+    cell.erase(&mut writer, &erase(1, None)).await.expect("the evidence of other writes holds back no erase");
     assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 1);
     assert_eq!(writer.apply_transaction(&put(2, 2, "new")).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
     let empty = writer.apply_transaction(&erase(3, Some(row(b"b", 6)))).await.unwrap_err();
@@ -194,7 +194,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     writer.apply_transaction(&erase(5, Some(row(b"b", 6)))).await.expect("a submit that erases a stored row commits whole");
     assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 2, "one submit is one record");
     writer.kept_evidence.erasures_past_limit().set(crate::pipeline::cut_evidence::ERASURE_RESERVE_RECORDS);
-    assert_eq!(writer.apply_transaction(&erase(4, None)).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
+    assert_eq!(cell.erase(&mut writer, &erase(4, None)).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
 }
 
 /// Another node quarantines the head of a serving writer. The roll for space seals nothing over it, and the writer is

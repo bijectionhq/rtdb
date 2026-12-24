@@ -18,7 +18,7 @@ use rtdb_database::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::serving::Attachment;
 use rtdb_typed::changes::Reach;
 use rtdb_session::ServingScope;
-use rtdb_value::coord::{Cut as Basis, TimedCut as Cut};
+use rtdb_value::coord::{Cut as Basis, TimedCut as Cut, Version};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, Result};
 use rtdb_value::id::TableRef;
 use rtdb_value::timestamp::Timestamp;
@@ -479,6 +479,55 @@ async fn a_scoped_feed_closes_a_row_that_a_delete_or_a_new_label_takes_away() {
     assert_eq!(rows(&arrived), [(1, vec![(EntityId::Integer(2), false, true)])]);
 }
 
+/// Every commit writes the same row again, and together its versions hold more than one change group may read. Negative
+/// control: with the whole history read for the image before, both pages are refused as out of memory.
+#[tokio::test]
+async fn a_change_page_of_a_row_with_a_long_history_reads_only_what_stood_before() {
+    use rtdb_database::feeds::CHANGE_IMAGE_READ_BYTES;
+    use rtdb_value::labels::LabelScope;
+
+    const VERSIONS: u64 = 1_200;
+    let (_cell, _clock, writer, seat) = clocked_writer().await;
+    let cancel = CancellationToken::new();
+    let title = |version: u64| format!("{version:08}{}", "x".repeat(8 << 10));
+    assert!(VERSIONS * (8 << 10) > CHANGE_IMAGE_READ_BYTES);
+    let mut declared = write(1, "declaration", None);
+    declared.then = CatalogEffect::Declare {
+        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
+    }.into();
+    let declared = writer.write().transact(declared.into(), &cancel).await.unwrap().basis;
+    for version in 1..=VERSIONS {
+        let mut next = write(1, &title(version), None);
+        next.key = rtdb_value::retry_identity::RetryIdentity::perpetual([&[2; 8][..], &version.to_be_bytes()].concat()).unwrap();
+        let RowEffect::Put { rows, .. } = &mut next.then.rows[0] else { unreachable!() };
+        rows[0].valid = Some(Interval::ALL.into());
+        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![1])));
+        writer.write().transact(next.into(), &cancel).await.unwrap();
+        if version % 400 == 0 { seat.maintenance().retained_root(None).await.unwrap(); }
+    }
+
+    let scope = ServingScope {
+        labels: LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) },
+        receipt_namespace: [7; 32], hold: None,
+    };
+    let request = |database: [u8; 16], after: u64| Changes {
+        tables: BTreeSet::new(), after: Some(Basis::new(database, after)), until: None,
+        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 2, wait: Duration::ZERO,
+    };
+    for behind in [1, 300] {
+        let version = VERSIONS - behind + 1;
+        let whole = writer.feed().changes(request(declared.database_id(), declared.position() + version - 1), &cancel).await.unwrap();
+        // The scope counts no declaration, so its positions are the versions.
+        let line = scope.labels.main_read_database_id(declared.database_id());
+        let scoped = writer.feed().changes_scoped(request(line, version - 1), &scope, &cancel).await.unwrap().page;
+        for page in [&whole, &scoped] {
+            let [closed, opened] = page.groups[0].rows.as_slice() else { panic!("one closure and one opening") };
+            assert_eq!(closed.before.as_ref().unwrap()["title"], Value::Utf8(title(version - 1)), "{behind} behind");
+            assert_eq!(opened.after.as_ref().unwrap()["title"], Value::Utf8(title(version)), "{behind} behind");
+        }
+    }
+}
+
 /// An erase leaves no image to show, so it ends the feed of each reader who may hold the row, with the answer an expired
 /// cursor gets, after the changes before it are delivered. A scope that never could read the row reads on and learns of no
 /// erase, and a feed from genesis holds nothing. Negative control: with `erase_end` answering none, the first scope and the
@@ -487,7 +536,7 @@ async fn a_scoped_feed_closes_a_row_that_a_delete_or_a_new_label_takes_away() {
 async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() {
     use rtdb_value::labels::LabelScope;
 
-    let (_cell, clock, writer, _) = clocked_writer().await;
+    let (cell, clock, writer, _) = clocked_writer().await;
     let cancel = CancellationToken::new();
     let mut declared = write(1, "declaration", None);
     declared.then = CatalogEffect::Declare {
@@ -511,6 +560,7 @@ async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() 
         writer.write().transact(labelled(key, label, id).into(), &cancel).await.unwrap();
     }
     clock.advance_to(50);
+    cell.pass_writes();
     let erased = writer.write().transact(erase_note(5, 1).into(), &cancel).await.unwrap().basis;
     clock.advance_to(60);
     writer.write().transact(labelled(6, 2, 4).into(), &cancel).await.unwrap();
@@ -539,7 +589,7 @@ async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() 
     let other = page(scope(2), 1).await.unwrap();
     assert_eq!((ids(&other), other.through.position(), other.coverage.reach()), (vec![(2, EntityId::Integer(4))], 2, Reach::Whole));
 
-    let unscoped = |after: u64| writer.feed().changes(request(Basis::new(declared.database_id(), after)), cancel);
+    let unscoped = |after: u64| async move { writer.feed().changes(request(Basis::new(declared.database_id(), after)), cancel).await };
     assert_eq!(unscoped(erased.position() - 1).await.err().unwrap().code.name, "rtdb/cursor-expired");
     assert!(unscoped(erased.position()).await.is_ok());
     assert!(unscoped(0).await.is_ok(), "a reader from genesis holds no row");
@@ -578,6 +628,7 @@ async fn a_forks_record_of_its_parents_erase_ends_the_feed_of_a_reader_of_a_labe
     assert!(child.feed().changes_scoped(request.clone(), &scope, &cancel).await.is_ok(), "nothing was erased yet");
 
     clock.advance_to(30);
+    cell.pass_writes();
     parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     clock.advance_to(40);
@@ -783,8 +834,9 @@ impl HostedClock {
         Timestamp(self.wall.load(Ordering::SeqCst))
     }
 
+    /// The keepers' time may lie further on, where a test let the writes before an erase pass.
     fn advance_to(&self, micros: i64) {
-        self.logs.set_keeper_interval(micros, micros + 1);
+        self.logs.reach_interval(micros, micros + 1);
         self.wall.store(micros, Ordering::SeqCst);
     }
 
@@ -1063,7 +1115,9 @@ async fn a_table_defined_again_shows_no_row_of_the_dropped_one_to_sql_or_the_nat
     let before = transact(30, note(2, 2, "gone")).await;
     transact(40, declare(3, Declaration::Drop)).await;
     assert!(read(latest()).await.is_empty(), "a dropped table shows no row");
-    let columns = StructFields::from([("title".into(), LogicalType::Scalar(ScalarType::Utf8))]);
+    let columns = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("title".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
     let defined = transact(50, declare(4, Declaration::Schema(columns))).await;
     assert!(read(latest()).await.is_empty(), "a table defined again starts empty");
     let written = transact(60, note(5, 1, "new")).await;
@@ -1093,7 +1147,9 @@ async fn a_drop_ends_the_native_feed_of_its_table_once_and_wakes_a_waiting_follo
     let cancellation = CancellationToken::new();
     let notes = TableRef::new("public", "notes");
     let declare = |change| CatalogEffect::Declare { table: notes.clone(), change };
-    let columns = || Declaration::Schema(StructFields::from([("title".into(), LogicalType::Scalar(ScalarType::Utf8))]));
+    let columns = || Declaration::Schema(StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("title".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]));
     let transact = async |now, write: GuardedWrite| {
         clock.advance_to(now);
         let receipt = writer.write().transact(write.into(), &cancellation).await.unwrap();
@@ -1164,7 +1220,8 @@ async fn a_drop_of_a_table_with_labels_ends_the_feed_of_every_label_scope_once()
     };
     let declare = |table: &TableRef, change| CatalogEffect::Declare { table: table.clone(), change };
     let columns = || Declaration::Schema(StructFields::from([
-        ("title".into(), LogicalType::Scalar(ScalarType::Utf8)), ("label".into(), LogicalType::Scalar(ScalarType::Binary)),
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("title".into(), LogicalType::Scalar(ScalarType::Utf8)),
+        ("label".into(), LogicalType::Scalar(ScalarType::Binary)),
     ]));
     let labelled = |key, label, id| {
         let mut submission = write(key, "row", None);
@@ -1284,6 +1341,7 @@ async fn erased_in_a_flushed_file() -> (HostedCell, Uuid, Attachment, Basis, Bas
     let written = writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap().basis;
     writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
+    cell.pass_writes();
     let erased = writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap().basis;
     assert!(notes_tainted(&seat).await, "the flushed file still holds the erased row");
     (cell, Uuid::from_u128(1), writer, written, erased, seat)
@@ -1334,7 +1392,7 @@ async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_ho
 
 #[tokio::test]
 async fn a_continuation_resumed_after_an_erase_is_refused_before_it_reads_a_row() {
-    let (_cell, clock, writer, _seat) = clocked_writer().await;
+    let (cell, clock, writer, _seat) = clocked_writer().await;
     let now = || clock.now();
     let cancellation = CancellationToken::new();
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
@@ -1346,6 +1404,7 @@ async fn a_continuation_resumed_after_an_erase_is_refused_before_it_reads_a_row(
     let unerased = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
     unerased.require_erasure(sealed).expect("a write that erases nothing leaves the continuation's basis intact");
 
+    cell.pass_writes();
     writer.write().transact(erase_note(4, 1).into(), &cancellation).await.unwrap();
     let resumed = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
     assert_ne!(resumed.erasure_fingerprint(), sealed);
@@ -1370,6 +1429,7 @@ async fn a_held_prefix_survives_correction_but_rewrite_cannot_renew_its_delivery
     let latest = writer.query().admit(latest(), clock.now(), &cancel).await.unwrap();
     assert_eq!(titles(latest, &cell).await, vec![Value::Utf8("corrected".into())]);
 
+    cell.pass_writes();
     let erased = writer.write().transact(erase_note(3, 1).into(), &cancel).await.unwrap();
     rewrite_erasures(&cell, Uuid::from_u128(1), &seat).await;
     let cutoff = fixtures::lineage::erase_serve_cutoff(erased.system_time);
@@ -1393,6 +1453,7 @@ async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_b
     let basis = InflightBasis::of(&streaming);
     writer.placed().check_erased_since(&basis, &cancellation).await.unwrap();
 
+    cell.pass_writes();
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
     let deadline = fixtures::lineage::erase_deadline(t_e);
     let cutoff = fixtures::lineage::erase_serve_cutoff(t_e);
@@ -1426,6 +1487,7 @@ async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_t
     let own = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
     let basis = InflightBasis::of(&fixtures::fold::with_own_writes(opened.engine_read(), own, &cell.memory));
 
+    cell.pass_writes();
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
     let cutoff = fixtures::lineage::erase_serve_cutoff(t_e);
     cell.set_keeper_interval(cutoff.0 - 2, cutoff.0 - 1);
@@ -1445,6 +1507,7 @@ async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_rais
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     let streaming = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
     let basis = InflightBasis::of(&streaming);
+    cell.pass_writes();
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
 
     let raised = cell.with_erase_inflight(fixtures::lineage::widest_erase_inflight());
@@ -1473,10 +1536,11 @@ async fn imaged_titles(driver: &Attachment) -> Result<Vec<Value>> {
 
 #[tokio::test]
 async fn a_change_page_shows_no_image_of_an_erased_row() {
-    let (_cell, _clock, writer, _) = clocked_writer().await;
+    let (cell, _clock, writer, _) = clocked_writer().await;
     let cancellation = CancellationToken::new();
     writer.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap();
     writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
+    cell.pass_writes();
     writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
     assert_eq!(imaged_titles(&writer).await.unwrap(), vec![Value::Utf8("kept".into())]);
 }
@@ -1502,6 +1566,7 @@ async fn a_fork_childs_read_from_before_its_parents_erase_reads_the_row_absent()
     let own = child.write().transact(note(3, 3, "own").into(), &cancellation).await.unwrap().basis;
 
     clock.advance_to(30);
+    cell.pass_writes();
     parent.placed().handle().transact(erase_note(4, 1).into()).await.unwrap();
     cell.past_lease();
     child.write().transact(note(5, 4, "later").into(), &cancellation).await.unwrap();
@@ -1536,6 +1601,7 @@ async fn a_fork_childs_change_page_shows_no_image_of_a_row_its_parent_erased_aft
     assert!(imaged_titles(&child).await.unwrap().contains(&pii), "the child's own row before the erase");
 
     clock.advance_to(30);
+    cell.pass_writes();
     parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     let titles = imaged_titles(&child).await.unwrap();
@@ -1558,6 +1624,7 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
     assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
     clock.advance_to(30);
+    cell.pass_writes();
     parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     assert!(child.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
@@ -1617,6 +1684,7 @@ async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_a_row_its_pare
     use rtdb_unit_store::keyrings::L_KEY;
     let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease().await;
     let cancellation = CancellationToken::new();
+    cell.pass_writes();
     parent.write().transact(erase_note(5, 1).into(), &cancellation).await.unwrap();
     let outcome = cell.collector().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "the erase punctured the file the child inherits: {outcome:?}");
@@ -1654,6 +1722,7 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
+    cell.pass_writes();
     writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
     let mut stale = Some(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap());
     let superseded = cell.stored_units().await;
@@ -1669,7 +1738,7 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
             None => writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap(),
         };
         match scanned_titles(view, &cell).await {
-            Err(error) => restarts.retry(error).unwrap(),
+            Err(error) => restarts.retry(error, rtdb_session::restart::Snapshot::Renewed).unwrap(),
             Ok(read) => break read,
         }
     };
@@ -1699,7 +1768,7 @@ async fn a_read_that_an_erase_overtakes_before_its_first_page_restarts_once_and_
         match scanned_titles(view, &cell).await {
             Err(error) => {
                 assert_eq!(error.kind, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
-                restarts.retry(error).unwrap();
+                restarts.retry(error, rtdb_session::restart::Snapshot::Renewed).unwrap();
             }
             Ok(read) => break read,
         }
@@ -1707,8 +1776,32 @@ async fn a_read_that_an_erase_overtakes_before_its_first_page_restarts_once_and_
     assert_eq!((read, attempts), (vec![Value::Utf8("kept".into())], 2));
 }
 
+#[tokio::test]
+async fn a_transaction_whose_snapshot_an_erase_destroyed_loses_every_attempt_and_a_new_one_reads_on() {
+    use rtdb_session::restart::{ReadRestarts, Snapshot};
+    let (cell, _clock, writer, seat) = clocked_writer().await;
+    let cancellation = CancellationToken::new();
+    writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
+    writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
+    seat.maintenance().retained_root(None).await.unwrap();
+    // Two reads of one root, as two attempts of a transaction that keeps its snapshot.
+    let mut attempts = Vec::new();
+    for _ in 0..2 { attempts.push(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap()); }
+    erase_and_puncture(&cell, &writer, 1).await;
+
+    for kept in attempts {
+        let lost = scanned_titles(kept, &cell).await.unwrap_err();
+        assert_eq!(lost.kind, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
+        let told = ReadRestarts::default().retry(lost, Snapshot::Kept).unwrap_err();
+        assert_eq!(told.code.name, "rtdb.session/serialization-failure");
+    }
+    let renewed = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
+    assert_eq!(scanned_titles(renewed, &cell).await.unwrap(), [Value::Utf8("kept".into())]);
+}
+
 /// Erases note `id` and destroys the keys of the pages that held it, as every node sees it once its leases end.
 async fn erase_and_puncture(cell: &HostedCell, writer: &Attachment, id: i64) {
+    cell.pass_writes();
     writer.write().transact(erase_note(9, id).into(), &CancellationToken::new()).await.unwrap();
     let outcome = cell.collector().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "{outcome:?}");
@@ -1763,6 +1856,15 @@ async fn a_read_that_an_erase_overtakes_after_part_of_its_answer_tells_the_calle
     let (lost, told) = told_after_delivery(&mut cursor, &writer).await;
     assert_eq!(lost, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
     assert_eq!(told.code.name, "rtdb.session/root-collected");
+}
+
+#[tokio::test]
+async fn a_read_whose_masks_miss_an_erase_after_part_of_its_answer_is_told_to_open_again() {
+    use rtdb_database::read_progress::{ERASED_SINCE_BASIS, erased_since_basis};
+    let (_cell, _writer, _seat, cursor, _) = half_delivered().await;
+    let outran = Anomaly::from_code(ERASED_SINCE_BASIS, "An erase outran the read");
+    let told = rtdb_session::restart::after_delivery(outran, &cursor.statement_read(), |_| async { Ok(false) }).await;
+    assert!(erased_since_basis(&told));
 }
 
 #[tokio::test]
@@ -1879,6 +1981,7 @@ async fn an_exact_cut_the_mirror_still_covers_is_served_from_it_however_far_the_
 async fn an_exact_read_at_an_old_cut_takes_the_confirmed_path_past_an_erase_and_reads_the_row_erased() {
     let (cell, writer, written) = superseded_writer().await;
     let mut successor = cell.writer(Uuid::from_u128(1), 2).await;
+    cell.pass_writes();
     successor.transact(erase_note(2, 1)).await.unwrap();
     successor.transact(note(3, 3, "later")).await.unwrap();
 
@@ -2137,7 +2240,7 @@ async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
     let scope = rtdb_value::labels::ReaderScope::Unrestricted;
     let mut after = None;
     for first in [0u16, 4] {
-        let query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 4, after, resume_empty_window: false, include_system_from: false });
+        let query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 4, after, include_system_from: false });
         let (page, _) = driver.adapter_read(
             vec![query], None, rtdb_database::feeds::AdapterReadEvidence::None, &scope, &cancel, true,
         ).await.unwrap();
@@ -2500,9 +2603,9 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     assert!(driver.adapter_read(vec![query], None, NoEvidence, &scope, &cancel, false).await.is_err());
 }
 
-/// A typed table whose place `public` holds `rows` vectors in the first quarter circle, each at its own angle, and the
-/// router that maintenance trained, activated and calibrated for them.
-async fn routed_vectors(rows: u16) -> (HostedCell, HostedDatabase) {
+/// A typed table that holds `rows` vectors at each of `places`, in the first quarter circle and each at its own angle, and the
+/// routers that maintenance trained, activated and calibrated for them.
+async fn routed_vectors(places: &[&str], rows: u16) -> (HostedCell, HostedDatabase) {
     use rtdb_typed::{model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value}, submit::{Mutation, Term}};
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -2521,9 +2624,10 @@ async fn routed_vectors(rows: u16) -> (HostedCell, HostedDatabase) {
         kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: Some(F64(0.9)), model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace },
     });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
-    let rows: Vec<_> = (0..rows).map(|row| {
+    let rows: Vec<_> = places.iter().flat_map(|place| (0..rows).map(move |row| (place, row))).map(|(place, row)| {
         let mut mutation = note_write(&row.to_be_bytes(), Some("routed"));
         let Mutation::Put { row: put, .. } = &mut mutation else { unreachable!() };
+        put.place = place.as_bytes().to_vec();
         put.columns.insert("v".into(), Term::Value(Value::Vector(vec![F32(1.0), F32(f32::from(row) / 256.0)])));
         mutation
     }).collect();
@@ -2546,13 +2650,33 @@ async fn routed_vectors(rows: u16) -> (HostedCell, HostedDatabase) {
 }
 
 #[tokio::test]
+async fn maintenance_trains_a_router_for_each_place_of_a_table() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{model::F32, query::{Answer, Projection, Shape, VectorRoute}};
+
+    let places = ["public", "second", "third"];
+    let (_cell, driver) = routed_vectors(&places, 768).await;
+    for place in places {
+        let mut query = notes_query(Shape::Vector {
+            index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 8, after: None, within: None,
+        });
+        query.predicate.places = BTreeSet::from([place.as_bytes().to_vec()]);
+        let (read, _) = driver.adapter_read(
+            vec![query], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false,
+        ).await.unwrap();
+        let Answer::Nearest { served, .. } = &read.answers[0].answer else { panic!("expected vector hits") };
+        assert_eq!(served.route, VectorRoute::Router, "{place}");
+    }
+}
+
+#[tokio::test]
 async fn the_pages_of_a_routed_vector_read_continue_in_the_default_mode_and_repeat_no_row() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{model::{F32, F64}, query::{Answer, Nearness, Projection, Shape, VectorRoute}};
 
     const ROWS: u16 = 768;
     const PAGE: u32 = 64;
-    let (_cell, driver) = routed_vectors(ROWS).await;
+    let (_cell, driver) = routed_vectors(&["public"], ROWS).await;
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Vector {
         index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: PAGE, after: None, within: None,
@@ -2849,7 +2973,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
 
     let table = notes().table_ref();
     let head = writer.applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
-    let lost = head.snapshot().trie_entries(&table).into_iter()
+    let lost = head.snapshot().trie_entries(&table).unwrap().into_iter()
         .flat_map(|trie| {
             let sections = trie.index_sections();
             sections.sections.iter().filter(move |((identity, _), _)| *identity == projection)
@@ -2921,7 +3045,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let table = notes().table_ref();
     let head = seat.maintenance().applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
     assert_eq!(head.catalog().pruned_through(&table), Some(floor.system_time));
-    let sections = head.snapshot().trie_entries(&table).into_iter().flat_map(|trie| {
+    let sections = head.snapshot().trie_entries(&table).unwrap().into_iter().flat_map(|trie| {
         trie.index_sections().sections.iter().filter(|((identity, _), _)| *identity == projection)
             .map(|(_, object)| object.key.clone())
     }).collect::<Vec<_>>();
@@ -3321,7 +3445,7 @@ async fn sql_and_typed_reads_of_one_cut_agree_on_expired_rows() {
     clock.advance_to(90_000_000);
     let ended = submit_typed!(&writer, epoch, 3, vec![note_write(b"plain", Some("kept"))]).basis;
 
-    let handle = DatabaseHandle::open(Arc::new(writer));
+    let handle = Arc::new(DatabaseHandle::open(Arc::new(writer)));
     let typed = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory));
     let served = Attachment::new(HostedDatabase::new(handle, Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
@@ -3518,7 +3642,7 @@ async fn spatial_split_survives_restore_and_takeover() {
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let scope = ReaderScope::Unrestricted;
     let cancel = CancellationToken::new();
-    let mut primary = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 3, after: None, resume_empty_window: false, include_system_from: false });
+    let mut primary = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 3, after: None, include_system_from: false });
     primary.predicate.filter = Some(Filter::Compare {
         column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("fox".into()),
     });
@@ -3743,6 +3867,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     let units = BTreeSet::from([b"unit/unit".to_vec()]);
     erased.units.clone_from(&units);
     let before = submit_typed!(&writer, epoch, 1, vec![definition, row]).basis;
+    cell.pass_writes();
     let erase = submit_typed!(&writer, epoch, 2, vec![Mutation::Erase(EraseUnits {
         units, permit: [7; 32], hold: None,
         requested_at: None,
@@ -3797,6 +3922,7 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     assert_eq!((before.work[0].rows_examined, before.work[0].rows_returned), (2, 2));
     drop(before);
     let request = typed_submit(driver.database_id(), 2, vec![Mutation::Erase(EraseUnits { units, permit: [7; 32], hold: None, requested_at: None })]);
+    cell.pass_writes();
     let erased = driver.adapter_submit(epoch, [4; 32], request,
         None, DecisionVisibility::unrestricted(), &cancel).await.unwrap().0;
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
@@ -3808,11 +3934,10 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     assert_eq!(rows[0].0.id, b"surviving");
 }
 
-/// No key protects the body of a held answer. It names the units of the rows that the answer read by a plain digest, and the
-/// places of its query as they are (`Open` under `LogicalErasure` in `spec/rtdb.allium`). The pass of an erase that reaches the
-/// answer takes the body away. If the body is sealed, the first assertion fails and that line of the spec is out of date.
+/// The body of a held answer names the units of the rows that the answer read by a plain digest, and the places of its query as
+/// they are. It is stored under a key of the lineage, and the pass of an erase that reaches the answer takes it away.
 #[tokio::test]
-async fn a_held_answer_names_its_units_and_places_in_the_clear_until_an_erase_reaches_it() {
+async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_typed::{query::{Answer, Shape}, submit::{EraseUnits, Evidence, Mutation}};
     use rtdb_value::unit_digest::UnitDigest;
@@ -3846,18 +3971,21 @@ async fn a_held_answer_names_its_units_and_places_in_the_clear_until_an_erase_re
     assert_eq!(page.answers[0].answer, Answer::Count(1));
     let observation = page.recorded_answers[0].clone().unwrap();
     page.hold_answer(&driver.read_tokens(), &observation).await.unwrap();
-    for needle in [address.as_slice(), PLACE] {
-        let held = in_the_clear(needle).await;
-        assert!(matches!(held.as_slice(), [object] if object.contains("held-answers/")), "{held:?}");
-    }
+    let held = async || {
+        let prefix = rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(id).unwrap().into_key();
+        cell.store().list(Some(&prefix)).await.unwrap().len()
+    };
+    assert_eq!(held().await, 1, "the answer is held");
+    assert!(in_the_clear(&address).await.is_empty() && in_the_clear(PLACE).await.is_empty(), "and nobody reads it without the key");
     drop(page);
 
     let erase = Mutation::Erase(EraseUnits { units: BTreeSet::from([NAME.to_vec()]), permit: [7; 32], hold: None, requested_at: None });
+    cell.pass_writes();
     let erased = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 2, vec![erase]), None,
         DecisionVisibility::unrestricted(), &cancel).await.unwrap().0;
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
     cell.collector().run_erasures(id).await.unwrap();
-    assert!(in_the_clear(&address).await.is_empty() && in_the_clear(PLACE).await.is_empty(), "the pass retires the answer");
+    assert_eq!(held().await, 0, "the pass retires the answer");
 }
 
 #[tokio::test]
@@ -4143,6 +4271,86 @@ async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
     assert_eq!(read.exact_seal.as_ref(), Some(&original.witness));
     assert_eq!(follower.adapter_exact_seal(position, &cancel).await.unwrap().as_ref(), Some(&original.witness));
     assert_eq!(follower.handle().adapter_cut_evidence(position).await.unwrap(), Some(original));
+}
+
+/// A merge under an erase leaves out what the erase hides, and a file that it did not read can still retract it. So a read
+/// that waits for its head takes its masks after the wait: an erase and its merge that land meanwhile are in both.
+#[tokio::test]
+async fn a_bounded_follower_read_that_an_erase_and_its_merge_overtake_is_admitted_under_that_erase() {
+    use rtdb_database::{ReadConsistency, feeds::AdapterReadEvidence::None as NoEvidence};
+    use rtdb_typed::{model::{IndexDef, IndexKind}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Mutation}};
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let seat = Seat::new(writer);
+    let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let scope = ReaderScope::Unrestricted;
+    let submit = async |retry: u8, ops: Vec<Mutation>| {
+        clock.advance_by(10);
+        let request = typed_submit(driver.database_id(), retry, ops);
+        let receipt = driver.adapter_submit(epoch, [4; 32], request, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap().0;
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+        receipt.basis.position()
+    };
+    let units = BTreeSet::from([b"unit/subject".to_vec()]);
+    let subject = |text| {
+        let mut put = note_write(b"erased", Some(text));
+        let Mutation::Put { row, .. } = &mut put else { unreachable!() };
+        row.units = units.clone();
+        put
+    };
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.indexes.push(IndexDef {
+        name: "all".into(),
+        kind: IndexKind::Total { group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None },
+    });
+    submit(1, vec![Mutation::Define(definition)]).await;
+    let written = submit(2, vec![subject("first"), note_write(b"kept", Some("kept"))]).await;
+    seat.maintenance().retained_root(None).await.unwrap();
+    let replaced = submit(3, vec![subject("second")]).await;
+
+    let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
+    let handle = follower.handle();
+    let until = handle.monotonic().now().saturating_add(Duration::from_secs(60));
+    let lagging = handle.admitted_head(replaced, until).await.unwrap();
+    let early = InflightBasis::of(&handle.admit_replica_read(&lagging, None).await.unwrap().mask(&lagging));
+
+    let total = || notes_query(Shape::Total { index: "all".into(), group: Vec::new(), frame: None });
+    let target = replaced + 32;
+    let ReadConsistency::Bounded(bound) = ReadConsistency::of(None, None, Some(target)) else { panic!("a cut bounds the read") };
+    let mut waiting = std::pin::pin!(follower.adapter_read_replica(vec![total()], bound, until, NoEvidence, &scope, &cancel, false));
+    assert!(tokio::time::timeout(Duration::from_millis(500), &mut waiting).await.is_err(), "no write reached the cut yet");
+
+    cell.pass_writes();
+    submit(4, vec![Mutation::Erase(EraseUnits { units: units.clone(), permit: [7; 32], hold: None, requested_at: None })]).await;
+    let table = notes().table_ref();
+    let tainted = async || {
+        let head = seat.maintenance().applied_head().await.unwrap();
+        head.catalog().tries(&table).await.unwrap().files().iter().any(|file| file.tainted)
+    };
+    assert!(tainted().await, "a file still holds the erased row");
+    rewrite_erasures(&cell, id, &seat).await;
+    assert!(!tainted().await, "the merge left the erased row out");
+    let mut retry = 5;
+    while submit(retry, vec![note_write(b"kept", Some(&format!("kept {retry}")))]).await < target { retry += 1; }
+
+    let read = waiting.await.unwrap();
+    assert!(read.rows.cut.basis.position() >= target);
+    assert_eq!(read.rows.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
+    assert!(read.delivery.grant(&cancel).await.is_ok(), "the read holds the erase that its head was merged under");
+
+    let late = InflightBasis::of(&handle.admit_replica_read(&lagging, None).await.unwrap().mask(&lagging));
+    assert!(handle.check_current_family(&late, None).await.is_ok(), "an older head is admitted under the newer erase");
+    assert_eq!(handle.check_current_family(&early, None).await.err().unwrap().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    for position in [written, replaced] {
+        let (read, delivery) = follower.adapter_read(vec![total()], Some(position), NoEvidence, &scope, &cancel, false).await.unwrap();
+        assert_eq!(read.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() }, "the erased row is absent at {position} too");
+        assert!(delivery.grant(&cancel).await.is_ok());
+    }
 }
 
 #[tokio::test]
@@ -4550,6 +4758,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
         assert!(matches!(standing.adapter, Some(Evidence::Validated { .. })), "{:?}", standing.adapter);
     }
     for (erased, unit) in [(3, b"grant-unit".as_slice()), (4, b"note-unit".as_slice())] {
+        cell.pass_writes();
         submit(typed_submit(driver.database_id(), erased, vec![
             Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None, requested_at: None }),
         ])).await.unwrap();
@@ -4854,6 +5063,7 @@ async fn a_grouped_live_erase_keeps_the_signed_amount_after_takeover() {
     assert!(matches!(submit_typed!(&writer, epoch, 2, vec![Mutation::Put { table, row }]).adapter, Some(Evidence::Applied { .. })));
     clock.store(120, Ordering::SeqCst);
     let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [9; 32], hold: None, requested_at: None });
+    cell.pass_writes();
     assert!(matches!(submit_typed!(&writer, epoch, 3, vec![erase]).adapter, Some(Evidence::Applied { .. })));
     writer.flush().await.unwrap();
     drop(writer);
@@ -4960,6 +5170,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
     assert!(matches!(submit_typed!(&child, child_epoch, 11, rows).adapter, Some(Evidence::Applied { .. })));
 
     clock.advance_to(130);
+    cell.pass_writes();
     let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
         units, permit: [9; 32], hold: None,
         requested_at: None,
@@ -5014,6 +5225,7 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     assert!(matches!(written.adapter, Some(Evidence::Applied { .. })));
 
     clock.fetch_add(10, Ordering::SeqCst);
+    cell.pass_writes();
     let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
         requested_at: None,
@@ -5030,7 +5242,7 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     let key = rtdb_value::place::row_key(b"public", b"erased");
     let end = [key.as_slice(), &[0u8]].concat();
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
-        columns: None, table, ranges: vec![(key.clone(), Some(end.clone()))], after: written.basis.position(), after_event: None, pinned_rows: Default::default(), scan_events: None,
+        columns: None, table, ranges: vec![(key.clone(), Some(end.clone()))], after: written.basis.position(), after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None,
         through: Some(later.basis.position()), scope: ReaderScope::Unrestricted,
     }, &CancellationToken::new()).await.unwrap() else { panic!("child change page") };
 
@@ -5087,7 +5299,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let request = |after, scope: Option<rtdb_value::labels::LabelScope>| AdapterChangesRequest {
-        columns: None, table: table.clone(), ranges: vec![], after, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None,
+        columns: None, table: table.clone(), ranges: vec![], after, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None,
         scope: scope.map_or(rtdb_value::labels::ReaderScope::Unrestricted, rtdb_value::labels::ReaderScope::scoped),
     };
     let AdapterChanges::Touches { touches, through, .. } = driver.adapter_changes(request(defined.basis.position(), None), &cancel).await.unwrap() else {
@@ -5147,6 +5359,85 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     }
 }
 
+/// A restore, a birth and a drop hide rows without writing them, so no version in a window names them. A window never lies
+/// over a restore of its own database, and a fork's window over a restore of its parent shows what the fork inherited. The
+/// feed of the table finds its rows by the versions in the window and the feed of a place by its addresses, and both agree.
+#[tokio::test]
+async fn a_feed_tells_the_same_over_rows_that_a_restore_a_birth_or_a_drop_hid() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::submit::Mutation;
+
+    let (cell, clock, _, seat) = clocked_writer().await;
+    let (parent, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let cancel = CancellationToken::new();
+    let commit = async |retry: u8, ops: Vec<Mutation>| {
+        clock.advance_by(10);
+        let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+        submit_typed!(seat.handle(), epoch, retry, ops)
+    };
+    let defined = commit(1, vec![notes_definition()]).await.basis.position();
+    let kept = commit(2, vec![note_write(b"changed", Some("one")), note_write(b"still", Some("one"))]).await;
+    let cap = kept.basis.position();
+    let undone = commit(3, vec![note_write(b"changed", Some("two")), note_write(b"new", Some("two"))]).await.basis.position();
+    clock.advance_by(10);
+    seat.maintenance().restore_to(kept.system_time).await.unwrap();
+
+    let request = |after, after_event, ranges| AdapterChangesRequest {
+        columns: None, table: notes().table_ref(), ranges, after, through: None, after_event,
+        pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+    };
+    let place = || vec![rtdb_value::place::place_key_range(b"public").unwrap()];
+    let page = async |database: &HostedDatabase, after, after_event| {
+        let mut pages = Vec::new();
+        for ranges in [Vec::new(), place()] {
+            let answer = database.adapter_changes(request(after, after_event, ranges), &cancel).await.unwrap();
+            let AdapterChanges::Touches { touches, through, .. } = answer else { panic!("({after}, {after_event:?}): {answer:?}") };
+            let rows = touches.iter().filter(|touch| touch.change != AdapterChange::Schema)
+                .map(|touch| (touch.at, touch.key.clone())).collect::<Vec<_>>();
+            pages.push((through, rows));
+        }
+        let of_place = pages.pop().unwrap();
+        assert_eq!(pages, [of_place.clone()], "the table and its only place");
+        of_place
+    };
+    let key = |id: &[u8]| rtdb_value::place::row_key(b"public", id);
+    let sorted = |mut page: (u64, Vec<(u64, Vec<u8>)>)| { page.1.sort(); page };
+
+    let own = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    assert_eq!(sorted(page(&own, defined, None).await), (cap, vec![(cap, key(b"changed")), (cap, key(b"still"))]),
+        "a page below a restore ends at its cap");
+    let mut marker = 0;
+    for after in [cap, undone] {
+        for ranges in [Vec::new(), place()] {
+            let answer = own.adapter_changes(request(after, None, ranges), &cancel).await.unwrap();
+            let AdapterChanges::Restored { past, .. } = answer else { panic!("{after} lies in the undone interval: {answer:?}") };
+            assert_eq!(past.cap(), cap);
+            marker = past.at();
+        }
+    }
+    assert!(page(&own, marker, Some([0; 32])).await.1.is_empty(), "the commit of the restore writes no row");
+    let later = commit(4, vec![note_write(b"later", Some("three"))]).await.basis.position();
+    assert_eq!(page(&own, marker, Some([0; 32])).await, (later, vec![(later, key(b"later"))]), "nor does a cursor inside it name one");
+
+    let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
+    fixtures::lineage::bear_head_fork(&cell, child, parent, at, root).await;
+    let beyond = commit(5, vec![note_write(b"still", Some("parent"))]).await.basis.position();
+    let fork = HostedDatabase::new(DatabaseHandle::open(Arc::new(cell.writer(child, 1).await)), Arc::clone(&cell.memory));
+    let inherited = vec![(cap, key(b"changed")), (cap, key(b"still")), (later, key(b"later"))];
+    let (_, rows) = sorted(page(&fork, defined, None).await);
+    assert_eq!(rows, inherited, "neither the undone versions nor the parent's later one");
+
+    let dropped = commit(6, vec![Mutation::DropTable { table: notes(), permit: [7; 32] }]).await.basis.position();
+    let again = commit(7, vec![notes_definition(), note_write(b"again", Some("four"))]).await.basis.position();
+    for ranges in [Vec::new(), place()] {
+        let AdapterChanges::Touches { touches, .. } = own.adapter_changes(request(beyond, None, ranges), &cancel).await.unwrap()
+            else { panic!("no restore lies after the drop") };
+        let told = touches.iter().map(|touch| (touch.at, touch.change == AdapterChange::Schema)).collect::<Vec<_>>();
+        assert_eq!(told, [(dropped, true), (again, true), (again, false)], "the drop is told as one event, and no row of it");
+        assert!(touches.last().unwrap().before.is_empty());
+    }
+}
+
 /// A reader at the cap of a restore holds a row that an erase removed. The restore undid the batch of the erase and not the
 /// erase, and the feed resumes after the marker, so the reader is told to rebuild. The answer names the restore.
 #[tokio::test]
@@ -5168,6 +5459,7 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
     let first = submit_typed!(&writer, epoch, 1, vec![row]);
     clock.advance_by(10);
     let erase = Mutation::Erase(rtdb_typed::submit::EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
+    cell.pass_writes();
     let erased = submit_typed!(&writer, epoch, 2, vec![erase]);
 
     let seat = Seat::new(writer);
@@ -5175,7 +5467,7 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
     let cancel = CancellationToken::new();
     let request = |after, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
     };
     let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
     let cap = first.basis.position();
@@ -5239,6 +5531,7 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     let first = submit_typed!(&writer, epoch, 1, vec![put]);
     clock.advance_by(10);
     let erase = Mutation::Erase(rtdb_typed::submit::EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
+    cell.pass_writes();
     let erased = submit_typed!(&writer, epoch, 2, vec![erase]);
 
     let seat = Seat::new(writer);
@@ -5246,7 +5539,7 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     let cancel = CancellationToken::new();
     let request = |after, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
     };
     let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
     let cap = first.basis.position();
@@ -5264,6 +5557,78 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     assert!(matches!(answer, AdapterChanges::Expired { .. }), "{answer:?}");
     let answer = driver.adapter_changes(request(cap, place(b"other")), &cancel).await.unwrap();
     assert!(matches!(answer, AdapterChanges::Expired { .. }), "{answer:?}");
+}
+
+/// A reader who held nothing at its opening lists every kept version of a sample past an erase of another one.
+#[tokio::test]
+async fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType}, submit::Mutation};
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+    def.valid_mode = rtdb_typed::model::ValidMode::Instant;
+    def.columns = ["value", "label"].into_iter().map(|name| ColumnDef {
+        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+    }).collect();
+    let defined = submit_typed!(&writer, epoch, 9, vec![Mutation::Define(def)]).basis.position();
+    let put = |series: &[u8], value: u8, units: &[&[u8]]| Mutation::InstantSeries(Edit {
+        table: notes(), place: b"public".to_vec(), series_id: series.to_vec(), key_payload: series.to_vec(),
+        label: b"public".to_vec(), op: Op::Put(Sample {
+            at_micros: 10, value: vec![value], label: b"public".to_vec(), units: units.iter().map(|unit| unit.to_vec()).collect(),
+            expires_micros: None, accepted_micros: None, expires_after_micros: None,
+        }),
+    });
+    let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed::submit::EraseUnits {
+        units: [unit.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+    });
+    clock.advance_by(10);
+    let first = submit_typed!(&writer, epoch, 1, vec![put(b"a", 1, &[b"unit/held"])]);
+    clock.advance_by(10);
+    submit_typed!(&writer, epoch, 2, vec![put(b"a", 2, &[])]);
+    clock.advance_by(10);
+    let before_erase = submit_typed!(&writer, epoch, 3, vec![put(b"b", 3, &[b"unit/gone"])]).basis.position();
+    clock.advance_by(10);
+    let opened = submit_typed!(&writer, epoch, 4, vec![erase(b"unit/gone")]).basis.position();
+
+    let seat = Seat::new(writer);
+    let writer = seat.handle();
+    let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let page = async |after, holds_nothing_at| driver.adapter_changes(AdapterChangesRequest {
+        columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: None, after_event: None, holds_nothing_at,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+    }, &cancel).await;
+    for held in [None, Some(before_erase)] {
+        let answer = page(defined, held).await.unwrap();
+        assert!(matches!(answer, AdapterChanges::Expired { .. }), "{answer:?}");
+    }
+    let answer = page(defined, Some(opened)).await.unwrap();
+    let AdapterChanges::Touches { touches, .. } = answer else { panic!("the feed opened past the erase: {answer:?}") };
+    let samples = touches.iter().filter_map(|touch| match &touch.change {
+        AdapterChange::InstantSeries(Edit { series_id, op: Op::Put(sample), .. }) => Some((series_id.clone(), sample.value[0], sample.units.clone())),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(samples, [(b"a".to_vec(), 1, [b"unit/held".to_vec()].into()), (b"a".to_vec(), 2, BTreeSet::new())]);
+    let nameless = touches.iter().filter(|touch| touch.change == AdapterChange::ErasedSample).collect::<Vec<_>>();
+    assert!(matches!(nameless[..], [touch] if touch.key.is_empty()), "{touches:?}");
+    assert!(page(defined, Some(opened + 1)).await.is_err(), "a page of an older head than the opening is refused");
+
+    clock.advance_by(10);
+    let later = submit_typed!(writer, epoch, 5, vec![erase(b"unit/held")]).basis.position();
+    assert!(matches!(page(defined, Some(opened)).await.unwrap(), AdapterChanges::Expired { .. }), "an erase after the opening ends the feed");
+    assert!(matches!(page(defined, Some(later)).await.unwrap(), AdapterChanges::Touches { .. }), "a new feed opens past it");
+
+    // The restore undoes the commits of the erases and not the erases.
+    clock.advance_by(10);
+    seat.maintenance().restore_to(first.system_time).await.unwrap();
+    let cap = first.basis.position();
+    assert!(matches!(page(cap, Some(opened)).await.unwrap(), AdapterChanges::Expired { .. }));
+    assert!(matches!(page(cap, Some(later)).await.unwrap(), AdapterChanges::Restored { .. }));
 }
 
 /// An edit over an erased sample is told without its series. A removal keeps its own while the history holds what it removed.
@@ -5306,7 +5671,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
     let told = async |after, after_event| {
         let answer = driver.adapter_changes(AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(written), after_event,
-            pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+            pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
         }, &cancel).await.unwrap();
         let AdapterChanges::Touches { touches, .. } = answer else { panic!("the page ends before the erase: {answer:?}") };
         let named = touches.iter().filter_map(|touch| match &touch.change {
@@ -5320,6 +5685,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
     assert_eq!((erased, before.len()), (0, 6));
     let (_, inside) = before[3];
     clock.advance_by(10);
+    cell.pass_writes();
     submit_typed!(writer, epoch, 3, vec![erase(b"unit/gone")]);
     // The table lost a sample since, so the vacant removal is told as the erased put is.
     let (named, erased, after) = told(defined, None).await;
@@ -5329,7 +5695,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
     // An erased edit names no place, so a reader of one place is told of it too, and a reader of labels ends.
     let part = async |scope, ranges| driver.adapter_changes(AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after: defined, through: Some(written), after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope,
+        pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope,
     }, &cancel).await.unwrap();
     let other = vec![rtdb_value::place::place_key_range(b"other").unwrap()];
     let AdapterChanges::Touches { touches, .. } = part(rtdb_value::labels::ReaderScope::Unrestricted, other).await
@@ -5368,7 +5734,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     let head = handle.applied_head().await.unwrap().unmasked();
     let files = handle.files();
     let request = |after, through| AdapterChangesRequest {
-        columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+        columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
     };
     let AdapterChanges::Expired { floor, .. } =
         read_adapter_changes_from_floor(&head, &files, &request(0, None), deleted).await.unwrap()
@@ -5427,7 +5793,7 @@ async fn a_forks_feed_from_position_0_expires_below_the_time_floor_it_inherits()
         }
         let request = AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after: 0, after_event: None,
-            pinned_rows: Default::default(), scan_events: None, through: None, scope: ReaderScope::Unrestricted,
+            pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: None, scope: ReaderScope::Unrestricted,
         };
         let served = |changes: AdapterChanges| match changes {
             AdapterChanges::Touches { touches, .. } => touches.iter()
@@ -5473,7 +5839,7 @@ async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_
     let head = handle.applied_head().await.unwrap().unmasked();
     let files = handle.files();
     let request = AdapterChangesRequest {
-        columns: None, table: notes().table_ref(), ranges: Vec::new(), after: declared, after_event: None, pinned_rows: Default::default(), scan_events: None,
+        columns: None, table: notes().table_ref(), ranges: Vec::new(), after: declared, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None,
         through: Some(written), scope: ReaderScope::Unrestricted,
     };
     let AdapterChanges::Touches { touches, .. } = read_adapter_changes(&head, &files, &request).await.unwrap()
@@ -5483,6 +5849,132 @@ async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_
     let AdapterChanges::Touches { touches: suffix, .. } = read_adapter_changes(&head, &files, &resumed).await.unwrap()
         else { panic!("the partial commit is retained"); };
     assert_eq!(suffix, touches[1..]);
+}
+
+#[tokio::test]
+async fn a_native_change_page_shows_the_backfills_that_a_read_at_its_end_shows() {
+    use rtdb_typed::submit::Mutation;
+
+    let (cell, clock, _, seat) = clocked_writer().await;
+    let database = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    let commit = async |retry: u8, ops: Vec<Mutation>| {
+        clock.advance_by(10);
+        submit_typed!(seat.handle(), epoch, retry, ops).basis
+    };
+    let with_late = |value| Mutation::Define(notes_with_late(value));
+    commit(1, vec![notes_definition()]).await;
+    let put = commit(2, vec![note_write(b"a", Some("first"))]).await;
+    commit(3, vec![with_late(7)]).await;
+    commit(4, vec![note_write(b"a", None)]).await;
+    commit(5, vec![Mutation::DropTable { table: notes(), permit: [7; 32] }]).await;
+    commit(6, vec![notes_definition()]).await;
+    commit(7, vec![note_write(b"b", Some("second"))]).await;
+    commit(8, vec![with_late(8)]).await;
+
+    let cancellation = CancellationToken::new();
+    let images = async |order, until| {
+        let page = database.changes(Changes {
+            tables: BTreeSet::from([notes().table_ref()]), after: None, until, order,
+            images: ChangeImages::Both, limit: 64, wait: Duration::ZERO,
+        }, &cancellation).await.unwrap();
+        page.groups.iter().flat_map(|group| &group.rows).flat_map(|row| row.before.iter().chain(&row.after))
+            .map(|image| (image["text"].clone(), image.get("late").cloned())).collect::<Vec<_>>()
+    };
+    let shown = |text: &str, late: Option<i64>| (Value::Utf8(text.into()), late.map(Value::I64));
+    assert_eq!(images(ChangeOrder::Ascending, Some(put)).await, [shown("first", None)], "the page ends before the definition");
+    assert_eq!(images(ChangeOrder::Ascending, None).await, [shown("first", Some(7)), shown("first", Some(7))], "it ends before the drop");
+    assert_eq!(images(ChangeOrder::Descending, None).await, [shown("second", Some(8)), shown("first", Some(7)), shown("first", Some(7))]);
+}
+
+/// The definition of `notes` with a required column `late` that has the backfill `value`.
+fn notes_with_late(value: i64) -> rtdb_typed::model::TableDef {
+    use rtdb_typed::{model::{ColumnDef, ColumnType, Value as Typed}, submit::Mutation};
+    let Mutation::Define(mut wider) = notes_definition() else { unreachable!() };
+    wider.columns.push(ColumnDef { name: "late".into(), ty: ColumnType::Int64, nullable: false, backfill: Some(Typed::Int64(value)) });
+    wider
+}
+
+#[tokio::test]
+async fn a_labelled_change_page_shows_the_backfill_of_a_definition_that_it_passed() {
+    use rtdb_typed::submit::Mutation;
+    use rtdb_value::labels::{LabelScope, Visibility};
+
+    let (_cell, clock, attachment, seat) = clocked_writer().await;
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    let commit = async |retry: u8, ops: Vec<Mutation>| {
+        clock.advance_by(10);
+        submit_typed!(seat.handle(), epoch, retry, ops);
+    };
+    let governed = |def| Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } };
+    let Mutation::Define(first) = notes_definition() else { unreachable!() };
+    commit(1, vec![governed(first)]).await;
+    commit(2, vec![note_write(b"a", Some("first"))]).await;
+
+    let cancel = CancellationToken::new();
+    let late = async |label: &[u8]| {
+        let labels = LabelScope { read: BTreeSet::from([label.to_vec()]), write: BTreeSet::from([label.to_vec()]) };
+        let scope = ServingScope { labels, receipt_namespace: [7; 32], hold: None };
+        let request = Changes {
+            tables: BTreeSet::from([notes().table_ref()]), after: None, until: None, order: ChangeOrder::Ascending,
+            images: ChangeImages::Both, limit: 64, wait: Duration::ZERO,
+        };
+        let page = attachment.feed().changes_scoped(request, &scope, &cancel).await.unwrap().page;
+        page.groups.iter().flat_map(|group| &group.rows).flat_map(|row| row.before.iter().chain(&row.after))
+            .map(|image| image.get("late").cloned()).collect::<Vec<_>>()
+    };
+    assert_eq!(late(b"public").await, [None]);
+    commit(3, vec![governed(notes_with_late(7))]).await;
+    assert_eq!(late(b"public").await, [Some(Value::I64(7))]);
+    commit(4, vec![note_write(b"a", None)]).await;
+    assert_eq!(late(b"public").await, [Some(Value::I64(7)), Some(Value::I64(7))]);
+    assert_eq!(late(b"other").await, []);
+}
+
+#[tokio::test]
+async fn a_fork_and_a_restore_show_the_backfills_of_their_own_definitions() {
+    use rtdb_typed::submit::Mutation;
+
+    let (cell, clock, parent, seat) = clocked_writer().await;
+    let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let cancellation = CancellationToken::new();
+    let values = async |served: &Attachment, basis, sql: &str| {
+        let read = served.query().admit(ReadSelector::exact(basis), Timestamp(1_000), &cancellation).await.unwrap();
+        sql_values(read, &cell, sql).await
+    };
+    let late = "SELECT late FROM app.notes";
+    let columns = "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'notes' AND column_name = 'late'";
+    let integers = |values: &[i64]| values.iter().copied().map(Value::I64).collect::<Vec<_>>();
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    submit_typed!(seat.handle(), epoch, 1, vec![notes_definition()]);
+    clock.advance_to(20);
+    let put = submit_typed!(seat.handle(), epoch, 2, vec![note_write(b"a", Some("first"))]);
+    clock.advance_to(30);
+    let defined = submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Define(notes_with_late(7))]).basis;
+    assert_eq!(values(&parent, defined, late).await, integers(&[7]));
+
+    let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
+    fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
+    let writer = Arc::new(cell.writer(child_id, 1).await);
+    let child = Attachment::new(HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory)));
+    let inherited = child.placed().handle().applied_head().await.unwrap().cut().basis;
+    assert_eq!(values(&child, inherited, late).await, integers(&[7]), "the definition is inherited");
+    let child_epoch = writer.adapter_writer().await.unwrap().epoch;
+    clock.advance_to(40);
+    let mut wider = notes_with_late(7);
+    wider.columns.push(rtdb_typed::model::ColumnDef { name: "more".into(), ..wider.columns[1].clone() });
+    let widened = submit_typed!(&*writer, child_epoch, 4, vec![Mutation::Define(wider)]).basis;
+    assert_eq!(values(&child, widened, "SELECT late + more FROM app.notes").await, integers(&[14]));
+
+    clock.advance_to(50);
+    seat.maintenance().restore_to(put.system_time).await.unwrap();
+    let restored = seat.maintenance().applied_head().await.unwrap().cut().basis;
+    assert_eq!(values(&parent, restored, columns).await, integers(&[0]), "the restore undid the definition");
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    clock.advance_to(60);
+    let again = submit_typed!(seat.handle(), epoch, 5, vec![Mutation::Define(notes_with_late(8))]).basis;
+    assert_eq!(values(&parent, again, late).await, integers(&[8]));
+    assert_eq!(values(&child, widened, late).await, integers(&[7]), "the fork keeps its own");
 }
 
 #[tokio::test]
@@ -5527,6 +6019,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
     let first_row = commit(5, vec![Mutation::Put { table, row }]).await;
     let dropped = commit(6, vec![Mutation::DropTable { table: notes(), permit: [7; 32] }]).await;
     let redefined = commit(7, vec![Mutation::Define(again), other_put]).await;
+    cell.pass_writes();
     let erased = commit(8, vec![Mutation::Erase(EraseUnits { units: unit, permit: [5; 32], hold: None, requested_at: None })]).await;
 
     let cancellation = CancellationToken::new();
@@ -5534,7 +6027,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
         let read = database.adapter_feed_definition(&notes(), after, false).await.unwrap();
         let request = AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after, after_event: None,
-            pinned_rows: Default::default(), scan_events: None, through: Some(read.through), scope,
+            pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(read.through), scope,
         };
         let AdapterChanges::Touches { touches, through, .. } = database.adapter_changes(request, &cancellation).await.unwrap()
             else { panic!("the history is whole") };
@@ -5570,8 +6063,8 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
 
 #[tokio::test]
 async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_table_feed() {
-    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, read_adapter_changes};
-    use rtdb_typed::submit::{EraseUnits, Mutation};
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, PlaceRows, read_adapter_changes};
+    use rtdb_typed::{filter::{Column, Filter}, submit::{EraseUnits, Mutation}};
     use rtdb_value::{labels::ReaderScope, place::{place_key_range, row_key}, value::Value};
 
     let at_place = |place: &[u8], id: &[u8], text: Option<&str>| match note_write(id, text) {
@@ -5584,7 +6077,10 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    submit_typed!(&writer, epoch, 1, vec![notes_definition()]);
+    let beside = rtdb_typed::model::TableName::new("app", "beside").unwrap();
+    let Mutation::Define(definition) = notes_definition() else { unreachable!() };
+    let other = Mutation::Define(rtdb_typed::model::TableDef { table: beside.clone(), ..definition.clone() });
+    submit_typed!(&writer, epoch, 1, vec![Mutation::Define(definition), other]);
     clock.advance_by(10);
     let start = submit_typed!(&writer, epoch, 2, vec![
         at_place(b"site", b"a", Some("old")), at_place(b"site", b"b", Some("old")), at_place(b"site", b"quiet", Some("old")),
@@ -5599,13 +6095,17 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     clock.advance_by(10);
     let removed = submit_typed!(&writer, epoch, 10, vec![at_place(b"site", b"b", None)]).basis.position();
     clock.advance_by(10);
-    let quiet = submit_typed!(&writer, epoch, 11, vec![at_place(b"busy", b"last", Some("noise"))]).basis.position();
+    // Another table writes the same place and the same row id, and the feed of this table tells of neither.
+    let Mutation::Put { row, .. } = at_place(b"site", b"a", Some("other table")) else { unreachable!() };
+    let quiet = submit_typed!(&writer, epoch, 11, vec![
+        at_place(b"busy", b"last", Some("noise")), Mutation::Put { table: beside.clone(), row },
+    ]).basis.position();
 
     let seat = Seat::new(writer);
     let files = seat.handle().files();
     let site = AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges: vec![place_key_range(b"site").unwrap()], after: start,
-        after_event: None, pinned_rows: Default::default(), scan_events: None, through: None, scope: ReaderScope::Unrestricted,
+        after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: None, scope: ReaderScope::Unrestricted,
     };
     let page = async |request: &AdapterChangesRequest| {
         let head = seat.handle().applied_head().await.unwrap().unmasked();
@@ -5627,14 +6127,24 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     assert_eq!((deletion.at, &deletion.key, &deletion.change), (removed, &row_key(b"site", b"b"), &AdapterChange::Delete));
     assert_eq!(deletion.before[0].1.get("text"), Some(&Value::Utf8("old".into())));
 
-    let (positioned, through, through_event) = page(&AdapterChangesRequest { scan_events: Some(1), ..site.clone() }).await;
+    let (positioned, through, through_event) = page(&AdapterChangesRequest { scan_events: Some(1), holds_nothing_at: None, ..site.clone() }).await;
     assert_eq!((positioned, through, through_event), (delta.clone(), quiet, None), "other places never end this page");
     let resumed = AdapterChangesRequest { after: changed, after_event: Some(update.event_key), ..site.clone() };
     assert_eq!(page(&resumed).await.0, delta);
 
     let pinning = |id: &[u8]| AdapterChangesRequest {
-        pinned_rows: std::collections::BTreeMap::from([(b"site".to_vec(), BTreeSet::from([id.to_vec()]))]), ..site.clone()
+        pinned_rows: std::collections::BTreeMap::from([(b"site".to_vec(), PlaceRows::Named(BTreeSet::from([id.to_vec()])))]), ..site.clone()
     };
+    let selecting = |prefix: &[u8]| AdapterChangesRequest {
+        pinned_rows: std::collections::BTreeMap::from([(b"site".to_vec(), PlaceRows::Selected(vec![Filter::Prefix {
+            column: Column::Id, prefix: rtdb_typed::model::Value::Binary(prefix.to_vec()),
+        }]))]), ..site.clone()
+    };
+    let by_prefix: [(&[u8], &[AdapterTouch]); 4] = [(b"a", &delta[..1]), (b"b", &delta[1..]), (b"", &delta), (b"q", &[])];
+    for (prefix, expected) in by_prefix {
+        let (touches, through, through_event) = page(&selecting(prefix)).await;
+        assert_eq!((touches.as_slice(), through, through_event), (expected, quiet, None), "a row that no filter can select is left out");
+    }
     let rows: [(&[u8], &[AdapterTouch]); 4] = [(b"a", &delta[..1]), (b"b", &delta[1..]), (b"quiet", &[]), (b"absent", &[])];
     for scan_events in [None, Some(1)] {
         for (id, expected) in rows {
@@ -5648,13 +6158,16 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     row.units.insert(b"unit/site".to_vec());
     let private = submit_typed!(seat.handle(), epoch, 12, vec![Mutation::Put { table, row }]).basis.position();
     clock.advance_by(10);
+    cell.pass_writes();
     let erased = submit_typed!(seat.handle(), epoch, 13, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/site".to_vec()]), permit: [9; 32], hold: None,
         requested_at: None,
     })]).basis.position();
     let pinned = page(&AdapterChangesRequest { after: private, ..pinning(b"a") }).await;
-    let (erasure, through, through_event) = page(&AdapterChangesRequest { after: private, ..site }).await;
+    let (erasure, through, through_event) = page(&AdapterChangesRequest { after: private, ..site.clone() }).await;
     assert_eq!(pinned, (erasure.clone(), through, through_event), "pinned rows never change an erase's receipts");
+    let selected = page(&AdapterChangesRequest { after: private, ..selecting(b"a") }).await;
+    assert_eq!(selected, pinned, "nor do filters");
     assert!(through >= erased);
     assert!(erasure.iter().any(|touch| touch.at == erased && matches!(touch.change, AdapterChange::Erase { .. })),
         "an erase that no keyed route names still reaches the place: {erasure:?}");
@@ -5688,7 +6201,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let request = AdapterChangesRequest {
-        columns: None, table, ranges: Vec::new(), after: start, through: Some(private), after_event: None, pinned_rows: Default::default(), scan_events: None, scope: ReaderScope::Unrestricted,
+        columns: None, table, ranges: Vec::new(), after: start, through: Some(private), after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: ReaderScope::Unrestricted,
     };
     let cancel = CancellationToken::new();
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request.clone(), &cancel).await.unwrap()
@@ -5697,6 +6210,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     assert!(matches!(touches[0].change, AdapterChange::Put { .. }));
 
     clock.advance_to(130);
+    cell.pass_writes();
     let erased = submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
         requested_at: None,
@@ -5835,6 +6349,7 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
     parent.seal_parked(parked).await.unwrap();
 
     let parent_reader = cell.storage().reader_database(parent_id).await.unwrap();
+    parent_reader.load_newest_root().await.unwrap();
     let cancel = CancellationToken::new();
 
     // Native fork at the pre-edit cut inherits R1.
@@ -6169,7 +6684,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     let table = notes();
     let selection = Selection { table: table.clone(), places: BTreeSet::from([b"public".to_vec()]), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
-        columns: None, table: table.table_ref(), ranges: Vec::new(), after: cuts[0].0, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: scope.clone(),
+        columns: None, table: table.table_ref(), ranges: Vec::new(), after: cuts[0].0, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: scope.clone(),
     }, &cancellation).await.unwrap() else { panic!("durable changes") };
     let durable = touches.iter().map(|touch| touch.at).collect::<BTreeSet<_>>();
     let start = ChangeCursor::Commit(rtdb_value::coord::Version(cuts[0].1));
@@ -6187,13 +6702,39 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     assert_eq!(durable.len(), embedded.len());
 }
 
+/// Compacts and offloads until no job is offered, and gives the number of runs that were archived.
+async fn compact_and_offload(cell: &HostedCell, writer: &rtdb_writer::WriterHandle, id: Uuid) -> usize {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+
+    let cancellation = CancellationToken::new();
+    let mut offloads = 0usize;
+    for _ in 0..64 {
+        let Some(root) = writer.job_root().await.unwrap() else { break };
+        let mut requests = cell.jobs().compaction_requests(id, root).await.unwrap();
+        requests.extend(cell.jobs().cold_offload_requests(id, root).await.unwrap());
+        let mut applied = false;
+        for request in requests {
+            let offload = matches!(request.job, JobKind::ColdOffload { .. });
+            let reply = cell.jobs().build_reply(&request, &cancellation).await.unwrap();
+            if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_))
+                && writer.accept_job(request, reply).await.unwrap() == Some(rtdb_catalog::Decision::Applied)
+            {
+                applied = true;
+                offloads += usize::from(offload);
+            }
+        }
+        if !applied { break; }
+    }
+    offloads
+}
+
 /// A long append-style timeline on the hosted Store: 10,000 hourly intervals of one row, written across flushes,
 /// compacted and offloaded to cold runs. A write at the present, a read at the present, a read at an old hour and an
 /// overlap probe all succeed: each reads the row by valid time (the window's closure), so it fits one row window
 /// however long the history. Only a whole-history read, which returns every slice, refuses its row window.
 #[tokio::test]
 async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes_compaction_and_offload() {
-    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy, jobs::{JobBuilder, JobKind, JobReply}};
+    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy};
     use rtdb_typed::{filter::ValidSelect, model::ValidTime, query::{Projection, Shape}, submit::{Mutation, PutRow, Term}};
     const HOUR: i64 = 3_600_000_000;
     const HOURS: i64 = 10_000;
@@ -6248,26 +6789,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
     clock.advance_by(61_000_000);
     writer.flush().await.unwrap();
 
-    // Compact and offload until no job is offered.
-    let cancellation = CancellationToken::new();
-    let mut offloads = 0usize;
-    for _ in 0..64 {
-        let Some(root) = writer.job_root().await.unwrap() else { break };
-        let mut requests = cell.jobs().compaction_requests(id, root).await.unwrap();
-        requests.extend(cell.jobs().cold_offload_requests(id, root).await.unwrap());
-        let mut applied = false;
-        for request in requests {
-            let offload = matches!(request.job, JobKind::ColdOffload { .. });
-            let reply = cell.jobs().build_reply(&request, &cancellation).await.unwrap();
-            if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_))
-                && writer.accept_job(request, reply).await.unwrap() == Some(rtdb_catalog::Decision::Applied)
-            {
-                applied = true;
-                offloads += usize::from(offload);
-            }
-        }
-        if !applied { break; }
-    }
+    let offloads = compact_and_offload(&cell, &writer, id).await;
     assert!(offloads > 0, "the timeline's history is offloaded to cold runs");
 
     // The write at the present, after the history went cold.
@@ -6275,7 +6797,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
 
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     let read = |valid: ValidSelect| {
-        let mut query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false });
+        let mut query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false });
         query.predicate.valid = valid;
         let driver = &driver;
         async move {
@@ -6292,6 +6814,129 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
         vec![(500, Some("500".to_owned()))]);
     let whole = read(ValidSelect::All).await.expect_err("a whole-history read of the row exceeds one row window");
     assert!(whole.contains(rtdb_value::errors::ROW_PAGE_UNBOUNDED.name), "{whole}");
+}
+
+/// Each commit after the cursor writes a row whose valid time ended long before the cursor, so its run goes to the archive
+/// under a date before every commit of the page.
+#[tokio::test]
+async fn a_change_page_holds_the_writes_into_the_past_that_were_archived() {
+    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy};
+    const DAY: i64 = 86_400_000_000;
+
+    let wall = Arc::new(AtomicI64::new(400 * DAY));
+    let current = Arc::clone(&wall);
+    let merge = MergeConfig::default()
+        .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
+        .with_cold_promotion_now(Some(Timestamp(400 * DAY)));
+    let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);
+    let clock = HostedClock { wall, logs: cell.logs().clone() };
+    clock.advance_to(400 * DAY);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    let after = writer.transact(write(1, "present", None)).await.unwrap().basis.position();
+    let mut backfilled = Vec::new();
+    for key in 2..12 {
+        clock.advance_by(61_000_000);
+        let mut past = write(key, "past", None);
+        let RowEffect::Put { rows, .. } = &mut past.then.rows[0] else { panic!() };
+        rows[0].id = EntityId::Integer(i64::from(key));
+        rows[0].valid = Some(Interval::from_micros(DAY, 2 * DAY).unwrap().into());
+        backfilled.push(writer.transact(past).await.unwrap().basis.position());
+        writer.flush().await.unwrap();
+    }
+
+    let offloads = compact_and_offload(&cell, &writer, id).await;
+    assert!(offloads > 0, "a run of the past is archived");
+
+    let database = DatabaseHandle::open(writer);
+    let applied = database.applied_head().await.unwrap();
+    let head = database.admit_replica_read(&applied, None).await.unwrap().mask(&applied);
+    let batches = rtdb_database::retained_batches::read_applied_batches(
+        &head, &database.files(), &cell.memory, &BTreeSet::from([TableRef::new("public", "notes")]), after, u64::MAX,
+    ).await.unwrap();
+    assert_eq!(batches.iter().map(|batch| batch.cut.basis.position()).collect::<Vec<_>>(), backfilled);
+}
+
+/// A window that ends at one commit names the row which that commit wrote into the past, though its run is archived under a
+/// date before every commit: in the adapter's `Changes` and in the read of an owner page, for a whole table and for a place.
+#[tokio::test]
+async fn a_window_of_the_typed_feeds_names_a_write_into_the_past_that_was_archived() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, LineClock, read_adapter_owner_changes};
+    use rtdb_domain::cell::CellRange;
+    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy};
+    use rtdb_typed::submit::{Instant, Mutation};
+    const DAY: i64 = 86_400_000_000;
+
+    struct HeadTimes;
+    #[async_trait::async_trait]
+    impl LineClock for HeadTimes {
+        async fn time_at(&self, _: u64) -> Result<Option<Timestamp>> { Ok(None) }
+    }
+
+    let wall = Arc::new(AtomicI64::new(400 * DAY));
+    let current = Arc::clone(&wall);
+    let merge = MergeConfig::default()
+        .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
+        .with_cold_promotion_now(Some(Timestamp(400 * DAY)));
+    let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);
+    let clock = HostedClock { wall, logs: cell.logs().clone() };
+    clock.advance_to(400 * DAY);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.valid_mode = true.into();
+    submit_typed!(&writer, epoch, 1, vec![Mutation::Define(definition)]);
+    let mut backfilled = Vec::new();
+    for retry in 2..12u8 {
+        clock.advance_by(61_000_000);
+        let row = format!("row {retry}").into_bytes();
+        let mut past = note_write(&row, Some("past"));
+        let Mutation::Put { row: put, .. } = &mut past else { unreachable!() };
+        put.valid_from = Some(Instant::At(DAY));
+        put.valid_to = Some(Instant::At(2 * DAY));
+        let written = submit_typed!(&writer, epoch, retry, vec![past]).basis.position();
+        backfilled.push((written, rtdb_value::place::row_key(b"public", &row)));
+        writer.flush().await.unwrap();
+    }
+    assert!(compact_and_offload(&cell, &writer, id).await > 0, "a run of the past is archived");
+
+    let database = DatabaseHandle::open(Arc::clone(&writer));
+    let applied = database.applied_head().await.unwrap();
+    let table = notes().table_ref();
+    let head = database.admit_replica_read(&applied, None).await.unwrap().mask(&applied);
+    let hot = |at: u64| head.state().snapshot().trie_catalog().iter_tries(&table)
+        .any(|file| file.covers(Version(at - 1), Version(at)));
+    let archived = backfilled.into_iter().filter(|&(at, _)| !hot(at)).collect::<Vec<_>>();
+    assert!(!archived.is_empty(), "a commit lies in archived runs alone");
+
+    let files = database.files();
+    let complete = head.cut().basis.position();
+    let driver = HostedDatabase::new(database, Arc::clone(&cell.memory));
+    let place = rtdb_value::place::place_key_range(b"public").unwrap();
+    for (at, key) in archived {
+        for ranges in [vec![], vec![place.clone()]] {
+            let request = AdapterChangesRequest {
+                columns: Some(BTreeSet::new()), table: table.clone(), ranges, after: at - 1, through: Some(at),
+                after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: ReaderScope::Unrestricted,
+            };
+            let owner = async |cells| read_adapter_owner_changes(&head, &head, cells, &files, &request, complete, 0, &HeadTimes).await;
+            let pages = [
+                ("the adapter's changes", driver.adapter_changes(request.clone(), &CancellationToken::new()).await.unwrap()),
+                ("an owner page", owner(None).await.unwrap()),
+                ("an owner page of every cell", owner(Some(CellRange::ALL)).await.unwrap()),
+            ];
+            for (feed, page) in pages {
+                let AdapterChanges::Touches { touches, through, markers, .. } = page else { panic!("{feed}: the window is retained") };
+                assert_eq!((through, markers.len()), (at, 0), "{feed}");
+                let [touch] = touches.as_slice() else { panic!("{feed}: one row changed: {touches:?}") };
+                assert_eq!((touch.at, &touch.key), (at, &key), "{feed}");
+                assert!(matches!(touch.change, AdapterChange::Put { .. }), "{feed}: {:?}", touch.change);
+            }
+        }
+    }
 }
 
 /// A request whose guard presented an answer is told that it was applied also after that answer ended. The same guard under
@@ -6337,7 +6982,7 @@ async fn a_repeat_is_answered_from_its_receipt_after_the_answer_of_its_guard_end
     assert_eq!((repeat.basis, repeat.system_time), (first.basis, first.system_time));
     assert!(matches!(repeat.adapter, Some(Evidence::Applied { .. })));
     let fresh = send(3).await;
-    assert_eq!(fresh.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness)));
+    assert_eq!(fresh.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness { guard: 0, answer_floor: None })));
     assert_eq!(count().await.unwrap().0.answers[0].answer, Answer::Count(2), "the write took effect once");
 }
 
@@ -6523,7 +7168,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
                 DecisionVisibility::unrestricted(), &cancel)
         };
         let (retired, _) = validate(5, current.guard()).await.unwrap();
-        assert!(matches!(retired.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness))));
+        assert!(matches!(retired.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness { guard: 0, .. }))));
         let (mut fresh, _) = read(None).await.unwrap();
         assert_eq!(fresh.cut, delayed.cut);
         assert_eq!(fresh.answers[0].answer, restored.answers[0].answer);
@@ -6745,7 +7390,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
             Default::default(), None, None, None, &cancel)
     };
     let (unbound, _) = check(2, false).await.unwrap();
-    assert!(matches!(unbound.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness))));
+    assert!(matches!(unbound.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness { guard: 0, .. }))));
     let (same, _) = check(3, true).await.unwrap();
     assert!(matches!(same.adapter, Some(Evidence::Validated { .. })));
     let gap = Mutation::InstantSeries(Edit {

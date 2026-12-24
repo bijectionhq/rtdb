@@ -13,52 +13,44 @@ use crate::batch::{
     stable_read_layout,
 };
 use crate::memory::sole_charge;
+use crate::row_runs::RowRuns;
 use crate::{BatchWork, invalid, size_error};
 
 struct ApplySpan {
-    end: usize,
     outer: usize,
     page: Option<usize>,
 }
 
 pub struct ApplySpans {
-    spans: Vec<ApplySpan>,
+    spans: RowRuns<ApplySpan>,
     reservation: Arc<MemoryReservation>,
 }
 
 impl ApplySpans {
     fn len(&self) -> usize {
-        self.spans.last().map_or(0, |span| span.end)
-    }
-
-    #[allow(clippy::indexing_slicing, reason = "A span comes from `index`, which returns at most the number of spans.")]
-    fn start(&self, index: usize) -> usize {
-        index.checked_sub(1).map_or(0, |previous| self.spans[previous].end)
-    }
-
-    fn index(&self, row: usize) -> usize {
-        self.spans.partition_point(|span| span.end <= row)
+        self.spans.rows()
     }
 
     pub(super) fn reservation(&self) -> &Arc<MemoryReservation> {
         &self.reservation
     }
 
-    #[allow(clippy::indexing_slicing, reason = "The spans cover every row of the output, and a row past them has no outer row.")]
     pub(super) fn outer(&self, row: usize) -> usize {
-        self.spans[self.index(row)].outer
+        self.spans.item(self.spans.at(row)).outer
     }
 
     pub(super) fn outer_range(&self, rows: Range<usize>) -> Option<Range<usize>> {
         if rows.is_empty() {
             return None;
         }
-        let first = self.index(rows.start);
-        let last = self.index(rows.end - 1);
-        let spans = self.spans.get(first..=last)?;
-        let outer = spans.first()?.outer;
-        (spans.len() == rows.len()
-            && spans.iter().enumerate().all(|(index, span)| span.outer == outer + index))
+        let first = self.spans.at(rows.start);
+        let last = self.spans.at(rows.end - 1);
+        if last >= self.spans.count() {
+            return None;
+        }
+        let outer = self.spans.item(first).outer;
+        (last - first + 1 == rows.len()
+            && (first..=last).all(|span| self.spans.item(span).outer == outer + (span - first)))
         .then(|| outer..outer + rows.len())
     }
 }
@@ -115,42 +107,34 @@ impl ApplySelection {
         }
     }
 
-    #[allow(clippy::indexing_slicing, reason = "The spans cover every row of the output.")]
     pub(super) fn get(&self, row: usize) -> Option<(usize, usize)> {
         if row >= self.len() {
             return None;
         }
-        let row = self.rows.start + row;
-        let index = self.spans.index(row);
-        Some(self.position(&self.spans.spans[index], row - self.spans.start(index)))
+        let (span, place) = self.spans.spans.place(self.rows.start + row);
+        Some(self.position(self.spans.spans.item(span), place))
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
-        let first = self.spans.index(self.rows.start);
-        self.spans
-            .spans
-            .iter()
-            .enumerate()
-            .skip(first)
-            .take_while(|&(index, _)| self.spans.start(index) < self.rows.end)
-            .flat_map(move |(index, span)| {
-                let start = self.spans.start(index);
-                let rows = self.rows.start.saturating_sub(start)..span.end.min(self.rows.end) - start;
-                rows.map(move |offset| self.position(span, offset))
+        let spans = &self.spans.spans;
+        (spans.at(self.rows.start)..spans.count())
+            .take_while(move |&index| spans.start(index) < self.rows.end)
+            .flat_map(move |index| {
+                let span = spans.item(index);
+                let (from, to) = spans.part(index, self.rows.start, self.rows.end);
+                (from..to).map(move |offset| self.position(span, offset))
             })
     }
 
     pub(super) fn contiguous(&self, rows: Range<usize>) -> Option<(usize, Range<usize>)> {
         let start = self.rows.start + rows.start;
         let end = self.rows.start + rows.end;
-        let index = self.spans.index(start);
-        let span = self.spans.spans.get(index)?;
-        if end > span.end {
+        let (span, place) = self.spans.spans.place(start);
+        if !self.spans.spans.reaches(span, end) {
             return None;
         }
-        let start_of_page = self.spans.start(index);
-        let rows = start - start_of_page..end - start_of_page;
-        match self.vectors.get(span.page?)? {
+        let rows = place..place + (end - start);
+        match self.vectors.get(self.spans.spans.item(span).page?)? {
             ApplyVector::Arrow(source) => Some((*source, rows)),
             ApplyVector::Selected { first_source, rows: input, .. } => {
                 let (source, rows) = input.contiguous(rows)?;
@@ -177,7 +161,7 @@ fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()> {
 
 impl ApplyPages {
     pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let spans = Arc::new(ApplySpans { spans: Vec::new(), reservation: memory.reserve(256)? });
+        let spans = Arc::new(ApplySpans { spans: RowRuns::new(), reservation: memory.reserve(256)? });
         Ok(Self { spans, pages: Vec::new(), pages_reservation: memory.reserve(256)? })
     }
 
@@ -193,9 +177,10 @@ impl ApplyPages {
     }
 
     pub fn push(&mut self, outer: usize, page: Option<ColumnBatch>) -> Result<()> {
-        let end = self.end_after(page.as_ref().map_or(1, |page| page.len))?;
+        let rows = page.as_ref().map_or(1, |page| page.len);
+        self.end_after(rows)?;
         let spans = unprojected(&mut self.spans)?;
-        admit(&mut spans.reservation, 4 * size_of::<ApplySpan>())?;
+        admit(&mut spans.reservation, 4 * RowRuns::<ApplySpan>::RUN_BYTES)?;
         let page = if let Some(page) = page {
             admit(&mut self.pages_reservation, 4 * size_of::<ColumnBatch>())?;
             let index = self.pages.len();
@@ -204,24 +189,24 @@ impl ApplyPages {
         } else {
             None
         };
-        spans.spans.push(ApplySpan { end, outer, page });
-        Ok(())
+        if spans.spans.push(rows, ApplySpan { outer, page }) { Ok(()) } else { Err(size_error()) }
     }
 
     pub fn span_count(&self) -> usize {
-        self.spans.spans.len()
+        self.spans.spans.count()
     }
 
     pub fn repeat(&mut self, outer: usize, spans: Range<usize>, context: &dyn BatchWork) -> Result<()> {
         for index in spans {
             context.check_cancelled_at(index)?;
-            let span = self.spans.spans.get(index)
-                .ok_or_else(|| invalid(crate::errors::COLUMN_ROW, "A repeated Apply span is outside its output"))?;
-            let end = self.end_after(span.end - self.spans.start(index))?;
-            let page = span.page;
+            if index >= self.span_count() {
+                return Err(invalid(crate::errors::COLUMN_ROW, "A repeated Apply span is outside its output"));
+            }
+            let (rows, page) = (self.spans.spans.length(index), self.spans.spans.item(index).page);
+            self.end_after(rows)?;
             let spans = unprojected(&mut self.spans)?;
-            admit(&mut spans.reservation, 4 * size_of::<ApplySpan>())?;
-            spans.spans.push(ApplySpan { end, outer, page });
+            admit(&mut spans.reservation, 4 * RowRuns::<ApplySpan>::RUN_BYTES)?;
+            if !spans.spans.push(rows, ApplySpan { outer, page }) { return Err(size_error()); }
         }
         Ok(())
     }
@@ -267,8 +252,8 @@ impl ApplyPages {
         position: usize,
         memory: &Arc<MemoryBudget>,
     ) -> Result<(Column, Arc<MemoryReservation>)> {
-        if let [span] = self.spans.spans.as_slice()
-            && let Some(page) = span.page.and_then(|page| self.pages.get(page))
+        if self.span_count() == 1
+            && let Some(page) = self.spans.spans.item(0).page.and_then(|page| self.pages.get(page))
             && let Some(view) = crate::spans::lend_column_span(page, position, 0..self.len(), memory)?
         {
             return Ok(view);
@@ -369,7 +354,7 @@ impl ApplyPages {
         null_builder.append_slice(&valid)?;
         let (nulls, _nulls_owner) = null_builder.finish_null_buffer();
         let array =
-            ListArray::try_new(item, offsets, child, nulls).map_err(|error| invalid(crate::errors::COLUMN_LIST, error))?;
+            ListArray::try_new(item, offsets, child, nulls).map_err(|error| invalid(crate::errors::COLUMN_LIST, error.to_string()))?;
         let field = Arc::new(ArrowField::new(
             physical.name(),
             array.data_type().clone(),
@@ -416,7 +401,7 @@ impl ApplyPages {
                     return Ok((field, Arc::clone(FundedColumn::admit_transport(array, charge, None)?.array())));
                 }
                 Ok(None) => {}
-                Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => {}
+                Err(error) if error.is_memory_exhausted() => {}
                 Err(error) => return Err(error),
             }
         }
@@ -460,7 +445,7 @@ mod tests {
             panic!("Expected the shared page spans")
         };
         assert!(Arc::ptr_eq(&first_rows.spans, &second_rows.spans));
-        assert_eq!(first_rows.spans.spans.len(), 3);
+        assert_eq!(first_rows.spans.spans.count(), 3);
         second.cells = second.cells.slice(1..4);
         drop(pages);
         let second = Column::Selected(second);

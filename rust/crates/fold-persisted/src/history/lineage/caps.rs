@@ -74,6 +74,8 @@ impl Caps {
     ))]
     pub(crate) fn add_restore(&mut self, cap: ForkCap) {
         self.all.insert(self.restores, cap);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(self.restores < self.all.len()); }
         self.restores += 1;
         #[cfg(verus_keep_ghost)]
         proof! {

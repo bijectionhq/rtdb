@@ -53,6 +53,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "footer_in_refuses_a_footer": {
+      "defect": "`footer_in` refuses a footer that lies in the bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/arrow_tail.rs",
+          "find": "Ok(footer) => Ok(footer.start as usize..end),",
+          "replace": "Ok(_) => Err(TailFault::Short),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/arrow_tail.rs",
+          "function": "footer_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

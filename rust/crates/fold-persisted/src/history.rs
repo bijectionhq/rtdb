@@ -4,11 +4,9 @@
 //! host registers (census and shard placement).
 
 mod address_history;
-mod clearance;
 mod cold_archive;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::event::{DecisionBinding, EventAdmission};
-use clearance::TotalClearance;
 use named_cut::Place;
 mod addresses;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -158,8 +156,6 @@ pub struct IndexHead {
     pub(crate) admitted: AdmittedSchemas,
     pub(crate) erasure: Erasure,
     pub(crate) grouped_expiry_carries: GroupedExpiryCarries,
-    /// A derived owner index rebuilt from the authoritative Total sections when a root opens.
-    pub(crate) total_clearance: TotalClearance,
     pub(crate) text_epochs: TextEpochs,
     pub(crate) row_addresses: RowAddressHistory,
     pub(crate) staging: StagingRoot,
@@ -386,7 +382,6 @@ impl IndexHead {
             admitted: AdmittedSchemas::default(),
             erasure: Erasure::default(),
             grouped_expiry_carries: GroupedExpiryCarries::default(),
-            total_clearance: Default::default(),
             text_epochs: TextEpochs::default(),
             row_addresses: RowAddressHistory::default(),
             staging: StagingRoot::EMPTY,
@@ -494,6 +489,35 @@ impl IndexHead {
         let windows = lane.windows().map(|(range, after)| (range, after.unconsumed()));
         self.row_addresses.newest_keyed(table, place, key, windows, through,
             |at, receipt| lane.is_retired(WriterChangeCursor::event(at, receipt)))
+    }
+
+    /// The newest commit in `(after, through]` with an erase of a row of `place` that names no lane of `key`.
+    ///
+    /// The row's route leaves the column out where the images that the erase took held more than one value. The record that
+    /// reflects an ancestor's erase signs nothing, so it counts for each place.
+    pub fn newest_unnamed_erase(
+        &self, table: &TableRef, place: rtdb_value::id::Iid, key: &rtdb_typed::changes::KeySelector, after: Version, through: Version,
+    ) -> Option<Version> {
+        let reflected = self.erasure.last_reflection().filter(|at| after < *at && *at <= through);
+        self.row_addresses.newest_unnamed_erase(table, place, key, after, through).max(reflected)
+    }
+
+    /// What a lane has to do after its frontier: the newest change it owes, or else an erase that names no lane. `observed` is
+    /// the newest commit that the lane's wake has observed. An erase wakes every lane that it can end, so none is owed above it.
+    pub fn newest_lane_work(
+        &self, table: &TableRef, place: rtdb_value::id::Iid, key: &rtdb_typed::changes::KeySelector,
+        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, observed: Version, through: Version,
+    ) -> Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
+        use rtdb_typed::changes::{WriterChangeCursor, lanes::LaneWork};
+        use rtdb_value::error::{IncorrectKind, Kind};
+
+        let Some((version, posting)) = self.newest_keyed_lane_row_address(table, place, key, lane, through) else {
+            let after = lane.retained_after().version();
+            return Ok(self.newest_unnamed_erase(table, place, key, after, through.min(observed)).map(LaneWork::Erase));
+        };
+        let hash = posting.coordinate(key).ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
+            "A keyed posting lacks its enrolled coordinate"))?;
+        Ok(Some(LaneWork::Change(hash, WriterChangeCursor::event(version, posting.writer_receipt))))
     }
 
     /// The first version from which every commit of this line signed the addresses of its rows, once the schema is admitted.
@@ -649,7 +673,7 @@ impl IndexHead {
     pub fn feed_restore(&self, after: u64) -> Option<rtdb_history::lineage::RestoreMark> { self.lineage.feed_restore(after) }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
+    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<rtdb_history::lineage::fork_pins::PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
 
     pub fn readable_window(&self) -> std::time::Duration { self.retention.readable_window() }
 
@@ -966,7 +990,6 @@ impl IndexHead {
             admitted,
             erasure,
             grouped_expiry_carries,
-            total_clearance: Default::default(),
             text_epochs,
             row_addresses,
             staging,
@@ -1088,21 +1111,15 @@ impl HostRegisters {
 pub type DbHead = Head<HostRegisters>;
 
 impl DbHead {
-    /// A signed receipt still owed by a lane in this captured, restored history.
-    pub fn newest_reaction_cursor(
+    /// The newest work of a lane in this captured, restored history.
+    pub fn newest_lane_work(
         &self, table: &rtdb_value::id::TableRef, place: rtdb_value::id::Iid,
         key: &rtdb_typed::changes::KeySelector,
-        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, at: Version,
-    ) -> Result<Option<(u32, rtdb_typed::changes::WriterChangeCursor)>> {
-        use rtdb_typed::changes::WriterChangeCursor;
-        use rtdb_value::error::{IncorrectKind, Kind};
-
-        self.index().newest_keyed_lane_row_address(table, place, key, lane, at).map(|(version, posting)| {
-            self.check_not_undone(version.0)?;
-            let hash = posting.coordinate(key).ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
-                "A keyed posting lacks its enrolled coordinate"))?;
-            Ok((hash, WriterChangeCursor::event(version, posting.writer_receipt)))
-        }).transpose()
+        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, observed: Version, at: Version,
+    ) -> Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
+        let work = self.index().newest_lane_work(table, place, key, lane, observed, at)?;
+        if let Some(work) = work { self.check_not_undone(work.version().0)?; }
+        Ok(work)
     }
 }
 
@@ -1120,15 +1137,12 @@ impl Head<HostRegisters> {
         })
     }
 
-    /// The head whose cut and registers these checkpoint sections record.
-    pub fn restore(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
-        Self::restore_through(snapshots, inventory, Version(0))?.with_limits(crate::meta::HeadLimits::default())
+    /// The registers that these checkpoint sections record. It lacks the counted rows, which only the reader of a root
+    /// image installs, so it counts a later write of such a row twice.
+    #[cfg(test)]
+    pub(crate) fn restore(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+        crate::HeadExtension::open(&crate::BaseHead, snapshots, inventory, Version(0))?.with_limits(crate::meta::HeadLimits::default())
     }
-
-    pub(crate) fn restore_through(snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<Self> {
-        crate::HeadExtension::open(&crate::BaseHead, snapshots, inventory, frontier)
-    }
-
 
     /// Repeats the lazy families the birth root carries in the new log's genesis.
     pub fn inherited_birth_admission(&self) -> Result<Option<SchemaAdmitted>> {
@@ -1435,6 +1449,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_history::lineage::fork_pins::PinnedRoot;
     use rtdb_value::schema::{Framed, SchemaId};
     use rtdb_value::coord::DatabaseId;
 
@@ -1832,7 +1847,8 @@ mod tests {
     fn a_raised_floor_folds_as_a_control_section_survives_the_register_snapshot_and_never_falls() {
         let raise = |position, time| control_section(&HistoryFloorRaised { position: rtdb_value::coord::Version(position), time });
         assert!(SectionFamily::HistoryFloorRaised.is_control());
-        let head = DbHead::genesis([1; 16]).fold_control(&raise(5, 50), 7).unwrap();
+        let cut = TimedCut { basis: Cut::new([1; 16], 7), system_time: Timestamp(70) };
+        let head = DbHead::genesis([1; 16]).advance(cut).unwrap().fold_control(&raise(5, 50), 7).unwrap();
         assert_eq!(head.raised_floor(), Some(RaisedFloor { position: 5, time: Timestamp(50) }));
         assert_eq!(head.fold_control(&raise(4, 60), 8).unwrap_err().code.name, crate::errors::HISTORY_FLOOR_LOWERED.name);
         let restored = DbHead::restore(&head.snapshots().unwrap(), &crate::catalog::roots::base_inventory()).unwrap();

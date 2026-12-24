@@ -12,7 +12,7 @@ use crate::family_head::recovery::{
     Tenure, activation_for_test, buckets::DestroyedBucket,
     cell::{
         JournalWriterAuthority, ShippedDatabaseCut, WriterAuthority, keeper_rounds::round_at, publish_cell_cut,
-        verify_latest_cell_cut,
+        verify_fenced_database_cut, verify_latest_cell_cut,
     },
 };
 use crate::{DataKey, StorageDomain, family_head::FamilyHeader};
@@ -24,6 +24,12 @@ const CELL: &str = "source";
 
 fn admitted(loss: RegionLoss) -> AdmittedLoss {
     AdmittedLoss { loss, reader_expires_at: Timestamp(500) }
+}
+
+/// The loss of a Cell whose newest certified cut, at log position 10, this publishes.
+async fn declared_loss(source: &RecoveryWitness) -> AdmittedLoss {
+    let manifest_digest = publish(source, 1, 10).await;
+    admitted(RegionLoss { manifest_digest, ..loss("replacement") })
 }
 
 struct Clock(Arc<AtomicI64>);
@@ -99,7 +105,7 @@ fn loss(replacement_cell: &str) -> RegionLoss {
 async fn enrolled(table: &Arc<MemoryWitnessTable>, clock: &Clock) -> Arc<RecoveryWitness> {
     let serving = witness(table, SERVING, clock);
     serving.enroll_cell(CELL, Uuid::from_u128(1), NonZeroU64::new(4).unwrap()).await.unwrap();
-    serving.register_bucket(CELL, &bucket(1), window(), 0).await.unwrap();
+    serving.register_bucket(CELL, &bucket(1), window(), Version(0)).await.unwrap();
     serving
 }
 
@@ -109,14 +115,20 @@ async fn changing_class_cannot_duplicate_close_or_revive_the_same_physical_keys(
     let witness = enrolled(&table, &Clock::at(150)).await;
     let original = bucket(1);
     let alias = Bucket { class: "other".into(), ..original.clone() };
-    assert!(witness.register_bucket(CELL, &alias, window(), 0).await.is_err());
+    assert!(witness.register_bucket(CELL, &alias, window(), Version(0)).await.is_err());
     assert!(witness.close_bucket(CELL, &DestroyedBucket::for_test(alias.clone())).await.is_err());
     witness.close_bucket(CELL, &DestroyedBucket::for_test(original.clone())).await.unwrap();
     witness.close_bucket(CELL, &DestroyedBucket::for_test(original.clone())).await.unwrap();
-    assert!(witness.register_bucket(CELL, &alias, window(), 0).await.is_err());
+    assert!(witness.register_bucket(CELL, &alias, window(), Version(0)).await.is_err());
 }
 
 async fn publish(witness: &RecoveryWitness, barrier: u64, position: u64) -> [u8; 32] {
+    let (barrier, shipped) = reserve(witness, barrier, position).await;
+    let certificate = publish_cell_cut(&activation_for_test(), CELL, barrier, vec![shipped], witness).await.unwrap();
+    certificate.manifest.digest().unwrap()
+}
+
+async fn reserve(witness: &RecoveryWitness, barrier: u64, position: u64) -> (NonZeroU64, ShippedDatabaseCut) {
     let barrier = NonZeroU64::new(barrier).unwrap();
     let shipped = DatabaseCut {
         certificate_locator: format!("recovery/source/{:020}/one/certificate", barrier.get()),
@@ -128,13 +140,12 @@ async fn publish(witness: &RecoveryWitness, barrier: u64, position: u64) -> [u8;
         partner_region: RECOVERY.into(),
         prefix: "recovery/source".into(),
         barrier,
+        census: Timestamp(150),
         databases: vec![BarrierDatabase::from(&shipped)],
         parked: Default::default(),
+        unread: Default::default(),
     }).await.unwrap();
-    let certificate = publish_cell_cut(&activation_for_test(), CELL, barrier, vec![ShippedDatabaseCut::for_test(shipped)], witness)
-        .await
-        .unwrap();
-    certificate.manifest.digest().unwrap()
+    (barrier, ShippedDatabaseCut::for_test(shipped))
 }
 
 #[tokio::test]
@@ -147,7 +158,7 @@ async fn a_cell_with_more_databases_than_one_item_holds_keeps_its_coverage() {
         certificate_locator: format!("recovery/source/park/{database}/certificate"), ..cut(database, 10)
     }).collect();
     for cut in &cuts {
-        serving.register_bucket(CELL, &cut.bucket, window(), 0).await.unwrap();
+        serving.register_bucket(CELL, &cut.bucket, window(), Version(0)).await.unwrap();
     }
     let barrier = |parked: &[DatabaseCut]| CellBarrier {
         cell: CELL.into(),
@@ -155,8 +166,10 @@ async fn a_cell_with_more_databases_than_one_item_holds_keeps_its_coverage() {
         partner_region: RECOVERY.into(),
         prefix: "recovery/source".into(),
         barrier: NonZeroU64::MIN,
+        census: Timestamp(150),
         databases: parked.iter().map(BarrierDatabase::from).collect(),
         parked: parked.iter().map(|cut| (cut.bucket.database, cut.clone())).collect(),
+        unread: Default::default(),
     };
     assert!(encode(&BarrierRecord::from(&barrier(&cuts))).unwrap().len() > MAX_RECORD_BYTES, "the census needs more than one item");
     serving.reserve_barrier(&barrier(&cuts)).await.unwrap();
@@ -171,10 +184,82 @@ async fn a_cell_with_more_databases_than_one_item_holds_keeps_its_coverage() {
     assert_eq!(certificate.manifest.databases, cuts);
     assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_ok());
 
-    // One closed bucket is enough to refuse the whole cut, although the publication stands.
-    serving.close_bucket(CELL, &DestroyedBucket::for_test(cuts[499].bucket.clone())).await.unwrap();
+    // One closed bucket ends the cut of its own database alone.
+    let closed = &cuts[499].bucket;
+    serving.close_bucket(CELL, &DestroyedBucket::for_test(closed.clone())).await.unwrap();
     let (certificate, view) = recovery.latest(CELL).await.unwrap().unwrap();
-    assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_err());
+    let coverage = verify_latest_cell_cut(&certificate, CELL, &view).unwrap();
+    assert!(coverage.cut().database(closed.database).unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
+    assert_eq!(coverage.cut().living().count(), cuts.len() - 1);
+}
+
+#[tokio::test]
+async fn a_pass_that_misses_a_database_keeps_its_cut_and_cannot_drop_it() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let clock = Clock::at(150);
+    let serving = enrolled(&table, &clock).await;
+    serving.register_bucket(CELL, &bucket(2), window(), Version(0)).await.unwrap();
+    let [damaged, unborn] = [2, 3].map(Uuid::from_u128);
+    let pass = async |barrier: u64, certified: &[(u128, u64)], unread: &[Uuid]| {
+        let cuts: Vec<_> = certified.iter().map(|(database, position)| DatabaseCut {
+            certificate_locator: format!("recovery/source/{barrier:020}/{database}/certificate"), ..cut(*database, *position)
+        }).collect();
+        let barrier = NonZeroU64::new(barrier).unwrap();
+        serving.reserve_barrier(&CellBarrier {
+            cell: CELL.into(), source_region: SERVING.into(), partner_region: RECOVERY.into(), prefix: "recovery/source".into(),
+            barrier, census: Timestamp(i64::try_from(barrier.get()).unwrap()), databases: cuts.iter().map(BarrierDatabase::from).collect(), parked: Default::default(),
+            unread: unread.iter().copied().collect(),
+        }).await.unwrap();
+        let shipped = cuts.into_iter().map(ShippedDatabaseCut::for_test).collect();
+        publish_cell_cut(&activation_for_test(), CELL, barrier, shipped, serving.as_ref()).await
+    };
+    let whole = pass(1, &[(1, 10), (2, 10)], &[]).await.unwrap().manifest;
+    pass(2, &[], &[Uuid::from_u128(1), damaged]).await.unwrap_err();
+    assert_eq!(serving.newest(CELL).await.unwrap().unwrap(), whole, "a pass that certified nothing moves nothing");
+
+    for barrier in [3, 4] {
+        let point = pass(barrier, &[(1, 10 + barrier)], &[damaged, unborn]).await.unwrap().manifest;
+        assert_eq!(point.databases[0].covered_position, 10 + barrier);
+        assert_eq!(point.databases[1], whole.databases[1], "the missed database keeps its cut over any number of passes");
+        assert_eq!(point.behind, [(damaged, Some(Timestamp(1))), (unborn, None)].into());
+
+        let mut dropped = CellManifest { barrier: NonZeroU64::new(barrier + 10).unwrap(), ..point.clone() };
+        dropped.databases.pop();
+        dropped.behind.insert(damaged, None);
+        let mut reservation = serving.barrier(CELL, point.barrier).await.unwrap();
+        reservation.barrier = dropped.barrier;
+        dropped.databases[0].certificate_locator = format!("recovery/source/{:020}/1/certificate", dropped.barrier);
+        serving.reserve_barrier(&reservation).await.unwrap();
+        assert!(serving.publish(&dropped, dropped.digest().unwrap()).await.is_err(), "a coordinator cannot leave out a cut that stands");
+        assert_eq!(serving.newest(CELL).await.unwrap().unwrap(), point);
+    }
+
+    // A tenant raises the floor of its own database above the cut. The others stay restorable.
+    serving.advance_floor(CELL, &bucket(2), Version(11)).await.unwrap();
+    let (certificate, view) = serving.latest(CELL).await.unwrap().unwrap();
+    let coverage = verify_latest_cell_cut(&certificate, CELL, &view).unwrap();
+    assert!(coverage.cut().database(damaged).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    assert_eq!(coverage.cut().database(Uuid::from_u128(1)).unwrap().covered_position, 14);
+}
+
+#[tokio::test]
+async fn a_host_clock_that_runs_fast_holds_no_other_process_back() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let fast = witness(&table, SERVING, &Clock::at(5_000));
+    fast.enroll_cell(CELL, Uuid::from_u128(1), NonZeroU64::new(4).unwrap()).await.unwrap();
+    fast.register_bucket(CELL, &bucket(1), window(), Version(0)).await.unwrap();
+    assert_eq!(fast.next_barrier(CELL).await.unwrap().get(), 1);
+
+    let exact = witness(&table, RECOVERY, &Clock::at(150));
+    let barrier = exact.next_barrier(CELL).await.unwrap().get();
+    assert_eq!(barrier, 2, "no clock numbers a barrier");
+    publish(&exact, barrier, 10).await;
+    assert_eq!(fast.next_barrier(CELL).await.unwrap().get(), 3);
+    let (certificate, view) = exact.latest(CELL).await.unwrap().unwrap();
+    assert_eq!(view.now, Timestamp(150));
+    assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_ok());
+    let (certificate, view) = fast.latest(CELL).await.unwrap().unwrap();
+    assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_err(), "the fast clock refuses its own process alone");
 }
 
 #[tokio::test]
@@ -184,7 +269,7 @@ async fn closed_buckets_leave_nothing_behind_on_their_page() {
     let mut next = bucket(1);
     for epoch in 2..=50 {
         serving.close_bucket(CELL, &DestroyedBucket::for_test(next.clone())).await.unwrap();
-        assert!(serving.register_bucket(CELL, &next, window(), 0).await.is_err(), "a closed bucket never comes back");
+        assert!(serving.register_bucket(CELL, &next, window(), Version(0)).await.is_err(), "a closed bucket never comes back");
         let database = next.database;
         let number = |below: u64| Generation { database, number: 3 * epoch - below };
         next = Bucket {
@@ -198,7 +283,7 @@ async fn closed_buckets_leave_nothing_behind_on_their_page() {
             escrow: number(0),
             ..next
         };
-        serving.register_bucket(CELL, &next, window(), 0).await.unwrap();
+        serving.register_bucket(CELL, &next, window(), Version(0)).await.unwrap();
         assert_eq!(serving.read_page(CELL, bucket_page(database)).await.unwrap().live.len(), 1);
     }
 }
@@ -214,7 +299,9 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
         covered_time: Timestamp(90),
         ..cut(1, 10)
     };
-    source.record_parked(CELL, &park, ShippedDatabaseCut::for_test(cut.clone())).await.unwrap();
+    let first = HeadIdentity { revision: 1, digest: [1; 32] };
+    source.compare_and_advance(&family(), None, first).await.unwrap();
+    source.record_parked(CELL, &park, ShippedDatabaseCut::under(cut.clone(), first)).await.unwrap();
     let observed = source.parked_cut(CELL, &park).await.unwrap().unwrap();
     assert_eq!(observed, cut);
     assert!(source.parked_cut(CELL, &ParkBinding { segment: 23, ..park }).await.unwrap().is_none());
@@ -225,8 +312,10 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
         partner_region: RECOVERY.into(),
         prefix: "recovery/source".into(),
         barrier: NonZeroU64::new(id).unwrap(),
+        census: Timestamp(150),
         databases: vec![BarrierDatabase::from(&observed)],
         parked: [(observed.bucket.database, observed.clone())].into(),
+        unread: Default::default(),
     };
     for id in [1, 2] {
         let reservation = barrier(id);
@@ -247,12 +336,32 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
 }
 
 #[tokio::test]
+async fn a_parked_image_is_reused_only_under_the_family_head_that_it_names() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let source = enrolled(&table, &Clock::at(150)).await;
+    let park = ParkBinding { database: Uuid::from_u128(1), segment: 22, root: [4; 32], through: 10 };
+    let [first, second] = [1, 2].map(|revision| HeadIdentity { revision, digest: [u8::try_from(revision).unwrap(); 32] });
+    source.compare_and_advance(&family(), None, first).await.unwrap();
+    source.record_parked(CELL, &park, ShippedDatabaseCut::under(cut(1, 10), first)).await.unwrap();
+    assert_eq!(source.parked_cut(CELL, &park).await.unwrap(), Some(cut(1, 10)));
+
+    source.compare_and_advance(&family(), Some(first), second).await.unwrap();
+    assert_eq!(source.parked_cut(CELL, &park).await.unwrap(), None);
+
+    let again = DatabaseCut { certificate_digest: [9; 32], ..cut(1, 10) };
+    source.record_parked(CELL, &park, ShippedDatabaseCut::under(again.clone(), second)).await.unwrap();
+    assert_eq!(source.parked_cut(CELL, &park).await.unwrap(), Some(again.clone()));
+    assert!(source.record_parked(CELL, &park, ShippedDatabaseCut::under(cut(1, 10), first)).await.is_err());
+    assert_eq!(source.parked_cut(CELL, &park).await.unwrap(), Some(again));
+}
+
+#[tokio::test]
 async fn a_lost_writer_fence_has_one_winner_across_a_cross_region_write_conflict() {
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let clock = Clock::at(150);
     let serving = enrolled(&table, &clock).await;
     let recovery = witness(&table, RECOVERY, &clock);
-    let declared = admitted(loss("replacement"));
+    let declared = declared_loss(&serving).await;
     serving.admit_loss(&declared).await.unwrap();
     assert!(recovery.admit_loss(&admitted(loss("elsewhere"))).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
 
@@ -262,20 +371,46 @@ async fn a_lost_writer_fence_has_one_winner_across_a_cross_region_write_conflict
     table.fault_next_put(SERVING, WriteFault::ReplicatedWriteConflict);
     table.fault_next_put(RECOVERY, WriteFault::AppliedReplyLost);
     assert!(from_serving.fence(&declared).await.unwrap_err().prior_use_unknown());
-    let fence = from_recovery.fence(&declared).await.unwrap();
-    assert_eq!(fence.generation.get(), 5);
+    let grant = from_recovery.fence(&declared).await.unwrap();
+    assert_eq!(grant.fence.generation.get(), 5);
 
-    assert_eq!(from_serving.fence(&declared).await.unwrap(), fence);
-    assert_eq!(from_recovery.fence(&declared).await.unwrap(), fence);
+    assert_eq!(from_serving.fence(&declared).await.unwrap(), grant);
+    assert_eq!(from_recovery.fence(&declared).await.unwrap(), grant);
     assert!(from_recovery.fence(&admitted(loss("elsewhere"))).await.is_err());
-    let skipped = WriterFence { generation: NonZeroU64::new(6).unwrap(), ..fence.clone() };
+    let skipped = ReaderGrant {
+        fence: WriterFence { generation: NonZeroU64::new(6).unwrap(), ..grant.fence.clone() }, ..grant.clone()
+    };
     assert!(recovery.compare_and_retire(&skipped).await.is_err());
     for replica in [&serving, &recovery] {
         let generation = replica.read_generation(CELL).await.unwrap();
-        assert!(matches!(&generation, WriterGeneration::Retired(settled) if *settled == fence));
+        assert!(matches!(&generation, WriterGeneration::Retired(settled) if *settled == grant));
         assert!(generation.admit(NonZeroU64::new(4).unwrap()).is_err());
-        assert!(generation.admit(fence.generation).is_err());
+        assert!(generation.admit(grant.fence.generation).is_err());
     }
+}
+
+#[tokio::test]
+async fn a_loss_names_the_newest_cut_and_no_later_one_is_published_over_it() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let clock = Clock::at(150);
+    let source = enrolled(&table, &clock).await;
+    let partner = witness(&table, RECOVERY, &clock);
+    assert!(partner.admit_loss(&admitted(loss("replacement"))).await.is_err(), "a Cell without a cut has nothing to bring back");
+    let outdated = declared_loss(&source).await;
+    let newest = publish(&source, 2, 11).await;
+    assert!(partner.admit_loss(&outdated).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Conflict)));
+    assert!(matches!(source.read_generation(CELL).await.unwrap(), WriterGeneration::Serving { admitted_loss: None, .. }));
+
+    let declared = admitted(RegionLoss { manifest_digest: newest, ..loss("replacement") });
+    partner.admit_loss(&declared).await.unwrap();
+    // The source is cut off from Control only, and its next pass comes between the admission and the fence.
+    let (reserved, later) = reserve(&source, 3, 12).await;
+    let refused = publish_cell_cut(&activation_for_test(), CELL, reserved, vec![later], source.as_ref()).await.unwrap_err();
+    assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)));
+    let grant = JournalWriterAuthority::new(Arc::new(activation_for_test()), partner.clone()).fence(&declared).await.unwrap();
+    let (certificate, view) = partner.latest(CELL).await.unwrap().unwrap();
+    let selected = verify_fenced_database_cut(&certificate, CELL, newest, bucket(1).database, &view).unwrap();
+    assert_eq!((selected.grant(), selected.database().covered_position), (&grant, 11));
 }
 
 #[tokio::test]
@@ -294,6 +429,15 @@ async fn stale_witness_reads_are_refused_rather_than_served() {
 
     serving.record_publication(&family(), &cut(1, 20)).await.unwrap();
     assert!(serving.record_publication(&family(), &cut(1, 10)).await.is_err());
+    let first = cut(2, 20);
+    let next = Bucket {
+        epoch: NonZeroU64::new(2).unwrap(), start: Timestamp(200), expires_at: Timestamp(1_200), ..first.bucket.clone()
+    };
+    let rotated = DatabaseCut { bucket: next, bucket_time: Timestamp(200), ..first.clone() };
+    assert_eq!(serving.record_publication(&family(), &first).await.unwrap().get(), 1);
+    assert_eq!(serving.record_publication(&family(), &rotated).await.unwrap().get(), 2, "the same commit in a later bucket");
+    assert_eq!(serving.record_publication(&family(), &rotated).await.unwrap().get(), 2);
+    assert!(serving.record_publication(&family(), &first).await.is_err(), "an earlier expiry never comes back");
     clock.set(1_100);
     let newest = async |now| serving.newest_eligible(&family(), Uuid::from_u128(1), NonZeroU64::new(4).unwrap(), now).await;
     let expiry = bucket(1).expires_at.0;
@@ -346,9 +490,9 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let clock = Clock::at(150);
     let serving = enrolled(&table, &clock).await;
-    let declared = admitted(loss("replacement"));
+    let declared = declared_loss(&serving).await;
     serving.admit_loss(&declared).await.unwrap();
-    let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
+    let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap().fence;
     let first = HeadIdentity { revision: 1, digest: [1; 32] };
     serving.compare_and_advance(&family(), None, first).await.unwrap();
 
@@ -388,6 +532,11 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
         authority.register_exposure(exposure(40, second)).await.unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)),
         "the keeper round decides, whatever the witness's host clock reads",
     );
+    serving.admit_loss(&AdmittedLoss { reader_expires_at: Timestamp(900), ..declared }).await.unwrap();
+    assert_eq!(
+        authority.register_exposure(exposure(40, second)).await.unwrap(), Exposure::Registered,
+        "a renewed grant admits the reader again, under the fence that the exposure already names",
+    );
 }
 
 #[tokio::test]
@@ -395,11 +544,11 @@ async fn a_lost_region_leaves_coverage_fence_and_family_reads_and_writes_in_the_
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let clock = Clock::at(150);
     let serving = enrolled(&table, &clock).await;
-    let digest = publish(&serving, 1, 10).await;
-    serving.advance_floor(CELL, &bucket(1), 5).await.unwrap();
-    let declared = admitted(loss("replacement"));
+    let declared = declared_loss(&serving).await;
+    let digest = declared.loss.manifest_digest;
+    serving.advance_floor(CELL, &bucket(1), Version(5)).await.unwrap();
     serving.admit_loss(&declared).await.unwrap();
-    let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
+    let grant = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
     let head = HeadIdentity { revision: 1, digest: [1; 32] };
     serving.compare_and_advance(&family(), None, head).await.unwrap();
 
@@ -408,16 +557,16 @@ async fn a_lost_region_leaves_coverage_fence_and_family_reads_and_writes_in_the_
     let recovery = witness(&table, RECOVERY, &clock);
     let (certificate, view) = recovery.latest(CELL).await.unwrap().unwrap();
     assert_eq!(view.latest, Some(digest));
-    assert_eq!(view.writer, WriterGeneration::Retired(fence));
+    assert_eq!(view.writer, WriterGeneration::Retired(grant));
     assert_eq!(certificate.successors.len(), 2, "the admission and the fence");
     assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_ok());
     assert_eq!(FamilyWitnessRead::read_index(recovery.as_ref(), &family()).await.unwrap(), Some(head));
     assert_eq!(recovery.committed_at(&family(), 1).await.unwrap(), head);
 
-    recovery.advance_floor(CELL, &bucket(1), 8).await.unwrap();
+    recovery.advance_floor(CELL, &bucket(1), Version(8)).await.unwrap();
     let (certificate, view) = recovery.latest(CELL).await.unwrap().unwrap();
     assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_ok());
-    assert_eq!(view.live_buckets[0].restorable_floor, 8);
+    assert_eq!(view.live_buckets[0].restorable_floor, Version(8));
 }
 
 #[tokio::test]
@@ -446,18 +595,26 @@ async fn the_fence_admits_controls_loss_decision_once_and_refuses_another_reader
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let clock = Clock::at(150);
     let serving = enrolled(&table, &clock).await;
-    let declared = admitted(loss("replacement"));
+    let declared = declared_loss(&serving).await;
     let authority = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone());
     let longer = AdmittedLoss { reader_expires_at: Timestamp(600), ..declared.clone() };
 
     table.fault_next_put(SERVING, WriteFault::AppliedReplyLost);
-    let fence = authority.fence(&declared).await.unwrap();
-    assert_eq!(fence.reader_expires_at, declared.reader_expires_at);
-    assert_eq!(authority.fence(&declared).await.unwrap(), fence);
-    assert!(authority.fence(&longer).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+    let grant = authority.fence(&declared).await.unwrap();
+    assert_eq!(grant.expires_at, declared.reader_expires_at);
+    assert_eq!(authority.fence(&declared).await.unwrap(), grant);
+    clock.set(500);
+    table.fault_next_put(SERVING, WriteFault::AppliedReplyLost);
+    let renewed = authority.fence(&longer).await.unwrap();
+    assert_eq!(renewed, ReaderGrant { expires_at: longer.reader_expires_at, ..grant.clone() }, "a grant that ended comes back");
+    let (certificate, view) = serving.latest(CELL).await.unwrap().unwrap();
+    let cut = verify_latest_cell_cut(&certificate, CELL, &view).unwrap();
+    assert_eq!(grant.fence.verify(cut.cut(), &view).unwrap(), &renewed, "what named the fence before the renewal still stands");
+    clock.set(150);
 
     let fresh = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let source = enrolled(&fresh, &clock).await;
+    let declared = declared_loss(&source).await;
     clock.set(500);
     let expired = JournalWriterAuthority::new(Arc::new(activation_for_test()), source.clone());
     assert!(expired.fence(&declared).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
@@ -469,30 +626,29 @@ async fn the_recovery_view_carries_the_serving_generation_and_its_admitted_loss(
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let clock = Clock::at(150);
     let serving = enrolled(&table, &clock).await;
-    publish(&serving, 1, 10).await;
+    let declared = declared_loss(&serving).await;
     let recovery = witness(&table, RECOVERY, &clock);
     let generation = NonZeroU64::new(4).unwrap();
 
     let (_, view) = recovery.latest(CELL).await.unwrap().unwrap();
     assert_eq!(view.writer, WriterGeneration::Serving { generation, admitted_loss: None });
     assert_eq!(view.fence(), None);
-    let declared = admitted(loss("replacement"));
     recovery.admit_loss(&declared).await.unwrap();
     let (_, view) = recovery.latest(CELL).await.unwrap().unwrap();
     assert_eq!(view.writer, WriterGeneration::Serving { generation, admitted_loss: Some(declared.clone()) });
 
-    let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), recovery.clone()).fence(&declared).await.unwrap();
+    let grant = JournalWriterAuthority::new(Arc::new(activation_for_test()), recovery.clone()).fence(&declared).await.unwrap();
     let (_, view) = recovery.latest(CELL).await.unwrap().unwrap();
-    assert_eq!(view.fence(), Some(&fence));
+    assert_eq!(view.grant(), Some(&grant));
 }
 
 #[tokio::test]
-async fn an_unfenced_loss_renews_its_reader_grant_only_later_and_never_after_the_fence() {
+async fn a_loss_renews_its_reader_grant_only_later_and_also_after_the_fence() {
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let clock = Clock::at(150);
     let source = enrolled(&table, &clock).await;
     let generation = NonZeroU64::new(4).unwrap();
-    let declared = admitted(loss("replacement"));
+    let declared = declared_loss(&source).await;
     let renewed = AdmittedLoss { reader_expires_at: Timestamp(900), ..declared.clone() };
     source.admit_loss(&declared).await.unwrap();
 
@@ -514,13 +670,14 @@ async fn an_unfenced_loss_renews_its_reader_grant_only_later_and_never_after_the
     source.admit_loss(&earlier).await.unwrap();
     assert!(authority.fence(&earlier).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)), "only the recorded grant fences");
 
-    let fence = authority.fence(&renewed).await.unwrap();
-    assert_eq!((fence.generation.get(), fence.reader_expires_at), (5, Timestamp(900)));
+    let grant = authority.fence(&renewed).await.unwrap();
+    assert_eq!((grant.fence.generation.get(), grant.expires_at), (5, Timestamp(900)));
     let later = AdmittedLoss { reader_expires_at: Timestamp(1_000), ..declared.clone() };
-    assert!(source.admit_loss(&later).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
-    assert!(authority.fence(&later).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+    source.admit_loss(&later).await.unwrap();
     source.admit_loss(&renewed).await.unwrap();
-    assert_eq!(source.read_generation(CELL).await.unwrap(), WriterGeneration::Retired(fence));
+    assert!(source.admit_loss(&AdmittedLoss { reader_expires_at: Timestamp(2_000), ..elsewhere }).await.is_err());
+    let longer = ReaderGrant { expires_at: Timestamp(1_000), ..grant };
+    assert_eq!(source.read_generation(CELL).await.unwrap(), WriterGeneration::Retired(longer));
 }
 
 mod tenures {
@@ -714,7 +871,7 @@ async fn the_source_lineage_opens_only_behind_a_settled_fence_on_a_live_bucket()
     );
     assert!(authority.source_lineage(&bucket(1), round_at(150)).await.is_err(), "a serving source never hands out its lineage");
 
-    let declared = admitted(loss("replacement"));
+    let declared = declared_loss(&serving).await;
     JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
     assert_eq!(authority.source_lineage(&bucket(1), round_at(150)).await.unwrap(), lineages.key(founder).await.unwrap());
     assert!(authority.source_lineage(&bucket(1), round_at(500)).await.is_err(), "an expired reader grant opens nothing");

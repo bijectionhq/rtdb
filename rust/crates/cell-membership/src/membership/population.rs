@@ -5,7 +5,7 @@
 //! removes. A member missing here is therefore no evidence that its process ended. An operator who knows that a crashed
 //! process ended states it on its record, and it is then listed as ended.
 
-use logkeeper_contract::effects::WallClock;
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_cell_records::records::{ControlRecords, EndEvidence, MemberCensusRequest, MemberRecord, MemberRole};
 use rtdb_store::register::{Millis, NodeId, Pool, RegisterRead};
 use rtdb_value::error::Result;
@@ -112,7 +112,7 @@ impl Membership {
     }
 
     /// Reads `pool`'s population from its members' own records, and those the published log names besides.
-    pub async fn population(records: &ControlRecords, pool: &Pool, wall: &dyn WallClock) -> Result<PoolPopulation> {
+    pub async fn population(records: &ControlRecords, pool: &Pool, wall: &dyn WallClock, clock: &dyn Monotonic) -> Result<PoolPopulation> {
         if pool.as_str() == rtdb_identity::CONTROL_POOL {
             let roster = records.read_control_roster().await?;
             let now = rtdb_cell_records::timing::wall_millis(wall);
@@ -128,7 +128,7 @@ impl Membership {
         }
         let before = Self::published(records, pool).await?;
         let known = before.iter().flat_map(|view| view.adverts.iter()).map(|advert| advert.node.clone()).collect();
-        let census = records.list_members(pool, MemberCensusRequest::Enumerate(known)).await?;
+        let census = records.list_members(pool, MemberCensusRequest::Enumerate(known), clock).await?;
         let after = match records.read_membership_summary(pool, None).await? {
             RegisterRead::Changed(summary) => Some(summary.value.through),
             RegisterRead::Missing | RegisterRead::Unchanged => None,
@@ -200,11 +200,11 @@ mod tests {
             records.members().create(&records.member_key(&pool, &record.node).unwrap(), record).await.unwrap().applied().unwrap();
         }
         let wall = FixedWall::at_micros(50_000);
-        let unpublished = Membership::population(&records, &pool, wall.as_ref()).await.unwrap();
+        let unpublished = Membership::population(&records, &pool, wall.as_ref(), rtdb_effects::system::monotonic().as_ref()).await.unwrap();
         assert_eq!((unpublished.membership, unpublished.complete, unpublished.members.len()), (0, true, 3));
 
         publish(&records, &pool, 1, &[&live, &leaving]).await;
-        let read = Membership::population(&records, &pool, wall.as_ref()).await.unwrap();
+        let read = Membership::population(&records, &pool, wall.as_ref(), rtdb_effects::system::monotonic().as_ref()).await.unwrap();
         assert_eq!((read.membership, read.complete, read.unread.len(), read.read_at_millis), (1, true, 0, 50));
         assert_eq!(
             read.members.iter().map(|member| (member.node.as_str(), member.revision.as_deref(), member.standing)).collect::<Vec<_>>(),
@@ -228,7 +228,7 @@ mod tests {
             &records, &pool, &crashed.node, crashed.instance, evidence.clone(), wall.as_ref(),
         ).await.unwrap();
         assert_eq!((settled.standing, settled.evidence.as_ref()), (AdvertisedStanding::Ended, Some(&evidence)));
-        let read = Membership::population(&records, &pool, wall.as_ref()).await.unwrap();
+        let read = Membership::population(&records, &pool, wall.as_ref(), rtdb_effects::system::monotonic().as_ref()).await.unwrap();
         assert_eq!((read.complete, read.members.as_slice()), (true, [settled.clone()].as_slice()));
         let printed = serde_json::to_value(&settled).unwrap();
         assert_eq!(printed["standing"], "ended");
@@ -253,13 +253,13 @@ mod tests {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let pool = Pool::new(rtdb_identity::CONTROL_POOL);
         let wall = FixedWall::at_micros(50_000);
-        assert!(!Membership::population(&records, &pool, wall.as_ref()).await.unwrap().complete);
+        assert!(!Membership::population(&records, &pool, wall.as_ref(), rtdb_effects::system::monotonic().as_ref()).await.unwrap().complete);
 
         let replica = MemberRecord {
             role: MemberRole::Control { addr: "[::1]:7000".into() }, ..member("control", Some(OLD), 40, false)
         };
         records.member_standing(&pool, &replica.node).cas(None, &replica, 1).await.unwrap().applied().unwrap();
-        let read = Membership::population(&records, &pool, wall.as_ref()).await.unwrap();
+        let read = Membership::population(&records, &pool, wall.as_ref(), rtdb_effects::system::monotonic().as_ref()).await.unwrap();
         assert_eq!((read.membership, read.complete), (0, true));
         let [control] = read.members.as_slice() else { panic!("one control replica") };
         assert_eq!((control.role, control.revision.as_deref(), control.standing),

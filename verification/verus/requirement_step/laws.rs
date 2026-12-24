@@ -5,10 +5,16 @@ use vstd::prelude::*;
 verus! {
 
 /// A feature that the release or the listener does not have is never met, whatever the service.
-pub fn an_absent_feature_is_never_met(callee: Callee, known: bool, offered: bool)
-    requires !known || !offered,
+pub fn an_absent_feature_is_never_met(callee: Callee, known: bool, offered: Option<bool>)
+    requires !known || offered == Some(false),
 {
     let out = judge(callee, Asked::Feature { known, offered });
+    assert(out is Unmet);
+}
+
+/// A Data listener that does not say whether it serves a feature never passes it.
+pub fn a_data_listener_has_to_say_what_it_offers(known: bool) {
+    let out = judge(Callee::Data, Asked::Feature { known, offered: None });
     assert(out is Unmet);
 }
 

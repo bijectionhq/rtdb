@@ -50,6 +50,13 @@ theorem link_membership (absent present matched : Bool) :
   cases absent <;> cases present <;> cases matched <;>
     simp [RTDB.Link.three_valued.membership, RTDB.Query.Relational.membership]
 
+/-- What a filter's stage keeps of its page is what `Relational.select` keeps. Verus `truth_rows` proves that the bit of
+each row is `admitted` of its truth, and `Read.Answer.filtered_is_where` carries it from the page to the answer. -/
+theorem link_admitted (truth : Option Bool) :
+    RTDB.Link.three_valued.admitted truth ↔ RTDB.Query.Relational.admits truth = true := by
+  rcases truth with _ | _ | _ <;> simp [RTDB.Link.three_valued.admitted, RTDB.Query.Relational.admits]
+
+#print axioms link_admitted
 #print axioms link_and
 #print axioms link_or
 #print axioms link_not

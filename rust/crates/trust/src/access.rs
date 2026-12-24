@@ -116,11 +116,6 @@ impl Access {
         self.0 & other.0 == other.0
     }
 
-    /// Whether a child link's `self` is never wider than its parent's.
-    pub const fn is_subset_of(self, parent: Self) -> bool {
-        parent.contains(self)
-    }
-
     /// Whether this access admits `verb`.
     /// Read admits reads and feeds; Write admits appends; Shape admits splits, forks and feeds of a range;
     /// Recover admits lifecycle Create and Fork. Each act on one database has a bit of its own.
@@ -199,6 +194,7 @@ mod tests {
         assert_eq!(Access::from_bits(0), None);
         assert_eq!(Access::from_bits(0x4000), None);
         assert_eq!(Access::from_bits(0x3fff).map(Access::bits), Some(0x3fff));
+        assert_eq!(Access::from_bits(0x800), Some(Access::DECIDE_LOSS_HOLDS));
         assert_eq!(Access::from_bits(0x20), Some(Access::EXPORT));
         assert_eq!(Access::from_bits(0x10), Some(Access::ERASE));
         assert_eq!(Access::from_bits(15).map(Access::bits), Some(15));
@@ -213,8 +209,27 @@ mod tests {
             let others = Access::from_bits(Access::KNOWN_BITS & !own.bits()).unwrap();
             assert!(!others.admits(verb), "no other access admits the act {verb:?}");
         }
-        assert!(Access::READ.is_subset_of(Access::READ.union(Access::WRITE)));
-        assert!(!Access::READ.union(Access::WRITE).is_subset_of(Access::READ));
+        assert!(Access::READ.union(Access::WRITE).contains(Access::READ));
+        assert!(!Access::READ.contains(Access::READ.union(Access::WRITE)));
+    }
+
+    #[test]
+    fn only_its_own_bit_over_one_database_reads_or_decides_about_a_loss() {
+        let every_right: RightSet = Right::ALL.into_iter().collect();
+        for (own, verb) in [(Access::DECIDE_LOSS_HOLDS, AccessVerb::DecideLossHolds), (Access::READ_LOSS_HOLDS, AccessVerb::ReadLossHolds)] {
+            for bits in 1..=Access::KNOWN_BITS {
+                let access = Access::from_bits(bits).unwrap();
+                assert_eq!(access.admits_lifecycle(Reach::Database, every_right, verb), access.contains(own), "{bits:#x} {verb:?}");
+                for wider in [Reach::Cell, Reach::Range] { assert!(!access.admits_lifecycle(wider, every_right, verb), "{bits:#x} {verb:?}"); }
+            }
+            for other in [AccessVerb::Read, AccessVerb::Write, AccessVerb::Feed, AccessVerb::Create, AccessVerb::Fork, AccessVerb::Restore,
+                AccessVerb::Drop, AccessVerb::Split, AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume,
+                AccessVerb::ReadLossHolds, AccessVerb::DecideLossHolds] {
+                assert_eq!(own.admits(other), other == verb, "{own:?} {other:?}");
+            }
+            assert!(own.database_rights(every_right).is_empty());
+            assert!(own.feed_rights(every_right).is_empty());
+        }
     }
 
     const ACTS: [(Access, AccessVerb); 8] = [

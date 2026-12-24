@@ -119,14 +119,14 @@ impl Rows for Candidate<'_> {
     fn reads(&self) -> &Reads<'_> { self.view.reads }
     fn head(&self) -> Cut { self.cut }
 
-    fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        Ok(current_generation(&self.meta, table, self.stored(table, id)?))
+    fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>> {
+        Ok(current_generation(&self.meta, table, self.over(table, id, |reads, table, id| reads.standing(table, id, from))?))
     }
 
     fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
         let own = self.own.get(table).and_then(|rows| rows.get(id));
-        // Even a covering local write needs the same predecessor read-set check as history().
-        let prior = if own.is_some_and(|own| own.erased) { &[][..] } else { self.view.reads.events(table, id)? };
+        // Even a covering local write needs the same predecessor read-set check as standing().
+        let prior = if own.is_some_and(|own| own.erased) { &[][..] } else { self.view.reads.standing_events(table, id, at)? };
         let generation = self.meta.table(table).map_or(0, |definition| definition.generation);
         if let Some(version) = own.into_iter().flat_map(|own| own.versions.iter().rev())
             .find(|version| version.valid.contains(at) && (version.put.is_none() || self.cut.basis.position() >= generation))
@@ -162,11 +162,11 @@ impl Rows for Candidate<'_> {
         for (id, _) in self.own.get(table).into_iter().flatten() {
             // A row this decision moved to another place was counted at the place it left.
             let vacated = match self.view.reads.vacated_iid(table, id) {
-                Some(iid) => in_range(&current_generation(&self.meta, table, self.view.reads.history_iid(table, iid)?)),
+                Some(iid) => in_range(&current_generation(&self.meta, table, self.view.reads.standing_iid(table, iid, at)?)),
                 None => false,
             };
-            let head = !vacated && in_range(&self.view.history(table, id)?);
-            let after = in_range(&self.history(table, id)?);
+            let head = !vacated && in_range(&self.view.standing(table, id, at)?);
+            let after = in_range(&self.standing(table, id, at)?);
             count = counted_row::recount(count, vacated, head, after);
         }
         Ok(count)
@@ -188,7 +188,7 @@ impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
         if self.closing.contains(&digest) {
             return Ok(true);
         }
-        Ok(self.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
+        Ok(self.stored(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
     }
 }
 
@@ -488,7 +488,7 @@ impl<'a> Candidate<'a> {
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let EntityId::Binary(key) = row_id else { return Err(forged()); };
         let (place, _) = rtdb_value::place::split_key(key).ok_or_else(forged)?;
-        let events = self.view.reads.point(table, iid)?;
+        let events = self.view.reads.believed(table, iid, self.cut.system_time)?;
         let source = events.iter().find(|source| source.system_from == visible.system_from && source.valid_time == visible.valid
             && super::db_writer::event_version(source) == visible.position
             && matches!(&source.operation, rtdb_format::event::StoredOperation::Put(cells) if cells == stored)).ok_or_else(forged)?;
@@ -695,8 +695,12 @@ impl<'a> Candidate<'a> {
             let labels = |history: Vec<Version>| history.iter()
                 .filter_map(|version| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec)))
                 .collect::<BTreeSet<_>>();
-            self.admit_labels(&labels(self.stored(table, id)?))?;
-            let current = labels(self.history(table, id)?);
+            let stored = self.over(table, id, |reads, table, id| {
+                let read = super::db_writer::shown_read(&self.meta, self.view.head.snapshot(), table, reads.entity_iid(table, id)?);
+                Ok(super::db_writer::versions(&reads.shown(&read)?.versions))
+            })?;
+            self.admit_labels(&labels(stored.clone()))?;
+            let current = labels(current_generation(&self.meta, table, stored));
             self.affect_labels(definition, current)?;
         }
         self.erase(table, id)
@@ -719,7 +723,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn present(&self, table: &TableRef, id: &EntityId, valid: Interval, visibility: &DecisionVisibility) -> Result<bool> {
-        let history = self.history(table, id)?;
+        let history = self.standing(table, id, valid.lower())?;
         let mut present = false;
         for (_, _, version) in visible_segments(&history, valid) {
             super::decide::require_version(visibility, &self.meta, table, version)?;
@@ -736,7 +740,7 @@ impl<'a> Candidate<'a> {
     fn authorize_write(&mut self, table: &TableRef, id: &EntityId, valid: Interval,
                        definition: &BranchTable, cells: Option<&StructFields<Value>>) -> Result<()> {
         let Some(visibility) = &definition.visibility else { return Ok(()); };
-        let history = self.history(table, id)?;
+        let history = self.standing(table, id, valid.lower())?;
         let mut labels = visible_segments(&history, valid)
             .filter_map(|(_, _, version)| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec)))
             .collect::<BTreeSet<_>>();
@@ -779,7 +783,7 @@ impl<'a> Candidate<'a> {
         validate_table(table)?;
         let definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         if definition.dropped {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "The table has been dropped"));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "The table has been dropped").with_table(table));
         }
         Ok(definition)
     }
@@ -809,9 +813,14 @@ impl<'a> Candidate<'a> {
     }
 
     /// Every stored version of `id`'s row of `table`, newest first, those of an earlier table of the name too.
-    fn stored(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
+    fn stored(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> { self.over(table, id, Reads::history) }
+
+    /// This decision's own writes of `id`'s row over the versions of it that `read` gives, newest first.
+    fn over(
+        &self, table: &TableRef, id: &EntityId, read: impl FnOnce(&Reads<'a>, &TableRef, &EntityId) -> Result<Vec<Version>>,
+    ) -> Result<Vec<Version>> {
         let own = self.own.get(table).and_then(|rows| rows.get(id));
-        let prior = if own.is_some_and(|own| own.erased) { Vec::new() } else { self.view.reads.history(table, id)? };
+        let prior = if own.is_some_and(|own| own.erased) { Vec::new() } else { read(self.view.reads, table, id)? };
         match own {
             Some(own) => own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior.into_iter().map(Ok)).collect(),
             None => Ok(prior),
@@ -862,7 +871,7 @@ impl<'a> Candidate<'a> {
         let previous = self.meta.table(table).cloned();
         let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         if definition.dropped && !matches!(change, Declaration::Schema(_)) {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "Redeclaring a dropped table requires its schema"));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "Redeclaring a dropped table requires its schema").with_table(table));
         }
         match change {
             Declaration::Schema(columns) => {
@@ -1128,7 +1137,7 @@ pub(super) fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Resu
 }
 
 /// Sound lower bound on `valid`'s resolved start instant for any decision time at or after `cut`.
-fn valid_lower(valid: Option<ValidTime>, cut: Timestamp) -> Timestamp {
+pub(super) fn valid_lower(valid: Option<ValidTime>, cut: Timestamp) -> Timestamp {
     match valid {
         None => cut,
         Some(ValidTime::Literal(interval)) => interval.lower(),
@@ -1369,7 +1378,7 @@ mod registration_tests {
     #[test]
     fn an_untyped_put_cannot_name_a_unit() {
         let put = |units: Value| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows: vec![Row {
-            id: EntityId::Binary(vec![1]), valid: None,
+            id: EntityId::Integer(1), valid: None,
             cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Cell::Value(units))]),
         }], if_absent: false }]);
         assert!(ClearedArm::of(&put(Value::Null)).is_ok(), "a SQL update copies a null");
@@ -1378,6 +1387,16 @@ mod registration_tests {
         let refused = ClearedArm::of(&effects).err().unwrap();
         assert_eq!(refused.code, reserved.code);
         assert!(refused.to_string().contains("delete it and put its content again through a typed submission"), "{refused}");
+    }
+
+    #[test]
+    fn an_untyped_put_cannot_name_a_byte_id() {
+        let put = |id| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows: vec![Row {
+            id, valid: None, cells: StructFields::default(),
+        }], if_absent: false }]);
+        assert!(ClearedArm::of(&put(EntityId::Integer(1))).is_ok());
+        let refused = ClearedArm::of(&put(EntityId::Binary(vec![1]))).err().unwrap();
+        assert_eq!(refused.code, Value::Binary(vec![1]).entity_id().unwrap_err().code);
     }
 
     #[test]

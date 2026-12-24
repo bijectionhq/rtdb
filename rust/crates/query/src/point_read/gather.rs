@@ -103,7 +103,7 @@ impl PointGatherer<'_> {
                 PointRowLocation::Live(source) => {
                     let batch = sources.len() as u32;
                     sources.push(Arc::clone(&source.batch));
-                    (batch, u32::try_from(source.row).map_err(|error| invalid(crate::errors::POINT_ROW, error))?)
+                    (batch, u32::try_from(source.row).map_err(|error| invalid(crate::errors::POINT_ROW, error.to_string()))?)
                 }
             };
             let source = sources.get(batch as usize).ok_or_else(unread)?;

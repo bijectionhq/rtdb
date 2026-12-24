@@ -2,12 +2,20 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/protocol/status/write.rs"
+      ],
+      "require": {
+        "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open": "impl From<Reason> for WriteRefused \\{\\s*fn from\\(reason: Reason\\) -> Self \\{ Self \\{ reason, open: true \\} \\}[\\s\\S]*?pub fn of\\(reason: Reason, error: &Anomaly\\) -> Self \\{ Self \\{ reason, open: error\\.prior_use_unknown\\(\\) \\} \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "handoff dispatches the admitted predecessor and checks the returned successor": "(?s)let predecessor = request\\.predecessor;\\s*let \\(handed_off, after_handoff\\) = at_bound\\(bound, Some\\(request\\.database\\), \\|\\| hand_off\\(predecessor\\)\\)\\.await;.*?data::handoff_cut\\(handoff\\.cut\\.as_ref\\(\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if predecessor\\.is_some_and\\(\\|epoch\\| epoch != observed\\)\\s*\\|\\| observed\\.0\\.checked_add\\(1\\) != Some\\(handoff\\.epoch\\)",
+        "handoff dispatches the admitted predecessor and checks the returned successor": "(?s)let predecessor = request\\.predecessor;\\s*let \\(handed_off, after_handoff\\) = write_at_bound\\(bound, Some\\(request\\.database\\), \\|\\| hand_off\\(predecessor\\)\\)\\.await;.*?data::handoff_cut\\(handoff\\.cut\\.as_ref\\(\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if predecessor\\.is_some_and\\(\\|epoch\\| epoch != observed\\)\\s*\\|\\| observed\\.0\\.checked_add\\(1\\) != Some\\(handoff\\.epoch\\)",
         "erase status dispatches on the decoded database": "at_bound\\(bound, Some\\(request\\.database\\), \\|\\| status\\(request\\)\\)\\.await;",
-        "raise floor dispatches the admitted cut and checks the same decoded request": "let \\(answered, after_handoff\\) = at_bound\\(bound, Some\\(request\\.database\\), \\|\\| raise\\(request\\.floor\\)\\)\\.await;\\s*let outcome = match answered \\{\\s*Ok\\(raised\\) => \\{\\s*data::raised_floor\\(request, &raised\\)\\?;"
+        "raise floor dispatches the admitted cut and checks the same decoded request": "let \\(answered, _\\) = write_at_bound\\(bound, Some\\(request\\.database\\), \\|\\| raise\\(request\\.floor\\)\\)\\.await;\\s*let outcome = match answered \\{\\s*Ok\\(raised\\) => \\{\\s*data::raised_floor\\(request, &raised\\)\\?;"
       }
     },
     {
@@ -15,7 +23,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "erase status checks writer scope and reads the decoded erasure position": "let\\s*\\(position,\\s*ordinal\\)\\s*=\\s*request\\.operation\\.ok_or\\(Reason::InvalidRequest\\(proto::Empty\\s*\\{\\}\\)\\)\\?;\\s*let rtdb_database::serving::EraseStatusRead \\{ state, held_losses, read_at \\} =\\s*self\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0,\\s*ordinal,\\s*&self\\.cancellation\\)\\.await\\s*\\.map_err\\(\\|error\\|\\s*\\{(?:\\s*//[^\\n]*)*\\s*if error\\.code == rtdb_database::errors::UNKNOWN_ERASURE\\s*\\{\\s*Reason::NoDecision\\(proto::Empty\\s*\\{\\}\\)\\s*\\}\\s*else\\s*\\{\\s*refusal_of\\(&error\\)\\s*\\}\\s*\\}\\)\\?;[\\s\\S]*?erasure:\\s*rtdb_typed::submit::erasure_id\\(position,\\s*ordinal\\),\\s*erased,\\s*requested_at,\\s*observed,\\s*target,\\s*erase_by,\\s*evidence,[\\s\\S]*?Ok\\(EraseAnswer \\{ status, held_losses \\}\\)[\\s\\S]*?self\\.bound_scope\\(\\)\\.await\\?;\\s*self\\.erase_status_bound\\(request\\)\\.await"
+        "erase status checks writer scope and reads the decoded erasure position": "let\\s*\\(position,\\s*ordinal\\)\\s*=\\s*request\\.operation\\.ok_or\\(Reason::InvalidRequest\\(Default::default\\(\\)\\)\\)\\?;\\s*let rtdb_database::serving::EraseStatusRead \\{ state, held_losses, holds, read_at \\} =\\s*self\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0,\\s*ordinal,\\s*&self\\.cancellation\\)\\.await\\s*\\.map_err\\(\\|error\\|\\s*\\{(?:\\s*//[^\\n]*)*\\s*if error\\.code == rtdb_database::errors::UNKNOWN_ERASURE\\s*\\{\\s*Reason::NoDecision\\(proto::Empty\\s*\\{\\}\\)\\s*\\}\\s*else\\s*\\{\\s*refusal_of\\(&error\\)\\s*\\}\\s*\\}\\)\\?;[\\s\\S]*?erasure:\\s*rtdb_typed::submit::erasure_id\\(position,\\s*ordinal\\),\\s*erased,\\s*requested_at,\\s*observed,\\s*target,\\s*erase_by,\\s*evidence,[\\s\\S]*?Ok\\(EraseAnswer \\{ status, held_losses, holds \\}\\)[\\s\\S]*?self\\.bound_scope\\(\\)\\.await\\?;\\s*self\\.erase_status_bound\\(request\\)\\.await"
       }
     },
     {
@@ -47,6 +55,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
+        "a writing port gets only a request that names the bound database": "async fn write_at_bound<T, F>\\([^{]*\\{\\s*if named == Some\\(bound\\) \\{ \\(port\\(\\)\\.await, true\\) \\} else \\{ \\(Err\\(WriteRefused::settled\\(rebound\\(bound\\)\\)\\), false\\) \\}\\s*\\}",
         "a port gets only a request that names the bound database": "async fn at_bound<T, F>\\([^{]*\\{\\s*if named == Some\\(bound\\) \\{ \\(port\\(\\)\\.await, true\\) \\} else \\{ \\(Err\\(rebound\\(bound\\)\\), false\\) \\}\\s*\\}"
       }
     }

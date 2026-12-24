@@ -13,7 +13,6 @@ use logkeeper_contract::{
 };
 use rtdb_log::{DatabaseLog, checked_head, log_anomaly, write_anomaly, seat::Seat, segment_log::SeatedLog};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
-#[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -100,7 +99,7 @@ pub(super) struct WriterState {
     /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
     pub(super) grant: super::SeatGrant,
     /// Equivocation evidence captured for the acting side to record in `Standing` (Pass C T40).
-    pub(super) equivocation: Option<super::EquivocationReport>,
+    pub(super) equivocation: super::ReportedEquivocation,
     /// Under a decided suspension, the head through which this writer read its rolled segments: none ending above it
     /// drops ([`WriterCore::drop_limit`](super::WriterCore)).
     pub(super) segments_read: u64,
@@ -124,7 +123,7 @@ impl WriterState {
             writer_opening: None,
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
-            equivocation: None,
+            equivocation: Default::default(),
             segments_read: 0,
             log_pressure: Default::default(),
             fence_open: Default::default(),
@@ -475,6 +474,19 @@ impl SeatPhase {
             _ => {}
         }
     }
+}
+
+/// The time that the last census of the parked database promised to the batches after it.
+///
+/// One read holds for the whole tenure, but only a read after the head names this writer. A census makes its fence durable and
+/// answers from a parked head only if it sees that head again afterwards. So the fence of every such answer precedes the write
+/// that moved the head, and this read finds it. Behind a head that names a writer a census writes no fence
+/// (`RTDB.Read.CensusFence.every_promise_is_read`).
+async fn census_fence(
+    reader: Option<Arc<dyn crate::CensusFenceReader>>, cell: rtdb_store::register::Cell, db: rtdb_store::register::Db,
+) -> Result<Timestamp> {
+    let Some(reader) = reader else { return Ok(Timestamp::MIN) };
+    Ok(reader.read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
 }
 
 /// The refusal of a claim whose fresh round found another writer's head, or a head below the predecessor's sealed end.
@@ -897,12 +909,6 @@ impl SeatLifecycle<'_> {
         Ok(super::Drained { through })
     }
 
-    /// Returns any equivocation report captured by this writer so the acting cell records
-    /// quarantine in `Standing` (Pass C T40).
-    pub fn take_equivocation(&mut self) -> Option<super::EquivocationReport> {
-        self.database.seat.equivocation.take()
-    }
-
     /// Installs this database as the writer of the `Hot` head `won` names, and reports the position it opened at.
     ///
     /// It reads the head first and refuses `rtdb/no-writer` unless the head names the segment `won.writer` writes: a
@@ -982,8 +988,12 @@ impl SeatLifecycle<'_> {
         ).await?;
         let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
         let needs_cold_put = matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_));
+        let census_fence = census_fence(
+            self.database.options.census_fence_reader.clone(),
+            rtdb_store::register::Cell::new(log.db.cell.as_str()), rtdb_store::register::Db(self.database.options.database),
+        );
         let observed = self.database.db_log.observe();
-        let (state, claim, ledgers_preloaded) = if clean_cold {
+        let (state, claim, ledgers_preloaded, census_fence) = if clean_cold {
             let db_id = self.database.options.database;
             let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
             let db_reg = rtdb_store::register::Db(db_id);
@@ -1013,19 +1023,24 @@ impl SeatLifecycle<'_> {
                 }
             };
             let claim_fut = claim_head(&self.database.db_log, writer_epoch.epoch);
-            let reservation_fut = async {
-                match reservation_reader {
-                    Some(reader) => reader.read(&cell, db_reg).await.map(Some),
-                    None => Ok(None),
-                }
-            };
+            let policy_fut = logkeeper_contract::effects::join2(
+                async {
+                    match reservation_reader {
+                        Some(reader) => reader.read(&cell, db_reg).await.map(Some),
+                        None => Ok(None),
+                    }
+                },
+                census_fence,
+            );
             let ledger_fut = async {
                 if !preload_own_ledgers {
                     return Ok(false);
                 }
-                let lost = rtdb_lineage::lineage::loss_links(store.as_ref(), [db_id]).await?;
-                let chain = rtdb_lineage::lineage::through_losses(db_id, Vec::new(), &lost);
-                match erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
+                let chain = async {
+                    let lost = rtdb_lineage::lineage::loss_links(store.as_ref(), [db_id]).await?;
+                    Ok::<_, Anomaly>(rtdb_lineage::lineage::through_losses(db_id, Vec::new(), &lost))
+                };
+                match erasure_reader.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
                     Ok(_) => Ok::<bool, Anomaly>(true),
                     // This writer puts a lost mark back once its prefix is installed.
                     Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => Ok(false),
@@ -1049,17 +1064,17 @@ impl SeatLifecycle<'_> {
             };
 
             // Every load runs to its end; the first failure in this order is the one reported.
-            let ((state, claim, limits), (ledgers_preloaded, parked, cold_put)) = logkeeper_contract::effects::join2(
-                logkeeper_contract::effects::join3(state_fut, claim_fut, reservation_fut),
+            let ((state, claim, (limits, census_fence)), (ledgers_preloaded, parked, cold_put)) = logkeeper_contract::effects::join2(
+                logkeeper_contract::effects::join3(state_fut, claim_fut, policy_fut),
                 logkeeper_contract::effects::join3(ledger_fut, parked_fut, cold_put_fut),
             ).await;
-            let (state, claim, limits) = (state?, claim?.ok_or_else(fenced_claim)?, limits?);
+            let (state, claim, limits, census_fence) = (state?, claim?.ok_or_else(fenced_claim)?, limits?, census_fence?);
             let (ledgers_preloaded, parked, ()) = (ledgers_preloaded?, parked?, cold_put?);
             if let Some(limits) = limits {
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
             parked_checked = Some(parked);
-            (state, claim, ledgers_preloaded)
+            (state, claim, ledgers_preloaded, census_fence)
         } else {
             if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
                 let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
@@ -1067,7 +1082,10 @@ impl SeatLifecycle<'_> {
                 let limits = reader.read(&cell, database).await?;
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
-            let claim = claim_head(&self.database.db_log, writer_epoch.epoch).await?.ok_or_else(fenced_claim)?;
+            let (claim, census_fence) = logkeeper_contract::effects::join2(
+                claim_head(&self.database.db_log, writer_epoch.epoch), census_fence,
+            ).await;
+            let (claim, census_fence) = (claim?.ok_or_else(fenced_claim)?, census_fence?);
             let through = Lsn(claim.head());
             let own_look = prewarmed_root.as_ref().is_some_and(|opening| opening.looked);
             let prewarmed = match take_reusable_prewarmed(
@@ -1090,7 +1108,7 @@ impl SeatLifecycle<'_> {
                 }
                 None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &base).await?,
             };
-            (state, claim, false)
+            (state, claim, false, census_fence)
         };
         let through = Lsn(claim.head());
         // The preload took the database for a founder. A root of its own does not say that it succeeds a loss, its fold does.
@@ -1226,7 +1244,7 @@ impl SeatLifecycle<'_> {
         let serving = self.database.require_prefix()?.replayed()
             .and_then(|replayed| claim.opens(start)?.serving(replayed))
             .ok_or_else(rtdb_log::no_writer)?;
-        self.database.start_writer(writer_epoch, serving, first, birth_at).await?;
+        self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;
         self.database.start_fence_open()?;
         let state = self.database.require_prefix()?;
         let version = state.stream.version(state.head)?;
@@ -1290,13 +1308,17 @@ impl SeatLifecycle<'_> {
     /// cut as an age roll does, and leaves the boundary cut's upload to the writer loop, which serves writes meanwhile.
     pub(super) async fn roll_for_space(&mut self) -> Result<Roll> { self.roll_for(RollCause::Space).await }
 
+    /// The roll that ends an unpublished cut from before a floor raise. That cut's root holds what the raise lets go, and the
+    /// boundary cut takes its rows at the head after the raise.
+    pub(super) async fn roll_past_cut(&mut self) -> Result<Roll> { self.roll_for(RollCause::Raise).await }
+
     async fn roll_for(&mut self, cause: RollCause) -> Result<Roll> {
         let status = self.database.seat_status();
         if cause == RollCause::Segment && !status.needs_reseal() {
             return Ok(Roll::NotDue);
         }
         let cut_pending = self.database.seat.phase.prefix().is_some_and(|state| state.cut.is_some());
-        if roll_waits(cut_pending, status.reseal_forced()) {
+        if roll_waits(cut_pending, status.reseal_forced() || cause == RollCause::Raise) {
             return Ok(Roll::NotDue);
         }
         let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
@@ -1483,6 +1505,8 @@ enum RollCause {
     Segment,
     /// The log must release bytes.
     Space,
+    /// The root of the unpublished cut is too large to store, and a raise after the cut makes it smaller.
+    Raise,
 }
 
 /// Whether a due roll waits: only one the segment's age or the log's bytes call for, while a cut is unpublished, since the fresh
@@ -1539,7 +1563,6 @@ async fn a_database_without_a_recovered_prefix_answers_no_head_instead_of_an_emp
     let refused = |error: Option<Anomaly>| assert_eq!(error.expect("a refusal").code.name, "rtdb/no-writer");
     refused(database.applied_head().err());
     refused(database.pin_read(rtdb_value::coord::Version(0)).err());
-    refused(database.local_turns().err());
     refused(database.history_floor().err());
     refused(database.history_window().err());
     refused(database.durable_transactions().err());
@@ -1586,6 +1609,9 @@ async fn a_refused_serving_token_spends_no_epoch() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut database = cell.writer(DATABASE, 1).await;
+        // The token names the head that the writer acknowledged when it began to serve. A recovery gives one with no append since.
+        database.seat.phase.recover(RecoveryCause::Other);
+        database.writes().recover_writer().await.unwrap();
         let epoch = database.authority().unwrap().epoch;
         let Some(Occupant { mut writer, mode: WriterMode::Serving(serving), .. }) = database.seat.phase.vacate() else {
             panic!("a seated writer serves")
@@ -1711,6 +1737,8 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 
     // Phase 2: Node A fences its segment cleanly, then Node B seals the successor epoch and promotes.
     let fenced = writer_a.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
+    // The fence flushes and settles, so the segment ends above the last write.
+    let end = fenced.end();
     let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
     let sealed = log_b
         .heads
@@ -1723,11 +1751,11 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     target_b.seat_lifecycle().open_writer(won).await.unwrap();
     assert_eq!(target_b.seat_status().prewarmed_through(), Some(prewarmed_through));
     assert_eq!(target_b.seat_status().opened_checkpoint(), None);
-    // Successor replays (prewarmed_through..=parked_cut] and appends its 1 claim boundary cut.
+    // Successor replays (prewarmed_through..=end] and appends its 1 claim boundary cut.
     let head_after_open = target_b.state().head;
     assert!(
-        head_after_open >= parked_cut && head_after_open.0 <= parked_cut.0 + 1,
-        "expected successor head at parked_cut ({parked_cut:?}) or +1 boundary cut, got {head_after_open:?}"
+        head_after_open.0 >= end.0 && head_after_open.0 <= end.0 + 1,
+        "expected successor head at the fenced end ({end:?}) or +1 boundary cut, got {head_after_open:?}"
     );
     assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > fenced.version().0));
 
@@ -1751,7 +1779,7 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 #[cfg(test)]
 #[tokio::test]
 async fn a_superseded_writer_refuses_tenure_signing_and_restore() {
-    use logkeeper_contract::{Next, SealEnvelope};
+    use logkeeper_contract::Next;
     use rtdb_value::error::{ConflictKind, Kind};
     use super::test_support::{Cell, DATABASE};
 
@@ -1765,9 +1793,7 @@ async fn a_superseded_writer_refuses_tenure_signing_and_restore() {
     let head = log_b.head().await.unwrap();
     let segment = head.value.segment().expect("hot head carries segment");
     log_b.maintenance.fence(&segment).await.unwrap();
-    log_b
-        .heads
-        .seal(SealEnvelope::new(&log_b.db, head.version, Next::Hot { checkpoint: None, last_allowed: None }))
+    crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Hot { checkpoint: None, last_allowed: None })
         .await
         .unwrap();
 
@@ -1819,8 +1845,8 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     for id in 1..=5 {
         writer_1.transact(put(id, "branch1")).await.unwrap();
     }
-    let mut target_b = branch_1.reader(DATABASE).await;
-    assert!(target_b.state().head.0 >= 5);
+    let mut prewarmed = branch_1.reader(DATABASE).await;
+    assert!(prewarmed.state().head.0 >= 5);
 
     // Branch 2: Distinct history on the same logical database id with different committed records at Lsn 1..=6.
     let branch_2 = Cell::new();
@@ -1829,6 +1855,7 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     for id in 1..=6 {
         writer_2.transact(put(id, "branch2")).await.unwrap();
     }
+    let mut target_b = branch_2.reader(DATABASE).await;
     let fenced_2 = writer_2.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
     let log_b = branch_2.logs.database_log(Arc::new(branch_2.logs.handle(2)), DATABASE);
     let logkeeper_contract::Sealed::Hot { head, writer } = log_b
@@ -1845,8 +1872,10 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     };
     let won_2 = Won::failover(log_b, writer, branch_2.store.as_ref(), head).await.unwrap();
 
-    // Point target_b at branch 2's store and promote: verify_branch_prefix MUST reject branch 1's cached prefix!
-    target_b.store = Arc::clone(&branch_2.store);
+    // Target B stands in branch 2's cell with the prefix that it pre-warmed from branch 1. The promotion must reject that prefix.
+    target_b.seat.phase.take_prefix();
+    target_b.seat.phase.install(prewarmed.seat.phase.take_prefix().0.expect("the reader holds its prefix"));
+    target_b.seat.opening_root = prewarmed.seat.opening_root.take();
     target_b.seat_lifecycle().open_writer(won_2).await.unwrap();
     assert_eq!(target_b.seat_status().prewarmed_through(), None, "changed branch must reject prewarmed prefix reuse");
     assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > fenced_2.version().0));
@@ -1859,7 +1888,7 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
 #[tokio::test]
 async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_retirement() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use logkeeper_contract::{Next, SealEnvelope};
+    use logkeeper_contract::Next;
     use super::test_support::{Cell, DATABASE};
 
     #[derive(Default)]
@@ -1871,6 +1900,15 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
         ) -> futures::future::BoxFuture<'a, Result<()>> {
             self.0.fetch_add(1, Ordering::Relaxed);
             Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -1885,9 +1923,7 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
     let head = log_b.head().await.unwrap();
     let segment = head.value.segment().expect("hot head carries segment");
     log_b.maintenance.fence(&segment).await.unwrap();
-    log_b
-        .heads
-        .seal(SealEnvelope::new(&log_b.db, head.version, Next::Hot { checkpoint: None, last_allowed: None }))
+    crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Hot { checkpoint: None, last_allowed: None })
         .await
         .unwrap();
 

@@ -178,6 +178,23 @@ The same register advances once from prepared to published after an issuer and p
 An early fire may publish that proposal itself.
 Once the receipt is published, status answers with it, before and after retirement.
 Until then an erase that settled is still pending, so nobody is told that an erase is purged without a stored receipt.
+
+The receipt states where its keys lay (`PurgeReceipt.key_home`): in two attested buckets or in local files.
+A purge over local files proves nothing, because nothing shows that a deleted key left no readable copy on the disk.
+The kind comes from the opened key home (`rtdb_keys::keyrings::PublicationKeyHome::kind`) and not from the deployment's configuration.
+The home reads the settings of its own two buckets before it says attested. The versioning alone does not tell them apart: Logkeeper's file bucket also answers that it was never versioned.
+It says what was found when the store opened, not what somebody changed later, and it does not speak for the key home of a lost region.
+`rtdb_adapter_api::evidence::purge::verify` refuses every other kind and a receipt that states none. `verify_accepting` with `AcceptedKeyHomes::Any` is for development over local files.
+The field is a section of its own in the sealed content, written only where the kind is stated. So an older receipt keeps its digest, and a verifier that does not know the field refuses a receipt that states it.
+
+Beside a pending erase the status names what can hold it (`EraseStatusReply.holds`, `rtdb-database::standing_holds`), so an app whose reaction always fails hears of it at its first question and not from an alert near the deadline.
+It is a bounded look at the head of the issuer: a wake on an erased place, by its enrollment, and a census counter or group that names an erased row or place without a live row.
+**No signature covers it.** The signed pending statement is a message of its own, and a new field in it would break older clients.
+It says what stands now and can hold the erase. What does hold it, the review of the images decides later, once every kept root reflects the erase. So an empty list never says that nothing holds the erase.
+The look leaves out what no bounded read of the head finds: a wake that is settled and that only an older checkpoint still keeps, a kept root, an upload, a key lease, a log frame, and everything of another member of the family.
+A wake ends in the head with the `Advance` that consumes it, also one that names lost history (`lost`), or with the withdrawal of its enrollment.
+The checkpoint of an older kept root holds the erase until that root has left. The next root comes with the next flush, a minute after the write at the default age (`flush_max_age`). After it the older root leaves with the log that needs it, collection runs every ten minutes, and the review comes back every hour.
+
 Status used to read the live settlement again even after publication, and that could turn a purged erase back to pending: a swap of a pass that was already running changes the set of keyrings, and the successor of a member that is lost later joins the members without evidence of its own.
 Neither brings content back, and whoever was told that their data is gone must not hear the opposite later.
 A reader without a reporter publishes too, and arms no review. An interrupted publication is completed by the next status.
@@ -324,6 +341,9 @@ Reusing the identity after dropping the fence can authorize an old wrapping, and
 Exact unit digests, held copies and unpaid notices have separate observers and retirement conditions.
 A missing checkpoint or an unreadable suffix gives no authority to initialize a register.
 
+### The setting that forgets
+
+`domainStorage.eraseRetirement` is off unless the configuration sets it, and most deployments should leave it off.
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
 Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares both `typed.family-subject-scan` and `typed.unit-binding-adoption` in `producers`.
 Startup returns `rtdb/format-unsupported` when either capability is missing.
@@ -341,6 +361,9 @@ Receipts issued before retirement retain their existing canonical encoding.
 A retired entry no longer names the rows it erased, so no feed can tell a reader of them.
 Every feed cursor before the newest retired erase therefore expires, for every table, since the frontier names no table either.
 A follower that falls behind by more than the witness window has to read its tables again.
+A guard whose basis lies before that erase is refused as `BasisRetired`, and a witness or a recorded answer from before it as an invalid witness, also for every table.
+The refusal records nothing, so the client reads again and submits with the new basis.
+A guard whose basis is younger than the longest of the windows below never meets it, and neither does any guard of a domain without retirement.
 
 An entry retires only after its purge has settled and once it is older than each window that a reader can hold: the witness window, the decision lease with its clock skew, and the bound of a request in flight.
 A follower that lags by less than the longest of them never expires for this reason.
@@ -368,9 +391,34 @@ The default holds about 280,000 rows of one version, or 700,000 more versions of
 - An erase that would lead above it is refused as `rtdb/overloaded-erase` before it is recorded, and `rtdb_erase_ledger_full_total` rises. Nothing is erased, and a repeat changes nothing. An erase that writes copies under a hold ahead of its record needs room for their removal too, and is refused before the first of them. The refusal states the bytes to set. The operator raises the setting on every node, up to half of the execution memory, and gives the nodes more memory above that.
 - Reads, new writers and the resolution of a family erase are never refused for room. A fork can neither refuse nor foresee what its ancestors erase, so it reads on above the setting, and only its own new erases are refused. The operator is told all the same.
 
-The ledgers are charged to the memory of the whole node and not to the database's fair share of it.
+The ledgers are charged to the memory of the whole node and not to the database's fair share of it, as the root pages that an opened head keeps are.
 A node that has no room left serves the reads and holds the ledgers beyond its budget, and the count of growing ledgers says so.
 Nothing shortens a ledger unless `eraseRetirement` is set.
+How a settled erase could need less memory without it is a [proposal](settled-erases-proposal.md).
+
+## The key of an erased row in the embedded engine
+
+`rtdb-typed-memory` takes the content of an erased row at once and keeps its key until the retained floor reaches the commit of the erase.
+The erase is pending until then, and `reclaim` settles it without a further commit (`memory/ended_rows.rs`, spec/erasure.allium, embedded purge).
+The other way was to answer purged at once and to put a stand-in without the key into each retained cut. It was not taken:
+
+- The key spells the place and the id, and both can name a person. So a stand-in can only name the position and the table.
+- A read at an old cut would answer the same as today.
+- A cursor below the erase would get `ErasedAddress` for each event of the row. Every reader of the table would then read the table again, whatever place he follows, and a reader of labels would lose his feed.
+- No keyed lane could claim such an event. Either each lane of the table loses its history, or the event keeps a digest of the key, and with it the receipts that hosts hold. The secret for the digest stands in clear in the same checkpoint, so whoever has the file can test a guessed key.
+- Each `Unchanged` guard of the table from before the erase would be refused once.
+- The digests need a new form of the snapshot.
+
+The price of the floor is time: a fork, a pin or a reaction lane with a pending wake that stays below the erase delays the purge until it moves on or ends.
+Bijection's embedded store reclaims to its head at each checkpoint, and an erase asks for a checkpoint, so its long history window does not count there.
+
+## What an address still tells
+
+Each commit signs the address of every row that it wrote, and the address stays after the row is erased.
+It names the table, the storage id of the row, the digest of its place, and a hash of 32 bits for the id and for each declared column. All but the table are made with a key of the lineage.
+It also has the receipt of the change. It has no key, no value and no label (`PurgeDurableAddressesRetainNoErasableMaterial`).
+So a feed can tell its readers of an erase that lies behind them, and whoever reads the head can count the changes of a row without knowing which row it was.
+Only a raised history floor drops an address. If [older addresses move into pages](row-address-pages-proposal.md), the same holds for the pages.
 
 ## An erase of more rows than one record names
 
@@ -381,6 +429,13 @@ A batch with an erase by unit that would take more than about 4 MiB before compr
 2. Each later record names some of the rows (`Effect::FamilyErase` with `more`). Its entry has `part_of`, and to its own ledger it is an erase of exact versions like any other.
 3. The last record names the rest, and its entry resolves the erase (`Entry.resolves`).
 
+A reader of a feed can pass the version of the first record before a later one names his row.
+So a typed feed gives one event there that names the table alone (`AdapterChange::ErasedUnnamed`, an `erased_address` with `rows_named_later` on the wire), and the reader reads the table again.
+The event is no write, so whoever counts writes passes it by.
+Until the last part every table is told, since no record says yet which tables have a row of the unit; after it, only those with a named row.
+A reader of labels is ended there, as at any erase that cannot name its row to him.
+The later records still give their markers.
+
 The units close first because the other order has two holes: the rows that no record names yet would stay readable, and new rows could still arrive.
 
 The writer goes on by itself after the answer (`resolve_family_erase`), and the database takes no write until the last part.
@@ -388,6 +443,10 @@ After a crash the next open, write, flush or job result finds the erase owed in 
 A failed attempt raises `rtdb_erase_parts_stalled_total` with the database, the erase and the error code, also where no record names a row yet: a fork that fails there refuses its writes in the same way.
 While the database serves, its due report asks for `held_copies` as long as an erase owes names, so an attempt is made every minute and the alert stays until one succeeds.
 A parked database takes no write, so nothing wakes it for this.
+The same metric counts failed attempts to publish an erase that its writer could not publish at its commit.
+Its rows still stand in the writer's masks, so the writer refuses every fresh write with `rtdb/erase-unfinished` (`ErasureWork::mask_own_erase`) and shows no exact mirror and no speculative head until an attempt succeeds.
+It repeats the attempt by itself, with a pause that doubles from 1 to 32 seconds.
+What readers elsewhere see meanwhile stands in [`read.md`](read.md#followed-reads).
 What an operator does for each code stands beside the alert in `monitoring/README.adoc`.
 
 - **Deadline.** Every part takes the legal deadline of the first record. A part that lands later is due at once.
@@ -448,6 +507,27 @@ Three limits stay:
 - **Memory.** All captured versions are in memory until the erase closes. They are charged to the memory for reads (`rtdb_budget::memory::DEFAULT_EXECUTION_MEMORY_BYTES`, 512 MiB, unless the node sets another). An erase whose versions do not fit is refused as `rtdb/memory-budget-exceeded`. Nothing is copied or closed, and a repeat succeeds only with more free memory.
 - **A second arm.** A batch with an alternative carries its copies in its own record and is refused as `rtdb/log-record-too-large` where they do not fit.
 - **A guard on `sys.held`.** Copies ahead of the erase would change what such a guard read. So this batch carries its copies in its own record too, and is refused as `rtdb/log-record-too-large` where they do not fit.
+
+## Two ways to misuse a hold
+
+The first gives no error. The second is refused in its usual form.
+
+- **One batch closes a unit and erases under a hold, and the unit is on the versions to be copied.**
+  The usual case is a key generation. The erase under the hold leaves only that unit out of the copy and still writes the copy, with its content wrapped under the old key.
+  Once the key is destroyed, the hold keeps a copy that nobody can read.
+  Close the generation in a later batch, after the copies are wrapped again. While a hold stands anywhere in the family, close no old generation at all: an erase that comes later no longer sees the versions that the closed unit hides, so it makes no copy of them and counts no loss.
+- **A guard asks whether a unit is absent from `sys.held`.**
+  In that table a filter on `_units` sees only the unit of the hold (`row_units`), not the units that the copy brought with it.
+  So `Absent` with a filter for any other unit would always hold, although copies carry that unit.
+  Such a guard is refused as `InvalidPredicate` where the test is the whole filter or a term of its top conjunction (`Unmet::HeldUnit`).
+  Inside an `Or` it is not refused, and there it still tests nothing. A read with such a filter answers no rows.
+  To look for copies, read the table and compare their images.
+
+**A possible design, not planned: a floor for copies.**
+A mutation would raise the lowest key generation that a copy may carry, for each protection.
+An erase under a hold would make no copy of an older version, count it as a loss and go on, and a put to `sys.held` below the floor would be refused.
+It costs one stored form in the head, one mutation, probably one more kind of loss, and additive fields on the wire.
+It treats the symptom: an old version is unreadable because its key is gone, whether or not it is copied.
 
 ## When a fork has resolved an erase
 
@@ -545,9 +625,11 @@ After a local resolution the mask still closes them, and the obligation stays ou
 A writer can cut a root below its own resolution: the boundary cut is the first record of a segment, and the resolution comes after it.
 That boundary root carries the debt too, by the same function.
 A root cut above the resolution owes nothing.
-A boundary root of a build before `38c0416b0d` states no debt, and neither does a child that was forked there.
+A child states the debt of the root that it is born on, and a cold fork is born on its parent's newest root, however low its cut is.
+So a child that is forked after the resolution states no debt, also at a cut below it, and never records that resolution as its own.
+The same holds for a boundary root of a build before `38c0416b0d`, which states no debt, and for a child that was forked there.
 Such a child still hides the units, because the entry of the resolution in its parent's ledger closes them for every descendant, whatever cut it was forked at.
-It never records a resolution of its own.
+An erase that its parent records later closes the units for the child in the same way, and the child resolves it itself.
 
 Two kinds of object are stored before a root names them and hold no row file.
 
@@ -578,6 +660,9 @@ A cold member does its share of an erase in a wake, early enough for the purge t
 - **When.** Each member has two instants a day, 12 hours apart, at a phase that its id gives (`wake_instant`).
   The share starts at the first one that is at least an hour after the erase, so within 13 hours.
   The members of a family therefore wake at different times, and an hour is left for the issuer's pass to rewrite the files first.
+  This is the start of the reviews too, for a member that is awake as well as for the issuer. Until a member's first review nothing proves its share, so the receipt comes 1 to 13 hours after the erase at the earliest, and then with one of the hourly reviews.
+  Writes do not wait for it: a fork that is awake resolves an erase of its ancestor before its next write.
+  **For tests only:** an erase whose `requested_at` lies 22 to 23 days before its commit makes the share of every member due at once, with the default bound of 30 days, because a share starts 8 days before the deadline at the latest. From 23 days on the late alerts fire. The receipt shows that old time, and the reviews still come every hour, so such a test takes hours and not minutes. No setting shortens the wait.
 - **How often.** All erases that a member owes at an instant share one wake.
   The follow-up wakes it only while its newest root does not show the erase (`Collector::awaits_writer`), and the root that the wake leaves shows all of them.
   A filtered fork keeps its selection, which names rows, in its birth root under the key of its birth record. A fork that never woke holds the erase as `Unpublished` and is woken too, because its first writer turns the selection into that record. Where the fork ended or a later root replaced its birth root, the review destroys the key itself.
@@ -629,7 +714,7 @@ It adds one live image walk per distinct source and log pair, retaining their id
 
 Late fenced uploads, live-epoch reclamation, disposal retries, and large lineage closure follow these rules:
 - When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim, and runs best-effort deletion of any late-landed object before releasing claims, so a stalled fenced writer's late create refuses `Punctured` (X08-3).
-- A missing sealed upload whose upload keyring is still live (another stored object or claim names it) keeps its claim and holds `ImagesHeld::Upload` until either the upload lands and is punctured or the keyring empties and retires.
+- A missing sealed upload whose upload keyring is still live (another stored object or claim names it) keeps its claim and holds `ImagesHeld::Upload` until that keyring opens the upload no more. An upload that the keyring names is punctured at once. One without a name waits for the other claims on the keyring, and then every ordinal without a name is punctured.
 - A late-completed ciphertext catalog page under `catalog/<db_hex>/` whose publication keyring is confirmed `KeyringRegions::Retired` in both regions does not deadlock `review_images` on `ImagesHeld::Unregistered` (it remains bound by `RetiredKeyLeases` -> `ImagesHeld::KeyLease`) and is swept by collection (`sweep_retired_catalog_pages`) only after reachability confirms `RemovalDecision::Delete`.
   Before probing seals, the collector forms the set of listed catalog keys outside the claim and retirement records.
   Every live family root removes the keys it reaches, so the set retains at most one key per distinct candidate and never stores unrelated live pages.
@@ -652,6 +737,9 @@ Late fenced uploads, live-epoch reclamation, disposal retries, and large lineage
   The uploader compares the digest its upload hashed with the one its receipt states, while the inputs still exist.
   A page damaged later fails its authentication when it is read (`rtdb.storage/corrupt-unit`), and its inputs may be gone by then.
 - Live-epoch writer uploads (flush cuts, checkpoints, root objects, and domain maintenance jobs via `JobRoot::upload_expires`) carry a keeper-witnessed upload lease (`WRITER_UPLOAD_LEASE = 15 min`); writers enforce an `UPLOAD_COMMIT_MARGIN = 5 min` pre-append fence before appending `Publish` or `RootPublish` (derived publications write the physical tail claim before the final lease and ledger checks), while lapsed live-epoch claims reconcile in collection without waiting for the writer epoch to end.
+  A running job renews its claims every 5 minutes (`UploadLease`, `Renewals`): the builder writes a claim with the later end for each upload so far, and the writer counts on that end only if the former one still has its commit margin after that.
+  A renewal is refused once an erase was committed after the job was planned, so the claims of such a job hold up a purge for at most one lease.
+  They are not deleted when the job stops, because an upload whose answer is still open could land without a claim.
 - Census snapshots (`persist_census_snapshot`) hand off from a temporary tracked `WriterEpoch` claim to `Claimant::LogTail { position, projected }` carrying the publication keyring; once the naming record commits (`apply_lineage_masks`, `edit_census_register`, hot and parked `restore`), `claim_committed_census` promotes `projected` to the committed version so post-erase `review_images` passes while collection reclaims superseded snapshots in the live epoch once `rooted_through >= position`.
 - Disposal retries are idempotent and monotone: `write_disposal_ready` CAS-merges `lease_deadline` monotonically instead of conflicting when `RetiredKeyLeases` changes between retries; `DeclaredLoss` prepares `DisposalReady` -> `DisposalSettled` once its lost log settles; and parent collection prunes settled `disposing-children` holds left by a crash between tombstone deletion and parent release.
 - An ancestor's erase job claims its patches of a fork's files under the ancestor, so the review reads those claims and ancestor unbounded retired-key leases too.
@@ -685,6 +773,78 @@ A drop, a new definition and a restore in place hide rows and delete none of the
 
 A database that was never restored, with no table that was dropped, pays one look at its lineage and its definitions for each pass. For another one the search ends once compaction has rewritten the capped files and the older roots are collected. The writer does none of this work.
 
+## Expiry is not an erase
+
+Neither kind of expiry removes data for good, and neither gives a receipt.
+
+- When `_expires` of a typed row passes, no present read shows the row, and a sweep then writes an ordinary delete (`sweep_expired`).
+- A table TTL only ends the valid time of a row.
+
+The versions stay in the history, with their values and their index entries, sealed only under the keys that a reader of the history has.
+After a delete they go when the history floor has passed it and a merge has run. A database that keeps its history for 100 years keeps them for 100 years.
+After a table TTL alone no merge takes them.
+Whoever needs a value gone by a date has to send an erase of its unit, and wait for `purged`.
+
+## A unit covers the versions that carry it
+
+An erase by unit takes each version that carries the unit, and no other version of the row.
+If a row was written first without the unit and later with it, the first version stays readable in the history, and its index entries stay too.
+A later write cannot add a unit to a version that is stored.
+So give a row its units with its first write. A typed table takes no erase by row id, so nothing else reaches such a version alone.
+
+### Reaching the versions from before the unit (a proposal, not built)
+
+For a person the row is one record, whichever version named the unit first.
+RTDB cannot tell that from a row that passed from one person to another.
+
+| Way | What it takes | What speaks against it |
+|---|---|---|
+| (a) An erase by unit, and an erase by row id of the rows that carry it | An erase by row id takes every version up to its commit, with or without a unit, and their index entries | It exists for SQL tables, whose rows carry no unit. A typed table refuses it, so no client can do this today. It would need a new typed operation, and the client would have to find the ids through the unit index before the erase |
+| (b1) An option on the order: the whole row | Every version of each row that carries the unit | A row that passed from one person to another loses the versions of the other person |
+| (b2) An option on the order: the versions without any unit | Each version of such a row that carries no unit and lies before the first that carries the erased one. It stops at a version that carries another unit | Versions of an earlier person who had no unit are still lost |
+| (c) One of these as the default | The same, for every erase | A caller who relies on today's rule loses data and gets no error. Nothing brings it back |
+
+The dangers are the same for (b) and (c), and (c) gives nobody the choice.
+
+- A version of another person is destroyed without an order of that person or of the one who answers for it.
+- A hold may cover the earlier versions. An erase under a hold would have to copy them as well, and one without a hold would have to say how many versions without the unit it took.
+- Forks and restored cuts find the rows of an erase through the unit. They would have to know the option, so the record of the erase needs a new stored field. That is the owner's decision.
+
+Recommendation: none of them. It is better that the state does not arise: a table could declare that each of its rows carries a unit, and a put without one would be refused.
+That is a new field of the definition, and so the owner's decision too (row 66 of [the format changes](format-changes-before-first-data.md)). Bijection prefers it, and does not need the option.
+If the option is ever wanted, take (b2), off by default, with the number of the additional versions in the answer.
+Where databases are created anew, units with the first write are enough.
+
+## The value of an ordered index
+
+The key of an index entry holds the place, the indexed values and the id of a row.
+An erase takes the entry wherever it takes the row. This is known by reading the code, not from a test for each line.
+
+| Where the value lies | What an erase does | Does `purged` wait for it? |
+|---|---|---|
+| Head | Its entries are masked with the row and left out of the flush (`masking_erased`) | Yes, through the files |
+| Log | An entry is never logged. The value lies in the frame that wrote the row, and the key of that frame is destroyed | Yes (`frames_destroyed`) |
+| Index files, hot and archived | Written again without the entries and retractions of the erased versions. The key of the old object is destroyed (`Patcher::patch_file`) | Yes (`ContentAudit::index_sections`) |
+| Index files that a later build made | Dropped, and their keys destroyed (`Erased::held`, `ArtefactLocator`) | Yes |
+| The retraction of A after A became B | The same, also beside another file than that of the row | Yes, if version A is erased |
+| Least and greatest values | An index file has none, and the catalog names none. The zone map of a page holds salted bits and times. The metadata of a rewritten page is built again | Yes, with the file |
+| Files that a fork and its parent share | The pass visits every retained root of the issuer and its descendants. A database outside them keeps the original | Yes, for those databases |
+| A recorded answer | Retired if it read the unit or the row | Yes |
+| The bounds of a requested range | A guard is kept as a digest. A dedicated turn stores its key ranges until it lapses | Yes, for the turn |
+| Decoded index files in the memory of a node | Dropped when the lease of their key ends, at most 36 seconds after it was given (`leaseCache` in `RTDB.Erase.PlaintextPlaces`) | No |
+| The disk cache of a node | It holds sealed bytes only. Once the key is destroyed nobody opens them, and they leave as the cache needs room | No |
+| A copy under a hold | It keeps the whole row until the hold is lifted | No. The receipt counts the copies |
+| An exported image | It keeps the sealed objects as they were. Its import owes the erases | No |
+| The position of a client in an ordered read | The client forms it from the last row (`Keyset`), so it holds the values and the id in clear. The token of a section scan is sealed | No |
+
+`purged` speaks of what is stored: the log, files, derived files, recorded answers and their keys.
+It does not speak of the memory of running processes. `RTDB.Erase.PlaintextPlaces` gives the bound there: 15 minutes past the in-flight deadline of the erase, except for freed memory, which the host has to bound.
+It does not speak of anything that a client or an export holds.
+
+A total that keeps erased rows keeps its place and its group in clear, by declaration.
+
+A settled purge is not opened again. Builds before 7928d78fa4 and a345e34b4e could settle an erase by unit while an index entry stayed, after a restore in place, the drop or new definition of a table, or a fork at a valid time.
+
 ## Values in a computed form
 
 A search of the stored bytes for an erased value does not find a value that only a computed form holds.
@@ -693,12 +853,25 @@ This is what an erase does with each form, and what of the row can be computed f
 - **One-bit codes of vectors.** They are the payload of index section entries. The pass writes each section again without the entries and retractions of the erased versions, and the result has the bytes of a section that never held them. Nothing stays. RTDB stores no trained codebook.
 - **The learned model of a vector router.** Each split stores `right - left` for two normalized training vectors, and the projection of one training vector as its boundary. A reader of the model who has one of the two vectors computes the other. This is the one form found here that gives a value of a row back.
   An erase by unit taints the generation and erases the model if the unit is among the units of its samples.
-  Open: an erase of a SQL row by its id closes no unit and leaves the model.
+  An erase of a row by its id takes the model of each place where the row stood, because a model does not name the rows of its samples (`decide::router::erased_row_places`).
+  A model that a fork trained before it knew of such an erase in its parent goes by an erase of the fork (`WriterCore::apply_lineage_masks`, `router_maintenance::models_under`). The fork writes it before the record that says that it knows the erase, and keeps the parent's deadline.
+  The parent's receipt waits for it. Each review of a member's images looks, last of all, for an earlier erase of the lineage that names a model which the member still stores (`stored_model`), and says `Model` with the database and the position of that erase. A fork without such a model has no such erase, so it writes nothing and holds nothing up.
+  To let the receipt go on, let the erase that is named finish, or drop the fork. A suspended fork is woken for its part, as for every erase in an ancestor.
+  The review reads the ledger entries of all unfinished erases before this one in the lineage of the member. Only an erase that nothing else holds gets that far.
+  A row that is deleted or expires is not erased, and its bytes stay until the history floor passes its removal.
+  A table TTL is no removal: it ends the valid time of a row, and the bytes stay without limit ([transaction](transaction.md)).
+  A model whose table was written since its training goes once the floor has passed that training, by the same function, so it does not outlast those bytes.
+  The place is trained again after a pause of 15 minutes (`RETRAIN_PAUSE_MICROS`).
 - **Column sketches.** A register cannot forget a value, so the erase drops all sketches of the table before the next root, and the pass punctures the sketch pages of older roots. A merge redacts the erased rows before it sketches. The row count stays and gives no value.
 - **Filters and page statistics.** The pass computes the Bloom filters and the least and greatest values of each page that it patches again from the rows that stay. It drops the salted zone maps of the file. The key filter of a page keeps the row id of the slot, as the slot does.
 - **Unit filter and unit set of a file.** The pass drops and punctures the unit set of a file that it reaches. The unit filter stays until a merge. It lies under a key and answers only a guess of the unit's name.
 - **Text statistics.** The erase subtracts the counts of the erased versions from each retained sample. A term whose live count falls to zero leaves the live counts. The history of a term exists only for one that 4,096 rows held.
 - **Totals.** An ordinary total is computed from the entries that stay. A total that keeps erased rows keeps their contribution by declaration: if one row was erased, the total less the sum of the rows that stay is the measure of that row. The admission of such a total allows no measure that an erased unit covers.
+- **Census.** The erase takes the row out of the live count, the summed sizes and the counter of its group, for every later cut. The rows of the census pages hold sizes, a counter value and coordinates by row id, and the erase removes those of the row.
+  The moment of a group is the sum of each change times its commit time. An erase enters it as a delete does, so it keeps the size of the row times the time that it was stored.
+  The size of an erased row follows from it and the two times, if nothing else in the group changed in between. The size gives no value.
+  A counter has a moment too, and there the value of the counter field follows. An erase that reaches the row of a counter keeps its purge open until the operator replaces the declaration without that counter (`ImagesHeld::CensusKey`), and the new aggregate has no moment for it.
+  The names of groups and counters are configuration and stay.
 - **Bit-packed and delta-coded columns.** The pass decodes a page or a block of samples, takes the erased values out and encodes the rest again, so no neighbour holds a difference to an erased value. A block of samples has no slot for the erased one.
   A patched Arrow page keeps the slot and the exact length of the page before the erase. The padding thus gives the summed size of the erased values in the page to a holder of the key, until a merge writes the file again.
 
@@ -723,9 +896,9 @@ It needs all of these:
   Whoever orders the drop of an original does three things in this order: suspend the database, look at the holds, then order the drop with the suspended epoch.
   Bijection does so when an installation retires, and an operator's `Drop` and `DeleteInstallation` need the same.
   `drop_selected` refuses the drop if that epoch has moved (`kernel_step::drop_writer_step`).
-  A decision that read a list of holds also carries the position of the suspension's fence (`HoldDecision`), and the drop is refused if another suspension stands (`kernel_step::drop_fence_step`).
+  A decision that read a list of holds also carries the version of the suspension's fence (`HoldDecision`), and the drop is refused if another suspension stands (`kernel_step::drop_fence_step`).
   Without it a decision from an earlier suspension would pass if its order named the new epoch.
-  The holds of an installation are read in its custody ledger, whose positions say nothing about this fence, so RTDB compares the position of the read only when it was read in the dropped database.
+  The holds of an installation are read in its custody ledger, whose positions say nothing about this fence, so RTDB compares the version of the read only when it was read in the dropped database.
   An issuer that reads the holds first and copies the fence afterwards still passes, and only the right to order a drop stops it.
   A suspension parks the head, and an erase seats it again for a moment, so the head's own epoch moves while the writer stays frozen.
   The drop therefore compares its epoch with the one the suspension names.
@@ -790,8 +963,10 @@ A keeper that restarted on another volume runs another store, so its answer leav
 A silent keeper keeps the disposal waiting, because it can come back with the frames.
 
 `rtdb_erasure_disposal_waits_total` counts each pass that waits.
+A pass also waits while uploads of the database are not settled (`UnreadWait::Uploads`). That ends with the lease of the upload and the leases of its keys, normally within about 15 minutes of the drop, so an alert on this reason alone has to look for one that lasts longer.
+The purge receipt of an erase waits in the same way for each upload that began before it and did not end, so a crash of the writer can delay it by up to about 15 minutes.
 Its incident names the segment, the silent keepers with their stores, and what ends the wait.
-It also says when nothing in RTDB can end the wait: the database lost its mark, which also leaves a standing fence instance unsettled.
+It also says when nothing in RTDB can end the wait: the database lost its mark, which also leaves a standing fence instance unsettled, or it lost its birth record, so nobody knows its family and lineage key.
 Only if that exact store no longer exists, an operator records it with `rtdb destroyed-keeper-store`.
 A keeper that refused its disk moved the store's data to `refused-<number>` in its data directory, so the operator deletes that first.
 The statement is copied into the incident.
@@ -803,6 +978,24 @@ It names the lost range, the last erase the dropped database published (`erased_
 The content of a lost erase is lost with the range.
 In the record, `uncertified` does not mean lost.
 Only `unreadable` is proven lost, and nobody tried to read `not_asked`.
+
+### A dropped database without its birth record
+
+`family/<database>` in the storage bucket names the fork family of a database.
+It is written before the first root and before the log head, and it is deleted only after a disposal is admitted or a birth is refused.
+A database without it cannot derive its lineage secret, so no writer ever opened one.
+By reading, a crash or an older build therefore leaves no born database without the record; it was lost, or somebody deleted it.
+One order of events could still do it: the same id is used at the same time for a new database and for a fork. Ids must never be reused.
+
+The disposal keeps such a database (`UnreadWait::Birth`) and says so on each pass.
+The person who gets the alert looks for the object, for what deleted it, and for other missing objects.
+Putting back the same bytes from a bucket version or a backup ends the wait. RTDB has no order that does.
+
+**Proposed, not built:** an order `rtdb restore-birth-record --database <id> --founder <id> --statement <text>`.
+RTDB checks the stated founder before it believes it: the newest stored root of the database must open under the lineage key of that founder, and where the database's register names a parent, that parent must belong to the same family.
+Then it writes the ordinary birth record, stores the signed statement beside it, and the disposal goes on unchanged.
+Without a root that opens, nothing confirms the statement. A second flag would then release the disposal without the record: the incident names what stays behind, the lineage key and the fence instances of an unknown family.
+The birth record keeps its form. The stored statement is a new one, so the owner decides.
 
 ## A masking mark that was lost
 
@@ -847,7 +1040,7 @@ An erase that is entered later does not end the alert, because the descendants s
 | The same, for a row that the descendant wrote itself and whose erase it had already resolved | No. That stands in its own ledger. |
 | The same, for a file that the erase job had already rewritten | No. The rows are gone. |
 | The same, for an erase that a regional import carried as a birth mask | No. The mask stands in the birth root of the imported database. |
-| The same, for a child that a build before `38c0416b0d` forked at the first cut of a later writer of the imported database | **Yes.** Its birth root states no debt, so only the ledger of the imported database hides the rows. While that ledger stands, no read shows them. |
+| The same, for a child whose birth root states no debt: one forked after the imported database resolved the erase, or by a build before `38c0416b0d` | No. The import rewrites every file and leaves out the rows of a unit that its image had erased, so no file of the family holds them. |
 
 A flush or a compaction of such a descendant can copy the rows into files of its own, and its forks inherit them.
 
@@ -1038,6 +1231,7 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
   The record names every owed erase whose ledger entry was written: its erase ids, its row ids and the digests of its units, all without plaintext.
   An entry that is damaged for good names its erase by position, with the refusal in `unread`, and raises `RtdbErasureLedgerShort` for itself.
   A declared loss records the unnamed range on every relative, but it raises the incident only if an erase is known to be lost.
+  The mark names a version and the End of the lost log a log position, so the mark is translated by the version line of the newest root. Without a root that opens, the mark excuses nothing and the incident is raised.
   An owed erase without an entry cannot be described any more. Its caller got no answer, and its erase id would start with a position in the lost range.
   The admin request `read_lost_erases` answers, for one living database, these records and those of disposed unread ranges.
 - If the members of the family are unknown, nobody can be flagged, and such a database is kept.
@@ -1160,6 +1354,8 @@ The deciding writer rechecks those marks before attaching the unit and records t
 
 ## Family-head proof preparation
 
+**No shipped build runs this, because `EraseActivation` is closed.**
+
 The planned family head orders closure, pins, destructive authorization, shipping freeze and certification through one founder-scoped witness.
 The finite model has independent regional preparations and reads based on the witness journal.
 It exercises exact retry after competition, post-expiry tenure fencing, restore invalidation and terminal recovery evidence.
@@ -1185,12 +1381,15 @@ Fresh admission checks both the source and target scopes and retains the origina
 Historical verification can read the carried issuance proof after loss of the source suffix.
 This scenario prepares the E4 proof and keeps the E1 dated-work activation separate.
 
-The gated E4 erase seal opens the issuer's published ledger entry at its logical history position.
+No shipped build prepares or commits an erase seal, because `EraseActivation` always refuses.
+An ordinary erase, also one that reaches the forks of a family, is owed through the issuer's ledger and masking mark and uses no family head.
+The E4 erase seal opens the issuer's published ledger entry at its logical history position.
 For an issuer's erase by unit, the first create-only ledger entry supplies the admission time, the time its files are due to be rewritten by, recorded in-flight bound and sorted unit digests.
 The family transition appends that exact effect to the issuer's closure chain through `FamilyHeads`, together with any source registration prepared against the same predecessor.
 Both regions stage the canonical `FamilyState` before the witness compares that predecessor.
 The erase seal settles only after the witness records the closure's successor.
 Retrying a retained preparation consults its original witness revision, and reconstructing an exact retry from the ledger returns the same committed seal even after the family head moves.
+A group that was rebuilt at other log positions finds its erase by issuer, position and effect. It is judged at the present head, and its own closure does not refuse it.
 
 ## Instant series
 
@@ -1273,7 +1472,7 @@ Claim lookup may scan every pass per member.
 A later registration after the last observation still requires writer-side fencing or independent custody.
 The archive cannot be extended by a retry.
 
-The separate gated `ReplicaSettlement::for_erase` reopens the two registration namespaces around settlement and checks the freeze again.
+`ReplicaSettlement::for_erase` runs in no shipped build, because its gate is closed. It reopens the two registration namespaces around settlement and checks the freeze again.
 For N registrations the two reads retain O(N) bodies plus their suffix bytes, with O(N log N) map operations and one settlement per distinct physical bucket.
 Matching reads cannot detect two identical omissions or replace a working shipment fence.
 Neither the ordinary recovery-medium line nor local Logkeeper cleanup authorizes disposal of an independent regional installation.

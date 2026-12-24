@@ -6,7 +6,7 @@ pub mod errors;
 mod split_step;
 
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     future::Future,
     ops::Range,
     pin::Pin,
@@ -14,9 +14,9 @@ use std::{
 };
 
 use bytes::Bytes;
-use rtdb_value::object::PhysicalObjectName;
+use rtdb_value::{index_key::prefix_range, object::PhysicalObjectName};
 use rtdb_format::cow_page::{
-    DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
+    BranchRows, DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, encode,
 };
 use {
@@ -487,22 +487,34 @@ pub async fn scan(
 ) -> Result<Vec<Row>> {
     let mut rows = Vec::new();
     let mut charge = memory.reserve(0)?;
-    visit(store, root, range, memory, |row| {
-        let allocation = Arc::get_mut(&mut charge).ok_or_else(|| invalid("Another holder shares the reservation of unpublished rows"))?;
-        allocation.grow_to(
-            allocation
-                .bytes()
-                .saturating_add(128)
-                .saturating_add(row.key.len())
-                .saturating_add(row.value.len()),
-        )?;
-        rows.push(row);
-        Ok(true)
-    })
-    .await?;
+    visit(store, root, range, memory, |row| collect(&mut charge, &mut rows, row)).await?;
     Ok(rows)
 }
 
+/// [`scan`] of every key that begins with `prefix`.
+pub async fn scan_prefix(
+    store: &dyn PageReader, root: &RootRef, prefix: Vec<u8>, memory: &Arc<MemoryBudget>,
+) -> Result<Vec<Row>> {
+    let mut rows = Vec::new();
+    let mut charge = memory.reserve(0)?;
+    visit_prefix(store, root, prefix, memory, |row| collect(&mut charge, &mut rows, row)).await?;
+    Ok(rows)
+}
+
+fn collect(charge: &mut Arc<MemoryReservation>, rows: &mut Vec<Row>, row: Row) -> Result<bool> {
+    let allocation = Arc::get_mut(charge).ok_or_else(|| invalid("Another holder shares the reservation of unpublished rows"))?;
+    allocation.grow_to(
+        allocation
+            .bytes()
+            .saturating_add(128)
+            .saturating_add(row.key.len())
+            .saturating_add(row.value.len()),
+    )?;
+    rows.push(row);
+    Ok(true)
+}
+
+/// Visits the rows of `range` in key order, until `row` answers `false`. An empty end is no end, as in every key range.
 pub async fn visit(
     store: &dyn PageReader,
     root: &RootRef,
@@ -510,11 +522,50 @@ pub async fn visit(
     memory: &Arc<MemoryBudget>,
     mut row: impl FnMut(Row) -> Result<bool> + Send,
 ) -> Result<()> {
-    if range.start >= range.end {
-        return Ok(());
-    }
-    visit_page(store, root, None, Some(&range), memory, &mut row).await?;
+    let Some(keys) = Keys::of(&range) else { return Ok(()) };
+    visit_page(store, root, None, keys, memory, &mut row).await?;
     Ok(())
+}
+
+/// [`visit`] of every key that begins with `prefix`.
+pub async fn visit_prefix(
+    store: &dyn PageReader, root: &RootRef, prefix: Vec<u8>, memory: &Arc<MemoryBudget>,
+    row: impl FnMut(Row) -> Result<bool> + Send,
+) -> Result<()> {
+    let (start, end) = prefix_range(prefix);
+    visit(store, root, start..end, memory, row).await
+}
+
+/// The keys that a visit or a comparison selects.
+#[derive(Clone, Copy)]
+enum Keys<'a> {
+    All,
+    In(&'a Range<Vec<u8>>),
+    From(&'a [u8]),
+}
+
+impl<'a> Keys<'a> {
+    /// The keys of `range`, or none where it holds no key. An empty end is no end, so a prefix of 0xff alone selects its keys.
+    fn of(range: &'a Range<Vec<u8>>) -> Option<Self> {
+        if range.end.is_empty() { return Some(Self::From(&range.start)); }
+        (range.start < range.end).then_some(Self::In(range))
+    }
+
+    fn rows(self, leaf: LeafRows) -> Vec<Row> {
+        match self {
+            Self::All => leaf.into_rows(None),
+            Self::In(range) => leaf.into_rows(Some(range)),
+            Self::From(start) => leaf.into_rows(None).into_iter().filter(|row| row.key.as_slice() >= start).collect(),
+        }
+    }
+
+    fn edges(self, branch: BranchRows) -> Vec<Edge> {
+        match self {
+            Self::All => branch.into_edges(None),
+            Self::In(range) => branch.into_edges(Some(range)),
+            Self::From(start) => branch.into_edges(None).into_iter().filter(|child| child.last.as_slice() >= start).collect(),
+        }
+    }
 }
 
 /// Visits every leaf row in key order without collecting the tree into memory.
@@ -522,7 +573,7 @@ pub async fn visit_all(
     store: &dyn PageReader, root: &RootRef, memory: &Arc<MemoryBudget>,
     mut row: impl FnMut(Row) -> Result<bool> + Send,
 ) -> Result<()> {
-    visit_page(store, root, None, None, memory, &mut row).await?;
+    visit_page(store, root, None, Keys::All, memory, &mut row).await?;
     Ok(())
 }
 
@@ -530,7 +581,7 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
     store: &'a dyn PageReader,
     root: &'a RootRef,
     edge: Option<&'a Edge>,
-    range: Option<&'a Range<Vec<u8>>>,
+    keys: Keys<'a>,
     memory: &'a Arc<MemoryBudget>,
     row: &'a mut F,
 ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
@@ -539,7 +590,7 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
         match page {
             DecodedPage::Leaf(rows) => {
                 // Release the page owner's storage reservation before the visitor does its own admission.
-                for value in rows.into_rows(range) {
+                for value in keys.rows(rows) {
                     if !row(value)? {
                         return Ok(false);
                     }
@@ -547,12 +598,12 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
             }
             DecodedPage::Branch(children) => {
                 // Child fetches may need the cache reservation released by consuming the branch.
-                let children = children.into_edges(range);
+                let children = keys.edges(children);
                 if rtdb_effects::buggify!("cow_tree::pause_branch_descent") {
                     rtdb_effects::yield_now().await;
                 }
                 for child in &children {
-                    if !visit_page(store, &child.root, Some(child), range, memory, row)
+                    if !visit_page(store, &child.root, Some(child), keys, memory, row)
                         .await?
                     {
                         return Ok(false);
@@ -606,9 +657,7 @@ pub async fn diff(
     memory: &Arc<MemoryBudget>,
     mut difference: impl FnMut(Difference) -> Result<bool> + Send,
 ) -> Result<()> {
-    if range.start >= range.end {
-        return Ok(());
-    }
+    let Some(keys) = Keys::of(&range) else { return Ok(()) };
     let mut base = DiffCursor::new(base);
     let mut head = DiffCursor::new(head);
     loop {
@@ -634,9 +683,9 @@ pub async fn diff(
             }
             (left, right) => {
                 if DiffItem::expands_before(left, right) {
-                    base.expand(store, &range, memory).await?;
+                    base.expand(store, keys, memory).await?;
                 } else {
-                    head.expand(store, &range, memory).await?;
+                    head.expand(store, keys, memory).await?;
                 }
                 None
             }
@@ -719,7 +768,7 @@ impl DiffCursor {
         Ok(row)
     }
 
-    async fn expand(&mut self, store: &dyn PageReader, range: &Range<Vec<u8>>, memory: &Arc<MemoryBudget>) -> Result<()> {
+    async fn expand(&mut self, store: &dyn PageReader, keys: Keys<'_>, memory: &Arc<MemoryBudget>) -> Result<()> {
         let (root, edge) = match self.pending.pop() {
             Some(DiffItem::Root(root)) => (root, None),
             Some(DiffItem::Subtree(edge)) => (edge.root.clone(), Some(edge)),
@@ -728,10 +777,10 @@ impl DiffCursor {
         let (page, charge) = load(store, &root, edge.as_ref(), Some(memory)).await?;
         match page {
             DecodedPage::Branch(children) => {
-                self.pending.extend(children.into_edges(Some(range)).into_iter().rev().map(DiffItem::Subtree));
+                self.pending.extend(keys.edges(children).into_iter().rev().map(DiffItem::Subtree));
             }
             DecodedPage::Leaf(rows) => {
-                let rows = rows.into_rows(Some(range));
+                let rows = keys.rows(rows);
                 if !rows.is_empty() {
                     self.leaf = charge;
                 }
@@ -746,7 +795,7 @@ pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<Roo
     reachable_many(store, [root.clone()]).await
 }
 
-pub async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>) -> Result<Vec<RootRef>> {
+async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>) -> Result<Vec<RootRef>> {
     let mut visited = BTreeMap::new();
     let mut pending: Vec<_> = roots.into_iter().map(|root| (root, None)).collect();
     while let Some((reference, edge)) = pending.pop() {
@@ -770,6 +819,24 @@ pub async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Ite
         entry.insert(reference);
     }
     Ok(visited.into_values().collect())
+}
+
+/// The names of the pages below `roots` that are not in `closed`. Every page below a page of `closed` must be in it too, so
+/// the walk stops there. A leaf names no page, so it is named and not read.
+///
+/// An answer is whole or an error: a caller adds it to `closed` only when the walk came to its end.
+pub async fn unclosed_pages(
+    store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>, closed: &BTreeSet<PhysicalObjectName>,
+) -> Result<BTreeSet<PhysicalObjectName>> {
+    let mut found = BTreeSet::new();
+    let mut pending: Vec<_> = roots.into_iter().map(|root| (root, None)).collect();
+    while let Some((reference, edge)) = pending.pop() {
+        if closed.contains(&reference.address) || !found.insert(reference.address) || reference.height == 0 { continue; }
+        if let (DecodedPage::Branch(children), _) = load(store, &reference, edge.as_ref(), None).await? {
+            pending.extend(children.into_edges(None).into_iter().map(|edge| (edge.root.clone(), Some(edge))));
+        }
+    }
+    Ok(found)
 }
 
 /// Depth-first reachability over one authenticated tree. Pending edges are bounded by the encoded height and fanout.
@@ -1015,6 +1082,26 @@ mod tests {
         assert_eq!(page_only.used_bytes(), 0);
     }
 
+    /// A prefix whose last bytes are 0xff ends below its next sibling, and one of 0xff alone ends with the tree.
+    #[tokio::test]
+    async fn a_prefix_selects_exactly_the_keys_it_begins() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let firsts: [&[u8]; 6] = [&[1, 0], &[1, 0xff], &[1, 0xff, 0xff], &[2], &[0xfe, 0xff], &[0xff]];
+        let count = MAX_LEAF_ROWS as u32;
+        let keys: BTreeSet<Vec<u8>> = firsts.iter()
+            .flat_map(|first| (0..count).map(move |i| [*first, &i.to_be_bytes()[..]].concat()))
+            .chain([vec![0xff], vec![0xff, 0xff, 0xff]]).collect();
+        let rows = keys.iter().map(|key| Edit::Put(Row { key: key.clone(), value: vec![7] })).collect();
+        let root = apply(&store, None, rows, &memory).await.unwrap().unwrap();
+        let prefixes: [&[u8]; 9] = [&[], &[1], &[1, 0xff], &[1, 0xff, 0xff], &[2], &[3], &[0xfe, 0xff], &[0xff], &[0xff, 0xff]];
+        for prefix in prefixes {
+            let found: Vec<_> = scan_prefix(&store, &root, prefix.to_vec(), &memory).await.unwrap().into_iter().map(|row| row.key).collect();
+            let expected: Vec<_> = keys.iter().filter(|key| key.starts_with(prefix)).cloned().collect();
+            assert_eq!(found, expected, "{prefix:?}");
+        }
+    }
+
     #[tokio::test]
     async fn range_pruning_and_updates_reuse_untouched_pages() {
         let store = AllocatedPages::default();
@@ -1072,16 +1159,20 @@ mod tests {
     async fn new_references_leave_summary_bytes_empty_and_reused_references_keep_them() {
         let store = AllocatedPages::default();
         let memory = MemoryBudget::new(16 << 20);
+        // A leaf below this joins its sibling at the next write.
+        let least = MAX_LEAF_ROWS / 2;
         let mut children = Vec::new();
         for index in 0..2 {
-            let root = apply(&store, None, vec![put(index)], &memory)
+            let rows = index * least..(index + 1) * least;
+            let (first, last) = (key(rows.start), key(rows.end - 1));
+            let root = apply(&store, None, rows.map(put).collect(), &memory)
                 .await
                 .unwrap()
                 .unwrap();
             assert!(root.summary.is_empty());
             children.push(Edge {
-                first: key(index),
-                last: key(index),
+                first,
+                last,
                 root: root.with_summary(vec![index as u8]),
             });
         }
@@ -1108,8 +1199,30 @@ mod tests {
         assert!(next.summary.is_empty());
         let bytes = store.get_page(&next).await.unwrap();
         let children = page_children(bytes, next.descriptor()).unwrap();
+        assert_eq!(children.len(), 2);
         assert!(children[0].summary.is_empty());
         assert_eq!(children[1].summary, [1]);
+    }
+
+    #[tokio::test]
+    async fn two_short_leaves_become_one_root_leaf_with_every_row() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let mut children = Vec::new();
+        for index in 0..2 {
+            let root = apply(&store, None, vec![put(index)], &memory).await.unwrap().unwrap();
+            children.push(Edge { first: key(index), last: key(index), root });
+        }
+        let (descriptor, bytes) = encode(&Page::Branch(children), 1).unwrap();
+        let root = RootRef::at(store.put_allocated(descriptor, bytes).await.unwrap(), descriptor).unwrap();
+        for (edited, expected) in [(0, [key(2), key(1)]), (1, [key(0), key(2)])] {
+            let edit = Edit::Put(Row { key: key(edited), value: key(2) });
+            let next = apply(&store, Some(&root), vec![edit], &memory).await.unwrap().unwrap();
+            assert_eq!(next.height, 0);
+            let rows = scan(&store, &next, key(0)..key(2), &memory).await.unwrap();
+            assert_eq!(rows.iter().map(|row| &row.key).collect::<Vec<_>>(), [&key(0), &key(1)]);
+            assert_eq!(rows.into_iter().map(|row| row.value).collect::<Vec<_>>(), expected);
+        }
     }
 
     #[tokio::test]
@@ -1341,7 +1454,7 @@ mod tests {
         .unwrap()
         .unwrap();
 
-        for range in [Vec::new()..vec![u8::MAX; 6], key(17)..key(MAX_LEAF_ROWS + 3), key(count)..key(count + 300)] {
+        for range in [Vec::new()..vec![u8::MAX; 6], key(17)..Vec::new(), key(17)..key(MAX_LEAF_ROWS + 3), key(count)..key(count + 300)] {
             let expected = naive_differences(&store, Some(&base), Some(&head), range.clone(), &memory).await;
             assert_eq!(differences(&store, Some(&base), Some(&head), range.clone(), &memory).await, expected);
             assert_eq!(differences(&store, Some(&base), Some(&rebuilt), range.clone(), &memory).await, expected);

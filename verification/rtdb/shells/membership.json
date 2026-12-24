@@ -68,7 +68,7 @@
       ],
       "require": {
         "a refresher that loses the race for a log version publishes nothing": "if\\s+records\\.append_membership_delta\\(pool,\\s*&delta\\)\\.await\\?\\.applied\\(\\)\\.is_none\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}",
-        "a refresher folds every log entry past its view before it diffs the member records": "while\\s+let\\s+Some\\(delta\\)\\s*=\\s*records\\.read_membership_delta\\(pool,\\s*log\\.through\\(\\)\\s*\\+\\s*1\\)\\.await\\?\\s*\\{[\\s\\S]*?adverts\\s*=\\s*adverts\\.applied\\(&delta\\);\\s*log\\.push\\(delta\\)\\?;\\s*\\}[\\s\\S]*?let census = records\\.list_members\\(pool,\\s*request\\)\\.await\\?;\\s*let\\s+mut\\s+members\\s*=\\s*census\\.members;[\\s\\S]*?let changes = adverts\\.changes_to\\(&members, &census\\.unresolved\\);",
+        "a refresher folds every log entry past its view before it diffs the member records": "while\\s+let\\s+Some\\(delta\\)\\s*=\\s*records\\.read_membership_delta\\(pool,\\s*log\\.through\\(\\)\\s*\\+\\s*1\\)\\.await\\?\\s*\\{[\\s\\S]*?adverts\\s*=\\s*adverts\\.applied\\(&delta\\);\\s*log\\.push\\(delta\\)\\?;\\s*\\}[\\s\\S]*?let census = records\\.list_members\\(pool,\\s*request,\\s*clock\\)\\.await\\?;\\s*let\\s+mut\\s+members\\s*=\\s*census\\.members;[\\s\\S]*?let changes = adverts\\.changes_to\\(&members, &census\\.unresolved\\);",
         "a census withdraws only an absent and resolved advertisement": "fn changes_to\\(&self, live: &\\[MemberRecord\\], unresolved: &BTreeSet<NodeId>\\)[\\s\\S]*?let present: BTreeSet<&NodeId> = live\\.iter\\(\\)\\.map\\(\\|record\\| &record\\.node\\)\\.collect\\(\\);\\s*changes\\.extend\\(self\\.iter\\(\\)\\s*\\.filter\\(\\|advert\\| !present\\.contains\\(&advert\\.node\\) && !unresolved\\.contains\\(&advert\\.node\\)\\)\\s*\\.map\\(\\|advert\\| MemberChange::Withdrawn\\(advert\\.node\\.clone\\(\\)\\)\\)\\);",
         "a direct absence leaves an in-progress summary read available": "let \\(\\(\\), direct\\) = futures::join!\\(authority, direct\\);\\s*match direct",
         "the summary uses the census coverage": "coverage:\\s*census\\.coverage",
@@ -92,7 +92,7 @@
         "a later terminal page cannot erase earlier omissions": "coverage\\.missing_names \\|= page\\.missing_names;\\s*match page\\.end \\{\\s*Ok\\(exhaustive\\) => coverage\\.exhaustive \\|= exhaustive && !coverage\\.missing_names,",
         "a repeated common prefix leaves membership coverage unknown": "for prefix in page\\.child_prefixes \\{\\s*coverage\\.missing_names \\|= !observed_prefixes\\.insert\\(prefix\\);\\s*\\}",
         "a completed list settles the exact key of each unlisted retained advertisement": "if listing_finished && let Some\\(known\\) = known\\.take\\(\\) \\{\\s*let remaining: Vec<_> = known\\.into_iter\\(\\)\\.filter\\(\\|node\\| claimed\\.insert\\(node\\.clone\\(\\)\\)\\)\\.collect\\(\\);\\s*outstanding\\.extend\\(remaining\\.iter\\(\\)\\.cloned\\(\\)\\);\\s*known_keys = remaining\\.into_iter\\(\\);",
-        "a lookup stops at its deadline before starting reads and again before consuming a result": "loop \\{\\s*if lookup && tokio::time::Instant::now\\(\\) >= deadline \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}[\\s\\S]*?while reads\\.len\\(\\) \\+ known_reads\\.len\\(\\) < MEMBER_READS \\{[\\s\\S]*?let \\(node, read\\) = tokio::select! \\{\\s*biased;\\s*_ = &mut limit, if lookup => return Err\\(expired\\(\\)\\),[\\s\\S]*?\\};\\s*if lookup && tokio::time::Instant::now\\(\\) >= deadline \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*match read",
+        "a lookup stops at its deadline before starting reads and again before consuming a result": "loop \\{\\s*if lookup && until\\.is_over\\(\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}[\\s\\S]*?while reads\\.len\\(\\) \\+ known_reads\\.len\\(\\) < MEMBER_READS \\{[\\s\\S]*?let \\(node, read\\) = tokio::select! \\{\\s*biased;\\s*\\(\\) = &mut limit, if lookup => return Err\\(expired\\(\\)\\),[\\s\\S]*?\\};\\s*if lookup && until\\.is_over\\(\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*match read",
         "a malformed listed key cannot contribute exhaustive coverage": "let Some\\(tail\\) = key\\.as_str\\(\\)\\.strip_prefix\\(prefix\\.as_str\\(\\)\\) else \\{\\s*coverage\\.missing_names = true;\\s*coverage\\.exhaustive = false;\\s*return None;\\s*\\};[\\s\\S]*?if self\\.member_key\\(pool, &node\\)\\.is_ok_and\\(\\|canonical\\| canonical == key\\)\\s*&& claimed\\.insert\\(node\\.clone\\(\\)\\)\\s*\\{\\s*Some\\(node\\)\\s*\\} else \\{\\s*coverage\\.missing_names = true;\\s*coverage\\.exhaustive = false;",
         "a finished scan returns every unresolved key in its coverage": "if listing_finished && reads\\.is_empty\\(\\) && known_reads\\.is_empty\\(\\) \\{\\s*coverage\\.unreadable_nodes = outstanding;\\s*return listing_error\\.map_or\\(Ok\\(None\\), Err\\);",
         "a tagged miss settles only when the provider certifies absence": "async fn read_scanned_member\\([\\s\\S]*?let result = match read \\{\\s*Ok\\(None\\) if !self\\.store\\.space\\(\\)\\.certifies_tagged_absence\\(\\) => Err\\(Anomaly::from_code\\(",
@@ -179,7 +179,7 @@
         "rust/crates/cell/src/databases.rs"
       ],
       "require": {
-        "the exact published worker authenticates after TLS and before job frame release": "self\\.membership\\.resolve_workers\\(&self\\.dialer\\.scope\\(\\), rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?if !self\\.membership\\.still_routes_worker\\(worker, rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{[\\s\\S]*?return Err\\(worker_unreachable\\([\\s\\S]*?request_job\\(&mut channel, request\\)\\.await"
+        "the exact published worker authenticates after TLS and before job frame release": "self\\.membership\\.resolve_workers\\(&self\\.dialer\\.scope\\(\\), rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?if !self\\.membership\\.still_routes_worker\\(worker, rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{[\\s\\S]*?return Err\\(worker_unreachable\\([\\s\\S]*?request_job\\(&mut channel, request, renewals\\)\\.await"
       }
     },
     {
@@ -277,6 +277,14 @@
     },
     {
       "paths": [
+        "rust/crates/cell-records/src/timing.rs"
+      ],
+      "require": {
+        "a register read is over from its tick on, on the clock that it was handed": "pub fn is_over\\(&self\\) -> bool \\{\\s*self\\.clock\\.now\\(\\) >= self\\.deadline\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-membership/src/dispatch.rs"
       ],
       "require": {
@@ -345,7 +353,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "retirement rechecks its operator permit after verifying the grant and before dispatch": "(?s)let now = self\\.admit_pool_retirement\\(\\&target_pool, \\&chain, proved_key\\)\\.await\\?;.*?self\\.advance_operator\\(permit\\)\\.await\\?;\\\n        self\\.desk\\.retire_pool\\("
+        "retirement rechecks its operator permit after verifying the grant and before dispatch": "(?s)let \\(now, lists_databases\\) = self\\.admit_pool_retirement\\(\\&target_pool, \\&chain, proved_key\\)\\.await\\?;.*?self\\.advance_operator\\(permit\\)\\.await\\?;\\\n        self\\.desk\\.retire_pool\\("
       }
     },
     {

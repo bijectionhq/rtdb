@@ -1,7 +1,7 @@
 //! Zero-dependency coverage guidance, numeric extremity tracking, surgical fault mutators,
 //! branch lineage shrinking, and frontier corpus persistence for Antithesis-style multiverse DST.
 //!
-//! Shared across both `rtdb-typed-memory` (`vopr_tree`) and `rtdb-host` (`sim_tree`) without
+//! Shared across both `rtdb-typed-memory` (`vopr_tree`) and `rtdb-sim` (`sim_tree`) without
 //! introducing any crate-graph edges beyond Foundation (`rtdb-effects`).
 //!
 //! When the opt-in `sancov` Cargo feature is enabled together with LLVM's `sancov-module` pass
@@ -11,7 +11,7 @@
 //! lock-free 64 KiB edge bitmap. Default and production builds do not emit those symbols.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fmt,
     fmt::Write as _,
     path::Path,
@@ -400,6 +400,218 @@ impl ExtremityTracker {
 
     pub fn min_watermarks(&self) -> &BTreeMap<String, i64> {
         &self.min_watermarks
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// 64-bit Semantic State-Hash Deduplication (`StateDeduper`)
+// -------------------------------------------------------------------------------------------------
+
+/// Default bounded table capacity for [`StateDeduper`].
+pub const DEFAULT_STATE_DEDUPER_CAPACITY: usize = 65_536;
+
+/// Default maximum observations of an identical semantic state before
+/// [`StateDeduper::observe`] marks `skip_frontier = true`.
+pub const DEFAULT_MAX_VISITS_PER_STATE: u32 = 2;
+
+#[inline]
+const fn splitmix64_mix(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+/// Maps a non-negative integer into a coarse logarithmic bucket:
+/// `0 -> 0`, `1 -> 1`, `2..=3 -> 2`, `4..=7 -> 3`, `8..=15 -> 4`, etc.
+#[inline]
+pub const fn log2_bucket(value: u64) -> u64 {
+    if value == 0 {
+        0
+    } else {
+        (64 - value.leading_zeros()) as u64
+    }
+}
+
+/// Zero-dependency 64-bit FNV-1a + SplitMix64 builder for canonical semantic state digests.
+#[derive(Clone, Copy, Debug)]
+pub struct SemanticHasher {
+    state: u64,
+}
+
+impl Default for SemanticHasher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SemanticHasher {
+    pub const fn new() -> Self {
+        Self {
+            state: 0xcbf2_9ce4_8422_2325,
+        }
+    }
+
+    #[inline]
+    pub fn write_u64(&mut self, value: u64) {
+        self.state ^= value;
+        self.state = self.state.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+
+    #[inline]
+    pub fn write_bool(&mut self, value: bool) {
+        self.write_u64(u64::from(value));
+    }
+
+    #[inline]
+    pub const fn finish(self) -> u64 {
+        splitmix64_mix(self.state)
+    }
+}
+
+/// Result of observing one 64-bit canonical semantic state digest in [`StateDeduper`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StateNovelty {
+    /// True on the first observation of this canonical semantic state.
+    pub is_new: bool,
+    /// Cumulative number of observations of this semantic state (`1` on first visit).
+    pub visit_count: u32,
+    /// Novelty multiplier in `[0.0, 1.0]`: `1.0` on first visit, decaying sharply
+    /// (`1.0 / (visit_count * visit_count)`) on repeat visits, and `0.0` once suppressed.
+    pub weight: f64,
+    /// True once `visit_count > max_visits_per_state`, signalling callers to suppress frontier
+    /// admission instead of wasting CoW branch budget on duplicate structural states.
+    pub skip_frontier: bool,
+}
+
+/// Deterministic, zero-dependency 64-bit semantic state-hash deduplicator with bounded FIFO storage.
+///
+/// Uses [`BTreeMap`] + [`VecDeque`] so eviction order, novelty weights, and [`Self::digest`] are
+/// 100% deterministic across runs and platforms.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StateDeduper {
+    visits: BTreeMap<u64, u32>,
+    insertion_order: VecDeque<u64>,
+    max_entries: usize,
+    max_visits_per_state: u32,
+    unique_states: u64,
+    suppressed_duplicates: u64,
+}
+
+impl Default for StateDeduper {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StateDeduper {
+    /// Creates a deduplicator with [`DEFAULT_STATE_DEDUPER_CAPACITY`] and
+    /// [`DEFAULT_MAX_VISITS_PER_STATE`].
+    pub fn new() -> Self {
+        Self::with_limits(DEFAULT_STATE_DEDUPER_CAPACITY, DEFAULT_MAX_VISITS_PER_STATE)
+    }
+
+    /// Creates a deduplicator with explicit bounded capacity and per-state visit ceiling
+    /// (both clamped to at least `1`).
+    pub fn with_limits(max_entries: usize, max_visits_per_state: u32) -> Self {
+        Self {
+            visits: BTreeMap::new(),
+            insertion_order: VecDeque::new(),
+            max_entries: max_entries.max(1),
+            max_visits_per_state: max_visits_per_state.max(1),
+            unique_states: 0,
+            suppressed_duplicates: 0,
+        }
+    }
+
+    /// Records an observation of canonical 64-bit semantic state `digest`.
+    pub fn observe(&mut self, digest: u64) -> StateNovelty {
+        if let Some(count) = self.visits.get_mut(&digest) {
+            *count = count.saturating_add(1);
+            let visit_count = *count;
+            if visit_count > self.max_visits_per_state {
+                self.suppressed_duplicates = self.suppressed_duplicates.saturating_add(1);
+                StateNovelty {
+                    is_new: false,
+                    visit_count,
+                    weight: 0.0,
+                    skip_frontier: true,
+                }
+            } else {
+                let c = f64::from(visit_count);
+                StateNovelty {
+                    is_new: false,
+                    visit_count,
+                    weight: 1.0 / (c * c),
+                    skip_frontier: false,
+                }
+            }
+        } else {
+            while self.visits.len() >= self.max_entries {
+                let Some(oldest) = self.insertion_order.pop_front() else {
+                    break;
+                };
+                self.visits.remove(&oldest);
+            }
+            self.visits.insert(digest, 1);
+            self.insertion_order.push_back(digest);
+            self.unique_states = self.unique_states.saturating_add(1);
+            StateNovelty {
+                is_new: true,
+                visit_count: 1,
+                weight: 1.0,
+                skip_frontier: false,
+            }
+        }
+    }
+
+    /// Returns the current novelty weight in `[0.0, 1.0]` for `digest` without mutating counts.
+    pub fn weight_for(&self, digest: u64) -> f64 {
+        match self.visits.get(&digest).copied() {
+            None | Some(0 | 1) => 1.0,
+            Some(c) if c <= self.max_visits_per_state => {
+                let cf = f64::from(c);
+                1.0 / (cf * cf)
+            }
+            Some(_) => 0.0,
+        }
+    }
+
+    /// Returns the observed visit count for `digest` (`0` if unseen or evicted).
+    pub fn visit_count(&self, digest: u64) -> u32 {
+        self.visits.get(&digest).copied().unwrap_or(0)
+    }
+
+    /// Total number of distinct semantic states discovered (`is_new == true`).
+    #[inline]
+    pub fn unique_states(&self) -> u64 {
+        self.unique_states
+    }
+
+    /// Total number of duplicate observations suppressed past `max_visits_per_state`.
+    #[inline]
+    pub fn suppressed_duplicates(&self) -> u64 {
+        self.suppressed_duplicates
+    }
+
+    /// Number of semantic state digests currently retained in bounded storage.
+    #[inline]
+    pub fn tracked_states(&self) -> usize {
+        self.visits.len()
+    }
+
+    /// Deterministic 64-bit digest over unique count, suppressed count, and retained state visit
+    /// counts for bit-for-bit replay verification.
+    pub fn digest(&self) -> u64 {
+        let mut hasher = SemanticHasher::new();
+        hasher.write_u64(self.unique_states);
+        hasher.write_u64(self.suppressed_duplicates);
+        hasher.write_u64(self.visits.len() as u64);
+        for (&state_digest, &count) in &self.visits {
+            hasher.write_u64(state_digest);
+            hasher.write_u64(u64::from(count));
+        }
+        hasher.finish()
     }
 }
 
@@ -1071,6 +1283,94 @@ mod tests {
     }
 
     #[test]
+    fn state_deduper_decays_weight_and_suppresses_duplicates_past_limit() {
+        let mut deduper = StateDeduper::with_limits(16, 2);
+        let h1 = 0x1111_2222_3333_4444u64;
+        let h2 = 0xAAAA_BBBB_CCCC_DDDDu64;
+
+        let v1 = deduper.observe(h1);
+        assert!(v1.is_new);
+        assert_eq!(v1.visit_count, 1);
+        assert_eq!(v1.weight, 1.0);
+        assert!(!v1.skip_frontier);
+        assert_eq!(deduper.unique_states(), 1);
+        assert_eq!(deduper.suppressed_duplicates(), 0);
+
+        let v2 = deduper.observe(h1);
+        assert!(!v2.is_new);
+        assert_eq!(v2.visit_count, 2);
+        assert_eq!(v2.weight, 0.25);
+        assert!(!v2.skip_frontier);
+        assert_eq!(deduper.unique_states(), 1);
+        assert_eq!(deduper.suppressed_duplicates(), 0);
+
+        let v3 = deduper.observe(h1);
+        assert!(!v3.is_new);
+        assert_eq!(v3.visit_count, 3);
+        assert_eq!(v3.weight, 0.0);
+        assert!(v3.skip_frontier);
+        assert_eq!(deduper.unique_states(), 1);
+        assert_eq!(deduper.suppressed_duplicates(), 1);
+
+        let v4 = deduper.observe(h1);
+        assert_eq!(v4.visit_count, 4);
+        assert!(v4.skip_frontier);
+        assert_eq!(deduper.suppressed_duplicates(), 2);
+        assert_eq!(deduper.weight_for(h1), 0.0);
+        assert_eq!(deduper.visit_count(h1), 4);
+
+        let other = deduper.observe(h2);
+        assert!(other.is_new);
+        assert_eq!(other.weight, 1.0);
+        assert!(!other.skip_frontier);
+        assert_eq!(deduper.unique_states(), 2);
+        assert_eq!(deduper.weight_for(h2), 1.0);
+    }
+
+    #[test]
+    fn state_deduper_bounded_eviction_and_digest_are_deterministic() {
+        let mut a = StateDeduper::with_limits(3, 2);
+        let mut b = StateDeduper::with_limits(3, 2);
+
+        for &digest in &[10u64, 20, 30, 10, 10, 40, 20, 50] {
+            assert_eq!(a.observe(digest), b.observe(digest));
+        }
+        assert_eq!(a.tracked_states(), 3);
+        assert_eq!(a.unique_states(), 5);
+        assert_eq!(a.suppressed_duplicates(), 1);
+        assert_eq!(a.visit_count(10), 0);
+        assert_eq!(a.visit_count(30), 1);
+        assert_eq!(a.visit_count(40), 1);
+        assert_eq!(a.visit_count(50), 1);
+        assert_eq!(a.digest(), b.digest());
+        assert_ne!(a.digest(), StateDeduper::with_limits(3, 2).digest());
+    }
+
+    #[test]
+    fn semantic_hasher_and_log2_bucket_are_canonical_and_deterministic() {
+        assert_eq!(log2_bucket(0), 0);
+        assert_eq!(log2_bucket(1), 1);
+        assert_eq!(log2_bucket(2), 2);
+        assert_eq!(log2_bucket(3), 2);
+        assert_eq!(log2_bucket(4), 3);
+        assert_eq!(log2_bucket(7), 3);
+        assert_eq!(log2_bucket(8), 4);
+
+        let mut h1 = SemanticHasher::new();
+        h1.write_u64(42);
+        h1.write_bool(true);
+        let mut h2 = SemanticHasher::new();
+        h2.write_u64(42);
+        h2.write_bool(true);
+        let mut h3 = SemanticHasher::new();
+        h3.write_u64(42);
+        h3.write_bool(false);
+
+        assert_eq!(h1.finish(), h2.finish());
+        assert_ne!(h1.finish(), h3.finish());
+    }
+
+    #[test]
     fn shrink_lineage_minimizes_multi_depth_fault_sequence_deterministically() {
         let lineage = BranchLineage {
             root_seed: 0xDEAD_BEEF,
@@ -1194,6 +1494,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(feature = "sancov", allow(unsafe_code))]
     fn sancov_hooks_report_compile_status_and_capture_guards_when_enabled() {
         let mut bitmap = EdgeBitmap::new();
         let _ = sancov_snapshot_into(&mut bitmap, false);

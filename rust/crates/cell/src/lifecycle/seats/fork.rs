@@ -14,6 +14,7 @@ use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
+use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, log_error, write_error};
 use rtdb_value::coord::TerminalCut;
@@ -104,6 +105,12 @@ impl Seats {
     pub async fn recorded_forks(&self, db: Db) -> Result<rtdb_lineage::lineage::RecordedForks> {
         let buffers = self.databases.opener().buffers();
         rtdb_lineage::lineage::recorded_forks(buffers.object_store().as_ref(), db.0).await
+    }
+
+    /// Whether the lineage registers tell of a fork of `parent` as `child`, whichever pool holds it.
+    pub async fn names_fork(&self, parent: Db, child: Db) -> Result<bool> {
+        let buffers = self.databases.opener().buffers();
+        rtdb_lineage::lineage::names_fork(buffers.object_store().as_ref(), parent.0, child.0).await
     }
 
     /// Prepares a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): checks an existing child birth
@@ -607,7 +614,7 @@ impl Seats {
                 None => {
                     // The recorded end carries the seal of the order's cut, which a split parent parked past.
                     let evidence = crate::lifecycle::pool_heads::open_sealed_terminal(&log, parent, &observed.head).await?;
-                    match evidence.as_ref().and_then(|evidence| evidence.sealed_batch.as_deref()).and_then(WriterSeal::decode)
+                    match evidence.as_ref().and_then(|evidence| evidence.sealed_batch.as_ref()).and_then(|kept| WriterSeal::decode(&kept.seal))
                         .filter(|witness| witness.seal.is_some_and(|seal| seal.holds(at)))
                     {
                         Some(witness) => witness,
@@ -679,28 +686,37 @@ impl Seats {
         self.cut_seal_at_observation(db, &self.log(db), &observed, at).await
     }
 
-    /// The exact seal that the receipt of a terminal End carries. The cut of a split is a version, whose record the parent's
-    /// stream maps, and the parent can have parked past it. An empty database has no batch and no seal.
-    pub(crate) async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> {
-        if evidence.cut_position == 0 { return Ok(None); }
+    /// The exact seal that the receipt of a terminal End carries, with the frame that states the version of the cut. A split
+    /// parent can have parked past its cut. A cut without them is refused here, before the End, because no receipt could prove
+    /// it. An empty database has no batch and no seal.
+    ///
+    /// No frame of this database holds a cut that it inherited. Its first writer signed a birth record above that cut, so a seal
+    /// at the head that stands can be answered.
+    pub(crate) async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<KeptSeal>> {
+        let cut = evidence.cut_version;
+        if cut == Version(0) { return Ok(None); }
         let observed = self.observe(db).await?.ok_or_else(evidence_mismatch)?;
         let log = self.log(db);
+        let inherited = match observed.fork_birth(&log.db).map_err(log_error)? {
+            Some(birth) => birth.forked(log.facts())?.and_then(|fork| fork.point()).map(|point| point.cut.basis.version()),
+            None => None,
+        };
+        if let Some(through) = inherited.filter(|through| cut <= *through) {
+            return Err(rtdb_writer::cut_evidence::inherited_cut(cut.0, through));
+        }
         let at = if evidence.is_split() {
             let runtime = self.open_fork_runtime(&log, &observed).await?;
-            runtime.lifecycle.fork(ForkRequest::Position {
-                log: &log, observed: &observed, version: Version(evidence.cut_position),
-            }).await?
+            runtime.lifecycle.fork(ForkRequest::Position { log: &log, observed: &observed, version: cut }).await?
         } else {
-            Lsn(evidence.cut_position)
+            observed.head.value.recorded()
         };
-        // The receipt states the cut as a version, so this is the last place that can compare the seal with its record.
-        let sealed = self.cut_seal_at_observation(db, &log, &observed, at).await?
-            .filter(|witness| !evidence.is_split() || witness.seal.is_some_and(|seal| seal.holds(at)))
-            .and_then(|seal| seal.bytes());
-        if evidence.is_split() && sealed.is_none() {
-            return Err(Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The exact seal of the split parent's cut is unavailable; retry the seal"));
+        let frame = self.cut_frame_at_observation(db, &log, &observed, at).await?.ok_or_else(|| Anomaly::from_code(
+            rtdb_writer::errors::SEAL_UNAVAILABLE, "The exact seal and frame of the final cut are unavailable; retry the seal",
+        ))?;
+        if frame.checked_home_version(DatabaseId::from(db.0), at, log.facts())? != cut {
+            return Err(head_moved(db, "the terminal seal's final cut changed"));
         }
-        Ok(sealed)
+        KeptSeal::of(&frame).map(Some)
     }
 
     pub(super) async fn cut_seal_at_observation(
@@ -725,11 +741,25 @@ impl Seats {
     }
 
     async fn kept_fork_seal(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
+        Ok(self.archived_cut(db, at).await?.map(|frame| frame.witness))
+    }
+
+    async fn archived_cut(&self, db: Db, at: Lsn) -> Result<Option<SealedFrame>> {
         let storage = self.databases.opener();
-        let kept = rtdb_fold_persisted::history::evidence::archived_frame(
+        rtdb_fold_persisted::history::evidence::archived_frame(
             storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, at, self.log(db).verifier.replication(),
-        ).await?;
-        Ok(kept.map(|frame| frame.witness))
+        ).await
+    }
+
+    /// The frame at `db`'s record `at` under the exact seal of its batch, from the keepers or from the archive. The archive holds
+    /// each frame before its segment is dropped.
+    pub(super) async fn cut_frame_at_observation(
+        &self, db: Db, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, at: Lsn,
+    ) -> Result<Option<SealedFrame>> {
+        match rtdb_fold_persisted::history::evidence::live_frame(log, observed, at).await? {
+            Some(frame) => Ok(Some(frame)),
+            None => self.archived_cut(db, at).await,
+        }
     }
 
     /// The exact seal of the batch holding `at` that `head`, parked or ended, still carries.

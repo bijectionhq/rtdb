@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{codec::{CanonicalCodec, image, read_image}, error::{Anomaly, Result}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -17,6 +17,7 @@ pub mod erase_retirement;
 pub mod erase_seal;
 pub mod recovery;
 mod retired_floor;
+mod stored;
 
 const HEADER_PURPOSE: &[u8] = b"rtdb.family-head/v1\0";
 
@@ -70,20 +71,18 @@ impl FamilyHeader {
     pub fn open(family: &FamilyAddress, expected: HeadIdentity, bytes: &[u8]) -> Result<Self> {
         let prefix = header_prefix(family);
         let tail = bytes.strip_prefix(prefix.as_slice()).ok_or_else(invalid_header)?;
-        let (revision, tail) = tail.split_first_chunk::<8>().ok_or_else(invalid_header)?;
-        let revision = u64::from_be_bytes(*revision);
+        let (revision, tail) = u64::restore(tail).map_err(|_| invalid_header())?;
         if revision != expected.revision || revision == 0 {
             return Err(invalid_header());
         }
-        let (predecessor, tail) = if revision == 1 {
-            (None, tail)
+        let (predecessor, operation, state_root) = if revision == 1 {
+            let stored::First { operation, state_root } = read_image(tail).map_err(|_| invalid_header())?;
+            (None, operation, state_root)
         } else {
-            let (digest, tail) = tail.split_first_chunk::<32>().ok_or_else(invalid_header)?;
-            (Some(HeadIdentity { revision: revision - 1, digest: *digest }), tail)
+            let stored::Later { predecessor, operation, state_root } = read_image(tail).map_err(|_| invalid_header())?;
+            (Some(HeadIdentity { revision: revision - 1, digest: predecessor }), operation, state_root)
         };
-        let (operation, state_root) = tail.split_first_chunk::<32>().ok_or_else(invalid_header)?;
-        let state_root = state_root.try_into().map_err(|_| invalid_header())?;
-        let header = Self::successor(family.clone(), predecessor, *operation, state_root)?;
+        let header = Self::successor(family.clone(), predecessor, operation, state_root)?;
         if header.identity() != expected {
             return Err(invalid_header());
         }
@@ -112,11 +111,10 @@ fn header_bytes(
 ) -> Vec<u8> {
     let mut bytes = header_prefix(family);
     bytes.extend_from_slice(&revision.to_be_bytes());
-    if let Some(previous) = predecessor {
-        bytes.extend_from_slice(&previous.digest);
-    }
-    bytes.extend_from_slice(&operation);
-    bytes.extend_from_slice(&state_root);
+    bytes.extend(match predecessor {
+        None => image(&stored::First { operation, state_root }),
+        Some(previous) => image(&stored::Later { predecessor: previous.digest, operation, state_root }),
+    });
     bytes
 }
 

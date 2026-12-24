@@ -1,11 +1,13 @@
 use vstd::prelude::*;
 
-use crate::authority_step::{attributed, change, describes, guard, lineage_swap, part_guards, reads_every_place, submits, Guard, Held};
+use crate::authority_step::{attributed, change, describes, guard, lineage_swap, part_guards, reads_every_place, renews, submits, Guard, Held};
+use crate::lapse_step::micros_until_lapse;
+use crate::renewal_step::{after_asking, AfterAsking};
 
 verus! {
 
 /// Without the writer epoch, no caller that some label hides a row from reads every place.
-pub fn a_hidden_row_hides_every_place(held: Held)
+pub(crate) fn a_hidden_row_hides_every_place(held: Held)
     requires !held.every_row,
 {
     let out = reads_every_place(false, held);
@@ -13,14 +15,14 @@ pub fn a_hidden_row_hides_every_place(held: Held)
 }
 
 /// Without the writer epoch, a guard over every place needs Write, Span and a read of every place.
-pub fn a_spanned_guard_needs_all_its_rights(at_epoch: bool, held: Held) {
+pub(crate) fn a_spanned_guard_needs_all_its_rights(at_epoch: bool, held: Held) {
     let out = guard(true, at_epoch, held);
     let reads = reads_every_place(false, held);
     assert(out is Spanned ==> !at_epoch && held.writes && held.spans && reads);
 }
 
 /// Only the right to span admits a guard over every place that names no epoch.
-pub fn no_guard_over_every_place_passes_unnoticed(held: Held)
+pub(crate) fn no_guard_over_every_place_passes_unnoticed(held: Held)
     requires !held.spans,
 {
     let out = guard(true, false, held);
@@ -28,14 +30,14 @@ pub fn no_guard_over_every_place_passes_unnoticed(held: Held)
 }
 
 /// A publication part never spans. Where a Submit needs the right to span, a part is refused.
-pub fn a_part_never_spans(every: bool, at_epoch: bool, held: Held) {
+pub(crate) fn a_part_never_spans(every: bool, at_epoch: bool, held: Held) {
     let submit = guard(every, at_epoch, held);
     let part = part_guards(every, at_epoch);
     assert(part == (submit is Plain));
 }
 
 /// The writer epoch alone describes no table.
-pub fn an_epoch_alone_describes_nothing(at_epoch: bool, held: Held)
+pub(crate) fn an_epoch_alone_describes_nothing(at_epoch: bool, held: Held)
     requires !held.writes && !held.hands_off,
 {
     let out = describes(at_epoch, held);
@@ -55,6 +57,43 @@ pub fn a_swap_needs_a_change_and_every_label(changes: bool, every_label: bool) {
 pub fn only_an_erasure_goes_without_write(erases_only: bool) {
     let out = submits(false, erases_only);
     assert(out == erases_only);
+}
+
+/// A caller that waits as long as it is told finds the authority lapsed, and one that waits less finds it alive.
+pub fn a_wait_ends_when_the_authority_lapses(at: i64, now: i64, later: i64)
+    requires now <= later,
+{
+    let wait = micros_until_lapse(at, now);
+    let left = micros_until_lapse(at, later);
+    assert((left == 0) == (later - now >= wait));
+}
+
+/// No renewal lets a feed read every place that could not before, or under another epoch.
+pub fn a_renewal_gains_nothing(same_epoch: bool, same_caller: bool, read_every: bool, reads_every: bool)
+    requires reads_every && !read_every || !same_epoch || !same_caller,
+{
+    let out = renews(same_epoch, same_caller, read_every, reads_every);
+    assert(!out);
+}
+
+/// No page leaves for a caller whose account does not hold, however long it has waited and whoever was silent.
+pub fn no_page_leaves_without_the_right_of_now(error: u64, unjudged: bool, waited_us: u64, patience_us: u64) {
+    let out = after_asking(Err::<(), u64>(error), unjudged, waited_us, patience_us);
+    assert(!(out is Release));
+}
+
+/// A withdrawn account ends the answer at once, with the reason that the asking gave.
+pub fn a_withdrawn_right_ends_at_once(error: u64, waited_us: u64, patience_us: u64) {
+    let out = after_asking(Err::<(), u64>(error), false, waited_us, patience_us);
+    assert(out == AfterAsking::<u64>::End(error));
+}
+
+/// A silent provider holds a page back no longer than its caller's patience.
+pub fn a_silent_provider_is_waited_for_no_longer_than_patience(error: u64, waited_us: u64, patience_us: u64)
+    requires waited_us >= patience_us,
+{
+    let out = after_asking(Err::<(), u64>(error), true, waited_us, patience_us);
+    assert(out is End);
 }
 
 /// A client learns of a tag that cannot be recorded.

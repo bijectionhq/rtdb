@@ -12,6 +12,8 @@
 `--check` also compares the rows of the hand-written guarantee table with the spec.
 Both read files only and run no compiler or prover.
 A table says what is registered, not that a proof ran.
+`--lemmas [WORD ...]` lists the shared lemmas of the files in `LEMMAS`. Read it before proving a fact about
+sequences, bytes, order or arithmetic.
 `test_proof_index.py` holds the cases of the readers here.
 """
 
@@ -136,5 +138,20 @@ REGIONS = (
 )
 
 
+# The files whose public lemmas every proof may use. A lemma that a second proof needs moves into one of them.
+LEMMAS = (
+    "rust/crates/value/src/lex.rs",
+    "rust/crates/value/src/sequence.rs",
+    "rust/crates/value/src/comparison.rs",
+    "rust/crates/value/src/framing.rs",
+    "rust/crates/value/src/big_endian.rs",
+    "rust/crates/value/src/word_bits.rs",
+    "rust/crates/value/src/limbs.rs",
+    "rust/crates/value/src/tens.rs",
+    "rust/crates/format/src/field.rs",
+    "verification/rtdb/link/Bridge.lean",
+)
+
+
 if __name__ == "__main__":
-    sys.exit(run(ROOT, REGIONS, (guarantee_rows,), description=__doc__))
+    sys.exit(run(ROOT, REGIONS, (guarantee_rows,), description=__doc__, lemmas=LEMMAS))

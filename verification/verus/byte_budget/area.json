@@ -1,8 +1,9 @@
 {
-  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused.",
+  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused. An overdraft, which may go beyond its parent, gives its parent back no more than the parent gave, and gives up its turn only when it holds nothing beyond it.",
   "caller_sources": [
     "rust/crates/typed/src/workspace.rs",
-    "rust/crates/typed/src/maintained/ranked_state.rs"
+    "rust/crates/typed/src/maintained/ranked_state.rs",
+    "rust/crates/budget/src/memory.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -27,7 +28,11 @@
     "proof::byte_sums::a_prefix_is_no_larger": "rust/crates/typed/src/maintained/byte_sums.rs",
     "proof::byte_sums::admit_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
     "proof::byte_sums::sum_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
-    "proof::byte_sums::times": "rust/crates/typed/src/maintained/byte_sums.rs"
+    "proof::byte_sums::times": "rust/crates/typed/src/maintained/byte_sums.rs",
+    "proof::overdraft::repaid": "rust/crates/budget/src/memory/overdraft.rs",
+    "proof::overdraft::keeps_turn": "rust/crates/budget/src/memory/overdraft.rs",
+    "proof::laws::the_parent_gets_back_what_it_gave": "verification/verus/byte_budget/laws.rs",
+    "proof::laws::one_overdraft_at_a_time_goes_beyond": "verification/verus/byte_budget/laws.rs"
   },
   "controls": {
     "a_charge_passes_the_limit": {
@@ -145,6 +150,244 @@
         {
           "file": "rust/crates/typed/src/workspace/meter.rs",
           "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "times_confuses_some_product": {
+      "defect": "`times` answers `Err(RefillReason::MemoryBound)` where it must answer `Ok(product)` for `Some(product)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/byte_sums.rs",
+          "find": "Some(product) => Ok(product),",
+          "replace": "Some(product) => Err(RefillReason::MemoryBound),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/byte_sums.rs",
+          "function": "times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "part_omits_asked_held": {
+      "defect": "`part` never takes the branch of `asked < held`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn part(asked: u64, held: u64) -> u64 { if asked < held { asked } else { held } }",
+          "replace": "pub fn part(asked: u64, held: u64) -> u64 { if false && asked < held { asked } else { held } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "capped_always_0": {
+      "defect": "`capped` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "match ceiling {\n        Some(cap) => part(room, cap.saturating_sub(held)),\n        None => room,\n    }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "capped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_limit_always_0": {
+      "defect": "`limit` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn limit(&self) -> u64 { self.limit }",
+          "replace": "pub fn limit(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_held_always_0": {
+      "defect": "`held` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn held(&self) -> u64 { self.held }",
+          "replace": "pub fn held(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_peak_always_0": {
+      "defect": "`peak` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn peak(&self) -> u64 { self.peak }",
+          "replace": "pub fn peak(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "peak",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_room_always_0": {
+      "defect": "`room` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn room(&self) -> u64 { self.limit.saturating_sub(self.held) }",
+          "replace": "pub fn room(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_excess_always_0": {
+      "defect": "`excess` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn excess(&self) -> u64 { self.held.saturating_sub(self.limit) }",
+          "replace": "pub fn excess(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "excess",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_set_limit_omits_limit_limit": {
+      "defect": "`set_limit` omits `self.limit = limit`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn set_limit(&mut self, limit: u64) { self.limit = limit; }",
+          "replace": "pub fn set_limit(&mut self, limit: u64) { ; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "set_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_meter_judges_without_its_ceiling": {
+      "defect": "A meter passes over the ceiling that its caller names.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "{ judge(self.held, bytes, ceiling, self.limit) }",
+          "replace": "{ judge(self.held, bytes, None, self.limit) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_meter_is_unlimited": {
+      "defect": "A new meter forgets the limit that it was given.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "{ Self { limit, held: 0, peak: 0 } }",
+          "replace": "{ Self { limit: u64::MAX, held: 0, peak: 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_excess_is_paid_to_the_parent": {
+      "defect": "A release ends one byte too few of the excess, so the parent gets back a byte that it never gave.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "if bytes < beyond { bytes } else { beyond }",
+          "replace": "if bytes < beyond { bytes } else if beyond > 0 { beyond - 1 } else { beyond }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "function": "repaid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_overdraft_starts_beside_the_first": {
+      "defect": "An overdraft gives up its turn while it still holds bytes beyond the budget, so two hold them at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "{ beyond != 0 || waited }",
+          "replace": "{ waited }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "function": "keeps_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_never_ends": {
+      "defect": "An overdraft keeps its turn after it gave its excess back, so no other one ever gets it.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "{ beyond != 0 || waited }",
+          "replace": "{ beyond != 0 || waited || true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "function": "keeps_turn",
           "category": "postcondition not satisfied"
         }
       ]

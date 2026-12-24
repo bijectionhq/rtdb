@@ -126,7 +126,20 @@ message CellRecoveryManifest {
   string partner_region = 3;
   string prefix = 4;
   uint64 barrier = 5;
+  // The cut of each database that has one, in the order of their ids.
   repeated RecoveryDatabaseCut databases = 6;
+  // The databases that this pass did not certify, in the order of their ids.
+  repeated RecoveryBehind behind = 7;
+  // A time before the census of this pass, by the keepers of the source Cell. The cuts hold whatever was committed by then.
+  int64 census_micros = 8;
+}
+
+// A database of the Cell that the newest pass did not certify.
+message RecoveryBehind {
+  bytes database_id = 1;
+  // The census time of the earlier pass that certified the cut it keeps. Absent when it has no cut, so the loss of the region
+  // would leave nothing of it.
+  optional int64 census_micros = 2;
 }
 
 // The manifest link and its suffix reach the independently obtained fresh key-home ReadIndex.
@@ -143,7 +156,8 @@ message CoveredCut {
   bytes manifest_digest = 2;
   bytes database_certificate_digest = 3;
   uint64 covered_version = 4;
-  // When the census of this cut had ended, by the recovery witness.
+  // The census time of the pass that certified this cut, by the keepers of the source Cell. The cut holds whatever was
+  // committed by then. A database that later passes did not certify keeps the time of its own.
   int64 census_micros = 5;
   // The witness time at which this was still the newest certified cut. The age of the cut is this less census_micros.
   int64 witnessed_micros = 6;
@@ -159,10 +173,18 @@ message RegionLoss {
   uint64 expected_writer_generation = 6;
 }
 
+// The settled fence of a lost Cell. It never changes.
 message RegionLossWriterFence {
+  reserved 3;
+  reserved "reader_expires_at_micros";
   RegionLoss loss = 1;
   uint64 writer_generation = 2;
-  int64 reader_expires_at_micros = 3;
+}
+
+// The settled fence with the current expiry of the partner reader's grant. The same loss may renew that grant to a later expiry.
+message RegionLossReaderGrant {
+  RegionLossWriterFence fence = 1;
+  int64 reader_expires_at_micros = 2;
 }
 
 // A declared loss Control admitted against the serving generation, with its reader grant's current expiry.
@@ -192,9 +214,11 @@ message CellRecoveryView {
   optional bytes latest_manifest_digest = 4;
   repeated RecoveryLiveBucket live_buckets = 5;
   // The Cell writer generation at the same observation: serving, or retired by the settled fence.
+  reserved 6;
+  reserved "writer_fence";
   oneof writer {
-    RegionLossWriterFence writer_fence = 6;
     RecoveryServingWriter serving_writer = 7;
+    RegionLossReaderGrant reader_grant = 8;
   }
 }
 

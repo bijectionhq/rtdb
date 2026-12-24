@@ -1,19 +1,19 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
-use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, SectionDerivation, derive::version_of, repaired_sections_at}, persisted::{ReadKey, prefetch}, read::published_text_statistics_at_clock};
+use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, SectionDerivation, derive::version_of, ordered_fronts_at, repaired_sections_at}, persisted::{ReadKey, prefetch}, read::published_text_statistics_at_clock};
 use rtdb_format::event::StoredOperation;
-use rtdb_index::{projection::VersionId, router::CommittedRouter, section::SectionKey};
+use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{SectionKey, front::{RangeFront, Reading}}};
 use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
 use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, RankedPageSource, VectorRouting}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    coord::{TimedCut, Version}, error::Result, id::TableRef, index_key::KeyRange, labels::{ReaderScope, RowAccess},
+    coord::{TimedCut, Version}, error::Result, id::TableRef, index_key::{KeyRange, KeyRanges}, labels::{ReaderScope, RowAccess},
     timestamp::Timestamp,
 };
 
-use crate::typed::{cells, derive::{RoutedDerivation, TypedDerivation}, routers::committed_vector_routers};
+use crate::typed::{cells, derive::{RoutedDerivation, TypedDerivation}, placer::row_iid, routers::committed_vector_routers};
 
 use super::Observation;
 
@@ -33,8 +33,7 @@ pub(super) async fn compare(
     };
     let cut = TimedCut { system_time: time, ..head.cut() };
     let access = observation.scope.for_table(observation.visibility.is_some());
-    let answer = read::replay_ranked(&source, cut, &observation.defined, query, &observation.places, &mut Budget(admission), access).await?;
-    observation.answer.agrees_signed_answer(&answer)
+    observation.answer.replays(&source, cut, &observation.defined, &observation.places, &mut Budget(admission), access).await
 }
 
 struct SignedRanks<'a> {
@@ -84,38 +83,45 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
             !rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored))
                 && access.admits_cell(self.visibility.and_then(|column| stored.get(column)))
         };
-        let slices = if def.def.valid_time() { usize::MAX } else { 1 };
         if ranges.is_empty() { return Ok(Vec::new()); }
-        for (lo, _) in &ranges {
-            rtdb_value::place::split_key(lo).ok_or_else(crate::errors::invalid_record)?;
-        }
-        let keys = ranges.iter().map(|(lo, hi)| ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() }).collect();
-        let rows = prefetch(&self.head, self.buffers, &keys, self.head.cut(), budget.0).await?;
-        ranges.into_iter().map(|(lo, hi)| {
+        let (keys, class) = (self.head.snapshot().lineage_keys(), self.head.snapshot().placement(&table));
+        let points = ranges.into_iter().map(|point| {
+            let (id, _) = &point;
+            if rtdb_value::place::split_key(id).is_none() || rtdb_typed::seek::row_point(id) != point { return Err(crate::errors::invalid_record()); }
+            Ok((row_iid(keys, class, &table, id)?, point.0))
+        }).collect::<Result<Vec<_>>>()?;
+        // Of a row that is written again and again, only the versions that stand are read.
+        let asked = points.iter().map(|(iid, _)| ReadKey::Believed { table: table.clone(), iid: *iid, from: Timestamp::MIN }).collect();
+        let rows = prefetch(&self.head, self.buffers, &asked, self.head.cut(), budget.0).await?;
+        points.into_iter().map(|(iid, id)| {
             let mut found = Vec::new();
-            for (id, history) in rows.seek(&table, &lo, &hi)? {
-                for (event, row) in cells::visible_versions(def, id, history.iter().take(slices), admitted)? {
-                    if !row.live_at(self.clock.0) { continue; }
-                    let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
-                    let position = cells::written_position(stored).or_else(|| event.position.and_then(|at| u64::try_from(at.transaction.0).ok()))
-                        .ok_or_else(crate::errors::invalid_record)?;
-                    budget.0.charge(row.charged_bytes() as u64)?;
-                    found.push((version_of(event), (row, AdapterOrigin::Committed { database: None, position })));
-                }
+            for (event, row) in cells::visible_versions(def, &id, rows.believed(&table, iid, Timestamp::MIN)?.iter(), admitted)? {
+                if !row.live_at(self.clock.0) { continue; }
+                let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
+                let position = cells::written_position(stored).or_else(|| event.position.and_then(|at| u64::try_from(at.transaction.0).ok()))
+                    .ok_or_else(crate::errors::invalid_record)?;
+                budget.0.charge(row.charged_bytes() as u64)?;
+                found.push((version_of(event), (row, AdapterOrigin::Committed { database: None, position })));
             }
             Ok(found)
         }).collect()
     }
 
-    async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], _: &mut Self::Budget) -> Result<Self::Sections> {
+    async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], _: &mut Self::Budget) -> Result<Self::Sections> {
         let routed = RoutedDerivation {
             base: TypedDerivation { cut_time: self.derivation.cut_time, definitions: self.derivation.definitions.clone() },
             routers: routers.to_vec(),
         };
         let derivation: &dyn SectionDerivation = if routers.is_empty() { &self.derivation } else { &routed };
         let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
-        repaired_sections_at(snapshot, self.buffers, key, range, self.head.cut().basis.position(),
+        repaired_sections_at(snapshot, self.buffers, key, ranges.clone(), self.head.cut().basis.position(),
             Repair { memory: self.memory, derivation }).await
+    }
+
+    async fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, _: &mut Self::Budget) -> Result<Vec<RangeFront<Self::Sections>>> {
+        let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
+        ordered_fronts_at(snapshot, self.buffers, key, ranges, self.head.cut().basis.position(), reading,
+            Repair { memory: self.memory, derivation: &self.derivation }).await
     }
 
     async fn routers(&self, budget: &mut Self::Budget) -> Result<Vec<CommittedRouter>> {

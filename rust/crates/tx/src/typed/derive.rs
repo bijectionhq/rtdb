@@ -23,6 +23,7 @@ use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, S
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
+use rtdb_fold_persisted::persisted::{Shown, ShownRead};
 use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
 use rtdb_row_deadlines::ExpiryDeadline;
 use rtdb_index::section::IndexDelta;
@@ -49,8 +50,15 @@ use rtdb_typed::model::{ColumnDef, Defined, ID, Row, TableName, Value};
 
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
+    /// The versions of the entity `iid` of `table` that stand at the write's basis from `from` on, newest first: down to those
+    /// that settle that time, or to its newest erase. A put or a delete at or after `from` changes the entries of these alone.
+    fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]>;
+
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
+
+    /// What the versions of a row ever showed in the columns of `read`, for an erase of the whole row.
+    fn shown(&self, read: &ShownRead) -> Result<&Shown>;
 
     /// The newest-first histories under one logical place's storage prefix.
     fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>>;
@@ -63,7 +71,13 @@ pub trait RowHistories {
 /// A follower's or a replay's prefetch of the reads a record derives its entries from
 /// ([`crate::transact::TransactState::index_reads`]): a history it does not hold refuses `rtdb/read-set-miss`.
 impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
+    fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
+        self.believed(table, iid, crate::transact::db_writer::least_read(table, from))
+    }
+
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
+
+    fn shown(&self, read: &ShownRead) -> Result<&Shown> { self.shown(read) }
 
     fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>> {
         let (lo, hi) = epoch_place_range(place);
@@ -414,7 +428,8 @@ pub(crate) fn uncounted_rows(
                 signed(target, (position, at.system_time.0), &version.image, Sign::Plus, &version.remaining, true, &mut entries);
             }
             for (place, sources) in text_source_deltas(position, at.system_time.0, &entries, &labels, snapshot, &target.key)? {
-                crate::index_derive::add_uncounted(&mut uncounted, meta, &target.key, place, column, sources, room)?;
+                if crate::index_derive::counts_held(meta, &target.key, &place, column) { continue; }
+                crate::index_derive::add_uncounted(&mut uncounted, &target.key, place, sources, room)?;
             }
             entries.clear();
         }
@@ -518,6 +533,8 @@ pub(crate) enum TextPublication<'a> {
         writes: &'a mut TextWriteProjections,
         sql: &'a mut SqlTextWriteProjections,
         erases: &'a mut TextEraseSources,
+        /// What the record gives to waiting rows of SQL tables.
+        due: &'a mut crate::index_derive::DueRoom,
     },
     Replay(&'a TextWriteUpdates),
     Derived,
@@ -589,7 +606,7 @@ pub(crate) fn derive_write(
             let held = match rows.entry(header.iid) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    let history = histories.history(table, header.iid)?;
+                    let history = histories.believed(table, header.iid, Timestamp::MIN)?;
                     if epoch_eligible {
                         labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)));
                     }
@@ -729,7 +746,7 @@ pub fn candidate_changes(
             let definition = if header.op == EventOp::Put {
                 Some(cells::decode_definition_bytes(cells::event_binary(&event, cells::DEFINITION_CELL))?)
             } else {
-                histories.history(&registry, header.iid)?.iter().find_map(|prior| match &prior.operation {
+                histories.believed(&registry, header.iid, header.valid_time.lower())?.iter().find_map(|prior| match &prior.operation {
                     StoredOperation::Put(stored) => Some(cells::decode_definition(stored)),
                     _ => None,
                 }).transpose()?
@@ -754,7 +771,7 @@ pub fn candidate_changes(
             let event = view.borrow_event(row)?;
             let header = event.header();
             if seen.insert(header.iid) {
-                let history = histories.history(table, header.iid)?;
+                let history = histories.believed(table, header.iid, Timestamp::MIN)?;
                 for prior in asserted(defined, table, generation, history, erasures)? {
                     change.images.push((at_version, prior.image.row));
                 }
@@ -1060,18 +1077,6 @@ pub fn witness_commits(
         }
     }
     Ok(commits)
-}
-
-/// One version's contributions absent at its expiry. For a witness, the
-/// signed keys and statistics matter and no source identity leaves the judge.
-pub fn witness_expiry(defined: &Defined, generation: u64, row: Row, at: u64, time: i64) -> IndexDelta {
-    let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
-    let image = Image { row, version: VersionId { iid: [0; 16], system_from: time, version: 0, ordinal: 0 } };
-    index_targets(defined, generation, time).map(|target| {
-        let mut entries = Vec::new();
-        signed(&target, (at, time), &image, Sign::Minus, &[slice], true, &mut entries);
-        (target.key, entries)
-    }).collect()
 }
 
 /// The retained put as the typed projection reads it, excluding rows from an earlier table generation.
@@ -1604,9 +1609,11 @@ mod tests {
         struct Histories { definition: StoredEvent, previous: Option<StoredEvent> }
 
         impl RowHistories for Histories {
-            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> {
-                Ok(self.previous.as_slice())
-            }
+            fn believed(&self, _: &TableRef, _: Iid, _: Timestamp) -> Result<&[StoredEvent]> { Ok(self.previous.as_slice()) }
+
+            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(self.previous.as_slice()) }
+
+            fn shown(&self, _: &ShownRead) -> Result<&Shown> { panic!("a replay reads no labels") }
 
             fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
                 panic!("an already seeded place has no bootstrap read")
@@ -1667,7 +1674,7 @@ mod tests {
         let mut retiring = TextEraseSources::new();
         let mut decided = base.meta.advance(now)?;
         derive_write(&write, 3, &histories, &base, &mut decided, &[], None, TextPublication::Author {
-            writes: &mut captured, sql: &mut sql, erases: &mut retiring,
+            writes: &mut captured, sql: &mut sql, erases: &mut retiring, due: &mut crate::index_derive::DueRoom::beside(&[]),
         }, None)?;
         let encoded = Framed::encode(&TextWriteUpdates::new(now, captured, sql)?)?;
         let evidence = encoded.decode()?;
@@ -1698,7 +1705,11 @@ mod tests {
         struct Histories { definition: StoredEvent }
 
         impl RowHistories for Histories {
+            fn believed(&self, _: &TableRef, _: Iid, _: Timestamp) -> Result<&[StoredEvent]> { Ok(&[]) }
+
             fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
+
+            fn shown(&self, _: &ShownRead) -> Result<&Shown> { panic!("a put takes no row whole") }
 
             fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
                 panic!("an owner of a shared place never recounts its rows")

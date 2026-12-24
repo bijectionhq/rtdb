@@ -61,7 +61,10 @@ pub(super) fn select(floor: Version, head: Version, restores: &[RestoreLink], ve
 /// Whether a version with this recorded time lies before the oldest time that the history keeps. The floor itself is kept.
 /// A version without a time is older than every one that has a time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match time { Some(at) => at.0 < floor.0, None => i64::MIN < floor.0 },
+    time matches Some(at) ==> out == (at.0 < floor.0),
+    // The least floor keeps every version, and any other floor passes those without a time.
+    time is None ==> out == (floor.0 != i64::MIN),
+    floor.0 == i64::MIN ==> !out,
 ))]
 pub fn before_time_floor(time: Option<Timestamp>, floor: Timestamp) -> bool {
     match time {

@@ -1,6 +1,8 @@
-use rtdb_value::{error::{Anomaly, Result}, order::OrderKey, scalar_order::{self, Numeral}, uri::UriParts, value::Value, zone::ZoneId};
+use std::hash::{Hash, Hasher};
 
-use crate::{ScalarKey, keys::{NullEquality, member_hash::{add_member, fold_member}}};
+use rtdb_value::{error::{Anomaly, Result}, order::{OrderKey, TimePlace}, scalar_order::{self, Numeral}, uri::UriParts, value::Value, zone::ZoneId};
+
+use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member}}};
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -33,6 +35,7 @@ pub(super) fn group_hash(values: &[Value], timezone: &str) -> u32 {
 }
 
 const TEMPORAL_HASH: u32 = 0x7e3a_11c5;
+const SKIPPED_HASH: u32 = 0x5a1f_93d7;
 
 /// The hash a table of keys is built by, with the equality it follows.
 ///
@@ -44,24 +47,22 @@ const TEMPORAL_HASH: u32 = 0x7e3a_11c5;
 /// `join`. A leaf hashes only what its equality reads: a double that is an integer as that integer does (verified
 /// `scalar_order::numeral`, so `=` across numbers never splits a bucket), another number its value rounded to binary64,
 /// with one zero and one NaN, and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
-/// a time hashes the instant it is placed at (`Time.hash_of_same`). The members of a set, a map or a struct are summed,
+/// a time hashes its normal form (`Time.hash_of_same`), and so does a URI (`rtdb_value::uri::UriForm`). The members of a set, a map or a struct are summed,
 /// because equality sorts them first (`unordered_of_tied`, Verus `member_hash`).
 #[derive(Clone, Copy)]
-pub struct KeyHash { zone: Option<ZoneId>, grouped: bool }
+pub struct KeyHash { zone: Option<ZoneId>, purpose: KeyPurpose }
 
 impl KeyHash {
     /// For a join or a membership test, which compare keys as a filter does.
     /// In a zone that does not parse nothing is placed, and comparing two date-times reports it.
-    pub fn join(timezone: &str) -> Self { Self { zone: ZoneId::parse(timezone).ok(), grouped: false } }
+    pub fn join(timezone: &str) -> Self { Self { zone: ZoneId::parse(timezone).ok(), purpose: KeyPurpose::Pair } }
 
     /// For GROUP BY, DISTINCT, set operations, window partitions and distinct aggregates.
-    pub fn group(timezone: &str) -> Self { Self { grouped: true, ..Self::join(timezone) } }
+    pub fn group(timezone: &str) -> Self { Self { purpose: KeyPurpose::Group, ..Self::join(timezone) } }
 
 
     /// The equality the hash follows. A join or a membership test never pairs a NULL.
-    pub(super) fn equality(self) -> NullEquality {
-        if self.grouped { NullEquality::Grouped } else { NullEquality::Unknown }
-    }
+    pub(crate) fn equality(self) -> NullEquality { self.purpose.nulls() }
 
     /// Every NaN shares a hash here, and not in the hashes that stored statistics keep. Both zeros share one, and a URI
     /// hashes as its other spellings do: groups and joins put together what `=` equates.
@@ -71,25 +72,21 @@ impl KeyHash {
                 Numeral::Integer(integer) => ScalarKey::Signed(integer).hash(),
                 Numeral::Double(bits) => ScalarKey::Float(f64::from_bits(bits)).hash(),
             },
-            ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| uri.java_hash_code() as u32),
+            ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| fnv(uri.form())),
             key => key.hash(),
         }
     }
 
-    /// The hash of the instant a date or timestamp is placed at. Values that cannot be placed share one hash, and
-    /// comparing them reports why.
-    ///
-    /// Two readings that a zone skipped can resolve to different instants, one of them equal to a date and one to a local
-    /// time of that same midnight, so every instant that stands for a skipped reading hashes as the transition.
+    /// The hash of the normal form of a date or timestamp, which decides its equality ([`OrderKey::time_place`]).
+    /// Values that cannot be placed share one hash, and comparing them reports why.
     pub(super) fn placed<'a>(self, place: impl FnOnce(ZoneId) -> Result<OrderKey<'a>>) -> u32 {
         let Some(zone) = self.zone else { return TEMPORAL_HASH; };
-        let (seconds, nanos) = match place(zone) {
-            Ok(OrderKey::Day(day)) => (day.wrapping_mul(86_400), 0),
-            Ok(OrderKey::Local(local)) => (local.instant().seconds(), local.instant().nanos()),
-            Ok(OrderKey::Instant(instant)) => (instant.seconds(), instant.nanos()),
-            _ => return TEMPORAL_HASH,
+        let (seconds, nanos, kind) = match place(zone).ok().and_then(|key| key.time_place()) {
+            Some(TimePlace::At { seconds, nanos }) => (seconds, nanos, TEMPORAL_HASH),
+            Some(TimePlace::Skipped { seconds, nanos }) => (seconds, nanos, SKIPPED_HASH),
+            None => return TEMPORAL_HASH,
         };
-        fold_member(ScalarKey::Signed(zone.gap_representative(seconds)).hash(), nanos) ^ TEMPORAL_HASH
+        fold_member(ScalarKey::Signed(seconds as i64).hash(), nanos) ^ kind
     }
 
     pub fn value(self, value: &Value) -> Result<u32> {
@@ -124,7 +121,7 @@ impl KeyHash {
             Value::Map { entries, .. } => self.unordered(entries.iter()
                 .map(|(key, value)| Ok::<_, Anomaly>(fold_member(self.value(key)?, self.value(value)?))))?,
             Value::Struct(fields) => self.unordered(fields.iter()
-                .map(|(name, value)| Ok::<_, Anomaly>(fold_member(field_name_hash(name), self.value(value)?))))?,
+                .map(|(name, value)| Ok::<_, Anomaly>(fold_member(fnv(name), self.value(value)?))))?,
             Value::Uri(_) => 0,
             value => rtdb_columnar::hash_value(value, 0)? as u32,
         })
@@ -135,8 +132,20 @@ impl KeyHash {
     }
 }
 
-fn field_name_hash(name: &str) -> u32 {
-    name.bytes().fold(0x811c_9dc5, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
+/// FNV-1a over what a value gives its derived hash.
+struct Fnv(u32);
+
+impl Hasher for Fnv {
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes { self.0 = (self.0 ^ u32::from(byte)).wrapping_mul(0x0100_0193); }
+    }
+    fn finish(&self) -> u64 { self.0.into() }
+}
+
+fn fnv(value: impl Hash) -> u32 {
+    let mut state = Fnv(0x811c_9dc5);
+    value.hash(&mut state);
+    state.0
 }
 
 fn combine_equality_hash(hash: u32, cell: u32) -> u32 {

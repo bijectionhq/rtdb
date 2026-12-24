@@ -40,6 +40,8 @@ pub(crate) fn unread(error: std::io::Error, short: impl FnOnce(std::io::Error) -
     }
 }
 
+/// A batch to send has a null where its schema declares none.
+pub const NULL_IN_REQUIRED_COLUMN: Code = Code::new("rtdb.format/null-in-required-column", Kind::Fault(FaultKind::Internal));
 /// A local read of a stored file or of its scratch copy failed, and its bytes were not seen.
 pub const READ_FAILED: Code = Code::new("rtdb.format/read-failed", Kind::Fault(FaultKind::Internal));
 
@@ -202,16 +204,8 @@ pub const TRIE_DEPTH: Code = Code::new(
     "rtdb/trie-depth",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const TRIE_LEVEL_BITS: Code = Code::new(
-    "rtdb/trie-level-bits",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const TRIE_LIMITS: Code = Code::new(
     "rtdb/trie-limits",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const TRIE_PATH: Code = Code::new(
-    "rtdb/trie-path",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const TRIE_ROW_OVERFLOW: Code = Code::new(

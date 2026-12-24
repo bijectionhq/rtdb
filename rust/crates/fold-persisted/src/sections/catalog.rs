@@ -1,5 +1,5 @@
 use prost::Message;
-use {rtdb_value::object::ObjectName, rtdb_catalog::publish::RootPublish as KernelRootPublish};
+use {rtdb_value::object::{ObjectName, ObjectSpace}, rtdb_catalog::publish::RootPublish as KernelRootPublish};
 use rtdb_format::catalog::entry::DroppedSketches;
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_catalog::{PublishRecord, proto as catalog_pb};
@@ -11,7 +11,7 @@ use rtdb_value::{
 
 use crate::{
     proto,
-    sections::RootCovered,
+    sections::{RootCovered, fields::{read_many, write_many}},
     schemas::{
         CATALOG_PUBLISH_ID, CATALOG_PUBLISH_NAME, FLUSH_CUT_ID, FLUSH_CUT_NAME,
         REMOVED_ID, REMOVED_NAME, ROOT_PUBLISH_ID, ROOT_PUBLISH_NAME,
@@ -23,7 +23,10 @@ use crate::{
 /// A decoder of a base reads its contents only from here, so no state another encoder folded is ever opened.
 pub(crate) fn opened_base<T>(named: u64, body: T) -> Result<T> {
     encoder::base(named, body).map_err(|foreign| Anomaly::from_code(
-        crate::errors::FOLD_ENCODER, format!("Fold encoder {foreign} wrote this log and this node folds with {FOLD_ENCODER}"),
+        crate::errors::FOLD_ENCODER, format!(
+            "Fold encoder {foreign} wrote this database and this node folds with {FOLD_ENCODER}. The data is whole. \
+             Open it with a build of encoder {foreign}, or start a new database",
+        ),
     ))
 }
 
@@ -97,8 +100,8 @@ impl RootPublish {
         if !crate::catalog::readback::representable(self.0.through.0) {
             return Err(invalid("Root publish cut exceeds the top-page name space"));
         }
-        if self.0.writer_history_floor > self.0.through.0 {
-            return Err(invalid("Root publish writer history floor exceeds its covered position"));
+        if self.0.writer_history_floor > self.0.frontier.0 {
+            return Err(invalid("Root publish writer history floor exceeds its covered version"));
         }
         let frontier = (self.0.frontier != Version(self.0.through.0)).then_some(self.0.frontier.0);
         Ok(proto::RootPublish {
@@ -146,8 +149,9 @@ impl TryFrom<proto::RootPublish> for RootPublish {
             return Err(invalid("Root publish cut exceeds the top-page name space"));
         }
         let writer_history_floor = wire.writer_history_floor.ok_or_else(missing)?;
-        if writer_history_floor > through {
-            return Err(invalid("Root publish writer history floor exceeds its covered position"));
+        // The floor is a version, as the frontier is. The versions of an imported or forked line run ahead of its positions.
+        if writer_history_floor > wire.frontier.unwrap_or(through) {
+            return Err(invalid("Root publish writer history floor exceeds its covered version"));
         }
         if wire.frontier == Some(through) {
             return Err(invalid("Root publish repeats its covered position as its frontier"));
@@ -176,32 +180,13 @@ impl Schema for Removed {
     const ID: SchemaId = REMOVED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::Removed {
-            names: self.names.iter().map(|name| proto::RemovedObject {
-                database_id: Some(name.space.bytes().to_vec()),
-                sequence: Some(name.seq),
-            }).collect(),
-        }.encode_to_vec())
+        let names: Vec<_> = self.names.iter().map(|name| (name.space.bytes(), name.seq)).collect();
+        Ok(write_many(&names))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::Removed::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::Removed> for Removed {
-    type Error = Anomaly;
-
-    fn try_from(removed: proto::Removed) -> Result<Self> {
-        let names = removed.names.into_iter().map(|name| {
-            let space = name.database_id
-                .and_then(|bytes| bytes.try_into().ok())
-                .map(rtdb_value::object::ObjectSpace::from_bytes)
-                .ok_or_else(|| invalid("A removed object requires a 32-byte database id"))?;
-            let seq = name.sequence.ok_or_else(|| invalid("A removed object requires its sequence"))?;
-            Ok(ObjectName { space, seq })
-        }).collect::<Result<_>>()?;
-        Ok(Self { names })
+        let names = read_many(bytes).map_err(unread)?;
+        Ok(Self { names: names.into_iter().map(|(space, seq)| ObjectName { space: ObjectSpace::from_bytes(space), seq }).collect() })
     }
 }
 
@@ -232,34 +217,21 @@ impl Schema for SketchesDropped {
         if self.tables.is_empty() {
             return Err(invalid("A sketch drop names no table"));
         }
-        Ok(proto::SketchesDropped {
-            tables: self.tables.iter().map(|table| proto::DroppedSketches {
-                oid: Some(table.oid),
-                through: Some(table.through),
-            }).collect(),
-        }.encode_to_vec())
+        let tables: Vec<_> = self.tables.iter().map(|table| (table.oid, table.through)).collect();
+        Ok(write_many(&tables))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::SketchesDropped::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::SketchesDropped> for SketchesDropped {
-    type Error = Anomaly;
-
-    fn try_from(dropped: proto::SketchesDropped) -> Result<Self> {
-        if dropped.tables.is_empty() {
+        let tables = read_many(bytes).map_err(unread)?;
+        if tables.is_empty() {
             return Err(invalid("A sketch drop names no table"));
         }
-        let tables = dropped.tables.into_iter().map(|table| {
-            let oid = table.oid.ok_or_else(|| invalid("A sketch drop requires its table oid"))?;
-            let through = table.through.ok_or_else(|| invalid("A sketch drop requires its through timestamp"))?;
-            Ok(DroppedSketches { oid, through })
-        }).collect::<Result<_>>()?;
-        Ok(Self { tables })
+        Ok(Self { tables: tables.into_iter().map(|(oid, through)| DroppedSketches { oid, through }).collect() })
     }
 }
+
+/// Bytes that are not the message of the section that names them.
+fn unread(error: rtdb_value::proto_field::FieldError) -> Anomaly { invalid(format!("A section does not decode: {error}")) }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_SECTION, message)
@@ -355,6 +327,23 @@ mod tests {
                 through_tx: Some(0), tip: Some(proto::flush_cut::Tip::Seal(vec![0; width])),
             }.encode_to_vec();
             assert!(FlushCut::try_decode(&wire).is_err());
+        }
+    }
+
+    #[test]
+    fn the_history_floor_of_a_root_is_bounded_by_its_version_and_not_by_its_log_position() {
+        let root = |through, frontier, writer_history_floor| RootPublish(KernelRootPublish {
+            frontier: Version(frontier), through: Lsn(through), root: [1; 32], chain: [3; 32], fold: [4; 32],
+            t_through: Timestamp(5), reader_lease_floor: Timestamp::MIN, writer_history_floor,
+        });
+        for held in [root(8, 8, 8), root(0, 40, 40), root(3, 43, 41)] {
+            assert_eq!(RootPublish::try_decode(&held.encode().unwrap()).unwrap(), held);
+        }
+        for (past, bounded) in [(root(8, 8, 9), root(8, 8, 8)), (root(0, 40, 41), root(0, 40, 40))] {
+            assert!(past.encode().is_err());
+            let mut wire = bounded.to_proto().unwrap();
+            wire.writer_history_floor = Some(past.0.writer_history_floor);
+            assert!(RootPublish::try_decode(&wire.encode_to_vec()).is_err());
         }
     }
 

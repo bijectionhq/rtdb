@@ -134,8 +134,14 @@ impl Verb {
     /// under that key, so only a writer that compared the key's receipt can answer NOT_APPLIED.
     pub fn is_keyed_write(self) -> bool { table::is_keyed_write(self) }
 
-    /// Whether this verb bears a database under the caller's retry key.
-    pub fn bears(self) -> bool { table::bears(self) }
+    /// Whether this verb is a lifecycle order that its caller repeats.
+    pub fn is_order(self) -> bool { table::is_order(self) }
+
+    /// Whether a refusal of this verb leaves an earlier attempt at the order open, unless the order is `settled`.
+    pub(crate) fn order_is_open(self, settled: bool) -> bool { table::order_is_open(self, settled) }
+
+    /// Whether a refusal of this verb speaks of every attempt at the same write or order.
+    pub fn is_repeatable(self) -> bool { table::is_repeatable(self) }
 
     /// Whether this verb can mutate durable state.
     pub fn is_mutating(self) -> bool { table::is_mutating(self) }

@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 bytes.workspace = true
+futures.workspace = true
+logkeeper-contract.workspace = true
 rtdb-budget.workspace = true
 rtdb-cow-tree.workspace = true
 rtdb-effects.workspace = true

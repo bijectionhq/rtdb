@@ -28,7 +28,7 @@ use crate::packed_bits::last_byte_mask;
 const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
 pub(super) const FILE_MAGIC: &[u8; 6] = b"ARROW1";
 pub(super) use rtdb_columnar::ipc::framing::END_OF_STREAM as EOS_MARKER;
-use rtdb_columnar::ipc::framing::MessagePrefix;
+use rtdb_columnar::ipc::{framing::MessagePrefix, message_frame::placed_buffer};
 
 /// Whether every field of `schema` is encoded directly by the canonical RTDB IPC encoder.
 pub(super) fn supports(schema: &Schema) -> bool {
@@ -608,14 +608,10 @@ impl Body {
     }
 
     fn push(&mut self, part: Part) -> Result<()> {
-        let written = part.len();
-        let length = i64::try_from(written).map_err(invalid)?;
-        let padded = i64::try_from(written.next_multiple_of(8)).map_err(invalid)?;
-        self.buffers.push(arrow_ipc::Buffer::new(self.length, length));
-        self.length = self
-            .length
-            .checked_add(padded)
+        let (length, next) = placed_buffer(self.length, part.len(), 8)
             .ok_or_else(|| invalid("Arrow body length exceeds the format"))?;
+        self.buffers.push(arrow_ipc::Buffer::new(self.length, length));
+        self.length = next;
         self.parts.push(part);
         Ok(())
     }

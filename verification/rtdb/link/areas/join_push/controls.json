@@ -5,7 +5,7 @@
     "find": "pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => !left,",
     "replace": "pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => left,",
     "theorem": "link_null_extends",
-    "also_fails": ["link_pushes_into", "link_condition_pushes_into", "link_selection_moves", "link_condition_moves"]
+    "also_fails": ["link_pushes_into", "link_condition_pushes_into", "link_extends_side", "link_selection_moves", "link_condition_moves"]
   },
   {
     "name": "full_join_extends_nothing",
@@ -13,7 +13,7 @@
     "find": "        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}\n\n// lean-link: join_push\npub open spec fn preserved_of(kind: JoinKind) -> Preserved {",
     "replace": "        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}\n\n// lean-link: join_push\npub open spec fn preserved_of(kind: JoinKind) -> Preserved {",
     "theorem": "link_null_extends",
-    "also_fails": ["link_pushes_into", "link_condition_pushes_into", "link_selection_moves", "link_condition_moves"]
+    "also_fails": ["link_pushes_into", "link_condition_pushes_into", "link_extends_side", "link_selection_moves", "link_condition_moves"]
   },
   {
     "name": "pushes_onto_the_extended_side",
@@ -71,5 +71,12 @@
     "find": "    ensures out == (!negated || certain),",
     "replace": "    ensures out == (!negated || !certain),",
     "theorem": "link_mark_joins"
+  },
+  {
+    "name": "the_kept_side_is_extended",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "    ensures out == null_extended(preserved_of(kind), left),",
+    "replace": "    ensures out == null_extended(preserved_of(kind), !left),",
+    "theorem": "link_extends_side"
   }
 ]

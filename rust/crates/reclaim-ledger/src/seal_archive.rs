@@ -1,6 +1,6 @@
 //! Immutable evidence packs and their per-database manifest.
 
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{passthrough::unframed, scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
@@ -8,7 +8,7 @@ use logkeeper_contract::Replication;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
-    rtdb_value::{coord::Version, error::Result, lapse, retry_identity::RECEIPT_RETENTION, timestamp::Timestamp},
+    rtdb_value::{codec::{image, read_image}, coord::Version, error::Result, lapse, retry_identity::RECEIPT_RETENTION, timestamp::Timestamp},
     rtdb_log::{seal_pack, sealed_frame::{FrameProof, Lsn, SealedFrame, SealedFrames, find_home_frame}, writer_seal::WriterSeal},
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
@@ -22,6 +22,7 @@ use super::receipt_seals;
 mod kept;
 pub use kept::{KeptRecords, SegmentRange};
 use kept::{Entry, first_missing, whole_prefix, whole_through};
+mod stored;
 
 pub struct Archive<'a> {
     store: &'a UnitStore,
@@ -81,8 +82,8 @@ pub struct Pack {
     seal: Option<UnitSeal>,
 }
 
-const MANIFEST_MAGIC: &[u8] = b"RTDB-SEAL-INDEX\x02";
-const ENTRY_BYTES: usize = 41;
+const MANIFEST_NAME: &[u8] = b"RTDB-SEAL-INDEX";
+const MANIFEST_FORMAT: u8 = 3;
 
 struct Manifest {
     retired_through: Lsn,
@@ -97,27 +98,17 @@ impl Default for Manifest {
 
 impl Manifest {
     fn decode(bytes: &[u8]) -> Result<Self> {
-        let bytes = bytes.strip_prefix(MANIFEST_MAGIC).ok_or_else(seal_pack::malformed)?;
-        let (retired_through, bytes) = bytes.split_first_chunk::<8>().ok_or_else(seal_pack::malformed)?;
-        let retired_through = Lsn(u64::from_be_bytes(*retired_through));
-        let (entries, rest) = bytes.as_chunks::<ENTRY_BYTES>();
-        if !rest.is_empty() { return Err(seal_pack::malformed()); }
-
-        let mut packs = Vec::with_capacity(entries.len());
+        let framed = bytes.strip_prefix(MANIFEST_NAME).filter(|framed| !framed.is_empty()).ok_or_else(seal_pack::malformed)?;
+        let bytes = unframed(framed, MANIFEST_FORMAT, crate::errors::SEAL_INDEX_FORMAT, "An index of archived log")?;
+        let index: stored::Index = read_image(bytes).map_err(|_| seal_pack::malformed())?;
+        let retired_through = Lsn(index.retired_through);
+        let mut packs = Vec::with_capacity(index.packs.len());
         let mut previous = retired_through;
-        for entry in entries {
-            let (first, rest) = entry.split_first_chunk::<8>().ok_or_else(seal_pack::malformed)?;
-            let (last, rest) = rest.split_first_chunk::<8>().ok_or_else(seal_pack::malformed)?;
-            let (segment, flag) = rest.split_first_chunk::<16>().ok_or_else(seal_pack::malformed)?;
-            let range = SegmentRange {
-                first: Lsn(u64::from_be_bytes(*first)),
-                last: Lsn(u64::from_be_bytes(*last)),
-                segment: u128::from_be_bytes(*segment),
-            };
-            let (flag, length) = flag.split_first_chunk::<1>().ok_or_else(seal_pack::malformed)?;
-            let bytes = u64::from_be_bytes(length.try_into().map_err(|_| seal_pack::malformed())?);
-            let birth = match flag { [0] => false, [1] if packs.is_empty() && retired_through == Lsn(0) => true, _ => return Err(seal_pack::malformed()) };
-            if range.first <= previous || range.last < range.first { return Err(seal_pack::malformed()); }
+        for stored::Pack { first, last, segment, birth, bytes } in index.packs {
+            let range = SegmentRange { first: Lsn(first), last: Lsn(last), segment };
+            if (birth && (!packs.is_empty() || retired_through != Lsn(0))) || range.first <= previous || range.last < range.first {
+                return Err(seal_pack::malformed());
+            }
             previous = range.last;
             packs.push(Entry { range, birth, bytes });
         }
@@ -125,17 +116,13 @@ impl Manifest {
     }
 
     fn encode(&self) -> Bytes {
-        let mut bytes = Vec::with_capacity(MANIFEST_MAGIC.len() + 8 + self.packs.len() * ENTRY_BYTES);
-        bytes.extend_from_slice(MANIFEST_MAGIC);
-        bytes.extend_from_slice(&self.retired_through.0.to_be_bytes());
-        for pack in &self.packs {
-            bytes.extend_from_slice(&pack.range.first.0.to_be_bytes());
-            bytes.extend_from_slice(&pack.range.last.0.to_be_bytes());
-            bytes.extend_from_slice(&pack.range.segment.to_be_bytes());
-            bytes.push(u8::from(pack.birth));
-            bytes.extend_from_slice(&pack.bytes.to_be_bytes());
-        }
-        bytes.into()
+        let index = stored::Index {
+            retired_through: self.retired_through.0,
+            packs: self.packs.iter().map(|&Entry { range, birth, bytes }| stored::Pack {
+                first: range.first.0, last: range.last.0, segment: range.segment, birth, bytes,
+            }).collect(),
+        };
+        [MANIFEST_NAME, &[MANIFEST_FORMAT], &image(&index)].concat().into()
     }
 
     fn seek(&self, position: Lsn) -> usize {
@@ -148,16 +135,14 @@ impl<'a> Archive<'a> {
         Self { store, domain, database, replication }
     }
 
-    fn prefix(&self) -> String {
-        format!("{}/packs/", receipt_seals::directory(self.domain, self.database))
-    }
+    fn directory(&self) -> Result<ScopedObjectPath> { receipt_seals::prefix(self.domain, self.database) }
 
     fn key(&self, range: SegmentRange) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!("{}{}", self.prefix(), range.name()))?)
+        Ok(self.directory()?.object(format!("packs/{}", range.name()))?)
     }
 
     fn manifest_key(&self) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!("{}/manifest", receipt_seals::directory(self.domain, self.database)))?)
+        Ok(self.directory()?.object("manifest")?)
     }
 
     /// The manifest's retired physical prefix and each published pack's inclusive LSN range above it.
@@ -329,8 +314,10 @@ impl<'a> Archive<'a> {
     }
 
     pub fn expired_upload(&self, key: &ObjectKey, floor: Lsn) -> bool {
-        floor > Lsn(0) && key.as_str().strip_prefix(&self.prefix()).and_then(SegmentRange::parse)
-            .is_some_and(|range| range.last < floor)
+        floor > Lsn(0) && self.directory().is_ok_and(|owned| {
+            owned.name(key.as_str()).and_then(|name| name.strip_prefix("packs/")).and_then(SegmentRange::parse)
+                .is_some_and(|range| range.last < floor)
+        })
     }
 
     pub async fn forget_deleted(&self, deleted: &BTreeSet<&ObjectKey>) -> Result<()> {
@@ -481,8 +468,8 @@ mod tests {
 
     #[test]
     fn a_frame_of_an_unknown_kind_hides_the_last_time_of_its_pack() {
-        let header = |flags: u8, time: i64, rest: &[u8]| {
-            let mut bytes = vec![10, 0x81];
+        let header = |variant: u8, flags: u8, time: i64, rest: &[u8]| {
+            let mut bytes = vec![10, variant];
             bytes.extend([1; 16]);
             bytes.extend([4; 32]);
             bytes.push(flags);
@@ -491,21 +478,28 @@ mod tests {
             bytes.extend(rest);
             FrameHeader::decode(&bytes).unwrap()
         };
-        let mut mark = vec![0x13];
-        mark.extend([2; 32]);
-        let (first, second, mark) = (header(0x11, 10, &[]), header(0x11, 20, &[]), header(0x19, 30, &mark));
+        let known = |time| header(1, 0x11, time, &[]);
+        let mut control = vec![0x13];
+        control.extend([2; 32]);
+        let (first, second, unknown) = (known(10), known(20), header(0x81, 0x19, 30, &control));
         assert_eq!(last_committed([&first, &second].into_iter()).unwrap(), Some(Timestamp(20)));
-        assert_eq!(last_committed([&mark, &second].into_iter()).unwrap(), Some(Timestamp(20)));
-        assert!(last_committed([&first, &mark].into_iter()).is_err());
+        assert_eq!(last_committed([&unknown, &second].into_iter()).unwrap(), Some(Timestamp(20)));
+        assert_eq!(last_committed([&first, &unknown].into_iter()).unwrap_err().code,
+            rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
     }
 
     #[test]
-    fn seal_manifest_refuses_pack_bytes_and_unknown_versions() {
-        let manifest = Manifest::default().encode();
-        let mut future = manifest.to_vec();
-        future[MANIFEST_MAGIC.len() - 1] = 3;
-        for refused in [b"RTDB-SEALS\x05".as_slice(), &future] {
-            assert_eq!(Manifest::decode(refused).err().unwrap().code.name, "rtdb.adapter/cut-evidence");
+    fn an_index_of_another_format_is_not_reported_as_damaged() {
+        // The earlier form: the retired prefix, then the packs up to the end of the object.
+        let mut earlier = b"RTDB-SEAL-INDEX\x02".to_vec();
+        earlier.extend_from_slice(&0_u64.to_be_bytes());
+        let mut later = Manifest::default().encode().to_vec();
+        later[MANIFEST_NAME.len()] = 4;
+        for other in [earlier, later] {
+            assert_eq!(Manifest::decode(&other).err().unwrap().code, crate::errors::SEAL_INDEX_FORMAT);
+        }
+        for damaged in [b"".as_slice(), MANIFEST_NAME, b"RTDB-SEALS\x05", b"RTDB-SEAL-INDEX\x03"] {
+            assert_eq!(Manifest::decode(damaged).err().unwrap().code, rtdb_log::errors::CUT_EVIDENCE);
         }
     }
 
@@ -615,8 +609,9 @@ mod tests {
 
     #[test]
     fn archived_lsn_ranges_keep_their_manifest_bytes_and_object_name() {
-        let mut bytes = MANIFEST_MAGIC.to_vec();
+        let mut bytes = b"RTDB-SEAL-INDEX\x03".to_vec();
         bytes.extend_from_slice(&6u64.to_be_bytes());
+        bytes.extend_from_slice(&1u64.to_be_bytes());
         bytes.extend_from_slice(&7u64.to_be_bytes());
         bytes.extend_from_slice(&9u64.to_be_bytes());
         bytes.extend_from_slice(&1u128.to_be_bytes());
@@ -630,6 +625,15 @@ mod tests {
         assert_eq!(manifest.seek(Lsn(9)), 0);
         assert_eq!(manifest.seek(Lsn(10)), 1);
         assert_eq!(manifest.encode().as_ref(), bytes.as_slice());
+        for end in 0..bytes.len() { assert!(Manifest::decode(&bytes[..end]).is_err(), "{end}"); }
+        assert!(Manifest::decode(&[&bytes[..], &[0]].concat()).is_err());
+        // The first pack above a retired prefix holds no birth, and no byte but 0 and 1 says whether one does.
+        let birth = bytes.len() - 9;
+        for flag in 1..=u8::MAX {
+            let mut other = bytes.clone();
+            other[birth] = flag;
+            assert!(Manifest::decode(&other).is_err(), "{flag}");
+        }
         let name = "0000000000000009-0000000000000007-00000000000000000000000000000001";
         assert_eq!(manifest.packs[0].range.name(), name);
         assert_eq!(SegmentRange::parse(name), Some(manifest.packs[0].range));

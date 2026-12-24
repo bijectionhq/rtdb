@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/seats/parking.rs"
+      ],
+      "require": {
+        "a database is unopened while it holds versions and no checkpoint": "async fn is_unopened\\([\\s\\S]*?if !matches!\\(head, Head::Cold\\(_\\)\\) \\|\\| head\\.checkpoint\\(\\)\\.is_some\\(\\) \\{ return Ok\\(false\\); \\}[\\s\\S]*?Ok\\(line\\.version\\(head\\.recorded\\(\\)\\)\\? != Version\\(0\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/suspension.rs"
+      ],
+      "require": {
+        "a suspension or a terminal seal seats an unopened database once": "async fn sign_birth\\([^)]*\\) -> Result<u64> \\{\\s*if !self\\.heads\\.is_unopened\\(db\\)\\.await\\? \\{ return Ok\\(version\\); \\}[\\s\\S]*?wake_locked\\(db, tenancy,[\\s\\S]*?Ok\\(self\\.heads\\.read_standing\\(db\\)\\.await\\?\\.0\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/persisted/open_basis.rs"
       ],
       "require": {
@@ -14,7 +30,7 @@
       ],
       "note": "The source checkpoint authenticates its own physical position and the registered publication authenticates the selected version.",
       "require": {
-        "a head birth takes the frontier only from the exact named checkpoint": "let RootBasis::Fork \\{ parent, \\.\\. \\} = &cold\\.basis[\\s\\S]*?let basis = registered\\.open_checkpoint_basis\\(store, parent\\)\\.await\\?;\\s*let frontier = basis\\.cut\\(\\)\\.version\\(\\);[\\s\\S]*?if fork\\.frontier != frontier \\{[\\s\\S]*?Ok\\(Version\\(fork_catalog::read_version\\(fork\\.catalog_facts\\(\\)\\)\\)\\)"
+        "a head birth takes the frontier only from the exact named checkpoint": "let version = fork_catalog::read_version\\(fork\\.catalog_facts\\(\\)\\)\\s*\\.ok_or_else\\([^;]*\\)\\?;\\s*let RootBasis::Fork \\{ parent, \\.\\. \\} = &cold\\.basis[\\s\\S]*?let basis = registered\\.open_checkpoint_basis\\(store, parent\\)\\.await\\?;\\s*let frontier = basis\\.cut\\(\\)\\.version\\(\\);[\\s\\S]*?if fork\\.frontier != frontier \\{[\\s\\S]*?Ok\\(Version\\(version\\)\\)"
       }
     },
     {
@@ -48,8 +64,8 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "the manifest records the birth cut before publishing the birth root": "let\\s*time\\s*=\\s*self\\.filtered\\.as_ref\\(\\)\\.map\\(\\|image\\|\\s*image\\.time\\)\\s*\\.or_else\\(\\|\\|\\s*self\\.cut\\.exact\\(\\)\\.map\\(\\|cut\\|\\s*cut\\.time\\)\\)\\.or_else\\(\\|\\|\\s*self\\.as_of\\(\\)\\);\\s*rtdb_lineage::lineage::Birth::fork\\(version\\.0,\\s*time\\.map\\(\\|time\\|\\s*time\\.0\\),\\s*self\\.valid_time\\(\\)\\.map\\(\\|time\\|\\s*time\\.0\\)\\)[\\s\\S]*?Begins::Selected\\(fork\\)\\s*=>\\s*registered_fork_version\\(store,\\s*cold,\\s*fork\\)\\.await\\?,[\\s\\S]*?reference_birth_root\\(store,\\s*owner,\\s*child,\\s*at,\\s*digest\\)\\.await\\?;[\\s\\S]*?rtdb_lineage::lineage::record_child\\(store,\\s*parent,\\s*child,\\s*fork\\.manifest_birth\\(version\\),\\s*t_birth_hi\\)\\.await[\\s\\S]*?object\\.write\\(store,\\s*bytes\\)\\.await\\?;",
-        "a declared-loss birth records the inherited prefix before publishing its root": "Begins::Selected\\(fork\\) => registered_fork_version\\(store, cold, fork\\)\\.await\\?,[\\s\\S]*?record_loss\\(store, lost, child, version\\.0, t_birth_hi\\)\\.await[\\s\\S]*?object\\.write\\(store,\\s*bytes\\)\\.await\\?;[\\s\\S]*?registered_inherited_loss\\(store, lost, fork, &cold\\.basis\\)\\.await\\?;[\\s\\S]*?return inherited_loss_version\\(store, lost\\)\\.await;[\\s\\S]*?if basis != &birth\\.image\\(\\)\\.basis[\\s\\S]*?require_handed_on\\(birth\\.fork\\(\\)\\.clone\\(\\), lost, fork\\)[\\s\\S]*?async fn inherited_loss_version[\\s\\S]*?\\.born_of\\.map\\(\\|parent\\| Version\\(parent\\.source_through\\)\\)"
+        "the manifest records the birth cut before publishing the birth root": "let\\s*time\\s*=\\s*self\\.filtered\\.as_ref\\(\\)\\.map\\(\\|image\\|\\s*image\\.time\\)\\s*\\.or_else\\(\\|\\|\\s*self\\.cut\\.exact\\(\\)\\.map\\(\\|cut\\|\\s*cut\\.time\\)\\)\\.or_else\\(\\|\\|\\s*self\\.as_of\\(\\)\\);\\s*rtdb_lineage::lineage::Birth::fork\\(version\\.0,\\s*time\\.map\\(\\|time\\|\\s*time\\.0\\),\\s*self\\.valid_time\\(\\)\\.map\\(\\|time\\|\\s*time\\.0\\)\\)[\\s\\S]*?Begins::Selected\\(fork\\)\\s*=>\\s*registered_fork_version\\(store,\\s*cold,\\s*fork\\)\\.await\\?,[\\s\\S]*?reference_birth_root\\(store,\\s*owner,\\s*child,\\s*at,\\s*digest\\)\\.await\\?;[\\s\\S]*?rtdb_lineage::lineage::record_child\\(store,\\s*parent,\\s*child,\\s*fork\\.manifest_birth\\(version\\),\\s*t_birth_hi\\)\\.await[\\s\\S]*?let Err\\(refused\\) = object\\.write\\(store,\\s*bytes\\)\\.await \\{",
+        "a declared-loss birth records the inherited prefix before publishing its root": "Begins::Selected\\(fork\\) => registered_fork_version\\(store, cold, fork\\)\\.await\\?,[\\s\\S]*?record_loss\\(store, lost, child, version\\.0, t_birth_hi\\)\\.await[\\s\\S]*?let Err\\(refused\\) = object\\.write\\(store,\\s*bytes\\)\\.await \\{[\\s\\S]*?registered_inherited_loss\\(store, lost, fork, &cold\\.basis\\)\\.await\\?;[\\s\\S]*?return inherited_loss_version\\(store, lost\\)\\.await;[\\s\\S]*?if basis != &birth\\.image\\(\\)\\.basis[\\s\\S]*?require_handed_on\\(birth\\.fork\\(\\)\\.clone\\(\\), lost, fork\\)[\\s\\S]*?async fn inherited_loss_version[\\s\\S]*?\\.born_of\\.map\\(\\|parent\\| Version\\(parent\\.source_through\\)\\)"
       }
     },
     {
@@ -67,7 +83,7 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "a parked terminal seal checks time and successor before ordering": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?if\\s+!evidence\\.is_split\\(\\)\\s+&&\\s+lsn\\s+!=\\s+evidence\\.cut_position\\s+\\{[\\s\\S]*?self\\.heads\\.prepare_terminal_seal\\(db,\\s+version,\\s+&evidence\\)\\.await\\?[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?[\\s\\S]*?SealPlan::bracketed\\([\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+predecessor,\\s+decision:\\s+decision\\.clone\\(\\)\\s+\\}"
+        "a parked terminal seal checks time and successor before ordering": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?let opened = self\\.sign_birth\\(db, &tenancy, version\\)\\.await\\?;\\s*self\\.heads\\.prepare_terminal_seal\\(db,\\s+opened,\\s+&evidence\\)\\.await\\?[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?[\\s\\S]*?SealPlan::bracketed\\([\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+predecessor,\\s+decision:\\s+decision\\.clone\\(\\)\\s+\\}"
       }
     },
     {
@@ -75,8 +91,8 @@
         "rust/crates/cell/src/lifecycle/seats/terminal.rs"
       ],
       "require": {
-        "only a confirmed fork admits the successor order": "self\\.observe\\(db\\)\\.await\\?;?[\\s\\S]*?let requested_lsn = Lsn\\(evidence\\.cut_position\\);\\s+let recorded_cut = if split \\{ None \\} else \\{\\s*Some\\(terminal_cut_at\\(&observed, requested_lsn\\)[\\s\\S]*?let recorded = match recorded_cut \\{\\s*Some\\(recorded_cut\\) if scoped => recorded_cut\\.time_micros[\\s\\S]*?\\};\\s*if\\s+!expected_time_holds\\(evidence\\.cut_time_micros,\\s+recorded\\)\\s+\\{[\\s\\S]*?let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_lineage::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;\\s*return\\s+match\\s+birth\\s+\\{\\s*ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+if\\s+forks_at\\(at, as_of, version\\.0, evidence\\.cut_time_micros\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s*ChildBirth::Forked\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ChildBirth::NotForked\\s+=>\\s+Err\\([\\s\\S]*?ChildBirth::Unrecorded\\s+=>\\s+Err\\(decide::successor_unrecorded\\(successor\\)\\),",
-        "a split judges the parked parent by the version it was decided through": "if split && !matches!\\(&observed\\.head\\.value, Head::Cold\\(_\\)\\) \\{\\s*return Err\\([\\s\\S]*?let version = if split \\{\\s*let folded = reader\\.applied_frontier\\(\\)\\.await\\?;\\s*if !ends_past_cut\\(folded\\.decided_through\\.map\\(\\|version\\| version\\.0\\), evidence\\.cut_position, folded\\.version\\.0\\) \\{\\s*return Err\\([\\s\\S]*?Version\\(evidence\\.cut_position\\)\\s*\\} else if",
+        "only a confirmed fork admits the successor order": "self\\.observe\\(db\\)\\.await\\?;?[\\s\\S]*?let line = crate::head_access::observed_line\\(&log, &observed\\)\\.await\\?[\\s\\S]*?let recorded_cut = if split \\{ None \\} else \\{\\s*Some\\(terminal_cut_at\\(&observed, line, evidence\\.cut_version\\)[\\s\\S]*?let recorded = match recorded_cut \\{\\s*Some\\(recorded_cut\\) if scoped => recorded_cut\\.time_micros[\\s\\S]*?\\};\\s*if\\s+!expected_time_holds\\(evidence\\.cut_time_micros,\\s+recorded\\)\\s+\\{[\\s\\S]*?let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_lineage::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;\\s*return\\s+match\\s+birth\\s+\\{\\s*ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+if\\s+forks_at\\(at, as_of, version\\.0, evidence\\.cut_time_micros\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s*ChildBirth::Forked\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ChildBirth::NotForked\\s+=>\\s+Err\\([\\s\\S]*?ChildBirth::Unrecorded\\s+=>\\s+Err\\(decide::successor_unrecorded\\(successor\\)\\),",
+        "a split judges the parked parent by the version it was decided through": "if split && !matches!\\(&observed\\.head\\.value, Head::Cold\\(_\\)\\) \\{\\s*return Err\\([\\s\\S]*?let version = if split \\{\\s*let folded = reader\\.applied_frontier\\(\\)\\.await\\?;\\s*if !ends_past_cut\\(folded\\.decided_through\\.map\\(\\|version\\| version\\.0\\), evidence\\.cut_version\\.0, folded\\.version\\.0\\) \\{\\s*return Err\\([\\s\\S]*?evidence\\.cut_version\\s*\\} else if",
         "the successor birth reads the domain store with no placement lookup": "let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_lineage::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;"
       }
     },

@@ -4,17 +4,17 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_catalog::proto::publication;
-use rtdb_maintenance::page_values::{patch_basis, patch_block_slots, patch_metadata};
+use rtdb_maintenance::{EvidenceRewrite, HeldUnits, page_values::{patch_basis, patch_block_slots, patch_metadata}};
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
-use rtdb_catalog::CatalogTrie;
+use rtdb_catalog::{CatalogTrie, RecordedUnits};
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::{ExpectedObject, key::ObjectKey};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::page_view::PatchPage;
 use rtdb_unit_store::{keyrings::Successor, unit::UnitHeader};
-use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp, value::Value}, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp, unit_digest::UnitDigest, value::Value}, rtdb_keys::names::UnitSeal};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -237,9 +237,10 @@ impl<'a> Patcher<'a> {
     /// with every version of a subject ordered at or below its erase replaced by an erase slot, into one page patch, and the file's
     /// metadata rebuilt over every patched page, under a fresh name, with the metadata patch naming it. An index section
     /// loses the entries of the subjects and of the versions that `retracted` names. `leaves` takes
-    /// each page leaf this writes.
+    /// each page leaf this writes. The unit filter of the file is held to each page read here. An operator is told of a unit that
+    /// it leaves out, because an erase of that unit passes the file over. `closed` are the units that this erase closes.
     pub(super) async fn patch_file(
-        &self, site: &FileView<'_>, subjects: &ErasedSubjects, source: super::plan::SourceCut, retracted: &Beside<'_>,
+        &self, site: &FileView<'_>, subjects: &ErasedSubjects, closed: &[[u8; 32]], source: super::plan::SourceCut, retracted: &Beside<'_>,
         routers: &BTreeSet<[u8; 32]>,
         sealing: &UnitStore, (issuer, position): (Uuid, u64),
         leaves: &mut BTreeMap<(ObjectKey, u32), (super::plan::SourceCut, Vec<Value>, [u8; 32], PatchPage)>,
@@ -264,6 +265,8 @@ impl<'a> Patcher<'a> {
         let basis = patch_basis(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)
             .map_err(|error| error.with_context("key", site.metadata.to_string().into()))?;
         let blooming = &basis.blooming;
+        let mut units = HeldUnits::of(RecordedUnits::filter_of(site.table, site.trie, memory)?);
+        let closes = |unit: &UnitDigest| closed.contains(&unit.0);
         let mut pages = Vec::new();
         let mut data = None;
         let mut next_overlay = site.overlay.clone();
@@ -288,6 +291,7 @@ impl<'a> Patcher<'a> {
                 let funded = reader.read_page_funded(index, memory)?;
                 let batch = funded.as_record_batch();
                 let slot = |iid, at, version, ordinal| subjects.slot(site.table, iid, at, version, ordinal);
+                units.hold_to_page(site.table, batch, closes, memory);
                 let outside = basis.passed_over(index, batch)?;
                 if outside > 0 {
                     // The database is the one whose erase rewrites the file, which a descendant can hold too.
@@ -350,7 +354,10 @@ impl<'a> Patcher<'a> {
                 let slot = |iid: rtdb_value::id::Iid, system_from: Timestamp, version: u64, ordinal: u64| {
                     subjects.slot(site.table, iid, system_from, version, ordinal)
                 };
-                let Some(block) = patch_block_slots(&decoder, block, bytes, slot, blooming.contains(&block), site.seed, memory)? else { continue };
+                let Some(block) = patch_block_slots(
+                    &decoder, block, bytes, slot, |stored| units.hold_to_page(site.table, stored, closes, memory), blooming.contains(&block),
+                    site.seed, memory,
+                )? else { continue };
                 let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
                 let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
                 blocks.insert(block.block, (block.leaf.clone(), block.digest));
@@ -376,6 +383,10 @@ impl<'a> Patcher<'a> {
             }
             patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?
         };
+        if let Some(missed) = units.missed(issuer, site.table, site.original, EvidenceRewrite::Erase) {
+            self.storage.incidents().record(rtdb_observe::Incident::new(rtdb_maintenance::UNITS_MISSED_TOTAL,
+                rtdb_maintenance::errors::UNITS_MISSED.name, missed.to_string()).with_database(issuer.to_string()));
+        }
         // Every index section beside the file is rewritten without the entries and retractions naming an erased version
         // (wave 46 I8: a retraction's key discloses the version's content), in this patch, so the replacement carries
         // the file's whole section set and the punctures take the sections it replaces with the data.

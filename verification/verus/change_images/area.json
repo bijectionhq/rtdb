@@ -283,6 +283,40 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "join_confuses_left_nothing_left_nothing": {
+      "defect": "`join` answers `Left::Empty` where it must answer `Left::Nothing` for `(Left::Nothing, _) | (_, Left::Nothing)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "find": "(Left::Nothing, _) | (_, Left::Nothing) => Left::Nothing,",
+          "replace": "(Left::Nothing, _) | (_, Left::Nothing) => Left::Empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "masks_hidden_at_both_ends_without_matches_basis_left_nothing": {
+      "defect": "`hidden_at_both_ends` no longer asks for `matches!(self.basis, Left::Nothing)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "find": "pub fn hidden_at_both_ends(&self) -> bool { matches!(self.basis, Left::Nothing) && matches!(self.now, Left::Nothing) }",
+          "replace": "pub fn hidden_at_both_ends(&self) -> bool { matches!(self.now, Left::Nothing) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "function": "hidden_at_both_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

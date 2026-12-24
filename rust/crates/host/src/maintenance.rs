@@ -1,12 +1,21 @@
 //! The node checks database authority independently of Control's operator check.
+#[cfg(feature = "servers")]
 use std::sync::Arc;
+#[cfg(feature = "servers")]
 use http::HeaderMap;
+#[cfg(feature = "servers")]
 use rtdb_auth::{Authenticator, Method as AuthMethod, Principal};
+#[cfg(feature = "servers")]
 use rtdb_grpc::login::{self, Credentials};
+#[cfg(feature = "servers")]
 use rtdb_session::admission::check_attachment;
-use rtdb_value::error::{Anomaly, Result};
+#[cfg(feature = "servers")]
+use rtdb_value::error::Anomaly;
+use rtdb_value::error::Result;
+#[cfg(feature = "servers")]
 use tokio_util::sync::CancellationToken;
 
+#[cfg(feature = "servers")]
 async fn authenticate(auth: &Authenticator, headers: &HeaderMap, peer: Option<&str>) -> Option<Arc<Principal>> {
     if login::capability_chain(headers).ok()?.is_some() {
         return None;
@@ -29,6 +38,18 @@ pub(crate) fn cold_tier_policy(
     configuration.domain_storage.cold_tier.to_policy()
 }
 
+/// Warns if `memory` does not hold the largest merge. A smaller process starts, because only large rows fill the pages of a file.
+pub(crate) fn warn_of_small_merges(memory: &rtdb_budget::memory::MemoryBudget) {
+    if let Some(missing) = merge_shortage(memory.limit_bytes()) {
+        ::tracing::warn!(execution_memory_bytes = memory.limit_bytes(), missing, "The execution memory of this process is below what the largest merge may hold. A table whose rows are larger than about 4 KiB can then stop being compacted, until writes to it are refused. Raise the memory limit so that the execution memory grows by the missing bytes");
+    }
+}
+
+/// The bytes that are missing to `execution_memory_bytes` for the largest merge.
+fn merge_shortage(execution_memory_bytes: usize) -> Option<usize> {
+    rtdb_maintenance::FULL_MERGE_BYTES.checked_sub(execution_memory_bytes).filter(|missing| *missing != 0)
+}
+
 /// Builds the compaction `MergeConfig` carrying any enabled `ColdTierPolicy` from host configuration.
 pub(crate) fn merge_config(
     configuration: &crate::config::NodeConfiguration,
@@ -39,6 +60,7 @@ pub(crate) fn merge_config(
     })
 }
 
+#[cfg(feature = "servers")]
 pub(crate) struct Maintenance {
     pub seats: Arc<rtdb_cell::lifecycle::seats::Seats>,
     pub server: crate::runtime::ServerHandle,
@@ -46,6 +68,7 @@ pub(crate) struct Maintenance {
     pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
 }
 
+#[cfg(feature = "servers")]
 impl Maintenance {
     #[allow(dead_code)]
     pub(crate) fn cold_tier_policy(&self) -> Option<rtdb_maintenance::ColdTierPolicy> {
@@ -53,6 +76,7 @@ impl Maintenance {
     }
 }
 
+#[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl rtdb_adapter_server::admin::maintenance::NodeMaintenance for Maintenance {
     fn request_drain(&self) -> Result<()> {
@@ -82,6 +106,13 @@ mod tests {
 
     use super::*;
     use crate::config::{NodeConfiguration, yaml::parse_yaml};
+
+    #[test]
+    fn a_process_with_less_memory_than_the_largest_merge_knows_what_is_missing() {
+        assert_eq!(rtdb_maintenance::FULL_MERGE_BYTES, 676 << 20, "the monitoring guide names this figure");
+        assert_eq!((merge_shortage(676 << 20), merge_shortage(usize::MAX)), (None, None));
+        assert_eq!(merge_shortage((676 << 20) - 1), Some(1));
+    }
 
     #[test]
     fn maintenance_builds_cold_tier_policy_and_merge_config_from_host_config() {

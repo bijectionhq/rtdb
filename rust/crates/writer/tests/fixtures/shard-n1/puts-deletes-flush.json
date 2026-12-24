@@ -1,5 +1,6 @@
 {
   "baseline": "cb98168fed",
+  "encoder": 0,
   "ports": [],
   "workload": "puts-deletes-flush",
   "database": "5ea70000-0000-4000-8000-000000000001",

@@ -1,5 +1,5 @@
 {
-  "summary": "The split of spilled rows by their hash: any admitted count of parts gives a part that the hash alone chooses, a split again reads the next bits, and a join with a finer probe side reads every probe row beside the build part of its hash and no probe part twice. A walk over the pairs closes a build part only once each of its probe parts is read, and goes on to the next. A part is split again only when it is too large and its rows have different hashes, and each such split leaves less work, so one key that fills a part is read as it is and the splitting ends.",
+  "summary": "The split of spilled rows by their hash: any admitted count of parts gives a part that the hash alone chooses, a split again reads the next bits, and a join with a finer probe side reads every probe row beside the build part of its hash and no probe part twice. A walk over the pairs closes a build part only once each of its probe parts is read, and goes on to the next. A part is split again only when it is too large and its rows have different hashes, and each such split leaves less work, so one key that fills a part is read as it is and the splitting ends. The rows of a page are dealt to the parts by one loop: each row is in the part of its hash and in no other, once, and a part keeps the order of the page.",
   "caller_sources": [
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/hash_spill.rs",
@@ -38,7 +38,9 @@
     "proof::laws::steps_rise": "verification/verus/hash_split/laws.rs",
     "proof::laws::work_joins": "verification/verus/hash_split/laws.rs",
     "proof::laws::work_is_bounded": "verification/verus/hash_split/laws.rs",
-    "proof::laws::a_step_shrinks_the_work": "verification/verus/hash_split/laws.rs"
+    "proof::laws::a_step_shrinks_the_work": "verification/verus/hash_split/laws.rs",
+    "proof::hash_split::Split::deal": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::laws::a_row_is_in_the_part_of_its_hash": "verification/verus/hash_split/laws.rs"
   },
   "controls": {
     "three_parts_are_admitted": {
@@ -139,6 +141,11 @@
         {
           "file": "rust/crates/query-operators/src/hash_split.rs",
           "function": "step",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -208,6 +215,108 @@
           "file": "rust/crates/query-operators/src/hash_split.rs",
           "function": "beside",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "split_parts_always_0": {
+      "defect": "`parts` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "pub fn parts(self) -> usize { (1u32 << self.bits) as usize }",
+          "replace": "pub fn parts(self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nesting_turns_always_0": {
+      "defect": "`turns` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "pub fn turns(self) -> usize { (1u32 << (self.probe.bits - self.build.bits)) as usize }",
+          "replace": "pub fn turns(self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "turns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "walk_part_always_0": {
+      "defect": "`part` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "pub fn part(self) -> usize { self.part }",
+          "replace": "pub fn part(self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_rows_have_two_hashes": {
+      "defect": "A partition without a row counts as one that a split can divide.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "Self { first: None, varied: false }",
+          "replace": "Self { first: None, varied: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_skips_the_first_turn": {
+      "defect": "The probe rows of the first turn are never read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "Self { nesting, part: 0, turn: 0 }",
+          "replace": "Self { nesting, part: 0, turn: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_goes_where_the_first_went": {
+      "defect": "Every row goes to the part of the first row, so a key can stand in two parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "self.part(hashes[row])",
+          "replace": "self.part(hashes[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "deal",
+          "category": "assertion failed"
         }
       ]
     }

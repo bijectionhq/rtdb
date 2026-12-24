@@ -1,10 +1,11 @@
 {
-  "summary": "A section whose message holds only numbers and digests has exactly one form: it reads back as what was written, and no other bytes are read. The registers of the newest deciding version and of the index rows of a birth hold what was folded into them.",
+  "summary": "A section whose message holds only numbers and digests has exactly one form: it reads back as what was written, and no other bytes are read. The same holds for a message whose one field may be left out, holds text or repeats a message of two fields. The registers of the newest deciding version and of the index rows of a birth hold what was folded into them.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/sections.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
     "rust/crates/fold-persisted/src/history/decided_through.rs",
-    "rust/crates/fold-persisted/src/history/index_rows.rs"
+    "rust/crates/fold-persisted/src/history/index_rows.rs",
+    "rust/crates/fold-persisted/src/history/snapshots.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -19,6 +20,15 @@
     "proof::fields::read_two": "rust/crates/fold-persisted/src/sections/fields.rs",
     "proof::fields::write_three": "rust/crates/fold-persisted/src/sections/fields.rs",
     "proof::fields::read_three": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::maybe_form": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::scanned": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::many_form": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::write_maybe": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::read_maybe": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::write_text": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::read_text": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::write_many": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::read_many": "rust/crates/fold-persisted/src/sections/fields.rs",
     "proof::plain::HistoryPinRequestRefused::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
     "proof::plain::HistoryPinRequestRefused::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
     "proof::plain::HistoryWindow::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
@@ -44,7 +54,10 @@
     "proof::laws::punctured": "verification/verus/section_fields/laws.rs",
     "proof::laws::covered": "verification/verus/section_fields/laws.rs",
     "proof::laws::decided": "verification/verus/section_fields/laws.rs",
-    "proof::laws::index_rows": "verification/verus/section_fields/laws.rs"
+    "proof::laws::index_rows": "verification/verus/section_fields/laws.rs",
+    "proof::laws::left_out": "verification/verus/section_fields/laws.rs",
+    "proof::laws::text": "verification/verus/section_fields/laws.rs",
+    "proof::laws::repeated": "verification/verus/section_fields/laws.rs"
   },
   "controls": {
     "bytes_after_the_last_field_are_ignored": {
@@ -60,7 +73,7 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/fields.rs",
           "function": "last",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -128,6 +141,628 @@
         {
           "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
           "function": "inherited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decidedthrough_is_known_asks_is_none_for_is_some": {
+      "defect": "`is_known` calls `is_none` in place of `is_some` in `self.0.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "pub(crate) fn is_known(self) -> bool { self.0.is_some() }",
+          "replace": "pub(crate) fn is_known(self) -> bool { self.0.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "function": "is_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "indexrows_is_known_asks_is_none_for_is_some": {
+      "defect": "`is_known` calls `is_none` in place of `is_some` in `self.0.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "pub(crate) fn is_known(self) -> bool { self.0.is_some() }",
+          "replace": "pub(crate) fn is_known(self) -> bool { self.0.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "function": "is_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_one_always_vec_new": {
+      "defect": "`write_one` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "proof! { assert(out@ =~= one(a)); }\n    out",
+          "replace": "proof! { assert(out@ =~= one(a)); }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "write_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_three_always_vec_new": {
+      "defect": "`write_three` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "proof! { assert(out@ =~= three(a, b, c)); }\n    out",
+          "replace": "proof! { assert(out@ =~= three(a, b, c)); }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "write_three",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "historypinrequestrefused_payload_always_vec_new": {
+      "defect": "`payload` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "pub(crate) fn payload(&self) -> Vec<u8> { write_one(self.request) }",
+          "replace": "pub(crate) fn payload(&self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "historywindow_payload_always_vec_new": {
+      "defect": "`payload` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "pub(crate) fn payload(&self) -> Vec<u8> { write_one(self.micros) }",
+          "replace": "pub(crate) fn payload(&self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "historyfloorraised_payload_always_vec_new": {
+      "defect": "`payload` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "pub(crate) fn payload(&self) -> Vec<u8> { write_two(self.position.0, self.time) }",
+          "replace": "pub(crate) fn payload(&self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "punctured_payload_always_vec_new": {
+      "defect": "`payload` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "pub(crate) fn payload(&self) -> Vec<u8> { write_two(self.issuer.0, self.erase.0) }",
+          "replace": "pub(crate) fn payload(&self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_large_number_is_cut_to_32_bits": {
+      "defect": "A section with a table number that no table has drops the sketches of another table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "if held > u32::MAX as u64 { return Err(FieldError::Malformed(number * 8)); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_after_the_last_row_are_ignored": {
+      "defect": "A section with bytes that no build wrote opens as a valid list.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "    if let Err(error) = end(rest) { return Err(error); }\n    let mut rows: Vec<(A, B)> = Vec::new();",
+          "replace": "    let mut rows: Vec<(A, B)> = Vec::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_many",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "decidedthrough_at_forgets_some_version": {
+      "defect": "`at` answers `None` in place of `Some(version)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "pub(crate) fn at(version: Version) -> Self { Self(Some(version)) }",
+          "replace": "pub(crate) fn at(version: Version) -> Self { Self(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decidedthrough_payload_confuses_some_version": {
+      "defect": "`payload` answers `None` where it must answer `Some(write_one(version.0))` for `Some(version)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "match self.0 { Some(version) => Some(write_one(version.0)), None => None }",
+          "replace": "match self.0 { Some(version) => None, None => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "indexrows_payload_confuses_some_whole": {
+      "defect": "`payload` answers `None` where it must answer `Some(write_one(whole))` for `Some(whole)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "match self.0 { Some(whole) => Some(write_one(whole)), None => None }",
+          "replace": "match self.0 { Some(whole) => None, None => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "indexrows_read_payload_forgets_some_whole": {
+      "defect": "`read_payload` answers `None` in place of `Some(whole)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "Ok(Self(Some(whole)))",
+          "replace": "Ok(Self(if false { Some(whole) } else { None }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "function": "read_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "u64_put_omits_put_number_out_number_8": {
+      "defect": "`put` omits `put_number(out, number * 8, self)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, self); }",
+          "replace": "fn put(self, out: &mut Vec<u8>, number: u8) { ; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "u32_put_omits_put_number_out_number_8_u64": {
+      "defect": "`put` omits `put_number(out, number * 8, self as u64)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, self as u64); }",
+          "replace": "fn put(self, out: &mut Vec<u8>, number: u8) { ; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "i64_put_omits_put_signed_out_number_8": {
+      "defect": "`put` omits `put_signed(out, number * 8, self)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "fn put(self, out: &mut Vec<u8>, number: u8) { put_signed(out, number * 8, self); }",
+          "replace": "fn put(self, out: &mut Vec<u8>, number: u8) { ; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bool_put_omits": {
+      "defect": "`put` never takes the branch of `self`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, if self { 1 } else { 0 }); }",
+          "replace": "fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, if false && self { 1 } else { 0 }); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bool_take_answers_true": {
+      "defect": "`take` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "Ok((0, rest)) => Ok((false, rest)),",
+          "replace": "Ok((0, rest)) => Ok((true, rest)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "put_omits_put_bytes_out_number_8_2": {
+      "defect": "`put` omits `put_bytes(out, number * 8 + 2, &self)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "fn put(self, out: &mut Vec<u8>, number: u8) { put_bytes(out, number * 8 + 2, &self); }",
+          "replace": "fn put(self, out: &mut Vec<u8>, number: u8) { ; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_maybe_always_vec_new": {
+      "defect": "`write_maybe` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "match a { Some(a) => write_one(a), None => Vec::new() }",
+          "replace": "Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "write_maybe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_maybe_omits_bytes_is_empty": {
+      "defect": "`read_maybe` omits the check `bytes.is_empty()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "if bytes.is_empty() {",
+          "replace": "if false && bytes.is_empty() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_maybe",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "write_text_always_vec_new": {
+      "defect": "`write_text` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "proof! { assert(out@ =~= text_one(text@)); }\n    out",
+          "replace": "proof! { assert(out@ =~= text_one(text@)); }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "write_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_text_confuses_some_text": {
+      "defect": "`read_text` answers `Err(FieldError::Malformed(10))` where it must answer `Ok(text)` for `Some(text)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "match text { Some(text) => Ok(text), None => Err(FieldError::Malformed(10)) }",
+          "replace": "match text { Some(text) => Err(FieldError::Malformed(10)), None => Err(FieldError::Malformed(10)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_many_leaves_out_a_row": {
+      "defect": "`write_many` passes over a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "append(&mut out, 10, &body);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "write_many",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "rootcovered_payload_omits_through_publication": {
+      "defect": "`payload` omits the check `self.through >= self.publication`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "if self.through >= self.publication { return None; }",
+          "replace": "if false && self.through >= self.publication { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decided_through_read_payload_answers_nothing": {
+      "defect": "`DecidedThrough::read_payload` answers no version for a whole payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "Ok(Self::at(Version(version)))",
+          "replace": "{ let _ = Self::at(Version(version)); Ok(Self(None)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "function": "read_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "u64_take_reads_zero": {
+      "defect": "`u64::take` answers zero for each number.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "                    lemma_number_read(number_key(number), value, rest);\n                }\n            }\n        }\n        read\n",
+          "replace": "                    lemma_number_read(number_key(number), value, rest);\n                }\n            }\n        }\n        match read { Ok((_, rest)) => Ok((0, rest)), Err(error) => Err(error) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "i64_take_reads_zero": {
+      "defect": "`i64::take` answers zero for each number.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "                    lemma_signed_read(number_key(number), value, rest);\n                }\n            }\n        }\n        read\n",
+          "replace": "                    lemma_signed_read(number_key(number), value, rest);\n                }\n            }\n        }\n        match read { Ok((_, rest)) => Ok((0, rest)), Err(error) => Err(error) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_one_reads_the_second_field": {
+      "defect": "`read_one` answers the field of another number.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "last(bytes, 1)",
+          "replace": "last(bytes, 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_two_reads_the_third_field": {
+      "defect": "`read_two` answers the field of another number.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "last::<B>(rest, 2)",
+          "replace": "last::<B>(rest, 3)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_two",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_two",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_three_reads_the_fourth_field": {
+      "defect": "`read_three` answers the field of another number.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "last::<C>(after_b, 3)",
+          "replace": "last::<C>(after_b, 4)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_three",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_three",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_pin_request_refused_read_payload_reads_zero": {
+      "defect": "`HistoryPinRequestRefused::read_payload` answers a request of zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "let request = read_one(bytes)?;\n        Ok(Self { request })",
+          "replace": "let _: [u8; 32] = read_one(bytes)?;\n        Ok(Self { request: [0; 32] })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "read_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_window_read_payload_reads_zero": {
+      "defect": "`HistoryWindow::read_payload` answers a window of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "let micros = read_one(bytes)?;\n        Ok(Self { micros })",
+          "replace": "let _: u64 = read_one(bytes)?;\n        Ok(Self { micros: 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "read_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_floor_raised_read_payload_reads_zero": {
+      "defect": "`HistoryFloorRaised::read_payload` answers a floor at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "let (position, time) = read_two(bytes)?;\n        Ok(Self { position: Version(position), time })",
+          "replace": "let (_, time): (u64, i64) = read_two(bytes)?;\n        Ok(Self { position: Version(0), time })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "read_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "punctured_read_payload_reads_zero": {
+      "defect": "`Punctured::read_payload` answers an erase at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "let (issuer, erase) = read_two(bytes)?;\n        Ok(Self { issuer: DatabaseId(issuer), erase: Version(erase) })",
+          "replace": "let (issuer, _): ([u8; 16], u64) = read_two(bytes)?;\n        Ok(Self { issuer: DatabaseId(issuer), erase: Version(0) })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "read_payload",
           "category": "postcondition not satisfied"
         }
       ]

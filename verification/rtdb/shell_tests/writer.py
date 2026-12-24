@@ -94,6 +94,10 @@ class WriterShellTests(ShellCase):
              'Err(NotLanded::Refused(error)) => Some(error),', ('Err(NotLanded::Refused(error)) => return Err(error),',)),
             ('hold-private-rewind', 'early restore refusals use the captured claim or the original empty fence',
              '(RestoreEnd::Recorded, Some(error)) => Err(error.with_prior_use_unknown()),', ('(RestoreEnd::Recorded, Some(error)) => Err(error),',)),
+            ('hold-private-rewind', 'early restore refusals use the captured claim or the original empty fence',
+             'let segment = match &self.stage {', ('let Self { stage, .. } = self;\n            let segment = match stage {',)),
+            ('hold-private-rewind', 'early restore refusals use the captured claim or the original empty fence',
+             'self.log.fence_restore(&segment).await.map_err(Anomaly::with_prior_use_unknown)?;', ('self.log.fence_restore(&segment).await.map_err(|error| error)?;',)),
             ('hold-private-rewind', 'only the owner that ends the attempt opens the work before the append and holds the private writer',
              'pub(in crate::pipeline) struct Unsent<T>(Result<RestoreStep<T>>);', ('pub(in crate::pipeline) struct Unsent<T>(pub Result<RestoreStep<T>>);',)),
             ('hold-private-rewind', 'G11 a recovered empty rewind is gated again before it is resent, and cancelled when refused (\u00a72.10-H.19 G11 step 4)',
@@ -137,6 +141,8 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'G11 only a segment fenced empty at the rewind cancels it; a landed rewind is exposed (\u00a72.10-H.19 G11 step 4)',
              '(named.id.0, named.genesis.base.0), end.0,', ('(segment.0, named.genesis.base.0), end.0,',)),
             ('hold-private-rewind', 'G11 the restore fence keeps the segment and its authenticated quorum end together (§2.10-H.19 G11 step 4)',
+             'self.restore_end(segment, restore_fence_refused).await?;', ('self.restore_end(segment, crate::write_error).await?;',)),
+            ('hold-private-rewind', 'G11 the restore fence keeps the segment and its authenticated quorum end together (§2.10-H.19 G11 step 4)',
              'if !self.is_empty() { return Err(Refusal::Corrupted); }', ('',)),
             ('hold-private-rewind', "a later act releases another caller's restore only before its segment exists or by the fence of that segment",
              'working.value.segment() && decided != Some(retry) {',
@@ -168,11 +174,11 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'a rewind whose receipt is stored is finished from it before any attempt could ask the private segment',
              '        if let Some(SavedRestore::Rewind(recorded)) = saved {\n            return self.finish_from_receipt(', ('        if false {\n            return self.finish_from_receipt(',)),
             ('hold-private-rewind', 'a finisher checks the kept end, the parked base and the erases of the receipt before it folds the restore',
-             'if !self.database.erasure_reader.mark().covers(&recorded.erased) {', ('if false {',)),
+             'if !self.database.erasure_reader.require_reading()?.mark().covers(&recorded.erased) {', ('if false {',)),
             ('hold-private-rewind', 'a finisher checks the kept end, the parked base and the erases of the receipt before it folds the restore',
              'log.kept_end(&segment, parked.through, at, &recorded.end)', ('log.kept_end(&segment, claimed, at, &recorded.end)',)),
             ('hold-private-rewind', 'a receipt names the erases that were read before the restore was folded',
-             'let erased = self.database.erasure_reader.mark();', ('let erased = LedgerMark::empty();',)),
+             'let erased = self.database.erasure_reader.require_reading()?.mark().clone();', ('let erased = LedgerMark::empty();',)),
             ('hold-private-rewind', "a kept end is a checked fence of the restore's own segment over its one packet",
              '&& fence.verify_evidence(verifier).is_ok();', (';',)),
             ('hold-private-rewind', "a park on a receipt replaces only the working head it was judged on, by Logkeeper's own plan",
@@ -197,7 +203,7 @@ class WriterShellTests(ShellCase):
              '            LifecycleRead::Suspension { db } => {\n                self.settle_hidden_restore(db).await?;\n',
              ('            LifecycleRead::Suspension { db } => {\n',)),
             ('hold-private-rewind', 'a suspension and a resume take the dues of the version they replace, after they ended a pending restore under the same turn',
-             'self.settle_left(db, &tenancy).await?;\n        let (version, _, current)', ('let (version, _, current)',)),
+             'self.settle_or_withdraw(db, &tenancy, Some(&identity)).await?;\n        let (version, _, current)', ('let (version, _, current)',)),
             ('hold-private-rewind', 'a suspension and a resume take the dues of the version they replace, after they ended a pending restore under the same turn',
              'self.heads.derive(db, Disposition::Parked).await?,\n            SealOp::Suspend', ('parked_set,\n            SealOp::Suspend',)),
             ('hold-private-rewind', 'a suspension and a resume take the dues of the version they replace, after they ended a pending restore under the same turn',
@@ -232,7 +238,7 @@ class WriterShellTests(ShellCase):
              'if handed.is_none() { self.heads.settle_standing_restore(db).await?; }',
              ('',)),
             ('hold-private-rewind', 'a drop settles a pending restore under its turn before it reads the head',
-             'let hidden = match self.settle_left(db, &tenancy).await {',
+             'let hidden = match self.settle_or_withdraw(db, &tenancy, None).await {',
              ('let hidden = match Ok::<(), Anomaly>(()) {',)),
             ('hold-private-rewind', 'a drop settles a pending restore under its turn before it reads the head',
              '                Ok(None) => return Err(unfinished),\n', ('                Ok(None) => None,\n',)),
@@ -384,12 +390,20 @@ class WriterShellTests(ShellCase):
              "        self.database.erasure_work().hold_family_closure().await?;\n        self.database.erasure_work().require_family_resolved()?;\n        if self",
              ("        if self", "        self.database.erasure_work().hold_family_closure().await?;\n        if self",
               "        self.database.erasure_work().require_family_resolved()?;\n        if self")),
+            # The separating history: a merge drops a version under an erase below no mark, and a follower counts its retraction.
+            ('k12-refreeze-after-clear', "a derived file is published only after the member's resolution, and a job that met one is planned again",
+             "        self.database.erasure_work().finish_owed_erasure().await?;\n        self.database.erasure_work().hold_family_closure().await?;\n",
+             ("        self.database.erasure_work().hold_family_closure().await?;\n",)),
             # The separating history: a mask without a resolution proves clean a recovered root that still holds the row.
             ('k12-refreeze-after-clear', "an inherited mask is recorded only for family erases that the same capture shows resolved",
-             "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n",
-             ("        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n",
-              "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n",
-              "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };\n")),
+             "        self.erasure_work().hold_family_closure().await?;\n        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n        if read.erasures().has_unresolved() { return Ok(false); }\n",
+             ("        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n        if read.erasures().has_unresolved() { return Ok(false); }\n",
+              "        self.erasure_work().hold_family_closure().await?;\n        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n",
+              "        self.erasure_work().hold_family_closure().await?;\n        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n        if read.erasures().has_unresolved() { return Ok(false); }\n        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n")),
+            # The separating history: the parent's review finds the mask, no entry that names the model, and says purged.
+            ('k12-refreeze-after-clear', "a fork takes the models that miss an ancestor's erase, and writes their ledger entry, before it records the mask",
+             "            if self.erase_models_under(&erases).await? { return Ok(true); }\n",
+             ("", "            self.erase_models_under(&erases).await?;\n")),
             # The separating history: the recovered root redacts the row, and the resolution after it names nothing.
             ('k12-refreeze-after-clear', "a root cut without a writer keeps what the pending resolution must name",
              "        let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_typed::seek::is_units);\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n",
@@ -409,8 +423,10 @@ class WriterShellTests(ShellCase):
         stage = "stage_decided takes only a decided append and marks its key as deciding at its position"
         for law, original, mutant in (
             (window, "DEFAULT_MAX_RETRY_WINDOW.min(history_window)", "DEFAULT_MAX_RETRY_WINDOW"),
-            (window, "key.check_window(witnessed_lower, folded, max_window.as_micros())",
-             "key.check_window(witnessed_lower, None, max_window.as_micros())"),
+            (window, "key, witnessed_lower, folded, DEFAULT_MAX_RETRY_WINDOW.as_micros(), history_window.as_micros(),",
+             "key, witnessed_lower, None, DEFAULT_MAX_RETRY_WINDOW.as_micros(), history_window.as_micros(),"),
+            (window, "DEFAULT_MAX_RETRY_WINDOW.as_micros(), history_window.as_micros(),",
+             "DEFAULT_MAX_RETRY_WINDOW.as_micros(), u128::MAX,"),
             (window, "RetryWindow::Expired(not_after) => Err(SubmitRefusal::KeyExpired { not_after }),",
              "RetryWindow::Expired(_) => Ok(()),"),
             (window, "RetryWindow::TooLong(not_after) => Err(SubmitRefusal::KeyWindowTooLong { not_after, max_window }),",
@@ -522,8 +538,11 @@ class WriterShellTests(ShellCase):
              "system_time_micros: if disclose_progress { cut.0 } else { 0 },",
              "system_time_micros: cut.0,"),
             ("session progress refuses before evaluating raw inputs or opening a catalog",
-             "ControlStatement::Show { name } if tells_progress(shown(name)) =>",
-             "ControlStatement::Show { name } if tells_progress(Shown::Other) =>"),
+             "ControlStatement::Show { name } => ProgressAsked::Shows(shown(name)),",
+             "ControlStatement::Show { name } => ProgressAsked::Shows(Shown::Other),"),
+            ("session progress refuses before evaluating raw inputs or opening a catalog",
+             "        self.admit_control(statement, arguments, options)?;\n        let allocation = self.admit_control_arguments(arguments)?;\n",
+             "        let allocation = self.admit_control_arguments(arguments)?;\n        self.admit_control(statement, arguments, options)?;\n"),
             ("each name that SHOW answers from the progress of a database is read as such",
              '        "latest_completed_txs" => Shown::LatestCompleted,\n', ""),
             ("portable session state protects the private progress floor",
@@ -586,16 +605,15 @@ class WriterShellTests(ShellCase):
     def test_unit_binding_retirement_mutants(self):
         shell = "unit-binding-retirement"
         self.check_forbidden_replacements(shell, "AD1 no undated binding encoder or decoder",
-            "        let (mint_ms, random) = rest.strip_prefix(Self::V2)?.split_at(6);",
-            ('        if rest.starts_with(b"RTDBIND1") { return Self::new_dated(cell, 0, [0; 10]); }\n'
-             "        let (mint_ms, random) = rest.strip_prefix(Self::V2)?.split_at(6);",))
+            "        (form == Self::V2).then_some(Self {",
+            ('        if form == *b"RTDBIND1" { return Self::new_dated(cell, 0, [0; 10]); }\n'
+             "        (form == Self::V2).then_some(Self {",))
         for law, original, mutant in (
             ("AD1 an undated binding is refused on every wire intent",
              "BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?",
              "BoundUnit::new_dated(0, 0, [0; 10]).ok_or_else(invalid)?"),
             ("AD1 the bound-unit parser recognizes the dated tag",
-             'const V2: &\'static [u8; 8] = b"RTDBIND2";',
-             'const V2: &\'static [u8; 8] = b"RTDBIND3";'),
+             'const V2: [u8; 8] = *b"RTDBIND2";', 'const V2: [u8; 8] = *b"RTDBIND3";'),
             ("AD1 binary and human-readable bindings require a mint",
              "#[serde(deny_unknown_fields)]\nstruct UnitFields", "struct UnitFields"),
             ("AD1 the proposal horizon is computed from commit time and both policy extrema",
@@ -908,7 +926,7 @@ class WriterShellTests(ShellCase):
     def test_restore_versions_are_never_used_as_log_position_keys(self):
         for law, original, replacement in (
             ("a restore version resolves through the retained index and authenticates the resulting LSN",
-             "let at = Lsn(u64::from_be_bytes(pointer.try_into().map_err(|_| rtdb_log::seal_pack::malformed())?));",
+             "let at = Lsn(at);",
              "let at = Lsn(version.0);"),
             ("a restore version resolves through the retained index and authenticates the resulting LSN",
              "restore.marker_version() != version", "false"),
@@ -1023,11 +1041,11 @@ class WriterShellTests(ShellCase):
              "if cut != resolved {", "if cut.basis != resolved.basis {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        for original in ("                        ForkCut::Exact { position, time, cap, valid_time: None }\n",
-                         "                        let mut filter_digest = [0; 32];\n"):
+        for original in ("                        let size = filter_len as usize;\n",
+                         "                let fork = ForkRoot {\n                    parent: Uuid::from_bytes(head.parent),"):
             self.check_forbidden_replacements(
                 shell, "a fork root decoder cannot compare the selected version with a root LSN", original,
-                ('                        if position > at { return Err(malformed("outside the root")); }\n' + original,),
+                ('                        if position > head.at { return Err(malformed("outside the root")); }\n' + original,),
             )
 
     def test_a_birth_tells_the_version_of_its_root_from_its_log_position(self):
@@ -1051,7 +1069,9 @@ class WriterShellTests(ShellCase):
              "aligned_at(Lsn(self.at), self.frontier)", "aligned_at(Lsn(self.at), Version(self.at))"),
             ("a birth is refused where its parent's root covers another version", "if fork.frontier != frontier {", "if false {"),
             ("a parked fork's stream is the line of its birth",
-             "ColdRoot::Fork(fork) => fork.line(),", "ColdRoot::Fork(_) => Ok(FrameCoordinates::default()),"),
+             "root.version_line().map_err(|_| unreadable_stream())", "Ok(FrameCoordinates::default())"),
+            ("the version line of a stored root is that of its publication, its birth or its fork",
+             "Self::Fork(fork) => fork.line(),", "Self::Fork(_) => Ok(FrameCoordinates::default()),"),
             ("a fork's position is judged on the line that the parent's birth fixed while its new segment is empty",
              "return birth.version_line(log.facts());", "return Ok(FrameCoordinates::default());"),
             ("the version line of an unborn fork is the line of its birth root",
@@ -1086,7 +1106,7 @@ class WriterShellTests(ShellCase):
              "self.finish_owed_erasure().await?;\n                self.database.forks().settle_fork_caps().await?;",
              "self.database.forks().settle_fork_caps().await?;"),
             ("idle reclaim and sealed recovery service the folded notice",
-             "mark.newest(issuer)) >= Some(owed.at().0)", "mark.newest(issuer)).is_some()"),
+             "if unmarked.is_none() && self.database.unmasked_erase().is_none() { return Ok(()); }", "if unmarked.is_none() { return Ok(()); }"),
             ("recovery finishes any owed erase entry and refreshes ledgers before opening",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;\n                }\n                self.refresh_ledgers_now().await",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;"),
@@ -1241,15 +1261,21 @@ class WriterShellTests(ShellCase):
     def test_a_page_without_an_entry_never_stops_an_erase(self):
         law = "a page that no entry names never stops an erase, and the entry names the set that holds its own pages"
         for original, replacement in (
-            ("Err(error) if holds_another_page(sealing, &key, &error).await? => {", "Err(Error::CorruptUnit { .. }) => {"),
-            ("Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => match store.header_of(key).await {",
-             "Error::KeyPunctured { .. } => match store.header_of(key).await {"),
+            ("Err(error) if sealing.holds_another_unit(&key, &error).await? => {", "Err(Error::CorruptUnit { .. }) => {"),
             ("continue 'sets;", "continue;"),
             ("let key = page_key(domain, issuer, position, set, *table, *page)?;", "let key = page_key(domain, issuer, position, 0, *table, *page)?;"),
             ("let page_set = store_pages(sealing, domain, issuer, position, &pages).await?;",
              "store_pages(sealing, domain, issuer, position, &pages).await?;\n    let page_set = 0;"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
+        taken = "a unit that no key opens takes a name only where an object stands under it"
+        for original, replacement in (
+            ("Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => match self.header_of(key).await {",
+             "Error::KeyPunctured { .. } => match self.header_of(key).await {"),
+            ("                Err(Error::MissingObject(_)) => Ok(false),\n                Err(error) => Err(error),",
+             "                Err(Error::MissingObject(_)) => Ok(true),\n                Err(error) => Err(error),"),
+        ):
+            self.check_rejected_replacements("keyring-lease", taken, original, (replacement,))
 
     def test_a_shipped_object_of_an_owed_erase_comes_back_with_its_shipped_bytes(self):
         law = "an entry or a page that was shipped and then lost comes back from its copy before anything is sealed anew"
@@ -1446,6 +1472,20 @@ class WriterShellTests(ShellCase):
              "accepted.confirms(writer_epoch, through, waiters.len())", "true"),
             ("the waiter count is checked against the issued epoch and exact end",
              "self.batch.confirms(writer.epoch, through, count)", "self.batch.confirms(writer.epoch, through, 1)"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (replacement,))
+
+    def test_a_sought_key_holds_the_versions_that_a_decision_judges(self):
+        for law, original, replacement in (
+            ("a seek that is brought forward keeps the versions that a fresh one keeps",
+             "if let Some(versions) = seek { *history = visible::seen(std::mem::take(history), versions.window()); }",
+             ""),
+            ("a seek that is brought forward keeps the versions that a fresh one keeps",
+             "Some(versions) => visible::seen(history.clone(), versions.window()),",
+             "Some(_) => history.clone(),"),
+            ("a decision reads of each sought key the versions that it judges",
+             "let versions = SeekVersions::decided_on(table, at.system_time);",
+             "let versions = SeekVersions::VisibleWithin(rtdb_typed::filter::ValidSelect::At(at.system_time.0));"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
@@ -1682,11 +1722,11 @@ class WriterShellTests(ShellCase):
             ("refresh binds repair to the snapshot and validates the receipt key",
              "set.cut() == snapshot.acknowledged_cut() && set.contains(&key)", "set.cut() == snapshot.acknowledged_cut()"),
             ("only the actor takes the next barrier and a blocking cut stops fresh intake",
-             "Some(cut) if cut.blocks_intake() => CutBar::Blocking,", ""),
+             "self.upload.as_ref().map(|cut| cut.blocks_intake(cut.is_finished()))", "self.upload.as_ref().map(|_| false)"),
             ("the last retention search and completed cut phases stop fresh intake",
-             "Self::Files { task, .. } => closes_intake(CutIntake::Concurrent, task.is_finished()),", "Self::Files { .. } => false,"),
+             "Self::Files { task, .. } => task.is_finished(),", "Self::Files { .. } => false,"),
             ("the last retention search and completed cut phases stop fresh intake",
-             "Self::Checkpoint { task, intake, .. } => closes_intake(*intake, task.is_finished()),",
+             "Self::Checkpoint { task, .. } => task.is_finished(),",
              "Self::Checkpoint { .. } => false,"),
             ("the last retention search and completed cut phases stop fresh intake",
              "checkpoint_intake(attempt, DROP_ATTEMPTS, step)", "checkpoint_intake(0, DROP_ATTEMPTS, step)"),
@@ -1734,13 +1774,14 @@ class WriterShellTests(ShellCase):
             'if !database.takes_group() { break "family_erase"; }', ("",))
         self.check_rejected_replacements(
             "group-commit", "a waiting family resolution closes intake until the writer is settled",
-            "self.erasure_reader.current().has_unresolved(), self.settled_prefix().is_ok(),",
-            ("false, self.settled_prefix().is_ok(),", "self.erasure_reader.current().has_unresolved(), true,"))
+            "self.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()), self.settled_prefix().is_ok(),",
+            ("false, self.settled_prefix().is_ok(),", "self.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()), true,"))
         self.check_rejected_replacements(
-            "group-commit", "an entry whose census moment cannot be read is refused",
-            "if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? {",
-            ("if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections).ok().flatten() {",),
-        )
+            "group-commit", "a writer reads the census fence only after the head names it",
+            "Seat::leased(&log, &observed, writer, tail,", ("Seat::new(writer, tail,",))
+        self.check_rejected_replacements(
+            "group-commit", "every census moment that a writer grants lies at or above the fence",
+            "Ok(witnessed.max(writer.census_floor()))", ("Ok(witnessed)", "Ok(witnessed.max(writer.pipeline.meta().census_floor()))"))
         self.check_rejected_replacements(
             "group-commit", "a burst that drained resolves the family erase it met",
             "pending.is_none() && Box::pin(database.erasure_work().resolve_after_burst()).await", ("pending.is_none()",))
@@ -1750,7 +1791,8 @@ class WriterShellTests(ShellCase):
             ("let authority = self.database.authority()?;\n        self.database.erasure().require_predecessor_told().await?;",))
         self.check_rejected_replacements(
             "group-commit", "a section record of its own takes its position only behind every write in flight",
-            "self.database.require_settled_epoch(writer_epoch)?;\n        let mut write = ", ("let mut write = ",))
+            "// no position and leaves the writes in flight to land.\n        self.database.require_settled_epoch(writer_epoch)?;\n",
+            ("// no position and leaves the writes in flight to land.\n",))
         self.check_rejected_replacements(
             "group-commit", "an authority kept past a separate record is opened again",
             "&& authority.next != front.write.at", ("&& authority.next > front.write.at",))
@@ -1821,7 +1863,7 @@ class WriterShellTests(ShellCase):
             ("the installed candidate follows every decided position and fits the available staging room",
              "self.require_after_decided(context.frame.position.0)?;\n        let Some(moved)", "let Some(moved)"),
             ("the installed candidate follows every decided position and fits the available staging room",
-             "if prepared.write().retained_batch_bytes() > staging_room {\n", "if prepared.write().retained_batch_bytes() > u64::MAX {\n"),
+             "        staging_room.require(prepared.write().retained_batch_bytes())?;\n", ""),
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
              "self.end_generation_and_withdraw_from(0)",
              "Vec::new()"),
@@ -1839,7 +1881,7 @@ class WriterShellTests(ShellCase):
             ("a range or seek is touched by a put in its bounds or a write of an entity it holds",
              "\n                || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)))", ""),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
-             "self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())", "self.counts.keys()"),
+             "for (table, range) in self.counts.keys() {\n            if range.valid_at().is_none() || written", "for (table, range) in self.counts.keys() {\n            if written"),
             ("the conflict index records a write under its table, each of its rows and each receipt",
              "held.marks.record(reach, pos);", "if reach.whole { held.marks.record(reach, pos); }"),
             ("the conflict index records a write under its table, each of its rows and each receipt",
@@ -1879,7 +1921,7 @@ class WriterShellTests(ShellCase):
             (commit, "pending.tip == cut.tip && ", ""),
             (commit, "Arc::ptr_eq(&pending.meta, &cut.meta)", "true"),
             (commit, "Arc::ptr_eq(state.transactions.head().catalog(), &catalog)", "true"),
-            (commit, "self.database.erasure_reader.mark() == erase", "true"),
+            (commit, "self.database.erasure_reader.reading().is_some_and(|read| *read.mark() == erase)", "true"),
         ):
             self.check_rejected_replacements("shard-flush-erasure", law, original, (replacement,))
 
@@ -1945,6 +1987,20 @@ class WriterShellTests(ShellCase):
             "writer-base-homes", "A named pin checks its local floor before appending the hold",
             "if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }",
             ("", "if !admits_hold(cut, time.0, 0, range.from.0) { return Err(basis_retired()); }"))
+
+    def test_a_pin_is_judged_under_the_witness_of_its_own_record(self):
+        for law, original, mutants in (
+            ("a pin is judged under the witness that its record will carry",
+             "let meta = self.database.head_under_next_witness()?;\n                if meta.pin_closed(name, None)",
+             ("let meta = self.database.applied_head()?.meta;\n                if meta.pin_closed(name, None)",)),
+            ("a pin is judged under the witness that its record will carry",
+             "let before = meta.placement_stands_until(name, expires, terms.settling);", ("let before = expires;",)),
+            ("a placement that its own record's witness has passed is not held, and stops no replay",
+             "if !pin.holds(witnessed_lo) { return Ok(()); }", ("",)),
+            ("the next witness is the pending one, beside the folded one",
+             "Some(lo) => meta.witnessed(Timestamp(lo.as_micros())), None => meta", ("_ => meta",)),
+        ):
+            self.check_rejected_replacements("pin-floor", law, original, mutants)
 
     def test_an_answer_that_appends_nothing_reads_the_log_first(self):
         shell = "pin-floor"
@@ -2022,16 +2078,16 @@ class WriterShellTests(ShellCase):
             shell, "only section damage or loss selects repair; other storage errors are returned",
             "matches!(error, StorageError::MissingObject(_) | StorageError::CorruptUnit { .. } | StorageError::InvalidRange { .. })",
             ("true", "matches!(error, StorageError::MissingObject(_))"))
-        derived = "let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);"
+        derived = "let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);\n    futures::pin_mut!(derived);\n    while let Some(section) = derived.try_next().await? {\n        let selected"
         self.check_rejected_replacements(
             shell, "a missing or damaged section is derived again from the file's rows, never read as empty", derived,
-            ("let derived = futures::stream::empty();",))
+            ("let derived = futures::stream::empty();\n    futures::pin_mut!(derived);\n    while let Some(section) = derived.try_next().await? {\n        let selected",))
         self.check_rejected_replacements(
             shell, "a missing or damaged section is derived again from the file's rows, never read as empty", "runs.clear();",
             ("", "return Ok(runs);"))
         self.check_forbidden_replacements(
-            shell, "no empty fallback stands for a missing section", "        FileSection::Missing => {}\n    }",
-            ("        FileSection::Missing => return Ok(runs),\n    }",))
+            shell, "no empty fallback stands for a missing section", "            runs.clear();\n        }\n        FileSection::Missing => {}\n    }",
+            ("            runs.clear();\n        }\n        FileSection::Missing => return Ok(runs),\n    }",))
         self.check_forbidden_replacements(
             shell, "no empty fallback stands for a missing section", "section_status::SectionStatus::Missing => FileSection::Missing,",
             ("section_status::SectionStatus::Missing => sections.runs(key).next().map(|_| FileSection::Missing).unwrap_or_else(|| FileSection::Predates),",))
@@ -2137,31 +2193,17 @@ class WriterShellTests(ShellCase):
              ("turns: self.reservations.iter().take(0).map(|(&sequence, turn)| proto::ReservationEntry {",)),
             ("a snapshot restores the live turns into the reservation journal (SHARD-v2 R40)",
              "through_sequence, fence, turns, receipts, |a, b|", ("through_sequence, fence, Vec::new(), receipts, |a, b|",)),
-            ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
-             "async fn reserve(&self, conflict: AfterConflict, deadline: Timestamp) -> Result<Grant>;",
-             ("async fn reserve(&self, conflict: AfterConflict, now: Timestamp, deadline: Timestamp) -> Result<Grant>;",)),
-            ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
-             "fn check_turn(&self, principal: Digest, turn: &Turn) -> Result<Check>;",
-             ("fn check_turn(&self, principal: Digest, turn: &Turn, now: Timestamp) -> Result<Check>;",)),
             ("an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)",
-             "let now = (self.clock)();\n        let mut state = self.turns.lock();\n        let Some(limits) = state.limits else",
-             ("let now = deadline;\n        let mut state = self.turns.lock();\n        let Some(limits) = state.limits else",)),
+             "let now = self.reservation_now();\n        let mut book = reservations", ("let now = deadline;\n        let mut book = reservations",)),
             ("an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)",
-             "let now = (self.clock)();\n        let mut state = self.turns.lock();\n        state.book.lapse(now);",
-             ("let now = Timestamp::MIN;\n        let mut state = self.turns.lock();\n        state.book.lapse(now);",
-              "let now = (self.clock)();\n        let mut state = self.turns.lock();\n        state.book.lapse(Timestamp::MIN);")),
-            ("an N = 1 turn is judged on the effects port's wall clock floored at the keepers' witnessed lower bound (SHARD-v2 R40)",
-             "Timestamp(wall.now().as_micros()).max(lower)",
-             ("Timestamp(wall.now().as_micros())", "Timestamp(wall.now().as_micros()).min(lower)")),
+             "let mut book = head.meta.reservation_register().reopen_local_book(now, incarnation)?;",
+             ("let mut book = head.meta.reservation_register().reopen_local_book(Timestamp::MIN, incarnation)?;",)),
             ("a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)",
-             "state.book.reserve(self.database, self.incarnation, conflict, now, deadline, limits)",
-             ("state.book.reserve(self.database, self.incarnation, conflict, deadline, deadline, limits)",)),
+             "book.reserve(basis.database_id(), incarnation, conflict, now, deadline, limits.turn_limits())",
+             ("book.reserve(basis.database_id(), incarnation, conflict, deadline, deadline, limits.turn_limits())",)),
             ("a requester's deadline only shortens its own turn: the lapse is the earlier of the deadline and the attempt lease from the book's now (SHARD-v2 R40)",
              "let lapse = deadline.min(Timestamp(now.0.saturating_add(lease)));",
              ("let lapse = deadline.max(Timestamp(now.0.saturating_add(lease)));", "let lapse = deadline;")),
-            ("the base binding supplies the writer's own reservation book (SHARD-v2 R40 and §9)",
-             "Self::BaseTurns(reply) => finish(db, status, reply, db.local_turns()),",
-             ("Self::BaseTurns(reply) => finish(db, status, reply, Err(no_writer())),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
@@ -2413,7 +2455,7 @@ class WriterShellTests(ShellCase):
             ("the placed claim uses the retained time of its exact cut",
              "applied.0, below_root)", "applied.0, false)"),
             ("a claimed point checks its erase and current generation before accepting",
-             "rows.reads().erased_after(table, *iid, cut)?", "false"),
+             "rows.reads().claimed(table, *iid, *standing, cut)? else { return Ok(false); };", "rows.reads().claimed(table, *iid, *standing, cut)? else { continue; };"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
              "written: version.position,", "written: None,"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
@@ -2441,8 +2483,10 @@ class WriterShellTests(ShellCase):
              "Some((column.column.clone(), lower.clone(), upper.clone()))"),
             # claim_cut skips check_not_undone
             ("a claim cut refuses an undone basis before it takes the exact cut",
-             "    if basis.database_id() == head.basis.database_id() {\n        meta.check_not_undone(basis.position())?;\n    }\n",
-             ""),
+             "named_cut(reads, head, basis, meta.check_not_undone(basis.position()).err())",
+             "named_cut(reads, head, basis, None)"),
+            ("the placed claim uses the retained time of its exact cut",
+             "claim_source(same_database, undone,", "claim_source(same_database, None::<Anomaly>,"),
         ):
             self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
 
@@ -2463,10 +2507,10 @@ class WriterShellTests(ShellCase):
             ("a live attachment checks the catalog and database before reusing its Home bundle",
              "if current.database() != base.opening.database() {", ("if false {",)),
             ("a database without a recovered prefix refuses its head and is never answered as an empty one",
-             "Ok(self.read_head(self.durable_transactions()?.head()))",
-             ("Ok(self.read_head(self.seat.phase.prefix().map_or(&TransactState::default(), |state| &state.transactions).head()))",)),
+             "self.read_head(self.durable_transactions()?.head())",
+             ("self.read_head(self.seat.phase.prefix().map_or(&TransactState::default(), |state| &state.transactions).head())",)),
             ("opening evidence comes from the authenticated replay prefix",
-             "db.applied_head().map(|head| Arc::clone(&head.meta))", ("Ok(Arc::default())",)),
+             "db.durable_transactions().map(|state| Arc::clone(&state.head().meta))", ("Ok(Arc::default())",)),
             ("a seat orders authenticated openings through its one runtime slot",
              "let mut runtime = self.runtime.lock().await;", ("let mut runtime = RuntimeSlot::default();",)),
             ("a follower read rejects a superseded installation generation",
@@ -2488,13 +2532,6 @@ class WriterShellTests(ShellCase):
             ("&VerifiedFloorFrames, &from_log, &old, Some(&history), Version(floor.position),",),
         )
 
-    def test_runtime_keeps_aligned_effects_and_dispatches_fork_images(self):
-        for law, original, mutants in (
-            ("the aligned bundle invokes aligned turn admission directly",
-             "self.0.base_turns().await", ("self.0.turns().await",)),
-        ):
-            self.check_rejected_replacements("database-runtime", law, original, mutants)
-
     def test_followed_runtime_services_do_not_expose_type_erasure(self):
         self.check_forbidden_replacements(
             "database-runtime", "exported runtime capabilities do not expose type erasure or writer state",
@@ -2510,8 +2547,8 @@ class WriterShellTests(ShellCase):
              "if self.admits_placed_family() {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",
              ("if false {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",)),
             ("fork decisions use the selected lifecycle pipeline",
-             "runtime.lifecycle.fork(ForkRequest::Position {",
-             ("rtdb_shard::fork(ForkRequest::Position {",)),
+             "let at = runtime.lifecycle.fork(ForkRequest::Position {",
+             ("let at = rtdb_shard::fork(ForkRequest::Position {",)),
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
         for law, original, mutant in (
@@ -2539,7 +2576,7 @@ class WriterShellTests(ShellCase):
         for law, original, mutant in (
             (publication, "roots::journals(root.at.0, root_publish.through.0,", "roots::journals(root.at.0, root_publish.through.0 - 1,"),
             (publication, "&root.root_publish == root_publish", "root.names_root_of(root_publish)"),
-            (branch, "opening.last_masking == root.last_masking", "true"),
+            (branch, "prewarmed_root.as_ref().filter(|opening| opening.last_masking == root.last_masking)", "prewarmed_root.as_ref().filter(|_| true)"),
             (branch, "prefix.verify_branch_prefix(&self.database.db_log).await?", "true"),
             (debt, "!previous.owed().is_empty() || !root.owed.is_empty()", "!root.owed.is_empty()"),
             (debt, "!previous.owed().is_empty() || !root.owed.is_empty()", "!previous.owed().is_empty()"),
@@ -2628,7 +2665,7 @@ class WriterShellTests(ShellCase):
              "let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {\n                epoch, grant, options: attempt, reply,",
              "let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {\n                epoch: 0, grant, options: attempt, reply,"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
-             ".open_adapter_witnesses(database, self.tokens.as_ref(), holds, options.is_writer_bound)).await;",
+             ".open_adapter_witnesses(database, self.tokens.as_ref(), holds, &self.answer_floor, options.is_writer_bound)).await;",
              ").await;"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "let slot = self.input.reserve().await",
@@ -2668,6 +2705,42 @@ class WriterShellTests(ShellCase):
             ("fresh epochs require the serving pipeline predecessor",
              "writer.pipeline.meta().index().check_structural_epochs(expected)",
              "self.durable_transactions().head().meta.index().check_structural_epochs(expected)"),
+            ("an expectation holds only where each epoch that it names holds",
+             "Ok(catalog && erasure && domains)",
+             "Ok(erasure && catalog)"),
+            ("an expectation holds only where each epoch that it names holds",
+             "Self::held(entry.epoch, epoch)?",
+             "true"),
+            ("requiring and checking epochs give one verdict",
+             "if self.holds(expected, complete_erasure)? { Ok(()) } else",
+             "if self.catalog == 0 { Ok(()) } else"),
+            ("requiring and checking epochs give one verdict",
+             "if holds { return Ok(observed); }",
+             "return Ok(observed);"),
+            ("a restore and a birth advance the catalog, the erasure epoch and every domain that is held",
+             "            catalog: true,\n            erasure: true,",
+             "            catalog: true,\n            erasure: false,"),
+            ("a restore and a birth advance the catalog, the erasure epoch and every domain that is held",
+             "domains: epochs.domains.iter().map(|(name, epoch)| (name.clone(), DomainAdvance::all(epoch.shape()))).collect(),",
+             "domains: BTreeMap::new(),"),
+            ("each epoch that a change names goes up by the one step",
+             "(Self::Whole(epoch), _) => *epoch = next_epoch(*epoch, true),",
+             "(Self::Whole(_), _) => {}"),
+            ("each epoch that a change names goes up by the one step",
+             "self.catalog = next_epoch(self.catalog, mask.catalog);",
+             ""),
+            ("a restore of the persisted fold advances every epoch that its head holds",
+             "let mask = StructuralMask::all_of(self.head());",
+             "let mask = StructuralMask::CATALOG_ONLY;"),
+            ("a branch is born with every epoch of its parent's head advanced",
+             "StructuralEpochHistory::inherited(structural_epochs.head().advanced_all())",
+             "StructuralEpochHistory::inherited(structural_epochs.head().clone())"),
+            ("a branch and a restore of the embedded engine advance every epoch of its head",
+             "        state.epochs = Arc::new(self.state.epochs.advanced_all());",
+             "        state.epochs = Arc::clone(&self.state.epochs);"),
+            ("a branch and a restore of the embedded engine advance every epoch of its head",
+             "Arc::make_mut(&mut state).epochs = Arc::new(self.state.epochs.advanced_all());",
+             ""),
             ("later epoch checks cannot share the wave predecessor",
              "if index != 0 && input.premises.epochs.is_some() { break; }", ""),
             ("an ended basis preserves the typed reason with an indeterminate key effect",
@@ -3054,15 +3127,20 @@ class WriterShellTests(ShellCase):
         refresh = "self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;"
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
-            ("", "self.database.start_writer(writer_epoch, serving, first, birth_at).await?;\n        " + catch_up),
+            ("", "self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;\n        " + catch_up),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
             "self.database.require_replay_from(opened)?;", ("", "self.database.require_replay_from(opened).ok();"),
         )
         self.check_rejected_replacements(
-            "multi-replay", "writer activation follows replay and an epoch check", refresh,
-            ("", refresh.replace("await?;", "await.ok();")),
+            "multi-replay", "writer activation follows replay and an epoch check", "} else {\n            " + refresh,
+            ("} else {\n", "} else {\n            " + refresh.replace("await?;", "await.ok();")),
+        )
+        silent = "put_silent_mark_back(writer_epoch).await {\n            "
+        self.check_rejected_replacements(
+            "multi-replay", "writer activation follows replay and an epoch check", silent + refresh,
+            (silent, silent + refresh.replace("await?;", "await.ok();")),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
@@ -3075,11 +3153,11 @@ class WriterShellTests(ShellCase):
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):
         wake = ("                    Err(error) => return Err(error),\n                }\n            }\n"
-                "            seat_grant(&standing, kind)?;")
+                "            seat_grant(&standing, kind, &self.pool, &self.cell)?;")
         self.check_rejected_replacements(
             "suspension", "wake reads admission after the head and before the seal", wake,
             ("let standing = Standing::default();",
-             wake.replace("seat_grant(&standing, kind)?;", "")),
+             wake.replace("seat_grant(&standing, kind, &self.pool, &self.cell)?;", "")),
         )
         for law, answer in (
             ("transaction admission requires erase only operations", "request: &GuardedWrite) -> Result<Admission> {\n"),
@@ -3219,7 +3297,7 @@ class WriterShellTests(ShellCase):
              "ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),",
              "ReceiptAdmissionStep::Replay(_) => return Err(unavailable()),"),
             ("the adapter renders every fresh or retained typed cell outcome for the requested verb",
-             "let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };\n                self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await?;\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),",
+             "let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };\n                self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await?;\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),",
              "let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };\n                self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await?;\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(_) => Err(unavailable()),"),
             ("a matching Resume retry reuses its selected keeper decision",
              "if selected.order != order {",
@@ -3228,8 +3306,8 @@ class WriterShellTests(ShellCase):
              "ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),",
              "ReceiptAdmissionStep::Replay(_) => {},"),
             ("a terminal seal checks admission after rereading the head",
-             "if matches!(standing, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {",
-             "if false {"),
+             "} = standing {\n        return Err(identity.refusal(cut, pool, cell));",
+             "} = standing {\n        return Ok(());"),
             ("either parked checkpoint retains a local undropped segment",
              "if end != checkpoint.through || chain != checkpoint.chain", "if end != checkpoint.through"),
             ("either parked checkpoint retains a local undropped segment",
@@ -3316,14 +3394,21 @@ class WriterShellTests(ShellCase):
             ("suspension is admitted only over its observed serving predecessor under an epoch that the verified step accepts",
              "SuspendWriter::Retired => return Err(", "SuspendWriter::Retired => drop("),
             ("a parked head takes the suspension at its own cut with the exact seal and by one compare",
-             "let fence_sealed = self.suspension_seal(db, before, at, None).await?;", "let fence_sealed = None;"),
+             "let (cut, fence_sealed) = self.suspension_cut(db, before, parked, None).await?;",
+             "let (cut, fence_sealed) = (parked.suspended_at(Version(at)), None);"),
             ("suspend returns the original fence selected by the Park seal",
-             "        self.settle_left(db, &tenancy).await?;\n        let (version, _, current) = self.heads.read_standing(db).await?;\n        require_live(db, &current)?;\n"
+             "        self.settle_or_withdraw(db, &tenancy, Some(&identity)).await?;\n        let (version, _, current) = self.heads.read_standing(db).await?;\n        require_live(db, &current)?;\n"
              "        if let Standing::Live { service: Service::Suspended { identity: held, fence: cut,",
              "        let (version, _, current) = self.heads.read_standing(db).await?;\n        require_live(db, &current)?;\n"
              "        if let Standing::Live { service: Service::Suspended { identity: held, fence: cut,"),
             ("what another caller left on the head is ended before a Suspend, a Restore or a Drop reads it",
              "match self.finish_left_resume(db, tenancy).await {", "match Ok::<(), Anomaly>(()) {"),
+            ("a Suspend and a Drop withdraw a Resume that nobody can finish, only while no writer was seated under it",
+             "        match self.withdraw_left_resume(db, suspend).await {", "        match Ok::<bool, Anomaly>(false) {"),
+            ("a Suspend and a Drop withdraw a Resume that nobody can finish, only while no writer was seated under it",
+             "version, writer_epoch, false), Left::Seat) { return Ok(false); }", "version, writer_epoch, false), Left::Seat) {}"),
+            ("a Suspend takes over the suspension of the Resume that it withdraws in the same write, as the verified step says",
+             "Withdrawal::TakenOver => suspend.cloned(),", "Withdrawal::TakenOver => None,"),
             ("a Resume under another key finishes the pending one and is answered by it when the verified rule says so",
              "if view.standing.is_resuming_for_another(&order) {", "if false {"),
             ("a Resume under another key finishes the pending one and is answered by it when the verified rule says so",
@@ -3340,11 +3425,15 @@ class WriterShellTests(ShellCase):
              "let genesis = checkpoint.genesis();\n        if !genesis.db.same_database(",
              "let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };\n        if !genesis.db.same_database("),
             ("a verified park selects Resume before seating the exact successor",
-             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_deref()).await?;",
-             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }, fence_sealed.as_deref()).await?;"),
+             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_ref()).await?;",
+             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }, fence_sealed.as_ref()).await?;"),
             ("one keeper Park seal installs the selected suspension at its parked cut",
-             "let fence_sealed = self.suspension_seal(db, &current, cut.head_position, settled.as_ref()).await?;",
-             "let fence_sealed = None;"),
+             "let (cut, fence_sealed) = self.suspension_cut(db, &current, cut, settled.as_ref()).await?;",
+             "let (cut, fence_sealed) = (cut.suspended_at(Version(cut.head_position)), None);"),
+            ("the version of a suspended cut is the one that the signed frame at it states",
+             "let version = frame.checked_home_version(DatabaseId::from(db.0), at, log.facts())?;", "let version = Version(at.0);"),
+            ("a suspended cut at log position zero is refused unless its version is zero too",
+             "if line.version(at)? != Version(0) { return Err(unsealed()); }", ""),
             ("suspend returns the original fence selected by the Park seal",
              "return Ok(LifecycleOutcome::Suspended { identity, cut, sealed });",
              "return Ok(LifecycleOutcome::Suspended { identity, cut, sealed: None });"),
@@ -3358,7 +3447,7 @@ class WriterShellTests(ShellCase):
              "ledger.drop_journalled_segment(log, &segment, end, basis, roots, || async {",
              "let _ = &segment;"),
             ("a suspended scan starts at or above the fence",
-             "read_frontier::read_after(self.database.drop_limit()?.0, fence.position)", "self.database.drop_limit()?.0"),
+             "read_frontier::read_after(self.database.drop_limit()?.0, fence.at.0)", "self.database.drop_limit()?.0"),
             ("dropping segments checks both root coverage and the release limit",
              "drop_step::droppable(next.0, coverage.through.0, through.0)", "drop_step::droppable(next.0, coverage.through.0, u64::MAX)"),
             ("the first non erase remains sticky and prevents resume",
@@ -3387,7 +3476,7 @@ class WriterShellTests(ShellCase):
     def test_suspension_scan_retries_gaps_without_releasing_an_unread_range(self):
         for law, original, replacement in (
             ("a suspended scan starts at or above the fence",
-             "read_frontier::read_after(self.database.drop_limit()?.0, fence.position)", "self.database.drop_limit()?.0"),
+             "read_frontier::read_after(self.database.drop_limit()?.0, fence.at.0)", "self.database.drop_limit()?.0"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         for law, original, replacement in (
@@ -3774,12 +3863,9 @@ class WriterShellTests(ShellCase):
              "&& turn.lapse > now.0).map(move |(_, turn)| LiveCharge", (").map(move |(_, turn)| LiveCharge",)),
             ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
              "for entry in snapshot.redemptions", ("for entry in Vec::<proto::DedicatedTurnRedemption>::new()",)),
-            ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
-             "async fn reserve(&self, conflict: AfterConflict, deadline: Timestamp) -> Result<Grant>;",
-             ("async fn reserve(&self, conflict: AfterConflict, now: Timestamp, deadline: Timestamp) -> Result<Grant>;",)),
             ("a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)",
-             "state.book.reserve(self.database, self.incarnation, conflict, now, deadline, limits)",
-             ("state.book.reserve(self.database, self.incarnation, conflict, deadline, deadline, limits)",)),
+             "book.reserve(basis.database_id(), incarnation, conflict, now, deadline, limits.turn_limits())",
+             ("book.reserve(basis.database_id(), incarnation, conflict, deadline, deadline, limits.turn_limits())",)),
         ):
             self.check_rejected_replacements("reservation-order", law, original, mutants)
 
@@ -3870,7 +3956,7 @@ class WriterShellTests(ShellCase):
             ("Publish redeems the assembled conflict through the same path as Submit",
              "self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut result).await", "Ok::<(), Reason>(())"),
             ("Submit redeems its deciding conflict through the common hosted path",
-             "self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await?;", ""),
+             "self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await\n            .map_err(WriteRefused::settled)?;", ""),
             ("the hosted conflict returns a ticket only from a durable redemption",
              "let turn = attachment.redeem_adapter_conflict(epoch, evidence, deadline, &self.cancellation)",
              "let turn = arbitrary_grant(epoch, evidence, deadline, &self.cancellation)"),
@@ -3898,6 +3984,8 @@ class WriterShellTests(ShellCase):
              "conflict.predecessor >= closed || turns.contains_key(&receipt.sequence);", "conflict.predecessor >= closed;"),
             ("A grant that a root could not carry is refused",
              "if next.snapshot_bytes() > MAX_SNAPSHOT_BYTES {", "if false {"),
+            ("a new root passes a page name whose unit no key opens",
+             "Err(error) if store.holds_another_unit(&key, &error).await? =>", "Err(error) if false =>"),
             ("Every root is read back before a page of it is stored",
              "    catalog.require_openable()?;\n    let mut candidate", "    let mut candidate"),
             ("Every root is read back before a page of it is stored",
@@ -3941,8 +4029,9 @@ class WriterShellTests(ShellCase):
              "rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));",
              ("rtdb_value::error::Anomaly::cut_undone(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));",)),
             ("a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)",
-             "Some(succession) if succession.predecessor == ticket.database() => Err(rtdb_tx::transact::reservation_succeeded(succession)),",
-             ("Some(_) => Ok(()),",)),
+             "Some(succession) => Err(rtdb_tx::transact::reservation_succeeded(succession)),", ("Some(_) => Ok(()),",)),
+            ("a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)",
+             "let cut = meta.shared_ancestor_through(other)?;", ("let cut = 0;",)),
             ("a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 §3)",
              "self.require_current(database, ticket)?;", ("",)),
             ("a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 §3)",
@@ -4062,7 +4151,20 @@ class WriterShellTests(ShellCase):
             ('read-reply-edep', 'R103 an overtaking committed mask is observed before the refusal',
              "report.observe_cover(masks.admitted_custody_edeps().max())?;", ("",)),
             ('edep-restore-head-stamp', 'R123b a parked restore appends only with an admitted stamp',
-             '&& let Some(cover) = custody_edep {', ('{ let cover = 0;',)),
+             'if order == RestoreOrder::Stamp && let Some(cover) = custody_edep {', ('if order == RestoreOrder::Stamp { let cover = 0;',)),
+            ('edep-restore-head-stamp', 'an awake restore appends its marker only where the order goes back, with the ordered cut',
+             'RestoreOrder::Nothing => {\n                let (registered, _) = self.local_retained_root(None).await?;',
+             ('RestoreOrder::Nothing if recorded.is_none() => target.0,\n            RestoreOrder::Nothing => {\n                let (registered, _) = self.local_retained_root(None).await?;',)),
+            ('edep-restore-head-stamp', 'an awake restore names the ordered cut in its marker',
+             'let position = point.position;', ('',)),
+            ('edep-restore-head-stamp', 'a parked restore appends its marker only where the order goes back, with the ordered cut',
+             'if order == RestoreOrder::Nothing { Ok(RestoreStep::Unchanged) } else { Err(unrooted_restore()) }',
+             ('Ok(RestoreStep::Unchanged)',)),
+            ('edep-restore-head-stamp', 'a parked restore appends its marker only where the order goes back, with the ordered cut',
+             'position, cap: cap_time,', ('position: position.saturating_sub(1), cap: cap_time,',)),
+            ('edep-restore-head-stamp', 'both restore routes order against the head that they meet',
+             'order_step::ordered(cut.0, self.restore_head()?.0, custody, rooted)',
+             ('order_step::ordered(cut.0, self.restore_head()?.0, custody, true)',)),
             ('edep-restore-head-stamp', 'R123b a parked restore appends only with an admitted stamp',
              'admission, Version(to.position), time, cover).await;', ('time, Default::default(), admission).await?;',)),
             ('edep-restore-head-stamp', 'R123b the Beacon joins the cover at the new version without rewinding',

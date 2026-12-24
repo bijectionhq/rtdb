@@ -1,9 +1,9 @@
 {
   "crate": "rtdb-cell-due",
-  "export": "due_runner::director::tests::the_transitions_of_two_shards_are_written_for_tlc",
+  "export": ["due_runner::director::tests::the_transitions_of_two_shards_are_written_for_tlc"],
   "baseline": "Director.cfg",
   "controls": {
-    "DirectorControlLosesAReturn.cfg": "Temporal properties were violated",
+    "DirectorControlLosesAReturn.cfg": "Temporal property OwnedIsServed was violated",
     "DirectorControlServesBeside.cfg": "Invariant OneOfEach is violated"
   }
 }

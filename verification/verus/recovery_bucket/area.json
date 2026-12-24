@@ -86,6 +86,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_instant_is_in_the_epoch_before": {
+      "defect": "An instant is placed in the epoch before its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "    Some(whole + 1)\n",
+          "replace": "    Some(whole)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "function": "epoch_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

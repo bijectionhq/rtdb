@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+#[path = "../../../rust/crates/value/src/sequence.rs"]
+pub mod sequence;
 extern crate self as rtdb_history;
 
 #[path = "../../../rust/crates/history/src/lineage/imported.rs"]

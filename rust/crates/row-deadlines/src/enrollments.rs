@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::{KeyNamespace, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
+use super::{KeyNamespace, RowDeadlineIndex, TreeEdits, invalid, strictly_after};
 
 const STOCK_FORMAT: u32 = 7;
 const ENROLLMENT_FORMAT: u32 = 9;
@@ -24,7 +24,7 @@ impl RowDeadlineIndex<'_> {
     pub async fn reaction_interests(&self, roots: RowDeadlineRoots, table: &TableRef) -> Result<Vec<ReactionEnrollment>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         let mut selected = Vec::new();
-        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(table_key(table)), self.memory, |row| {
+        rtdb_cow_tree::visit_prefix(&self.pages, &root, table_key(table), self.memory, |row| {
             let id: Uuid = decode_value(ENROLLMENT_FORMAT, &row.value)?;
             if row.key != selection_key(table, id) {
                 return Err(invalid("The reaction selection differs from its address"));
@@ -58,7 +58,7 @@ impl RowDeadlineIndex<'_> {
     pub async fn reaction_enrollments(&self, roots: RowDeadlineRoots) -> Result<Vec<ReactionEnrollment>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         let mut enrollments = Vec::new();
-        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::EnrollmentById.key()), self.memory, |row| {
+        rtdb_cow_tree::visit_prefix(&self.pages, &root, KeyNamespace::EnrollmentById.key(), self.memory, |row| {
             let enrollment: ReactionEnrollment = decode_value(ENROLLMENT_FORMAT, &row.value)?;
             if row.key != id_key(enrollment.interest.id) || enrollments.len() >= MAX_DATABASE_INTERESTS as usize {
                 return Err(invalid("The reaction registry differs from its admitted stock"));

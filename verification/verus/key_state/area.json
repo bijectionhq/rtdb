@@ -155,6 +155,23 @@
         "function": "destroy",
         "category": "postcondition not satisfied"
       }]
+    },
+    "regional_is_settled_answers_false_for_regional_settled": {
+      "defect": "`is_settled` answers `false` where it must answer `true` for `Regional::Settled`.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "find": "Regional::Settled => true,",
+          "replace": "Regional::Settled => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "function": "is_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

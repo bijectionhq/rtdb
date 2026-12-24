@@ -15,11 +15,16 @@ impl Catalog for EmptyCatalog {
 }
 
 async fn project(expression: &str) -> (LogicalType, Value) {
+    let (ty, value) = evaluated(expression).await;
+    (ty, value.unwrap())
+}
+
+async fn evaluated(expression: &str) -> (LogicalType, Result<Value>) {
     let source = format!("(-> (rel [{{}}] []) (return {{:v {expression}}}))");
     let Statement::Query(relation) = compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!() };
     let RelationNode::Project { input, expressions } = relation.node() else { panic!() };
     let expression = &expressions[0].expr;
-    (expression.data_type(), evaluate_async(expression, input.schema(), &[], &common::TestEnv::utc().eval()).await.unwrap())
+    (expression.data_type(), evaluate_async(expression, input.schema(), &[], &common::TestEnv::utc().eval()).await)
 }
 
 #[tokio::test]
@@ -38,6 +43,20 @@ async fn xtql_array_functions_keep_the_shared_type_and_reader_contract() {
     ] { assert_eq!(project(source).await.1, expected, "{source}"); }
     assert_eq!(project("(array-length [1 2] 1)").await.0, LogicalType::Scalar(ScalarType::I32));
     assert_eq!(project("(trim-array [42 43] 1)").await.0, LogicalType::list(LogicalType::Scalar(ScalarType::I64)));
+}
+
+#[tokio::test]
+async fn the_count_of_an_oversized_array_is_reached_before_the_overflow_only_where_it_can_be_null() {
+    for (counts, code) in [
+        (["(/ 1 0)", "(if true (/ 1 0) 0)", "(coalesce nil (/ 1 0))"], "rtdb.lang/overflow-error"),
+        (["(if (= (/ 1 0) 0) 0 1)", "(if true (/ 1 0) nil)", "(coalesce (/ 1 0) 0)"], "rtdb.lang/division-by-zero"),
+    ] {
+        for count in counts {
+            let refused = evaluated(&format!("(trim-array (trim-array [] -2147483648) {count})")).await.1.unwrap_err();
+            assert_eq!(refused.code.name, code, "{count}");
+        }
+    }
+    assert_eq!(project("(trim-array (trim-array [] -2147483648) (if true nil (/ 1 0)))").await.1, Value::Null);
 }
 
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

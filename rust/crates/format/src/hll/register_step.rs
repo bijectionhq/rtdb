@@ -101,3 +101,23 @@ pub(crate) fn raise(held: i32, rank: i32) -> i32 {
 pub(super) fn is_register(register: i32, bits: u32) -> bool {
     0 <= register && register <= MAX_RANK - bits as i32
 }
+
+/// How many bits of a hash choose the register in a sketch of `count` registers. `None` where no sketch has that many.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(bits) => 1 <= bits <= 20 && count == (1u32 << bits) as int,
+        None => forall|bits: u32| 1 <= bits <= 20 ==> count != (#[trigger] (1u32 << bits)) as int,
+    },
+))]
+pub(super) fn index_bits(count: usize) -> Option<u32> {
+    let mut bits = 1u32;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant 1 <= bits <= 21, forall|each: u32| 1 <= each < bits ==> count != (#[trigger] (1u32 << each)) as int,
+        decreases 21 - bits,
+    ))]
+    while bits <= 20 {
+        if count == (1u32 << bits) as usize { return Some(bits); }
+        bits += 1;
+    }
+    None
+}

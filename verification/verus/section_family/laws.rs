@@ -31,6 +31,15 @@ proof fn a_commit_beyond_an_erase_and_an_inherited_erase_change_answers(family: 
 {
 }
 
+// What needs its transaction, a batch and both forms of a restore are never passed over as a record that decides nothing,
+// and all that a park or the upkeep of a root appends is.
+proof fn a_decision_is_never_passed_over(family: SectionFamily)
+    ensures
+        typed_only(family) || family is Restored || family is EdepHeadRestore ==> !undecided(family),
+        keeps(family) || controls(family) || owed(family) is Flush ==> undecided(family),
+{
+}
+
 // A section that the first entry carries is neither a control record nor a mask.
 proof fn a_birth_masks_nothing(family: SectionFamily)
     requires qualifies(family),

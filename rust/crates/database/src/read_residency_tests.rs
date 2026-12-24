@@ -109,16 +109,16 @@ async fn held_catalog_and_resident_tables_share_the_admitted_fold() {
 #[tokio::test]
 async fn an_admitted_read_opens_only_the_tables_a_statement_scans() {
     let head = installed_head().await;
-    assert!(head.snapshot().trie_entries(&docs()).is_empty() && head.snapshot().trie_entries(&other()).is_empty());
+    assert!(head.snapshot().trie_entries(&docs()).unwrap().is_empty() && head.snapshot().trie_entries(&other()).unwrap().is_empty());
     let admitted = admitted(head);
 
     let opened = admitted.open(&[docs()], buffers()).await.unwrap();
-    assert_eq!(opened.read().snapshot().trie_entries(&docs()).len(), 1);
-    assert!(opened.read().snapshot().trie_entries(&other()).is_empty());
+    assert_eq!(opened.read().snapshot().trie_entries(&docs()).unwrap().len(), 1);
+    assert!(opened.read().snapshot().trie_entries(&other()).unwrap().is_empty());
 
     let opened = admitted.open(&[other()], buffers()).await.unwrap();
-    assert_eq!(opened.read().snapshot().trie_entries(&other()).len(), 1);
-    assert!(opened.read().snapshot().trie_entries(&docs()).is_empty());
+    assert_eq!(opened.read().snapshot().trie_entries(&other()).unwrap().len(), 1);
+    assert!(opened.read().snapshot().trie_entries(&docs()).unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -126,8 +126,8 @@ async fn an_admitted_read_binds_unloaded_with_no_table_resident() {
     let unloaded = admitted(installed_head().await).unloaded(buffers()).unwrap();
     let catalog = unloaded.read().snapshot();
     assert!(catalog.contains_table(&docs()));
-    assert!(catalog.trie_entries(&docs()).is_empty());
-    assert!(catalog.trie_entries(&other()).is_empty());
+    assert!(catalog.trie_entries(&docs()).unwrap().is_empty());
+    assert!(catalog.trie_entries(&other()).unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -135,6 +135,6 @@ async fn a_read_makes_only_the_tables_it_names_resident() {
     let head = installed_head().await;
 
     let read = CapturedHead::from(head.clone()).read(head.cut(), &[docs()]).await.unwrap();
-    assert_eq!(read.engine_read().trie_entries(&docs()).len(), 1);
-    assert!(read.engine_read().trie_entries(&other()).is_empty());
+    assert_eq!(read.engine_read().trie_entries(&docs()).unwrap().len(), 1);
+    assert!(read.engine_read().trie_entries(&other()).unwrap().is_empty());
 }

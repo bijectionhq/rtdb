@@ -9,7 +9,9 @@
 use super::{bit_lanes::{Carry, eight}, page_codes::ROWS};
 use crate::field;
 #[cfg(verus_keep_ghost)]
-use super::bit_lanes::{bit, bits_of, narrow, no_bit_of_zero, one, same_value, stream};
+use super::bit_lanes::{bit, bits_of, stream};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::word_bits::{narrow, no_bit_of_zero, one, same_value};
 #[cfg(verus_keep_ghost)]
 use vstd::{arithmetic::div_mod::lemma_fundamental_div_mod, prelude::*, std_specs::bits::{axiom_u64_trailing_zeros, u64_trailing_zeros}};
 
@@ -266,7 +268,7 @@ pub(crate) fn pack(out: &mut Vec<u8>, codes: &[u64; ROWS], count: usize, width: 
 
 /// Takes the bytes of the next `count` codes at `width`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Ok(packed) ==> packed.well() && packed.rows() == count && packed.wide() == width
+    out matches Ok(packed) ==> width <= 64 && packed.well() && packed.rows() == count && packed.wide() == width
         && (*old(input))@ == packed.bytes() + (*final(input))@,
     out is Err && width <= 64 && count <= 128 ==> forall|data: Seq<u8>, codes: Seq<u64>, tail: Seq<u8>|
         codes.len() == count && #[trigger] packs(data, codes, width as int) ==> (*old(input))@ != #[trigger] (data + tail),

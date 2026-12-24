@@ -16,6 +16,17 @@ use sha2::{Digest as _, Sha256};
 use crate::data::v1 as proto;
 
 const PURGE_SEAL: Code = Code::new("rtdb.adapter/purge-seal", Kind::Incorrect(IncorrectKind::Invalid));
+const PURGE_KEY_HOME: Code = Code::new("rtdb.adapter/purge-key-home", Kind::Incorrect(IncorrectKind::Invalid));
+
+/// Which key homes a verifier takes a purge from.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum AcceptedKeyHomes {
+    /// Two attested buckets. A receipt that states local files, or nothing, is refused.
+    #[default]
+    Attested,
+    /// Any, stated or not. For development over local files and for receipts that are older than the statement.
+    Any,
+}
 
 /// What the pool signer signs for a purge receipt.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -187,6 +198,10 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
         hash.update(b"requested\0");
         hash.update(requested.to_be_bytes());
     }
+    if receipt.key_home != proto::KeyHomeKind::Unspecified as i32 {
+        hash.update(b"key-home\0");
+        hash.update(receipt.key_home.to_be_bytes());
+    }
     hash.finalize().into()
 }
 
@@ -199,11 +214,19 @@ pub fn seal(receipt: &mut proto::PurgeReceipt, cell: &str, pool: &str, signer: &
 }
 
 /// Verifies `receipt`'s seal under the pool signer `slot`, and answers what it signed, whose cell and pool the caller
-/// checks against the database it asked.
+/// checks against the database it asked. The purge must rest on a key home of two attested buckets.
 pub fn verify(receipt: &proto::PurgeReceipt, slot: &PoolSignerSlot) -> Result<PurgeSeal> {
+    verify_accepting(receipt, slot, AcceptedKeyHomes::default())
+}
+
+/// [`verify`] with the caller's own choice of key homes.
+pub fn verify_accepting(receipt: &proto::PurgeReceipt, slot: &PoolSignerSlot, homes: AcceptedKeyHomes) -> Result<PurgeSeal> {
     let statement = Signed::<PurgeSeal>::from_bytes(&receipt.seal)?.verify(slot.key())?;
     if statement.activation != slot.version() || statement.receipt != receipt_digest(receipt) {
         return Err(Anomaly::from_code(PURGE_SEAL, "The purge receipt's seal does not bind its content"));
+    }
+    if homes == AcceptedKeyHomes::Attested && receipt.key_home != proto::KeyHomeKind::AttestedBuckets as i32 {
+        return Err(Anomaly::from_code(PURGE_KEY_HOME, "The purge does not rest on two attested key buckets"));
     }
     Ok(statement)
 }
@@ -241,6 +264,7 @@ mod tests {
             retired: None,
             log_holds: Vec::new(),
             lost_regions: Vec::new(),
+            key_home: proto::KeyHomeKind::AttestedBuckets as i32,
             durable_settlement: Some(proto::purge_receipt::DurableSettlement {
                 members: vec![proto::purge_receipt::MemberSettlement {
                     database_id: Bytes::from_static(&[2; 16]),
@@ -306,6 +330,28 @@ mod tests {
         assert!(verify(&sealed, &PoolSigner::new(2, &[7; 32]).slot()).is_err(), "another activation");
         assert!(verify(&sealed, &PoolSigner::new(1, &[8; 32]).slot()).is_err(), "another key");
         assert!(verify(&receipt(), &signer.slot()).is_err(), "an unsealed receipt");
+    }
+
+    #[test]
+    fn a_purge_over_local_or_unstated_keys_is_refused_unless_the_verifier_takes_any() {
+        use proto::KeyHomeKind::{AttestedBuckets, LocalFiles, Unspecified};
+        let signer = PoolSigner::new(1, &[7; 32]);
+        for (home, admitted) in [(AttestedBuckets, true), (LocalFiles, false), (Unspecified, false)] {
+            let mut sealed = receipt();
+            sealed.key_home = home as i32;
+            seal(&mut sealed, "cell", "pool", &signer).unwrap();
+            match verify(&sealed, &signer.slot()) {
+                Ok(_) => assert!(admitted, "{home:?}"),
+                Err(error) => assert!(!admitted && error.code == PURGE_KEY_HOME, "{home:?}"),
+            }
+            assert!(verify_accepting(&sealed, &signer.slot(), AcceptedKeyHomes::Any).is_ok(), "{home:?}");
+            for other in [AttestedBuckets, LocalFiles, Unspecified].into_iter().filter(|other| *other != home) {
+                let mut altered = sealed.clone();
+                altered.key_home = other as i32;
+                let error = verify_accepting(&altered, &signer.slot(), AcceptedKeyHomes::Any).unwrap_err();
+                assert_eq!(error.code, PURGE_SEAL, "nobody changes {home:?} to {other:?}");
+            }
+        }
     }
 
     #[test]

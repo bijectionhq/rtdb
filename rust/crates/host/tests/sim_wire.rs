@@ -347,7 +347,7 @@ impl SimPgServer {
         let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_attachment_open().unwrap().expect("open slot free");
-        let placement = AttachmentGeneration { database: DB_ID, writer_epoch: 1 };
+        let placement = AttachmentGeneration { database: DB_ID.into(), writer_epoch: 1 };
         node.attach_hosted("rtdb".to_owned(), serving, placement, permit).await.unwrap();
 
         let keyring = rtdb_session::portable::SessionStateKeyring::new(
@@ -1157,7 +1157,7 @@ fn write_wire_receipt(
     buggify_sweep: &BuggifySweepStats,
 ) {
     if let Ok(path) = std::env::var(env_var) {
-        let buggify_snap = buggify_sweep.snapshot();
+        let buggify_snap = buggify_sweep.stats().sites;
         let buggify_sites: serde_json::Map<String, serde_json::Value> = buggify_snap
             .iter()
             .map(|(site, s)| {
@@ -1181,7 +1181,7 @@ fn write_wire_receipt(
             "coverage_min_seeds": 1,
             "required_gates": required,
             "buggify_compiled": rtdb_effects::buggify::is_compiled(),
-            "buggify_fires": buggify_sweep.total_fires(),
+            "buggify_fires": buggify_sweep.stats().total_fires(),
             "buggify_sites": buggify_sites,
             "failures": [],
         });
@@ -1267,7 +1267,7 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
         "sim_wire(pgwire): swept {} seeds across {workers} workers in {elapsed:.2}s ({rate:.2} seeds/s), buggify_compiled={} fires={}, sometimes={all_sometimes:?}",
         seeds.len(),
         rtdb_effects::buggify::is_compiled(),
-        buggify_sweep.total_fires(),
+        buggify_sweep.stats().total_fires(),
     );
     write_wire_receipt(
         "RTDB_SIM_WIRE_RECEIPT_PATH",
@@ -1374,7 +1374,7 @@ impl SimGrpcServer {
         let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_attachment_open().unwrap().expect("open slot free");
-        let placement = AttachmentGeneration { database: DB_ID, writer_epoch: 1 };
+        let placement = AttachmentGeneration { database: DB_ID.into(), writer_epoch: 1 };
         node.attach_hosted("rtdb".to_owned(), serving, placement, permit).await.unwrap();
 
         let keyring = rtdb_session::portable::SessionStateKeyring::new(
@@ -1386,6 +1386,7 @@ impl SimGrpcServer {
             auth.clone(),
             None,
             node.memory(),
+            Arc::clone(&monotonic),
             Arc::clone(&clock) as Arc<dyn WallClock>,
             cancel.child_token(),
             64,
@@ -1396,8 +1397,9 @@ impl SimGrpcServer {
             Arc::clone(&clock) as Arc<dyn WallClock>,
             rtdb_adapter_server::data::service::DataRoutes::Catalog,
             admission.chains().cloned(),
+            Duration::from_secs(300),
         );
-        let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+        let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(&monotonic));
         router.register_admitted(admission.admit(data));
 
         let (flight_handle, flight_driver) = rtdb_flight_sql::ServerDriver::new(
@@ -1456,7 +1458,7 @@ impl SimGrpcServer {
             // Tonic's listener hides Hyper's Date switch. Keep the listener's header budget and
             // dispatch through the same admission and egress router without consulting host time.
             let _ = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
-                .max_header_list_size(8192)
+                .max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)
                 .auto_date_header(false)
                 .serve_connection(TokioIo::new(stream), service)
                 .await;
@@ -1708,7 +1710,6 @@ async fn adapter_read_all(
             project: rtdb_typed::query::Projection::All,
             limit,
             after: None,
-            resume_empty_window: false,
             include_system_from: false,
         },
         staged: Default::default(),
@@ -2263,7 +2264,7 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
         "sim_wire(adapter+flight): swept {} seeds across {workers} workers in {elapsed:.2}s ({rate:.2} seeds/s), buggify_compiled={} fires={}, sometimes={all_sometimes:?}",
         seeds.len(),
         rtdb_effects::buggify::is_compiled(),
-        buggify_sweep.total_fires(),
+        buggify_sweep.stats().total_fires(),
     );
     write_wire_receipt(
         "RTDB_SIM_ADAPTER_WIRE_RECEIPT_PATH",

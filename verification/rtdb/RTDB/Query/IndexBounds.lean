@@ -30,7 +30,9 @@ set_option autoImplicit false
 `rangeHolds` is the Verus spec `index_key::comparison::admits`. Both answer by `RangeComparison.answers` (link area
 `ordered_selection`) from the value's family and its order to the bound. Verus area `ordered_selection` proves in
 `a_comparison_reads_the_rows_that_answer_it` that the byte range of a comparison holds exactly the rows `admits` does.
-That `cmp` and `family` are the order and the variant of the stored keys is a premise.
+That `cmp` is the order of the stored keys is a premise here. Verus area `sql_key_order` proves it for each family against
+the functions that `OrderKey::sql_cmp` calls (`sql_order`, `float_sql_order`, `instant_sql_order`), and
+`a_range_answers_sql` puts the two together. Keys hold the two zeros apart, so a zero bounds no range.
 
 * A typed seek intersects comparisons of one column by the cuts that Rust `index_key::lower_cut` and `upper_cut` place
   (link area `range_cut`): one comparison is `window_exact` and their conjunction `Exact.both`.

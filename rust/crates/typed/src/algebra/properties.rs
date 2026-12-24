@@ -57,6 +57,11 @@ pub open spec fn tie_broken(order: Order) -> bool {
 
 pub open spec fn exact(answer: Approximation) -> bool { answer is Exact || answer is ExactFallback }
 
+/// A recall-bounded ranking that left candidates out.
+pub open spec fn cut_short(approximation: Approximation) -> bool {
+    approximation matches Approximation::RecallBounded { truncated } && truncated
+}
+
 /// A router calibration must wake the watchers.
 pub open spec fn calibrated(mode: Maintenance) -> bool { mode == (Maintenance::RankedLookahead { calibrated: true }) }
 
@@ -246,23 +251,26 @@ impl ValidTime {
         matches!(self, Self::MovingPresent)
     }
 
-    /// The time of an answer over two inputs. The present in either makes the whole answer move with it.
+    /// The time of an answer over two inputs. An interval in either covers more than one instant, so it covers the answer.
+    /// That the other input moves with the present is then kept by the dependency ([`Properties::basis`]).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is MovingPresent == (self is MovingPresent || other is MovingPresent),
+            out is Interval == (self is Interval || other is Interval),
+            !(out is Interval) ==> out is MovingPresent == (self is MovingPresent || other is MovingPresent),
             out is Atemporal == (self is Atemporal && other is Atemporal),
-            !(out is MovingPresent) ==> out is Interval == (self is Interval || other is Interval),
             out matches ValidTime::Interval { closed } ==> {
                 closed == (!(self matches ValidTime::Interval { closed: false }) && !(other matches ValidTime::Interval { closed: false }))
             },
     ))]
     pub const fn join(self, other: Self) -> Self {
         match self {
-            Self::MovingPresent => Self::MovingPresent,
             Self::Interval { closed } => match other {
-                Self::MovingPresent => Self::MovingPresent,
                 Self::Interval { closed: too } => Self::Interval { closed: closed && too },
-                Self::FixedInstant | Self::Atemporal => self,
+                Self::MovingPresent | Self::FixedInstant | Self::Atemporal => self,
+            },
+            Self::MovingPresent => match other {
+                Self::Interval { .. } => other,
+                Self::MovingPresent | Self::FixedInstant | Self::Atemporal => self,
             },
             Self::FixedInstant => match other {
                 Self::MovingPresent | Self::Interval { .. } => other,
@@ -450,6 +458,7 @@ impl Approximation {
         ensures
             exact(out) == (exact(self) && exact(other)),
             out is RecallBounded == (self is RecallBounded || other is RecallBounded),
+            cut_short(out) == (cut_short(self) || cut_short(other)),
     ))]
     pub const fn join(self, other: Self) -> Self {
         match self {
@@ -499,11 +508,6 @@ pub enum Continuation {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Continuation {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is OrderedSeek || self is RetainedState)))]
-    pub const fn is_resumable_without_recompute(self) -> bool {
-        matches!(self, Self::OrderedSeek { .. } | Self::RetainedState { .. })
-    }
-
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is RecomputesPerPage)))]
     pub const fn recomputes_per_page(self) -> bool {
         matches!(self, Self::RecomputesPerPage { .. })
@@ -557,6 +561,36 @@ pub struct Properties {
     pub bounds: Bounds,
 }
 
+/// What decides when an answer ends and who may read it: the part of the properties that a join of two inputs must not lose.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Basis {
+    pub valid_time: ValidTime,
+    pub disclosure: Disclosure,
+    pub dependency: Dependency,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Basis {
+    /// The basis of an answer over two inputs. It keeps every bound of either.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.valid_time is Interval == (self.valid_time is Interval || other.valid_time is Interval),
+            out.valid_time is Atemporal == (self.valid_time is Atemporal && other.valid_time is Atemporal),
+            out.dependency.clock_bound == (self.dependency.clock_bound || other.dependency.clock_bound),
+            out.dependency.erasure_bound == (self.dependency.erasure_bound || other.dependency.erasure_bound),
+            out.disclosure.per_row_admitted == (self.disclosure.per_row_admitted || other.disclosure.per_row_admitted),
+            out.disclosure.clear_fields_only == (self.disclosure.clear_fields_only && other.disclosure.clear_fields_only),
+    ))]
+    pub const fn join(self, other: Self) -> Self {
+        Self {
+            valid_time: self.valid_time.join(other.valid_time),
+            disclosure: self.disclosure.join(other.disclosure),
+            dependency: self.dependency.join(other.dependency),
+        }
+    }
+}
+
 /// Requirements an operator imposes on an input before composition is admitted.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -605,6 +639,24 @@ pub enum CompositionRefusal {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Properties {
+    /// What an answer over this input rests on. Its dependency names the clock and the erasures also where only the time or the
+    /// custody of the rows does.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.valid_time == self.valid_time,
+            out.disclosure == self.disclosure,
+            out.dependency.maintenance == self.dependency.maintenance,
+            out.dependency.clock_bound == timed(*self),
+            out.dependency.erasure_bound == erasable(*self),
+    ))]
+    pub const fn basis(&self) -> Basis {
+        Basis {
+            valid_time: self.valid_time,
+            disclosure: self.disclosure,
+            dependency: self.dependency.resting_on(self.valid_time, self.disclosure),
+        }
+    }
+
     /// Check whether these delivered properties satisfy `req`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == meets(*self, req)))]
     pub const fn satisfies(&self, req: Requirements) -> Result<(), CompositionRefusal> {
@@ -851,6 +903,8 @@ impl FastPathRefusal {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is ErasureUnitUnsafe == (self is ErasureUnitSensitive || self is ContinuationForbidden),
+            out is ApproximateNotAllowed == (self is NotExact),
+            out is OrderNotTieBroken == (self is OrderNotTieBroken),
             !(out is InconsistentDelivery),
     ))]
     pub const fn into_composition_refusal(self) -> CompositionRefusal {

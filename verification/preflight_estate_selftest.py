@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Plant each mistake that the rules of `preflight_estate.py` look for beside a correct twin.
+
+    python3 verification/preflight_estate_selftest.py
+
+The checkers that own the rules know one checkout, so this copies them into a small one. Nothing is compiled.
+"""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from preflight_estate import Repository  # noqa: E402
+
+AREA = "verification/verus/sample"
+SHELLS = "verification/rtdb/shells"
+STEP = "rust/crates/demo/src/step.rs"
+FIELDS = "path\tarea\ttool\tverdict\towner\ttarget\tbasis\tstate\n"
+
+
+def row(path, area="-", tool="lean", state="active"):
+    return "\t".join((path, area, tool, "keep", "r-w0-infra", "a law", "design", state)) + "\n"
+
+
+class Rules(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.root = Path(folder.name).resolve()
+        for source in ("verification", "verification/rtdb", "tools/crate-graph", "rust/release"):
+            for path in (HERE.parent / source).glob("*.py"):
+                (cls.root / source).mkdir(parents=True, exist_ok=True)
+                shutil.copy(path, cls.root / source / path.name)
+        subprocess.run(["git", "init", "-q"], cwd=cls.root, check=True)
+        cls.write(STEP, "pub fn decide(x: u8) -> bool { x > 1 }\n")
+        cls.write(f"{AREA}/proof.rs", '#[path = "../../../rust/crates/demo/src/step.rs"]\nmod step;\nmod laws;\n#[path = "gone.rs"]\nmod gone;\n')
+        cls.write(f"{AREA}/area.json", json.dumps({"required_functions": {"proof::step::decide": STEP, "proof::step::choose": STEP}}, indent=1))
+        cls.write("verification/rtdb/RTDB.lean", "import RTDB.System.Run\n")
+        cls.write("verification/rtdb/RTDB/System/Run.lean", "def run := 1\n")
+        cls.write("verification/rtdb/RTDB/Between.lean", "-- no import\nimport RTDB.System.Run\n")
+        cls.write("verification/rtdb/RTDB/Read.lean", "import RTDB.Between\n")
+        cls.write(f"{SHELLS}/alone.json", json.dumps({"requires": ["below"], "checks": [
+            {"paths": [STEP], "require": {"it decides": r"fn decide\(", "it chooses": r"fn choose\("}}]}, indent=1))
+        cls.write(f"{SHELLS}/below.json", json.dumps({"checks": [
+            {"paths": ["rust/crates/gone/src/a.rs"], "require": {"a moved file": "x"}}]}, indent=1))
+        cls.estate = Repository(cls.root)
+
+    @classmethod
+    def write(cls, file, text):
+        (cls.root / file).parent.mkdir(parents=True, exist_ok=True)
+        (cls.root / file).write_text(text, encoding="utf-8")
+
+    def find(self, rule):
+        files = subprocess.check_output(["git", "ls-files", "-z", "--others"], cwd=self.root, text=True).split("\0")[:-1]
+        return sorted(getattr(self.estate, rule)(files))
+
+    def test_fences_name_the_module_and_what_joins_it(self):
+        between, read = self.find("fences")
+        self.assertEqual((between.file, between.line), ("verification/rtdb/RTDB/Between.lean", 2))
+        self.assertEqual((read.file, read.message), ("verification/rtdb/RTDB/Read.lean", "forbidden import RTDB.System.Run"))
+        self.assertIn(between.file, read.also)
+
+    def test_shells_report_a_law_once_with_the_source_that_can_break_it(self):
+        chooses, moved = self.find("shells")
+        self.assertEqual((chooses.file, chooses.line, chooses.also), (f"{SHELLS}/alone.json", 12, (STEP,)))
+        self.assertIn("missing it chooses", chooses.message)
+        self.assertEqual((moved.file, moved.also), (f"{SHELLS}/below.json", ("rust/crates/gone/src/a.rs",)))
+
+    def test_areas_report_a_missing_module_and_a_missing_function(self):
+        found = self.find("areas")
+        self.assertEqual(len(found), 3)
+        self.assertTrue(any("includes missing gone.rs" in item.message for item in found))
+        self.assertTrue(any("declares `mod laws;` with no file" in item.message for item in found))
+        self.assertEqual([(item.line, item.also) for item in found if "`proof::step::choose`" in item.message], [(4, (STEP,))])
+
+    def test_inventory_compares_rows_with_files(self):
+        table = "verification/rtdb/inventory.tsv"
+        self.write(f"{AREA}/gone.rs", "")
+        self.addCleanup((self.root / AREA / "gone.rs").unlink)
+        lean = [f"verification/rtdb/{name}.lean" for name in ("RTDB", "RTDB/System/Run", "RTDB/Between", "RTDB/Read")]
+        own = [f"{AREA}/{name}" for name in ("area.json", "gone.rs", "proof.rs")]
+        rows = [*map(row, (*lean, *own, f"{SHELLS}/alone.json", f"{SHELLS}/below.json")),
+                *(row(path, "sample", "verus") for path in (*own, STEP))]
+        self.write(table, FIELDS + "".join(rows))
+        self.assertEqual(self.find("inventory"), [])
+        self.write(table, FIELDS + "".join(rows[:-1]) + row("rust/old.rs", "sample", "verus"))
+        found = {item.message: item for item in self.find("inventory")}
+        self.assertEqual(set(found), {f"`{STEP}` (area sample) has no active row", "`rust/old.rs` (area sample) has an active row, but nothing reads it"})
+        self.assertEqual(found["`rust/old.rs` (area sample) has an active row, but nothing reads it"].line, len(rows) + 1)
+        self.assertTrue({STEP, f"{AREA}/proof.rs"} <= set(found[f"`{STEP}` (area sample) has no active row"].also))
+        for broken, reason in ((rows[0], "duplicate"), ("a\tb\n", "invalid row"), (rows[0].replace("keep", "kept"), "invalid row")):
+            self.write(table, FIELDS + rows[0] + broken)
+            (item,) = self.find("inventory")
+            self.assertEqual(item.line, 3)
+            self.assertIn(reason, item.message)
+
+
+if __name__ == "__main__":
+    unittest.main()

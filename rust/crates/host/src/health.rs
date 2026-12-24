@@ -1,13 +1,24 @@
-use std::{convert::Infallible, sync::Arc, time::Duration};
+#[cfg(feature = "servers")]
+use std::convert::Infallible;
+use std::{sync::Arc, time::Duration};
 
+#[cfg(feature = "servers")]
 use bytes::Bytes;
+#[cfg(feature = "servers")]
 use http::{Method, Request, Response, StatusCode};
+#[cfg(feature = "servers")]
 use http_body_util::Full;
+#[cfg(feature = "servers")]
 use hyper::{body::Incoming, server::conn::http1, service::service_fn};
+#[cfg(feature = "servers")]
 use hyper_util::rt::{TokioIo, TokioTimer};
 use rtdb_budget::memory::MemoryBudget;
+#[cfg(feature = "servers")]
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_net::{NetAddress, Network};
+use rtdb_net::NetAddress;
+#[cfg(feature = "servers")]
+use rtdb_net::Network;
+#[cfg(feature = "servers")]
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
 
@@ -40,6 +51,7 @@ impl HealthHandle {
     pub fn shutdown(&self) { self.cancellation.cancel(); }
 }
 
+#[cfg(feature = "servers")]
 pub struct HealthDriver {
     listener: Listening,
     accept: Arc<AcceptMetrics>,
@@ -48,6 +60,7 @@ pub struct HealthDriver {
     config: HealthConfig,
     cancellation: CancellationToken,
 }
+#[cfg(feature = "servers")]
 impl HealthDriver {
     /// Binds without spawning; the caller runs and joins the returned driver before releasing the node.
     pub async fn bind(
@@ -104,6 +117,7 @@ impl HealthDriver {
     }
 }
 
+#[cfg(feature = "servers")]
 enum Probe {
     Started,
     Alive,
@@ -111,10 +125,12 @@ enum Probe {
 }
 
 /// The public health checks, served to every peer.
+#[cfg(feature = "servers")]
 struct HealthApplication {
     checks: HealthChecks,
 }
 
+#[cfg(feature = "servers")]
 impl HealthApplication {
     async fn respond(&self, request: Request<Incoming>) -> std::result::Result<Response<Full<Bytes>>, Infallible> {
         let probe = match request.uri().path() {
@@ -135,6 +151,7 @@ impl HealthApplication {
     }
 }
 
+#[cfg(feature = "servers")]
 fn text(status: u16, body: &'static str) -> Response<Full<Bytes>> {
     let mut response = Response::new(Full::new(Bytes::from_static(body.as_bytes())));
     *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);

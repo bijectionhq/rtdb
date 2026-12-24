@@ -112,14 +112,14 @@ async fn bounded_writes_still_stamp_before_append() {
     let database = cell.writer(DATABASE, 1).await;
     let seat = database.db_log.seat().unwrap().clone();
     let writer = WriterHandle::new(database);
-    cell.at(10_000);
+    cell.at(2_000_000);
     let rounds = seat.stamp_rounds();
     let mut lower = put(1, 1, "lower");
-    lower.window.not_before = Some(Timestamp(9_000));
+    lower.window.not_before = Some(Timestamp(400_000));
     writer.transact(lower).await.unwrap();
     assert_eq!(seat.stamp_rounds(), rounds + 1);
     let mut upper = put(2, 2, "upper");
-    upper.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(20_000), upper.key.as_bytes()).unwrap();
+    upper.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(2_700_000), upper.key.as_bytes()).unwrap();
     writer.transact(upper).await.unwrap();
     assert_eq!(seat.stamp_rounds(), rounds + 2);
     let mut bounded = put(3, 3, "horizon");
@@ -330,10 +330,10 @@ async fn an_ordered_lease_lapse_at_equality_survives_reopen() {
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
     let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: vec![1] };
-    let deadline = Timestamp(20_000);
+    let deadline = Timestamp(20_000_000);
     let part = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
         .with_stage_lease(Some(StageLease::Requested { until }));
-    cell.at(10_000);
+    cell.at(10_000_000);
     let staged = writer.stage_publication_part(admission, &id, key.clone(), None, part(deadline), 4096).await.unwrap();
     let held = writer.head().meta.staging_root().clone();
     let row_cut = writer.head().cut();
@@ -352,7 +352,7 @@ async fn an_ordered_lease_lapse_at_equality_survives_reopen() {
     let mut writer = cell.writer(DATABASE, 2).await;
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
     assert_eq!(writer.head().meta.publication_order_time(), deadline);
-    let renewal = writer.stage_publication_part(admission, &id, key, Some(staged.part), part(Timestamp(25_000)), 4096)
+    let renewal = writer.stage_publication_part(admission, &id, key, Some(staged.part), part(Timestamp(25_000_000)), 4096)
         .await.unwrap_err();
     assert_eq!(renewal.kind, Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }));
     assert_eq!(writer.head().meta.staging_root(), &held);
@@ -373,21 +373,21 @@ async fn publish_requires_every_staged_leg_live_at_its_grant() {
     let part = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
         .with_stage_lease(Some(StageLease::Requested { until: Timestamp(until) }));
 
-    cell.at(10_000);
-    let first = writer.stage_publication_part(admission, &id, key(1), None, part(20_000), 4096).await.unwrap();
-    let second = writer.stage_publication_part(admission, &id, key(2), None, part(30_000), 4096).await.unwrap();
-    cell.at(15_000);
-    let renewed = writer.stage_publication_part(admission, &id, key(1), Some(first.part), part(40_000), 4096).await.unwrap();
+    cell.at(10_000_000);
+    let first = writer.stage_publication_part(admission, &id, key(1), None, part(20_000_000), 4096).await.unwrap();
+    let second = writer.stage_publication_part(admission, &id, key(2), None, part(30_000_000), 4096).await.unwrap();
+    cell.at(15_000_000);
+    let renewed = writer.stage_publication_part(admission, &id, key(1), Some(first.part), part(40_000_000), 4096).await.unwrap();
     assert_eq!(renewed.part, first.part);
     assert_eq!(renewed.manifest, second.manifest);
 
-    cell.at(31_000);
+    cell.at(33_000_000);
     let root = writer.head().meta.staging_root().clone();
     let refused = writer.publish_publication(admission, &id, renewed.manifest, None, None, DecisionVisibility::unrestricted())
         .await.unwrap_err();
     assert!(refused.is(&Kind::Conflict(ConflictKind::PublicationMoved { cause: rtdb_value::error::PublicationMoveCause::Lease })));
     assert_eq!(writer.head().meta.staging_root(), &root);
-    let late = writer.stage_publication_part(admission, &id, key(2), Some(second.part), part(50_000), 4096).await;
+    let late = writer.stage_publication_part(admission, &id, key(2), Some(second.part), part(50_000_000), 4096).await;
     assert!(late.is_err());
     assert_eq!(writer.head().meta.staging_root(), &root);
     assert_eq!(writer.abandon_publication(admission, &id, renewed.manifest).await.unwrap(), root.charged_bytes());
@@ -415,7 +415,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
-    let lease = NonZeroU64::new(1_000).unwrap();
+    let lease = NonZeroU64::new(10_000_000).unwrap();
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
         attempt_lease_micros: lease,
         stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: lease },
@@ -430,7 +430,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
         database: basis.database_id(), principal: [3; 32], scope: [1; 32],
         incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
     }, vec![Footprint::Predicate(predicate)]);
-    let deadline = Timestamp(writer.reservation_now().0 + 500);
+    let deadline = Timestamp(writer.reservation_now().0 + 5_000_000);
     let issued = writer.redeem_local_conflict(admission.writer.epoch, conflict, deadline).await.unwrap();
 
     let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap() };
@@ -972,7 +972,7 @@ async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
         alternative: None, within: None,
     });
     let previous = writer.state().head;
-    let receipt = writer.apply_transaction(&request).await.unwrap();
+    let receipt = cell.erase(&mut writer, &request).await.unwrap();
     assert!(receipt.erasure.is_some());
     assert_eq!(writer.state().head.0, previous.0 + 1);
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
@@ -1042,7 +1042,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
                 fence_lineage: None, blinding: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops: vec![erase()],
                 alternative: None, within: None,
             });
-            assert!(root.apply_transaction(&request).await.unwrap().erasure.is_some());
+            assert!(cell.erase(&mut root, &request).await.unwrap().erasure.is_some());
         }
         let install = StagingRootInstall::Stage {
             units: &units, staging_limit: 4096, manifest: staged.manifest, lease_until: None, lease_cutoff: None,
@@ -1251,28 +1251,33 @@ async fn stage_refuses_a_closed_binding_proposal_before_installing_a_part() {
     let id = PublicationId { database: binding.db_log, principal: [1; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
     let old = BoundUnit::new_dated(37, 0, [5; 10]).unwrap();
+    let older = BoundUnit::new_dated(37, 0, [4; 10]).unwrap();
     let fresh = BoundUnit::new_dated(37, 0, [6; 10]).unwrap();
     let erase = GuardedWrite::adapter(id.principal, Submit {
         fence_lineage: None, blinding: None,
         database_id: id.database.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], alternative: None, within: None,
-        ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None, requested_at: None })],
+        ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes(), older.bytes()].into(), permit: [1; 32], hold: None, requested_at: None })],
     });
-    let receipt = writer.apply_transaction(&erase).await.unwrap();
+    let receipt = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(receipt.erasure.is_some());
 
-    let part = |unit| Part::new(Vec::new(), vec![adapter::Mutation::PutBound {
+    let part = |proposed: &[BoundUnit]| Part::new(Vec::new(), vec![adapter::Mutation::PutBound {
         table: table(), row: PutRow {
             bound_debits: Default::default(),
             id: b"row".to_vec(), place: b"place".to_vec(), units: BTreeSet::new(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
-        }, bindings: vec![BindingRef { place: b"place".to_vec(), subject: [7; 32], intent: BindingIntent::Propose(unit) }],
+        }, bindings: proposed.iter().zip(1..).map(|(unit, subject)| {
+            BindingRef { place: b"place".to_vec(), subject: [subject; 32], intent: BindingIntent::Propose(*unit) }
+        }).collect(),
     }], None).unwrap();
-    let refused = writer.stage_publication_part(admission, &id, key.clone(), None, part(old), 4096).await.unwrap_err();
+    let refused = writer.stage_publication_part(admission, &id, key.clone(), None, part(&[fresh, old, older]), 4096).await.unwrap_err();
     assert_eq!(refused.erased_unit(), Some(old.bytes().as_slice()));
+    assert_eq!(rtdb_tx::errors::staged_binding_location(&refused),
+        Some(rtdb_tx::anchors::StageBindingLocation { mutation_ordinal: 0, binding_ref_index: 1 }));
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
     assert_eq!(writer.head().cut().basis, receipt.basis);
 
-    writer.stage_publication_part(admission, &id, key, None, part(fresh), 4096).await.unwrap();
+    writer.stage_publication_part(admission, &id, key, None, part(&[fresh]), 4096).await.unwrap();
     assert!(writer.head().meta.staging_root().charged_bytes() > 0);
 }
 
@@ -1376,11 +1381,12 @@ async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
         database_id: id.database.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops: vec![erase()],
         alternative: None, within: None,
     });
-    let receipt = writer.apply_transaction(&erase).await.unwrap();
+    let receipt = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(receipt.erasure.is_some());
     let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096, manifest: [0; 32], lease_until: None, lease_cutoff: None };
     let error = writer.commit_staging_root(admission, &id, edit.unwrap(), staging).await.unwrap_err();
     assert_eq!(error.erased_unit(), Some(subject.as_slice()));
+    assert_eq!(rtdb_tx::errors::staged_binding_location(&error), None);
     assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
     assert_eq!(writer.head().cut().basis, receipt.basis);
 }
@@ -1514,7 +1520,7 @@ async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
     for (decision, (position, time)) in decisions.into_iter().zip(expected) {
         let decisions::GroupDecision::Decided(Ok(Planned::Append(mut write))) = decision else { panic!("expected an append"); };
         write.materialize_entry().unwrap();
-        let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections).unwrap() else {
+        let Some(rtdb_tx::transact::EntryBatch::Application(tx)) = rtdb_tx::transact::EntryBatch::read(&write.entry.sections).unwrap() else {
             panic!("expected a transaction record");
         };
         let version = stream.version(position).unwrap();
@@ -1546,7 +1552,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap(), guards: Vec::new(), ops, alternative: None, within: None,
     });
     writer.apply_transaction(&submission(1, vec![Mutation::Define(adapter_definition())])).await.unwrap();
-    let lease = NonZeroU64::new(100_000).unwrap();
+    let lease = NonZeroU64::new(10_000_000).unwrap();
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
         attempt_lease_micros: lease, stock: StockLimit { count: NonZeroU32::MIN, lease_micros: lease },
     }));
@@ -1559,7 +1565,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
         valid: ValidSelect::All, filter: None,
     })]);
     let authority = writer.authority().unwrap();
-    let deadline = Timestamp(writer.reservation_now().0 + 1_000);
+    let deadline = Timestamp(writer.reservation_now().0 + 5_000_000);
     writer.redeem_local_conflict(authority.epoch.0, conflict, deadline).await.unwrap();
 
     let blocked = submission(2, vec![adapter_put(b"reserved", b"blocked", &[])]);
@@ -1900,7 +1906,7 @@ async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_l
             let mut search = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().task().unwrap();
             gate.wait().await;
             let reserved = attempt + 1 == DROP_ATTEMPTS;
-            assert_eq!(search.blocks_intake(), reserved);
+            assert_eq!(search.blocks_intake(search.is_finished()), reserved);
             if !reserved {
                 let key = 3 + attempt as u8;
                 writer.apply_transaction(&put(key, i64::from(key), "later")).await.unwrap();
@@ -1908,7 +1914,7 @@ async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_l
             }
             gate.wait().await;
             ready = search.ready().await;
-            assert!(search.blocks_intake());
+            assert!(search.blocks_intake(search.is_finished()));
             assert!(writer.state().cut.is_some());
         }
         let mut segments = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().task().unwrap();

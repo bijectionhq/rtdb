@@ -1,6 +1,7 @@
 //! Lower a typed batch to the ordered writer operations that carry its effects.
 
 use super::*;
+use super::licence::{By, Change, Licence, licensed};
 
 /// What a typed batch does to one row.
 pub(in crate::transact) enum RowEdit {
@@ -301,11 +302,28 @@ fn entry_op(entry: index::Entry, note: Placing<'_>) -> Result<LoweredOp> {
     entry.lower(put_entry, erase, end)
 }
 
+/// Whether the record of a refusal may hold `write`: a move in the ledger of a bound, and no change that an operation of the
+/// refused arm asked for.
+fn settles_a_refusal(write: &adapter::Write) -> bool {
+    let (table, change, bare) = match write {
+        adapter::Write::Put { table, row } => (table, Change::Put, row.units.is_empty()),
+        adapter::Write::Delete { table, valid, units, .. } => (table, match valid {
+            adapter::DeleteValidTime::All => Change::RemoveAlways,
+            adapter::DeleteValidTime::FromCommit => Change::RemoveFromCommit,
+            adapter::DeleteValidTime::Interval(_) => Change::RemoveInterval,
+        }, units.is_empty()),
+        _ => return false,
+    };
+    let owner = rtdb_typed::client_write::owner(&table.schema, &table.name);
+    matches!(licensed(By::Refusal, owner, change, false, bare), Licence::Given)
+}
+
 /// Lower the escrow maintenance of a refused arm, whose complete effect set is bound by the frame.
 pub(super) fn reclaim_effects(writes: &[adapter::Write], cut: Cut) -> Result<Vec<Effect>> {
     if writes.is_empty() {
         return Ok(Vec::new());
     }
+    if !writes.iter().all(settles_a_refusal) { return Err(invalid_record()); }
     use rtdb_typed::bound::ledger::Mode;
     use rtdb_typed::bound;
     let parents = bound::bounds_table().table;
@@ -354,10 +372,16 @@ pub(super) fn reclaim_effects(writes: &[adapter::Write], cut: Cut) -> Result<Vec
             cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
             Ok(Effect::Put { table: table.table_ref(), valid, cells })
         }
-        adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::FromCommit, units } if *table == blocks && units.is_empty()
+        adapter::Write::Delete { table, key, valid: ends, units } if *table == blocks && units.is_empty()
             && account(key).is_some_and(|(_, _, granted)| granted == 0)
             && keys.insert((table.clone(), key.clone())) =>
         {
+            // An older build ended the block from its commit on.
+            let valid = match ends {
+                adapter::DeleteValidTime::All => rtdb_value::time::Interval::ALL,
+                adapter::DeleteValidTime::FromCommit => valid,
+                adapter::DeleteValidTime::Interval(_) => return Err(invalid_record()),
+            };
             Ok(Effect::Delete { table: table.table_ref(), id: entity_id(key), valid, units: BTreeSet::new() })
         }
         _ => Err(invalid_record()),

@@ -27,10 +27,14 @@ async fn query(source: &str) -> Result<Vec<Vec<V>>> {
     Ok(rows)
 }
 #[tokio::test]
-async fn sql_array_bounds_preserve_empty_list_and_dimension_semantics() {
+async fn an_empty_array_has_no_bounds_and_a_dimension_other_than_one_is_refused() {
     assert_eq!(
-        query("SELECT ARRAY_UPPER(ARRAY[1,2],1), ARRAY_UPPER(ARRAY[],1), ARRAY_LOWER(ARRAY[],1), ARRAY_LENGTH(ARRAY[],1)").await.unwrap(),
-        [vec![V::I32(2), V::I32(0), V::I32(1), V::I32(0)]],
+        query("SELECT ARRAY_UPPER(ARRAY[1,2],1), ARRAY_UPPER(ARRAY[],1), ARRAY_LOWER(ARRAY[],1), ARRAY_LENGTH(ARRAY[],1), CARDINALITY(ARRAY[])").await.unwrap(),
+        [vec![V::I32(2), V::Null, V::Null, V::Null, V::I32(0)]],
+    );
+    assert_eq!(
+        query("SELECT ARRAY_UPPER(v,1), ARRAY_LOWER(v,1), ARRAY_LENGTH(v,1) FROM (VALUES (1, ARRAY[3,4]), (2, TRIM_ARRAY(ARRAY[3],1)), (3, NULL)) AS t(n, v) ORDER BY n").await.unwrap(),
+        [vec![V::I32(2), V::I32(1), V::I32(2)], vec![V::Null; 3], vec![V::Null; 3]],
     );
     for sql in ["SELECT ARRAY_UPPER(ARRAY[1],2)", "SELECT ARRAY_LENGTH(ARRAY[1],0)", "SELECT ARRAY_LOWER(ARRAY[],2)"] {
         assert_eq!(query(sql).await.unwrap_err().code.name, "rtdb.lang/array-dimension-error");
@@ -39,10 +43,14 @@ async fn sql_array_bounds_preserve_empty_list_and_dimension_semantics() {
 }
 
 #[tokio::test]
-async fn sql_trim_preserves_reference_results() {
+async fn sql_trims_an_array_by_a_count_from_zero_to_its_length() {
     assert_eq!(query("SELECT TRIM_ARRAY(ARRAY[42,43],1)").await.unwrap(), [vec![V::list(vec![V::I64(42)])]]);
-    assert_eq!(query("SELECT ARRAY_LENGTH(TRIM_ARRAY(ARRAY[1,2],-1),1),ARRAY_LOWER(TRIM_ARRAY(ARRAY[],-2147483648),1),TRIM_ARRAY(NULL,1),TRIM_ARRAY(ARRAY[1],NULL) AS test_output_4").await.unwrap(),
-        [vec![V::I32(3), V::I32(1), V::Null, V::Null]]);
+    assert_eq!(query("SELECT TRIM_ARRAY(ARRAY[1,2],0),TRIM_ARRAY(ARRAY[1,2],2),TRIM_ARRAY(NULL,-1),TRIM_ARRAY(ARRAY[1],NULL) AS test_output_4").await.unwrap(),
+        [vec![V::list(vec![V::I64(1), V::I64(2)]), V::list(vec![]), V::Null, V::Null]]);
+    for call in ["TRIM_ARRAY(ARRAY[1,2],-1)", "CARDINALITY(TRIM_ARRAY(ARRAY[],-2147483648))", "ARRAY_LENGTH(TRIM_ARRAY(ARRAY[1],-1),1)"] {
+        assert_eq!(query(&format!("SELECT {call}")).await.unwrap_err().code.name, "rtdb.lang/array-element-error", "{call}");
+    }
+    assert_eq!(query("SELECT TRIM_ARRAY(v,n) FROM (VALUES (ARRAY[1,2],1),(ARRAY[3],-1)) AS t(v,n)").await.unwrap_err().code.name, "rtdb.lang/array-element-error");
     assert_eq!(query("SELECT TRIM_ARRAY(ARRAY[1,2,3],4)").await.unwrap_err().code.name, "rtdb.lang/array-element-error");
     assert_eq!(query("SELECT TRIM_ARRAY(ARRAY[1,2],CAST(1 AS INT))").await.unwrap(), [vec![V::list(vec![V::I64(1)])]]);
 }
@@ -53,17 +61,6 @@ async fn array_views_accept_relational_columns_and_keep_casts_deferred() {
         [vec![V::list(vec![V::I64(1)]), V::I32(2)], vec![V::list(vec![V::I64(3), V::I64(4)]), V::I32(3)]]);
     assert_eq!(query("SELECT TRIM_ARRAY(CAST(ARRAY['7','bad'] AS BIGINT ARRAY),1)").await.unwrap(), [vec![V::list(vec![V::I64(7)])]]);
     assert_eq!(query("SELECT ARRAY_LENGTH(ARRAY[PG_SLEEP(-0.1)],1)").await.unwrap(), [vec![V::I32(1)]]);
-}
-
-#[tokio::test]
-async fn sql_trim_count_continuations_preserve_competing_failure_order() {
-    for count in ["1/0", "CASE WHEN TRUE THEN 1/0 ELSE 0 END", "COALESCE(NULL,1/0)"] {
-        assert_eq!(query(&format!("SELECT TRIM_ARRAY(TRIM_ARRAY(ARRAY[],-2147483648),{count})")).await.unwrap_err().code.name,"rtdb.lang/overflow-error");
-    }
-    for count in ["CASE WHEN 1/0=0 THEN 0 ELSE 1 END", "CASE WHEN TRUE THEN 1/0 ELSE NULL END", "COALESCE(1/0,0)"] {
-        assert_eq!(query(&format!("SELECT TRIM_ARRAY(TRIM_ARRAY(ARRAY[],-2147483648),{count})")).await.unwrap_err().code.name,"rtdb.lang/division-by-zero");
-    }
-    assert_eq!(query("SELECT TRIM_ARRAY(TRIM_ARRAY(ARRAY[],-2147483648),CASE WHEN TRUE THEN NULL ELSE 1/0 END)").await.unwrap(),[vec![V::Null]]);
 }
 
 #[tokio::test]

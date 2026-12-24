@@ -579,6 +579,10 @@ impl<'a> ProgramBinder<'a> {
     }
 
     fn bind_node(&mut self, expr: &Expr) -> Result<(ProgramNode, NodeFacts)> {
+        crate::nested(|| self.bind_node_at(expr))
+    }
+
+    fn bind_node_at(&mut self, expr: &Expr) -> Result<(ProgramNode, NodeFacts)> {
         match expr {
             Expr::Literal(value) => Ok((
                 ProgramNode::Lowered(LoweredNode::Literal {

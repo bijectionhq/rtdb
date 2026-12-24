@@ -136,22 +136,6 @@ fn an_unbound_timer_ends_only_a_parked_head() {
 }
 
 #[test]
-fn a_planned_head_its_timer_ended_is_refused() {
-    assert_eq!(unended("a", ended(None, false)).expect_err("ended").code, rtdb_cell_records::errors::PLANNED_ENDED);
-    assert!(unended("a", cold(1)).is_ok());
-    assert!(ended_before_bind(None, HeadVersion(1)));
-    assert!(ended_before_bind(Some(&cold(2)), HeadVersion(1)));
-    assert!(!ended_before_bind(Some(&cold(1)), HeadVersion(1)));
-}
-
-#[test]
-fn a_create_whose_head_moved_on_after_its_name_bound_is_still_decided() {
-    assert!(!ended_by_bind(Some(&cold(2))), "a head woken and parked again is live");
-    assert!(ended_by_bind(Some(&ended(None, false))));
-    assert!(ended_by_bind(None));
-}
-
-#[test]
 fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
     let refused = |head: Head| match loss("a", db(1), head, db(2), &evidence(), Replication::Standard) {
         Loss::Refused(anomaly) => anomaly.code.name,
@@ -334,16 +318,6 @@ fn a_loss_continues_only_a_durable_point_at_its_hot_frontier() {
 }
 
 #[test]
-fn a_window_is_within_the_history_policy_cap() {
-    let restricted = HistoryPolicy::new(Duration::from_secs(86_400), Duration::from_secs(86_400)).unwrap();
-    let default_policy = HistoryPolicy::default();
-    assert!(check_history_window(Duration::ZERO).is_err());
-    assert!(check_window(restricted, Duration::from_secs(2 * 86_400)).is_err());
-    assert!(check_window(default_policy, Duration::from_secs(2 * 86_400)).is_ok());
-    assert_eq!(restricted.resolve(None).expect("default"), restricted.default_window);
-}
-
-#[test]
 fn a_loss_end_carries_its_evidence_and_continuation() {
     let continued = Continued::of(db(1), (pool_b(), db_id(db(2))), &DurablePoint::Empty, None, &RootBasis::Empty).unwrap();
     let Next::End(Ending::Lost { successor: Some(_), durable: None, .. }) = lost(&evidence(), continued) else { panic!("a continued loss") };
@@ -375,6 +349,19 @@ async fn a_statement_about_the_replaced_segment_counts_for_each_named_member_alo
     let continued = Continued::of(db(1), (pool_b(), db_id(db(2))), &DurablePoint::Empty, Some(end.clone()), &RootBasis::Empty).unwrap();
     let Next::End(Ending::Lost { durable: Some(durable), .. }) = lost(&naming(&[1, 2, 3]), continued) else { panic!("a loss at the recorded end") };
     assert_eq!(durable, end);
+}
+
+#[tokio::test]
+async fn a_keeper_that_the_operator_confirmed_as_terminated_raises_the_alarm_when_it_answers() {
+    use rtdb_log::unread::DestroyedStores as _;
+
+    let Head::Hot { genesis, .. } = hot_after(&[1, 2, 3], &[4, 5, 6]) else { panic!("a hot head") };
+    let Predecessor::Segment { members, .. } = &genesis.predecessor else { panic!("a replaced segment") };
+    let evidence = LossEvidence { replaced: vec![members[0].keeper.0], ..evidence() };
+    let statement = evidence.statement(&members[0]).await.unwrap().expect("a statement about the member");
+    let before = crate::destroyed_store_answers();
+    evidence.answered(&members[0], &statement);
+    assert!(crate::destroyed_store_answers() > before);
 }
 
 #[test]
@@ -469,7 +456,7 @@ fn only_keepers_that_gave_nothing_let_the_replaced_segment_be_judged() {
         rtdb_log::errors::REFUSED_BUSY, rtdb_log::errors::HEAD_MOVED, rtdb_writer::errors::LOSS_BOUNDARY_PENDING,
         rtdb_writer::errors::LOSS_BOUNDARY_AMBIGUOUS, rtdb_writer::errors::ROOT_OVERTAKEN,
     ] {
-        assert!(!failed(code), "{}", code.name);
+        assert!(!failed(code.clone()), "{}", code.name);
     }
     for refusal in [
         Refusal::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "keys/a".into() }, Refusal::NotInScope, Refusal::KeyUnavailable,

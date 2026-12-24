@@ -110,6 +110,9 @@ python3 -I -B dev/lint-proto-schemas.py --selftest || failed=1
 # Per-family Schema / SchemaId / SchemaAdmitted invariants (replaces global FORMAT_VERSION / lint-format-rows.py).
 python3 -I -B dev/lint-schema-families.py || failed=1
 python3 -I -B dev/lint-schema-families.py --selftest || failed=1
+# Every stored kind has its row in dev/architecture/stored-growth.md.
+python3 -I -B dev/lint-stored-growth.py || failed=1
+python3 -I -B dev/lint-stored-growth.py --selftest || failed=1
 
 # A Verus area whose required function, mutation `find` or `#[path]` source no longer resolves (static; no Verus run).
 python3 -I -B verification/rtdb/check_verus_bindings.py || failed=1

@@ -150,7 +150,7 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_reaction_directory() 
     let prior = RestorableFloor::from_head(&stale.head).unwrap();
     let candidate = RestorableFloor { position: floor.0, time_micros: Some(receipts[2].system_time.0) };
     let at = writer.state().floor_lsn(floor).unwrap();
-    let trim = DeadlineTrim { from: roots.slots, to: index.trim_reaction_cuts_below(roots, floor).await.unwrap().slots };
+    let trim = DeadlineTrim { over: stale.head.version, to: index.trim_reaction_cuts_below(roots, floor).await.unwrap().slots };
     let latest = index.record_reaction_cut(roots, newer).await.unwrap();
     log.compare_row_deadline_roots(stale.head.clone(), latest).await.unwrap();
     assert!(matches!(log.compare_hot_retention(stale, candidate, at, Some(&trim)).await,
@@ -159,7 +159,13 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_reaction_directory() 
     assert_eq!(RestorableFloor::from_head(&current.head).unwrap(), prior);
     assert_eq!(log.read_annex(&current.head).await.unwrap().row_deadlines, latest);
     let trimmed = index.trim_reaction_cuts_below(latest, floor).await.unwrap();
-    let trim = DeadlineTrim { from: latest.slots, to: trimmed.slots };
+    let trim = DeadlineTrim { over: current.head.version, to: trimmed.slots };
+    // A head that moved with the same roots ends the trim too: a sweep moves it so, and deletes what the trim staged.
+    log.compare_row_deadline_roots(current.head, latest).await.unwrap();
+    assert!(matches!(log.compare_hot_retention(log.observe_head().await.unwrap(), candidate, at, Some(&trim)).await,
+        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. }))));
+    let current = log.observe_head().await.unwrap();
+    let trim = DeadlineTrim { over: current.head.version, to: trimmed.slots };
     let committed = log.compare_hot_retention(current, candidate, at, Some(&trim)).await.unwrap();
     assert_eq!(RestorableFloor::from_head(&committed).unwrap(), candidate);
     assert_eq!(RestorableFloor::recorded_lsn(&committed).unwrap(), Some(at));
@@ -319,7 +325,9 @@ async fn a_raise_is_monotone_and_a_raise_at_or_below_the_floor_logs_nothing() {
     assert!(higher.floor.position > raised.floor.position);
     assert_eq!(writer.history_floor().unwrap(), receipts[3].system_time);
     let past_head = writer.head().cut().basis.position() + 1;
-    assert_eq!(writer.raise_floor(past_head).await.unwrap_err().code.name, "rtdb.multi/floor-past-head");
+    let refused = writer.raise_floor(past_head).await.unwrap_err();
+    assert_eq!(refused.code.name, "rtdb.multi/floor-past-head");
+    assert_eq!(refused.remedy(), Some(rtdb_value::error::Remedy::CutPastHead { greatest: Some(past_head - 1) }));
 }
 
 #[tokio::test]
@@ -342,6 +350,32 @@ async fn a_raise_is_clamped_by_a_live_hold() {
     let released = writer.raise_floor(receipts[3].basis.position()).await.unwrap();
     assert_eq!(released.clamp, None, "released, the hold clamps nothing");
     assert!(refused_below_the_floor(&writer, &receipts[2]));
+}
+
+#[tokio::test]
+async fn a_release_stands_when_the_floor_can_not_advance_past_it() {
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::{FaultLog, LogCall};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let held = receipts[0].basis.position();
+    writer.forks().pin_feed("feed", held, longest(receipts[0].system_time), rtdb_history::history_pin::PinClass::Read, rtdb_history::history_pin::PinTerms::default()).await.unwrap();
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    writer.flush_read().collect().await.unwrap();
+    let floor = async || RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap().position;
+    let before = floor().await;
+    assert!(before <= held);
+
+    faults.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));
+    writer.forks().release_pin("feed").await.unwrap();
+    assert_eq!(faults.pending(LogCall::SetAnnex), 0, "the advance was refused");
+    assert!(writer.head().meta.pin("feed").is_none());
+    writer.flush_read().collect().await.unwrap();
+    assert!(floor().await > before, "a collection advances the floor");
 }
 
 #[tokio::test]
@@ -419,6 +453,7 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
     let ahead = Acknowledge { enrollment: grant.enrollment, after: Version(u64::MAX) };
     let refusal = writer.forks().update_cursor_pin("cursor".into(), ahead).await.unwrap_err();
     assert!(refusal.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)));
+    assert_eq!(refusal.remedy(), Some(rtdb_value::error::Remedy::CutPastHead { greatest: None }));
     assert_eq!(log.observe_head().await.unwrap().head.value.recorded(), keeper_position);
     let pin = writer.head().meta.pin("cursor").unwrap();
     assert_eq!((pin.after, pin.expires), (Some(third.0), grant.window.expires));
@@ -691,7 +726,7 @@ async fn an_archived_run_holds_back_the_certificate_of_a_floor_only_if_it_starts
 /// The archive would keep the version that the raise retired, so the writer refuses the offload and keeps its hot runs.
 #[tokio::test]
 async fn an_offload_that_a_raise_of_the_floor_overtook_is_refused() {
-    use rtdb_maintenance::jobs::JobKind;
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
 
     const DAY: i64 = 86_400_000_000;
     let cell = Cell::new();
@@ -791,6 +826,53 @@ async fn the_history_window_ends_a_held_answer_once_the_head_refuses_its_cut() {
     }
 }
 
+/// Nothing moves the history floor here. An answer ends a day after the commit that replaced its cut, however old the cut
+/// is, so an answer of the head stays while nobody commits.
+#[tokio::test]
+async fn a_held_answer_ends_a_day_after_the_commit_that_replaced_its_cut() {
+    use rtdb_index::read_token::AnswerHandle;
+    use rtdb_reclaim_ledger::held_answers::HeldAnswers;
+
+    const DAY: i64 = 86_400_000_000;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let names = cell.passes.object_names(DATABASE).await.unwrap();
+    let held = HeldAnswers::new(cell.store.ephemeral_custody(), DATABASE, names);
+    let hold = async |position: u64| {
+        let body = b"an answer of this cut".to_vec();
+        let handle = AnswerHandle::from_body(position, &body);
+        let mut batch = held.reserve(held.admit().await?, [handle].into()).await?;
+        held.hold(&mut batch, handle, body).await?;
+        held.confirm(&batch).await?;
+        rtdb_value::error::Result::Ok(handle)
+    };
+    let (replaced, last) = (receipts[0].basis.position(), receipts[3].basis.position());
+    let old = hold(replaced).await.unwrap();
+
+    cell.at(DAY / 2);
+    writer.flush_read().collect().await.unwrap();
+    assert!(held.get(old).await.is_ok(), "its cut was replaced less than a day ago");
+
+    cell.at(30 * DAY);
+    let newest = hold(last).await.unwrap();
+    writer.flush_read().collect().await.unwrap();
+    assert_eq!(held.get(old).await.unwrap_err().answer_floor(), Some(last));
+    assert_eq!(hold(replaced).await.unwrap_err().answer_floor(), Some(last), "nothing is recorded at a cut that has passed");
+    assert!(held.get(newest).await.is_ok(), "nothing has replaced the head");
+    assert!(!refused_below_the_floor(&writer, &receipts[0]), "the history itself stays");
+
+    let next = writer.apply_transaction(&put(5, 5, "after a quiet month")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    writer.flush_read().collect().await.unwrap();
+    assert!(held.get(newest).await.is_ok(), "a commit gives the answers of the cut before it a whole day");
+
+    cell.at(32 * DAY);
+    writer.flush_read().collect().await.unwrap();
+    assert_eq!(held.get(newest).await.unwrap_err().answer_floor(), Some(next.basis.position()));
+}
+
 /// The keepers' floor is raised and its writer stops before the answers held below it end.
 #[tokio::test]
 async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_finish() {
@@ -808,15 +890,22 @@ async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_f
     };
 
     cell.faults.fail_next_write(key.as_str());
-    writer.raise_floor(requested).await.unwrap_err();
+    let unfinished = writer.raise_floor(requested).await.unwrap_err();
+    assert_eq!(unfinished.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied, "the raise is recorded");
     assert_eq!(cell.faults.failures(), 1);
     let in_force = RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap().position;
     assert!(in_force > receipts[0].basis.position(), "the keepers' floor is already raised");
     assert_eq!(held_floor().await, 0);
+    let (ended, kept) = (receipts[0].basis.position(), in_force);
+    assert!(writer.answer_floor.passed(ended), "an answer that a request opened before is refused before it can be gone");
+    assert!(!writer.answer_floor.passed(kept));
+    // A writer that raised nothing accepts it: the stored floor has not passed the answer, and the refusal is on no record.
+    assert!(!rtdb_tx::transact::AnswerFloor::default().passed(ended));
     drop(writer);
 
     let mut successor = cell.writer(DATABASE, 2).await;
     assert_eq!(held_floor().await, in_force, "no answer below the floor in force is served again");
+    assert!(successor.answer_floor.passed(ended));
     assert_eq!(successor.raise_floor(requested).await.unwrap().floor.position, in_force);
 }
 
@@ -872,7 +961,7 @@ async fn no_floor_passes_the_fence_of_a_standing_suspension() {
     let epoch = writer.authority().unwrap().epoch.0;
     writer.seat.admission.suspension = crate::WriterAdmission::Suspended {
         scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch },
-        fence: Some(rtdb_value::coord::TerminalCut { position: fence.basis.position(), time_micros: Some(fence.system_time.0) }),
+        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(fence.basis.position()), version: rtdb_value::coord::Version(fence.basis.position()), time_micros: Some(fence.system_time.0) }),
         retired_through: 0,
     };
     let held = writer.fork_history().project_floor(through, Duration::ZERO, None).await.unwrap();

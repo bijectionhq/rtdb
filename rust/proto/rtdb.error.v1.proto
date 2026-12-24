@@ -5,6 +5,7 @@ import "google/protobuf/duration.proto";
 import "google/protobuf/empty.proto";
 
 // Whether the operation may have taken effect before failing (DEVIATIONS Amendment 9).
+// NOT_APPLIED does not speak of an earlier send of a keyed write that is still on its way.
 enum OutcomeEffect {
   OUTCOME_EFFECT_UNSPECIFIED = 0;
   OUTCOME_EFFECT_NOT_APPLIED = 1;
@@ -32,6 +33,8 @@ enum LimitKind {
   LIMIT_KIND_PIN_ACCOUNT = 15;
   // The log record of the decision is larger than one append of the log carries.
   LIMIT_KIND_RECORD_SIZE = 16;
+  // The instant series of the database take as much of its root as they may, and the write puts more samples.
+  LIMIT_KIND_SERIES_BYTES = 17;
 }
 
 // Closed Foundation error kind hierarchy.
@@ -116,7 +119,8 @@ enum ErrorKind {
   ERROR_KIND_INCORRECT_NOT_DISPOSED = 74;
   ERROR_KIND_INCORRECT_NOT_ENDED = 75;
   ERROR_KIND_NOT_FOUND_NO_HEAD = 76;
-  ERROR_KIND_CONFLICT_READ_FENCE_ADVANCED = 77;
+  reserved 77;
+  reserved "ERROR_KIND_CONFLICT_READ_FENCE_ADVANCED";
   ERROR_KIND_CONFLICT_LEDGER_OVERTAKEN = 78;
   ERROR_KIND_CONFLICT_CLOCK_REFUSED = 79;
   ERROR_KIND_CONFLICT_SUCCESSOR_MOVED = 80;
@@ -343,6 +347,64 @@ enum PublicationMovedCause {
   PUBLICATION_MOVED_CAUSE_LEASE = 4;
 }
 
+// How the caller cures a refusal. rtdb.data.v1.Refusal.Remedy has the same form.
+message Remedy {
+  enum Repeat {
+    REPEAT_UNSPECIFIED = 0;
+    // The same request can succeed later, and to send it again does no harm. That is said of the same request alone, under the
+    // same retry key if it has one. Whether a new request can take its place is told by the effect: it can only after
+    // OUTCOME_EFFECT_NOT_APPLIED, and only if no other attempt is unanswered.
+    REPEAT_AS_IT_IS = 1;
+    // The same request is refused each time. Change what the cause names.
+    REPEAT_WITH_OTHER_VALUES = 2;
+  }
+  enum Cause {
+    CAUSE_UNSPECIFIED = 0;
+    // Ask for an end after earliest_until_micros.
+    CAUSE_PIN_END_TOO_EARLY = 1;
+    // The hold was settled before its repeat. The next repeat places a new one.
+    CAUSE_PIN_SETTLED = 2;
+    // Start the walk again, without the token.
+    CAUSE_PAGE_TOKEN_EXPIRED = 3;
+    // Wait until the head reaches the position, or name one that is not above
+    // greatest_position.
+    CAUSE_CUT_PAST_HEAD = 4;
+    // Name a cut that is not above greatest_position, under a new retry key.
+    CAUSE_RESTORE_PAST_HEAD = 5;
+    // Read at least_position or after it.
+    CAUSE_CUT_BEFORE_FLOOR = 6;
+    // The database committed after its legal holds were looked at. Look at them
+    // again, and restore with that decision under a new retry key.
+    CAUSE_HOLD_DECISION_OUTDATED = 7;
+    // The time in the retry key is ahead of the clock of the cell. Correct the
+    // clock, then wait until that time. A new key can take its place only after
+    // OUTCOME_EFFECT_NOT_APPLIED: the clocks of two nodes differ, so another one can
+    // have taken an earlier attempt.
+    CAUSE_KEY_FROM_FUTURE = 8;
+    // The cursor does not fit the feed or the cut of the request. Subscribe
+    // without the cursor, or take a new snapshot of the routes and go on from its
+    // position.
+    CAUSE_CURSOR_UNUSABLE = 9;
+    // Ask for a hold of at most greatest_retain_seconds, under a new retry key.
+    CAUSE_RETENTION_TOO_LONG = 10;
+    // The writer committed another order while it checked this one.
+    CAUSE_PREDECESSOR_MOVED = 11;
+    // The stale-work bound of a founder is only raised. Read it, and name one that
+    // is not below it under a new retry key.
+    CAUSE_BOUND_LOWERED = 12;
+  }
+  // Set in every remedy, so a client that does not know the cause can act too.
+  Repeat repeat = 1;
+  Cause cause = 2;
+  // No until before this one is admitted any more. Time goes on, so ask for
+  // one that is later than this by more than a call can take.
+  optional sint64 earliest_until_micros = 3;
+  // Absent where the caller may not learn the head.
+  optional uint64 greatest_position = 4;
+  optional uint64 least_position = 5;
+  optional uint64 greatest_retain_seconds = 6;
+}
+
 // Serialized in gRPC `rtdb-error-bin` metadata and native ABI error bytes. No SQLSTATE.
 // The kind is the refusal reason and supplies the default retry classification.
 // Use ErrorDiagnostics.effect to resolve whether a keyed request may have applied.
@@ -376,4 +438,6 @@ message Error {
   optional PublicationMovedCause publication_moved_cause = 16;
   StagingRelease staging_release = 17;
   optional uint64 receipt_position = 18;
+  // Absent if no repeat cures the refusal, or if the node does not know one.
+  Remedy remedy = 19;
 }

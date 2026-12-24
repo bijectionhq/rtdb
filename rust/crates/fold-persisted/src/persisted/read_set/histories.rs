@@ -83,7 +83,7 @@ pub async fn retained_table_history<T: Send>(
     }
     if let Some(entry) = reader.snapshot.table_entry(table) {
         let cold_tries = reader.resolve_cold_files(table, None).await?;
-        for trie in reader.files(table, None).into_iter().chain(cold_tries.iter()) {
+        for trie in reader.files(table, None)?.into_iter().chain(cold_tries.iter()) {
             super::super::page_reader::visit_full_trie_events(
                 storage, &reader.memory, &reader.cancellation, &entry.slug, trie, |batch| {
                     for row in 0..batch.len() {

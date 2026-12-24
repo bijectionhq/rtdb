@@ -7,27 +7,25 @@ use logkeeper_contract::Replication;
 use rtdb_blob::key::ObjectKey;
 use rtdb_log::sealed_frame::{Lsn, SealedRestore};
 use rtdb_history::frame_facts::FrameFacts;
-use rtdb_value::{coord::Version, error::Result, format_tag};
+use rtdb_value::{codec::{image, read_image}, coord::Version, error::Result, format_tag};
 use uuid::Uuid;
+
+mod stored;
 
 const RESTORE_VERSION: &[u8] = format_tag::named(b"rtdb/restore-version/v1\0");
 
 /// Everything `database` keeps here, which its disposal sweeps.
 pub fn prefix(domain: &str, database: Uuid) -> Result<ScopedObjectPath> {
-    Ok(ScopedObjectPath::directory(database, directory(domain, database))?)
-}
-
-pub(crate) fn directory(domain: &str, database: Uuid) -> String {
-    format!("data/{domain}/adapter-seals/{}", database.simple())
+    Ok(ScopedObjectPath::new(format!("data/{domain}/adapter-seals"), database)?)
 }
 
 /// Whether the database keeps this object's evidence independently of its current root.
 pub fn owns(domain: &str, database: Uuid, key: &ObjectKey) -> bool {
-    key.as_str().strip_prefix(&directory(domain, database)).is_some_and(|tail| tail.starts_with('/'))
+    prefix(domain, database).is_ok_and(|owned| owned.name(key.as_str()).is_some())
 }
 
 fn restore_key(domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restores/{}", directory(domain, database), crate::collection::hex(retry)))?)
+    Ok(prefix(domain, database)?.object(format!("restores/{}", crate::collection::hex(retry)))?)
 }
 
 pub async fn restore(store: &UnitStore, domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<Option<Bytes>> {
@@ -39,11 +37,11 @@ pub async fn record_restore(store: &UnitStore, domain: &str, database: Uuid, ret
 }
 
 fn restore_opening_key(domain: &str, database: Uuid, at: Lsn) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restore-openings/{:020}", directory(domain, database), at.0))?)
+    Ok(prefix(domain, database)?.object(format!("restore-openings/{:020}", at.0))?)
 }
 
 fn restore_version_key(domain: &str, database: Uuid, version: Version) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restore-versions/{:020}", directory(domain, database), version.0))?)
+    Ok(prefix(domain, database)?.object(format!("restore-versions/{:020}", version.0))?)
 }
 
 /// Resolves a version through the retained restore index and checks the signed opening at the resulting LSN.
@@ -54,7 +52,8 @@ pub async fn restore_marker(
     let database = rtdb_log::log_address::database(db);
     let Some(pointer) = read(store, &restore_version_key(domain, database, version)?).await? else { return Ok(None); };
     let pointer = format_tag::body(RESTORE_VERSION, &pointer).ok_or_else(rtdb_log::seal_pack::malformed)?;
-    let at = Lsn(u64::from_be_bytes(pointer.try_into().map_err(|_| rtdb_log::seal_pack::malformed())?));
+    let stored::RestorePointer { at } = read_image(pointer).map_err(|_| rtdb_log::seal_pack::malformed())?;
+    let at = Lsn(at);
     let restore = restore_opening(store, domain, db, at, facts, Replication::Standard).await?.ok_or_else(rtdb_log::seal_pack::malformed)?;
     if restore.marker_version() != version { return Err(rtdb_log::seal_pack::malformed()); }
     Ok(Some(restore))
@@ -85,7 +84,7 @@ pub async fn record_restore_opening(
     let at = restore.marker_position();
     let version = restore.marker_version();
     keep(sealing, restore_opening_key(domain, database, at)?, encoded.into()).await?;
-    keep(sealing, restore_version_key(domain, database, version)?, [RESTORE_VERSION, &at.0.to_be_bytes()].concat().into()).await
+    keep(sealing, restore_version_key(domain, database, version)?, [RESTORE_VERSION, &image(&stored::RestorePointer { at: at.0 })].concat().into()).await
 }
 
 /// Keeps `restore`, or answers the evidence another writer already kept for the same record. A batch signed again at a

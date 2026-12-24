@@ -251,6 +251,7 @@ impl ParkedFloor {
             store: Arc::clone(&store),
             cache: Arc::clone(&self.page_cache),
             memory: Arc::clone(&self.memory),
+            head_memory: Arc::clone(&self.memory),
             erase_reader: Arc::clone(&erasure_reader),
             fold_meta_limits: self.fold_meta_limits,
             lineage_keys,
@@ -278,7 +279,7 @@ impl ParkedFloor {
         let index = RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(head.snapshot().lineage_keys());
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
-        index.reaction_history_after(roots, head.cut().basis.version()).await
+        index.reaction_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await
     }
 }
 

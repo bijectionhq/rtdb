@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_cell_records::records::MoveAuthority;
-use rtdb_cell_records::standing::{Standing, SuspensionCut};
+use rtdb_cell_records::standing::{ParkedCut, Standing};
 
 use super::succession::{MoveStep, move_step};
 
@@ -23,7 +23,7 @@ pub(crate) struct MoveFence {
     pub authority: MoveAuthority,
     #[serde(rename = "predecessor")]
     pub predecessor_head_version: u64,
-    pub cut: SuspensionCut,
+    pub cut: ParkedCut,
     /// The name differs from the first version's, whose binary would drop the retired move of the standing it carries.
     #[serde(rename = "carried_standing")]
     pub standing: Standing,

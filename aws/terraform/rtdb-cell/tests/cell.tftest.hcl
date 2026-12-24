@@ -965,6 +965,39 @@ run "the_cell_refuses_a_keeper_subnet_without_ipv6" {
   expect_failures = [aws_lb.ingress]
 }
 
+run "a_cold_tier_reaches_every_process_that_reads_the_storage_domain" {
+  command = apply
+  variables {
+    storage = { domain = "rtdb-test", legal_erasure_bound = "P30D", erase_ledger_bytes = 67108864, cold_tier = { warm_window_days = 21 } }
+  }
+  assert {
+    condition = (
+      yamldecode(output.pool_contract.domain_storage).domainStorage.coldTier == { enabled = true, warmWindowDays = 21 } &&
+      yamldecode(output.pool_contract.domain_storage).domainStorage.eraseLedgerBytes == 67108864
+    )
+    error_message = "The cell gives the cold tier to its pools beside the other storage settings."
+  }
+}
+
+run "a_cold_tier_without_a_window_keeps_two_weeks_warm" {
+  command = apply
+  variables {
+    storage = { domain = "rtdb-test", legal_erasure_bound = "P30D", cold_tier = {} }
+  }
+  assert {
+    condition     = yamldecode(output.pool_contract.domain_storage).domainStorage.coldTier.warmWindowDays == 14
+    error_message = "An omitted warm window is fourteen days."
+  }
+}
+
+run "a_cold_tier_refuses_a_part_of_a_day" {
+  command = plan
+  variables {
+    storage = { domain = "rtdb-test", legal_erasure_bound = "P30D", cold_tier = { warm_window_days = 1.5 } }
+  }
+  expect_failures = [var.storage]
+}
+
 run "the_cell_provisions_its_storage_domain" {
   command = apply
   assert {

@@ -1,8 +1,10 @@
 {
-  "summary": "When an index becomes active and from which cut on an active router serves. No preparation activates an index that some run lacks, and a router serves at no cut below its activation. A read takes the newest router that serves at its cut.",
+  "summary": "When an index becomes active and from which cut on an active router serves. No preparation activates an index that some run lacks, and a router serves at no cut below its activation. A read takes the newest router that serves at its cut. An erase takes each model that its rows or units can have trained, and a place is trained again only after a pause.",
   "caller_sources": [
     "rust/crates/index/src/lifecycle.rs",
-    "rust/crates/index/src/router.rs"
+    "rust/crates/index/src/router.rs",
+    "rust/crates/tx/src/transact/decide/router.rs",
+    "rust/crates/tx/src/typed/router_maintenance.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -16,7 +18,15 @@
     "proof::laws::a_router_serves_from_its_activation_on": "verification/verus/section_activation/laws.rs",
     "proof::production::takes_over": "rust/crates/index/src/activation_step.rs",
     "proof::laws::the_newer_router_is_chosen_in_either_order": "verification/verus/section_activation/laws.rs",
-    "proof::laws::a_later_router_hides_none": "verification/verus/section_activation/laws.rs"
+    "proof::laws::a_later_router_hides_none": "verification/verus/section_activation/laws.rs",
+    "proof::production::takes_model": "rust/crates/index/src/activation_step.rs",
+    "proof::production::outlives_rows": "rust/crates/index/src/activation_step.rs",
+    "proof::production::trains_again": "rust/crates/index/src/activation_step.rs",
+    "proof::laws::an_erase_takes_the_model_of_its_sample": "verification/verus/section_activation/laws.rs",
+    "proof::laws::an_earlier_generation_is_taken_whole": "verification/verus/section_activation/laws.rs",
+    "proof::laws::an_erase_elsewhere_takes_no_model": "verification/verus/section_activation/laws.rs",
+    "proof::laws::no_model_outlives_a_removed_row": "verification/verus/section_activation/laws.rs",
+    "proof::laws::a_place_waits_once": "verification/verus/section_activation/laws.rs"
   },
   "controls": {
     "an_unanswered_coverage_is_complete": {
@@ -83,6 +93,74 @@
         {
           "file": "rust/crates/index/src/activation_step.rs",
           "function": "takes_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_of_a_row_leaves_the_model": {
+      "defect": "Only a closed unit takes a model, so an erase by row id leaves a vector that can be computed.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "    trained_by_closed_unit || (table_lost_a_row && (!same_generation || same_place))",
+          "replace": "    trained_by_closed_unit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "function": "takes_model",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_definition_keeps_its_model": {
+      "defect": "The model of an earlier definition of the table stays although the place of the row there is not known.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "    trained_by_closed_unit || (table_lost_a_row && (!same_generation || same_place))",
+          "replace": "    trained_by_closed_unit || (table_lost_a_row && same_place)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "function": "takes_model",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_model_keeps_what_the_history_lost": {
+      "defect": "Only a floor that an operator raised takes a model, so one stays for good after the window has passed the rows that were deleted or expired.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "    changed && (staged_at < raised || staged_at < reached)\n}\n\n/// Whether a place is trained",
+          "replace": "    changed && staged_at < raised\n}\n\n/// Whether a place is trained"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "function": "outlives_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_trains_after_each_erase": {
+      "defect": "A place is trained again at once, so each erase of a run costs a training.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "        Some(at) => now >= pause as i64 && now - pause as i64 >= at,\n        None => true,\n    }\n}\n\n#[cfg(all(test",
+          "replace": "        Some(at) => now >= at,\n        None => true,\n    }\n}\n\n#[cfg(all(test"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "function": "trains_again",
           "category": "postcondition not satisfied"
         }
       ]

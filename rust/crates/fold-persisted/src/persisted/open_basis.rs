@@ -32,7 +32,10 @@ pub async fn open_basis<C>(
     );
     let selector = match request {
         BasisRequest::Head => BasisSelector::Head,
-        BasisRequest::Exact(target) => BasisSelector::Exact(target),
+        BasisRequest::Exact(target) => {
+            if let Some(undone) = times.undone_before_birth(target).await? { return Err(undone); }
+            BasisSelector::Exact(target)
+        }
         BasisRequest::AsOf(asked) => return history.open_as_of(asked, read(version).await?, &times.restores, read, coverage).await,
     };
     history.open_basis_async(selector, &times.restores, |cut| read(cut.version()), coverage).await
@@ -75,6 +78,16 @@ impl<'a> BasisTimes<'a> {
     ) -> Self {
         let restores = head.meta.lineage().restore_links().filter(|link| link.marker <= observed.version()).collect();
         Self { head, buffers, observed, inherited, restores }
+    }
+
+    /// The refusal of a version that a restore of the history this database was born from undid. It names the cap with the time
+    /// that a read at the cap answers. History judges the restores of this database itself.
+    async fn undone_before_birth(&self, version: Version) -> Result<Option<Anomaly>> {
+        if self.restores.iter().any(|link| link.span().contains(version.0)) { return Ok(None); }
+        let Some(span) = self.head.meta.lineage().undone_before_birth(version.0) else { return Ok(None) };
+        let cap_time = self.recorded_data_time(Version(span.cap)).await?;
+        let database = self.head.cut().basis.database_id();
+        Ok(Some(Anomaly::cut_undone(database, span.marker, span.cap, cap_time.map(|time| time.0))))
     }
 
     async fn recorded_data_time(&self, version: Version) -> Result<Option<Timestamp>> {
@@ -241,6 +254,55 @@ mod tests {
                 assert_eq!((opened.cut().version(), opened.recorded_time()), (version, time));
             }
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_child_refuses_a_version_that_a_restore_of_its_parent_undid() -> Result<()> {
+        use rtdb_catalog::publish::ForkEdge;
+        use rtdb_value::coord::Lsn;
+
+        let (parent, child) = ([9; 16], [8; 16]);
+        let memory = MemoryBudget::new(1 << 20);
+        let keys = rtdb_keys::memory::lineage_keys();
+        let pool = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let state = crate::PartitionState::empty(Default::default(), keys.clone())?;
+        for (version, time) in [(5, 90), (10, 100), (15, 150), (19, 190), (21, 300)] {
+            let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
+            let buffer = TransactionBuffer::new(state.snapshot(), tx, Arc::clone(&memory))?;
+            state.apply(&buffer.stage()?)?;
+        }
+        let cut = |version, time| TimedCut { basis: Cut::new(parent, version), system_time: Timestamp(time) };
+        let restored = DbHead::genesis(parent).advance(cut(19, 190))?.restored(RestoreRecord {
+            position: 10, cap: Timestamp(100), marker_commit: Some(Timestamp(200)), at: 20,
+            through: 19, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+        })?.advance(cut(21, 300))?;
+        let edge = ForkEdge { predecessor: SpaceId([1; 32]), through: Lsn(21), frontier: Version(21), evidence: [7; 32] };
+        let born = |at| -> Result<HeadState> {
+            let meta = DbHead::fork_child(&restored, parent, child, 21, at, edge, Default::default())?;
+            Ok(HeadState::empty(SpaceId([8; 32]), meta, &rtdb_unit_store::memory::writer(), PageCache::new(Arc::clone(&memory)),
+                Default::default(), keys.clone()).with_snapshot(state.snapshot()))
+        };
+        let head = born(None)?;
+        for at in [11, 15, 19] {
+            // The floor lies above the version, and the restore is named all the same.
+            for floor in [0, 21] {
+                let undone = open_basis(&head, &pool, head.basis_head(), BasisRequest::Exact(Version(at)), Version(floor),
+                    Timestamp::MIN, None, ()).await.unwrap_err();
+                assert_eq!(undone, Anomaly::cut_undone(child, 20, 10, Some(100)), "{at}");
+            }
+            assert_eq!(head.meta.check_not_undone(at).unwrap_err().code.name, CUT_UNDONE);
+            assert_eq!(head.meta.undone_cap(at), Some(10));
+        }
+        for at in [10, 20, 21] {
+            let opened = open_basis(&head, &pool, head.basis_head(), BasisRequest::Exact(Version(at)), Version(0),
+                Timestamp::MIN, None, ()).await?;
+            assert_eq!(opened.cut(), Cut::new(child, at));
+            assert!(head.meta.check_not_undone(at).is_ok());
+        }
+        let below = born(Some(cut(9, 90)))?;
+        assert!(below.meta.check_not_undone(15).is_ok(), "the child holds neither the version nor the cap");
+        assert!(below.meta.undone_floor(15).is_some());
         Ok(())
     }
 }

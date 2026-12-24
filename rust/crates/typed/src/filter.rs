@@ -13,6 +13,7 @@ use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::place::{family_of, row_key};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_value::truth::Relation;
 
 use super::ordered_merge::{page, position::{Ties, settle}};
@@ -423,9 +424,12 @@ impl Filter {
         self.matches_columns(&|column| column.read(row))
     }
 
+    /// Whether the filter reads the id of a row, so that an id alone can rule the row out.
+    pub fn tests_id(&self) -> bool { !self.references_only(&|column| *column != Column::Id) }
+
     /// A keys-only delete can lack a readable predecessor. Reject it only
     /// when the address alone rules out every possible image of that row.
-    pub(super) fn may_match_id(&self, id: &[u8]) -> bool {
+    pub fn may_match_id(&self, id: &[u8]) -> bool {
         meaning::may_select(self, &Value::Id(id.to_vec()))
     }
 
@@ -486,12 +490,27 @@ impl Filter {
         }
     }
 
-    /// The ids a filter pins its rows to, when its top-level conjunction tests `_id` for equality or membership:
-    /// a row outside them never matches (`meaning::a_selected_row_has_a_named_id`), so a judge reads only these rows.
+    /// The one id that `terms` leave together: from an id on, and below that id followed by a zero byte. No other id lies
+    /// between the two in the order of ids.
+    pub(crate) fn only_id(terms: &[Self]) -> Option<&[u8]> {
+        terms.iter().find_map(|term| {
+            let Self::Compare { column: Column::Id, op: Compare::Ge, value: Value::Id(id) } = term else { return None };
+            let end = crate::key_walk::after_row(id);
+            terms.iter().any(|term| {
+                matches!(term, Self::Compare { column: Column::Id, op: Compare::Lt, value: Value::Id(below) } if *below == end)
+            }).then_some(id.as_slice())
+        })
+    }
+
+    /// The ids a filter pins its rows to, when its top-level conjunction tests `_id` for equality or membership, or bounds
+    /// it to [one id](Self::only_id): a row outside them never matches (`meaning::a_selected_row_has_a_named_id`), so a
+    /// judge reads only these rows.
     pub fn pinned_ids(&self) -> Option<BTreeSet<Vec<u8>>> {
         let pinned = |term: &Filter| meaning::named_ids(term).map(|ids| ids.into_iter().cloned().collect::<BTreeSet<_>>());
         match self {
-            Self::And(terms) => terms.iter().filter_map(pinned).reduce(|left, right| left.intersection(&right).cloned().collect()),
+            Self::And(terms) => terms.iter().filter_map(pinned)
+                .chain(Self::only_id(terms).map(|id| BTreeSet::from([id.to_vec()])))
+                .reduce(|left, right| left.intersection(&right).cloned().collect()),
             other => pinned(other),
         }
     }
@@ -641,6 +660,12 @@ impl Predicate {
         self.row_filter().and_then(instant)
     }
 
+    /// The instant at which a read at a cut with the clock `cut` judges the expiry of its rows.
+    /// Only a condition on the whole answer moves it ([`Predicate::live_instant`]).
+    pub fn expiry_instant(&self, cut: Timestamp) -> Timestamp {
+        self.live_instant().map_or(cut, |instant| cut.max(Timestamp(instant)))
+    }
+
     /// Whether the predicate selects every place of its table.
     pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, in_family: false, member: false }) }
 
@@ -710,10 +735,11 @@ impl Predicate {
         ErasedAddresses { predicate: self, pinned }
     }
 
-    /// Borrow the id of a direct equality without constructing a singleton set.
+    /// Borrow the id of a direct equality, or of the two bounds that say the same, without constructing a singleton set.
     pub fn point_id(&self) -> Option<&[u8]> {
         match &self.filter {
             Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id) }) => Some(id),
+            Some(Filter::And(terms)) if terms.len() == 2 => Filter::only_id(terms),
             _ => None,
         }
     }
@@ -1072,6 +1098,15 @@ mod tests {
         ]);
         assert_eq!(filter.pinned_ids(), Some(BTreeSet::from([b"b".to_vec()])));
         assert_eq!(Filter::Or(vec![n(Compare::Eq, 1)]).pinned_ids(), None);
+
+        let bounds = |least: &[u8], end: &[u8]| Filter::And(vec![
+            Filter::Compare { column: Column::Id, op: Compare::Ge, value: id(least) },
+            Filter::Compare { column: Column::Id, op: Compare::Lt, value: id(end) },
+        ]);
+        assert_eq!(bounds(b"b", b"b\0").pinned_ids(), Some(BTreeSet::from([b"b".to_vec()])));
+        for end in [b"b".as_slice(), b"b\x01", b"b\0\0", b"c", b"a\0"] {
+            assert_eq!(bounds(b"b", end).pinned_ids(), None, "{end:?}");
+        }
     }
 }
 
@@ -1229,6 +1264,22 @@ mod witness_tests {
     use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
     use crate::summary_witness::SummaryWitness;
     use rtdb_value::{coord::{Cut, TimedCut}, labels::ReaderScope, timestamp::Timestamp};
+
+    #[test]
+    fn only_a_condition_on_the_whole_answer_moves_the_expiry_instant() {
+        let live = Filter::live_at(9);
+        let named = Filter::IsNull(Column::Field("name".into()));
+        let instant = |filter| Predicate {
+            table: TableName::new("app", "rows").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            valid: ValidSelect::All, filter: Some(filter),
+        }.expiry_instant(Timestamp(5));
+        assert_eq!(instant(live.clone()), Timestamp(9));
+        assert_eq!(instant(Filter::And(vec![named.clone(), live.clone()])), Timestamp(9));
+        assert_eq!(instant(Filter::live_at(3)), Timestamp(5), "a read judges no row before its cut");
+        assert_eq!(instant(Filter::Or(vec![named.clone(), live.clone()])), Timestamp(5));
+        assert_eq!(instant(Filter::Not(Box::new(live))), Timestamp(5));
+        assert_eq!(instant(named), Timestamp(5));
+    }
 
     #[test]
     fn typed_witness_retains_the_qualified_name_and_valid_selector_encoding() {

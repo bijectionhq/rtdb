@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
-use super::{last_below::LastBelow, page_times::PageTimes, read_ahead::ReadAhead, read_set::RowWindowAllowance};
+use super::{last_below::LastBelow, page_times::PageTimes, read_ahead::ReadAhead};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::stream::{FuturesOrdered, StreamExt};
@@ -693,21 +693,36 @@ impl PageReader {
 
     async fn decode_entry(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
-        include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool, wire: Option<CacheLease>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        self.decode_entry_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound, wire, allowance).await
+        self.decode_entry_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound, wire).await
     }
 
     async fn decode_entry_prepared(
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool, wire: Option<CacheLease>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        self.load_entry(page, memory, prepared, include_builder_bound, wire, allowance).await.map_err(|error| self.told(error))
+        self.load_where_it_fits(page, memory, prepared, include_builder_bound, wire).await.map_err(|error| self.told(error))
+    }
+
+    /// The page held in `memory`. An erase goes through one page after another, so a page that does not fit beside what its reads
+    /// hold already is held alone.
+    async fn load_where_it_fits(
+        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+        include_builder_bound: bool, wire: Option<CacheLease>,
+    ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
+        match self.load_entry(page, memory, prepared, include_builder_bound, wire).await {
+            Err(refused) if refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG => match memory.pages_of_erase()? {
+                Some(pages) => self.load_entry(page, &pages, prepared, include_builder_bound, None).await,
+                None => Err(refused),
+            },
+            read => read,
+        }
     }
 
     async fn load_entry(
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool, wire: Option<CacheLease>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
         let opened = self.open_layout_held()?;
         let layout = &opened.layout;
@@ -726,12 +741,8 @@ impl PageReader {
             },
         ) {
             self.storage.record_decoded_hit();
-            if let Some(window) = allowance { window.read_persisted(cached.entry.batch.num_rows())?; }
             let bound = layout.with_builder_bound(cached.bound, include_builder_bound)?;
             return Ok((Arc::clone(&cached.entry), memory.reserve(bound)?));
-        }
-        if let Some(window) = allowance {
-            window.read_persisted(self.opened_page_rows(page, memory, reader).await?)?;
         }
         let bytes = match wire {
             Some(bytes) => bytes,
@@ -744,11 +755,11 @@ impl PageReader {
         // Copy wire bytes into a standalone buffer before decoding so the cached RecordBatch owns
         // no CacheLease or caller-fallback reservation and its memory is strictly accounted by DecodedBatchCache.
         let owned = if reusable && lease.is_some() {
-            let copy = Buffer::from(bytes.as_slice().to_vec());
+            let copy = reader.own_page(page, bytes.as_slice())?;
             drop(bytes);
             copy
         } else {
-            page_buffer(bytes)
+            page_buffer(reader, page, bytes)?
         };
         let batch = match projection {
             DataProjection::Full => reader.decode_page(page, owned)?,
@@ -781,7 +792,7 @@ impl PageReader {
     pub async fn decode_opened_event_page(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
     ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        let (entry, charged) = self.decode_entry(page, memory, projection, include_builder_bound, None, None).await?;
+        let (entry, charged) = self.decode_entry(page, memory, projection, include_builder_bound, None).await?;
         Ok((entry.batch.as_ref().clone(), charged))
     }
 
@@ -789,40 +800,37 @@ impl PageReader {
     pub async fn decode_opened_event_batch(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
     ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        self.admit_event_batch(page, memory, projection, include_builder_bound, None).await
+        self.admit_event_batch(page, memory, projection, include_builder_bound).await
     }
 
     async fn admit_event_batch(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
-        include_builder_bound: bool, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool,
     ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
         let (events, _, charged) = self
-            .admit_event_batch_with_order(page, memory, projection, include_builder_bound, allowance)
+            .admit_event_batch_with_order(page, memory, projection, include_builder_bound)
             .await?;
         Ok((events, charged))
     }
 
     async fn admit_event_batch_with_order(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
-        include_builder_bound: bool, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool,
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
-        self.admit_event_batch_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound, allowance).await
+        self.admit_event_batch_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound).await
     }
 
     async fn admit_event_batch_prepared(
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool,
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
         if let Some(opened) = &self.parquet {
-            if let Some(window) = allowance {
-                window.read_persisted(opened.file.page_rows(page)?)?;
-            }
             let (batch, charged) = self.decode_parquet_page(&opened.file, page, memory, prepared.projection)?;
             let built = Arc::new(self.events(batch)?);
             let sorted = event_batch_iids_sorted(&built);
             return Ok((built, sorted, charged));
         }
-        let (entry, charged) = self.decode_entry_prepared(page, memory, prepared, include_builder_bound, None, allowance).await?;
+        let (entry, charged) = self.decode_entry_prepared(page, memory, prepared, include_builder_bound, None).await?;
         let (events, iids_sorted) = match &entry.events {
             Some(events) => (Arc::clone(events), entry.iids_sorted),
             None => {
@@ -851,7 +859,7 @@ impl PageReader {
         let bytes = self.read_page(page, memory).await?;
         let bound = opened.layout.page_decode_bound(page, &bytes, include_builder_bound)?;
         let charged = memory.reserve(bound)?;
-        let bytes = page_buffer(bytes);
+        let bytes = page_buffer(reader, page, bytes)?;
         let batch = match projection {
             DataProjection::Full => reader.decode_page(page, bytes)?,
             DataProjection::PutColumns(columns) => reader.decode_event_page(page, bytes, columns)?,
@@ -881,7 +889,7 @@ impl PageReader {
         let selected = put_columns();
         let narrow = reader.narrow_put_projection(&selected);
         if narrow.is_none() {
-            let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire, None).await?;
+            let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire).await?;
             return IndexBatch::from_funded(
                 FundedBatch::admit_transport(entry.batch.as_ref().clone(), charged, None)?, memory,
             );
@@ -904,7 +912,7 @@ impl PageReader {
             projected
         } else {
             let charged = memory.reserve(bound)?;
-            let batch = reader.decode_page(page, page_buffer(wire))?;
+            let batch = reader.decode_page(page, page_buffer(reader, page, wire)?)?;
             self.storage.record_page_decode();
             (batch, charged)
         };
@@ -963,7 +971,9 @@ impl PageReader {
             let bytes = self.read_range(decoder.dictionary_range(index)?, memory).await?;
             let bound = decoder.dictionary_bound(index, bytes.as_slice())?;
             dictionaries.push(memory.reserve(bound)?);
-            decoder.load_dictionary(index, page_buffer(bytes))?;
+            // The layout outlives this read, so a dictionary does not keep the rest of a whole object.
+            let owned = if bytes.is_partial_allocation() { decoder.own_dictionary(index, bytes.as_slice())? } else { Buffer::from(Bytes::from_owner(bytes)) };
+            decoder.load_dictionary(index, owned)?;
         }
         let layout = Arc::new(CachedLayout {
             decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(&opening), _dictionaries: dictionaries, directory: None,
@@ -1241,7 +1251,7 @@ async fn load_metadata(storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<
         let layout = inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes))?;
         let reservation = memory.reserve(layout.full_allocation_bound()?)?;
         let file = if cache_owned {
-            rtdb_format::ipc::ArrowFile::from_inspected_buffer(page_buffer(cursor.into_inner()), None, layout)?
+            rtdb_format::ipc::ArrowFile::from_inspected_buffer(Buffer::from(Bytes::from_owner(cursor.into_inner())), None, layout)?
         } else {
             rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
         };
@@ -1514,6 +1524,36 @@ impl RoutedPages {
             }
         }
         check()
+    }
+
+    /// Leaves the pages that may hold a row of `iids`, which `learning` observes. A file without membership blocks keeps its
+    /// pages and teaches nothing here.
+    pub(super) async fn retain_points(
+        &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>, iids: &[Iid],
+        learning: Option<super::point_routes::Learning>,
+    ) -> Result<Option<super::point_routes::Learning>> {
+        if self.membership.is_none() { return Ok(None); }
+        let mut learning = learning;
+        self.retain_matching(memory, check, |block| {
+            if let Some(route) = &mut learning { route.observe_block(block); }
+            block.intersects(iids)
+        }).await?;
+        Ok(learning)
+    }
+
+    /// Decodes a routed page whole, and says whether its rows are in the order of their ids.
+    pub(super) async fn routed_page(
+        &mut self, page: usize, memory: &Arc<MemoryBudget>,
+    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+        let (_, rows) = *self.pages.get(&page).ok_or_else(|| self.file.damaged("A read asks for a page that was not routed"))?;
+        if self.file.ensure_parquet(memory).await?.is_none() { self.file.open(memory).await?; }
+        self.file.storage().record_batch_requested();
+        let read = self.file.admit_event_batch_with_order(page, memory, DataProjection::Full, true).await?;
+        self.file.storage().record_page_visit(|| read.0.arrow().get_array_memory_size());
+        if rows.is_some_and(|count| count != read.0.len()) {
+            return Err(self.file.damaged("Data page differs from its published row count"));
+        }
+        Ok(read)
     }
 
     /// Prunes routed pages in O(1) using `RTDBDIR3` per-page zone maps BEFORE fetching or decoding any page.
@@ -1954,6 +1994,23 @@ pub(super) async fn visit_routed_rows(
             }
         }).await?;
     }
+    visit_routed_pages(routed, memory, cancellation, put_columns, stats, prefetch, |events| {
+        let iids = events.iids()?;
+        for row in 0..events.len() {
+            let iid = iids.get(row)?;
+            if let Some(route) = &mut learning { route.observe(iid); }
+            if selected.meets(iid, iid) { visit(events, row)?; }
+        }
+        Ok(())
+    }).await
+}
+
+/// Decodes the routed pages in their order, and reads ahead of `visit` where the file allows it.
+pub(super) async fn visit_routed_pages(
+    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    put_columns: Option<&[String]>, mut stats: Option<&mut ZoneMapPruningStats>, prefetch: PrefetchConfig,
+    mut visit: impl FnMut(&EventBatch) -> Result<()>,
+) -> Result<()> {
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
     if file.opened.is_none() && file.is_parquet_data(memory).await? {
@@ -1978,12 +2035,7 @@ pub(super) async fn visit_routed_rows(
             if rows.is_some_and(|count| count != events.len()) {
                 return Err(file.damaged("Data page differs from its published row count"));
             }
-            let iids = events.iids()?;
-            for row in 0..events.len() {
-                let iid = iids.get(row)?;
-                if let Some(route) = &mut learning { route.observe(iid); }
-                if selected.meets(iid, iid) { visit(&events, row)?; }
-            }
+            visit(&events)?;
         }
         return Ok(());
     }
@@ -2004,13 +2056,7 @@ pub(super) async fn visit_routed_rows(
             if rows.is_some_and(|count| count != events.len()) {
                 return Err(file.damaged("Data page differs from its published row count"));
             }
-            let iids = events.iids()?;
-            for row in 0..events.len() {
-                let iid = iids.get(row)?;
-                if let Some(route) = &mut learning { route.observe(iid); }
-                if selected.meets(iid, iid) { visit(&events, row)?; }
-            }
-            Ok(())
+            visit(&events)
         },
     ).await
 }
@@ -2022,6 +2068,8 @@ pub(crate) struct KeyedTrie {
     file: PageReader,
     pub(crate) pages: Arc<[KeyedPage]>,
     _metadata: OpenedTrieMetadata,
+    /// The memory of `pages` where they are not the ones that the file's metadata holds.
+    _shown: Option<Arc<MemoryReservation>>,
 }
 
 /// One data page's bounds; `None` where its statistics record none, so that it may hold any key or any IID.
@@ -2031,6 +2079,11 @@ pub(crate) struct KeyedPage {
     pub(crate) keys: Option<(Vec<u8>, Vec<u8>)>,
     pub(crate) iids: Option<(Iid, Iid)>,
     pub(crate) times: PageTimes,
+    /// The instant from which none of its versions is current, as the file's date branch records it. Under a cap the version
+    /// that closed one of them can be hidden, so there it says nothing.
+    pub(crate) current_until: Option<Timestamp>,
+    /// Whether one of its versions may have an `_id`. Deletes and erases have none.
+    pub(crate) names_keys: bool,
 }
 
 impl KeyedPage {
@@ -2041,7 +2094,12 @@ impl KeyedPage {
         );
         self.iids = rtdb_format::page_ids::joined(self.iids, other.iids);
         self.times = self.times.joined(other.times);
+        self.current_until = self.current_until.zip(other.current_until).map(|(left, right)| left.max(right));
+        self.names_keys |= other.names_keys;
     }
+
+    /// The one row that the page holds, where its bounds name one.
+    pub(crate) fn only_row(&self) -> Option<Iid> { self.iids.filter(|(first, last)| first == last).map(|(row, _)| row) }
 
     fn memory_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
@@ -2049,18 +2107,44 @@ impl KeyedPage {
     }
 }
 
+/// For each node of the metadata, the instant from which no version below it is current: the least bound of the date
+/// branches above it.
+fn current_until(metadata: &MetadataFile) -> Vec<Option<Timestamp>> {
+    let mut until: Vec<Option<Timestamp>> = vec![None; metadata.nodes().len()];
+    // Every child stands before its parent, so a parent's own bound is known when its children take it.
+    for (node, held) in metadata.nodes().iter().enumerate().rev() {
+        let above = until.get(node).copied().flatten();
+        match held {
+            MetadataNode::Nil | MetadataNode::Leaf { .. } => {}
+            MetadataNode::IidBranch(children) => for child in children.iter().flatten() {
+                if let Some(until) = until.get_mut(*child) { *until = above; }
+            },
+            MetadataNode::RecencyBranch(children) => for (upper, child) in children {
+                if let Some(until) = until.get_mut(*child) { *until = Some(above.map_or(*upper, |above| above.min(*upper))); }
+            },
+        }
+    }
+    until
+}
+
 fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
     let mut pages = BTreeMap::<usize, KeyedPage>::new();
-    for node in metadata.nodes() {
+    for (node, current_until) in metadata.nodes().iter().zip(current_until(metadata)) {
         let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
         let statistics = columns.statistics()?;
-        let keys = statistics.root_column("_id").and_then(|column| column.byte_bounds())
+        let ids = statistics.root_column("_id");
+        // A count that the page does not record can be any count.
+        let names_keys = ids.is_some_and(|column| column.count() != Some(0));
+        let keys = ids.and_then(|column| column.byte_bounds())
             .map(|(min, max)| (min.to_vec(), max.to_vec()));
         let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
             .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
         let times = statistics.times();
-        let times = PageTimes { max_system_from: times.most_system_from, valid: times.least_valid_from.zip(times.most_valid_to) };
-        let leaf = KeyedPage { page: *data_page_index, keys, iids, times };
+        let times = PageTimes {
+            min_system_from: times.least_system_from, max_system_from: times.most_system_from,
+            valid: times.least_valid_from.zip(times.most_valid_to),
+        };
+        let leaf = KeyedPage { page: *data_page_index, keys, iids, times, current_until, names_keys };
         pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
     }
     Ok(pages.into_values().collect())
@@ -2111,7 +2195,7 @@ impl KeyedTrie {
                 file = file.with_metadata(&metadata, cached.data_format == rtdb_format::DataFormat::ArrowIpc, memory)?;
                 let membership = cached.point.as_ref()
                     .and_then(|point| MembershipReader::new(meta_key, cached.length, point, Some(digest)));
-                return Ok(Self { membership, file, pages: Arc::clone(&cached.pages), _metadata: metadata });
+                return Ok(Self { membership, file, pages: Arc::clone(&cached.pages), _metadata: metadata, _shown: None });
             }
 
             let cache_limit = storage.budget().decoded_cache().max_bytes();
@@ -2193,7 +2277,7 @@ impl KeyedTrie {
                 file = file.with_metadata(&metadata, data_format == rtdb_format::DataFormat::ArrowIpc, memory)?;
                 let membership = point_dir.as_ref()
                     .and_then(|point| MembershipReader::new(meta_key, length, point, Some(digest)));
-                return Ok(Self { membership, file, pages, _metadata: metadata });
+                return Ok(Self { membership, file, pages, _metadata: metadata, _shown: None });
             }
         }
 
@@ -2203,7 +2287,16 @@ impl KeyedTrie {
         file = file.with_metadata(&metadata, require_directory, memory)?;
         let membership = metadata.point.as_ref()
             .and_then(|point| MembershipReader::new(meta_key, metadata.length, &point.directory, meta_digest));
-        Ok(Self { membership, file, pages, _metadata: metadata })
+        Ok(Self { membership, file, pages, _metadata: metadata, _shown: None })
+    }
+
+    /// Leaves out the pages whose versions all begin after `cut`.
+    pub(crate) fn show_at(&mut self, cut: Timestamp, memory: &Arc<MemoryBudget>) -> Result<()> {
+        if self.pages.iter().all(|page| page.times.may_show_at(cut)) { return Ok(()); }
+        let bytes = self.pages.iter().filter(|page| page.times.may_show_at(cut)).map(KeyedPage::memory_bytes).sum();
+        self._shown = Some(memory.reserve(bytes)?);
+        self.pages = self.pages.iter().filter(|page| page.times.may_show_at(cut)).cloned().collect();
+        Ok(())
     }
 
     pub(super) async fn admits_points(&self, page: usize, keys: &[Iid], memory: &Arc<MemoryBudget>) -> Result<bool> {
@@ -2225,20 +2318,18 @@ impl KeyedTrie {
 
     pub(crate) async fn event_page(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-        allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        let (events, _, charge) = self.event_page_with_order(page, memory, put_columns, allowance).await?;
+        let (events, _, charge) = self.event_page_with_order(page, memory, put_columns).await?;
         Ok((events, charge))
     }
 
     pub(crate) async fn event_page_with_order(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-        allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
         let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
         self.ensure_open(memory).await?;
         self.file.storage().record_batch_requested();
-        self.file.admit_event_batch_with_order(page, memory, projection, true, allowance).await
+        self.file.admit_event_batch_with_order(page, memory, projection, true).await
     }
 
     /// Shared-reference variant of [`Self::event_page`] over an already-opened [`KeyedTrie`] for concurrent prefetching.
@@ -2253,7 +2344,7 @@ impl KeyedTrie {
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
         self.file.storage().record_batch_requested();
-        self.file.admit_event_batch_prepared(page, memory, prepared, true, None).await
+        self.file.admit_event_batch_prepared(page, memory, prepared, true).await
     }
 
     #[allow(dead_code)]
@@ -2365,10 +2456,11 @@ pub fn unique_batch_memory_size(batch: &arrow_array::RecordBatch) -> usize {
         .fold(metadata_bytes, usize::saturating_add)
 }
 
-pub fn page_buffer(bytes: CacheLease) -> Buffer {
+/// The bytes of `page` as its decoder takes them. [`PageDecoder::page_bound`] covers a copy.
+pub fn page_buffer(decoder: &PageDecoder, page: usize, bytes: CacheLease) -> Result<Buffer> {
     // A cached page must release the rest of a whole object when the query is done reading it.
-    if bytes.is_partial_allocation() { Buffer::from(bytes.as_slice().to_vec()) }
-    else { Buffer::from(Bytes::from_owner(bytes)) }
+    if bytes.is_partial_allocation() { decoder.own_page(page, bytes.as_slice()) }
+    else { Ok(Buffer::from(Bytes::from_owner(bytes))) }
 }
 
 pub struct CachedLayout {
@@ -2800,6 +2892,7 @@ pub(in crate::persisted) mod zone_map_tests {
         ) -> rtdb_blob::error::Result<Option<rtdb_blob::object::BlobMeta>> {
             self.inner.completed(token).await
         }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     #[tokio::test]
@@ -2949,16 +3042,17 @@ pub(in crate::persisted) mod zone_map_tests {
 
         {
             let mut file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
-            let mut window = RowWindowAllowance::new(std::num::NonZeroUsize::MIN);
-            let initial_persisted = window.remaining_persisted();
             let reads = data_reads.load(Ordering::SeqCst);
-            file.admit_event_batch(0, &memory, DataProjection::Full, true, Some(&mut window)).await.unwrap();
-            assert_eq!(window.remaining_persisted(), initial_persisted - 1);
-            assert!(window.read_persisted(initial_persisted).is_err());
+            file.admit_event_batch(0, &memory, DataProjection::Full, true).await.unwrap();
             assert_eq!(reads, data_reads.load(Ordering::SeqCst));
             let tiny = MemoryBudget::new(1);
             assert!(file.decode_opened_event_batch(0, &tiny, DataProjection::Full, true).await.is_err());
             assert_eq!(tiny.used_bytes(), 0);
+            let erase = MemoryBudget::new(0).overdraft();
+            let held = erase.reserve(rtdb_budget::memory::ERASE_READ_BYTES).unwrap();
+            let (_, large) = file.decode_opened_event_batch(0, &erase, DataProjection::Full, true).await.unwrap();
+            assert!(large.bytes() > 0 && erase.used_bytes() == held.bytes(), "an erase that holds all it may still goes through a page");
+            drop((held, large));
             let (_, base) = file.decode_opened_event_batch(0, &memory, DataProjection::Full, false).await.unwrap();
             let (_, built) = file.decode_opened_event_batch(0, &memory, DataProjection::Full, true).await.unwrap();
             assert!(built.bytes() > base.bytes() && base.bytes() > 0);
@@ -3379,6 +3473,8 @@ pub(in crate::persisted) mod zone_map_tests {
         let keyed = KeyedTrie::open(&pool, &memory, &slug, &trie).await.unwrap();
         let mut keyed = keyed;
         keyed.ensure_open(&memory).await.unwrap();
+        let metadata = pool.budget().decoded_cache_stats();
+        assert_eq!(metadata.entry_count, 1);
 
         for p in 0..NUM_PAGES {
             let (_batch, _, _res) = keyed.opened_event_batch(p, &memory, None).await.unwrap();
@@ -3386,11 +3482,18 @@ pub(in crate::persisted) mod zone_map_tests {
         let stats = pool.budget().decoded_cache_stats();
         assert_eq!(stats.entry_count, NUM_PAGES + 1, "all {NUM_PAGES} wide pages plus trie metadata must remain resident without eviction");
         assert_eq!(stats.evictions, 0, "modest budget must not LRU-thrash 16 wide pages");
+        let page_bytes = stats.resident_bytes - metadata.resident_bytes;
         assert!(
-            stats.resident_bytes <= raw_data_len * 2,
-            "charged decoded bytes ({}) must be <= 2x raw IPC file size ({}), not 15-25x",
-            stats.resident_bytes,
-            raw_data_len,
+            page_bytes <= raw_data_len * 2,
+            "the event pages are charged {page_bytes} bytes for a file of {raw_data_len}, and the metadata {}",
+            metadata.resident_bytes,
+        );
+        // The metadata is charged the bound that its decode reserved, not what it holds.
+        assert!(
+            metadata.resident_bytes <= usize::try_from(stored_meta.length).unwrap() * 16 + (128 << 10),
+            "the metadata is charged {} bytes for {} stored ones",
+            metadata.resident_bytes,
+            stored_meta.length,
         );
 
         let decodes_after_warm = PageReader::page_decodes(&pool);
@@ -3615,6 +3718,8 @@ pub(in crate::persisted) mod zone_map_tests {
 
     #[tokio::test]
     async fn a_stored_arrow_file_whose_footer_does_not_decode_is_a_corrupt_object() {
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::object::PhysicalObjectName;
         let (pool, memory, _) = sealed_parquet_fixture().await;
         let bytes = [b"ARROW1\0\0".as_slice(), &[0xff; 8], &8i32.to_le_bytes(), b"ARROW1"].concat();
         let name: PhysicalObjectName = "~objects/00000000000040008000000000000031/01".parse().unwrap();

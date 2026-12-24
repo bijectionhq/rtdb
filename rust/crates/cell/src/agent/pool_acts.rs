@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use async_trait::async_trait;
 use logkeeper_contract::effects::WallClock;
 use rtdb_identity::NodeIdentity;
-use rtdb_store::register::{Cell, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Place;
@@ -34,6 +34,11 @@ impl LocalPool {
 
 fn no_node() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::NO_NODE, "The pool node is not serving yet")
+}
+
+/// The refusal of a step of a birth: only the control process reserves one.
+fn only_control() -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Create is admitted by Control")
 }
 
 /// Dispatches lifecycle acts and reads locally on this pool node and forwards writer-held requests
@@ -67,7 +72,7 @@ impl PoolActs {
 impl ActDispatcher for PoolActs {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         if matches!(&act, LifecycleAct::Create { .. }) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Create is admitted by Control"));
+            return Err(only_control());
         }
         if budget.expired() { return Err(dispatch_unavailable()); }
         let (acts, presence) = self.local(pool)?;
@@ -127,4 +132,7 @@ impl ActDispatcher for PoolActs {
             Err(error) => Err(error),
         }
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &DispatchBudget) -> Result<()> { Err(only_control()) }
+
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Err(only_control()) }
 }

@@ -812,7 +812,7 @@ fn replayed_takeover(
         withheld matches Some(root) ==> register.holding(root),
     ensures
         out.is_some() == (applied == visited.end() && visited.cut() <= visited.end()
-            && visit::reaches(crest(history.covered@), visited.winner())),
+            && algebra_join::mark_covers(crest(history.covered@), visited.winner())),
         out matches Some(edited) ==> edited.held().consistent(),
 {
     let covered = match coverage::newest(history.covered.as_slice(), u64::MAX) {
@@ -846,7 +846,7 @@ fn replayed_takeover(
                 let seen = if at <= visited.origin() { visited.origin() } else { at };
                 assert(replayed.recorded().contains_key(seen));
                 assert(controls@[at] <= replayed.recorded()[seen]);
-                assert(visit::reaches(top, Some(replayed.recorded()[seen])));
+                assert(algebra_join::mark_covers(top, Some(replayed.recorded()[seen])));
                 let j = history.covered@.len() - 1;
                 assert(history.covered@[j].root.0 == top.unwrap());
                 assert(prior[i].root.0 <= history.covered@[j].root.0);
@@ -1540,8 +1540,8 @@ fn partial_restore(
         if end >= 73 {
             assert(raw@[20] == bytes@[20]);
             assert(raw@.skip(69).take(4) =~= bytes@.skip(69).take(4));
-            assert(evidence::length(raw@.skip(69)) == evidence::length(bytes@.skip(69)));
-            assert(restore::original(bytes@).len() == evidence::length(bytes@.skip(69)));
+            assert(head_word::value32(raw@.skip(69)) == head_word::value32(bytes@.skip(69)));
+            assert(restore::original(bytes@).len() == head_word::value32(bytes@.skip(69)));
         }
         if end == bytes.len() { assert(raw@ =~= bytes@); }
     }
@@ -1582,8 +1582,8 @@ proof fn claim_boundary(
     assert(short.skip(21) =~= claim.skip(21));
     assert(short[20] != claim[20]);
     assert(short.skip(69).take(4) =~= edit.skip(69).take(4));
-    assert(evidence::length(short.skip(69)) == evidence::length(edit.skip(69)));
-    assert(restore::original(edit).len() == evidence::length(edit.skip(69)));
+    assert(head_word::value32(short.skip(69)) == head_word::value32(edit.skip(69)));
+    assert(restore::original(edit).len() == head_word::value32(edit.skip(69)));
 }
 
 /// The private frame and a checked empty fence must name one turn and
@@ -2577,7 +2577,7 @@ fn missing_copy_changes_the_candidate(Ghost(scan): Ghost<Scan<u128, WitnessedDea
         let order = seq![0usize];
         assert(links[0].begins_log && links[0].base == 1);
         assert(first_in(links, 1, Some(1)));
-        assert(follows(links, Some(1), order));
+        assert(follows(links, Some(1), order)) by { reveal(follows); }
         assert(frontier::walked(links, 1, order));
         assert(frontier::last_end(links, order) == Some(2));
         assert(laws::released(listed@[0].1, past));

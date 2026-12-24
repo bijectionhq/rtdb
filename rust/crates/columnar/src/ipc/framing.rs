@@ -2,6 +2,8 @@
 
 use std::io::{self, Read};
 
+use super::message_frame::MessageFrame;
+
 const CONTINUATION: [u8; 4] = [0xff; 4];
 
 /// End of a V5 IPC stream.
@@ -25,12 +27,9 @@ impl MessagePrefix {
 
     /// The prefix plus metadata must end at the selected alignment.
     pub fn padded(metadata_length: usize, continuation: bool, alignment: usize) -> io::Result<(Self, usize)> {
-        let extent = if continuation { 8 } else { 4 };
-        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Arrow IPC metadata framing exceeds its wire length");
-        let unpadded = metadata_length.checked_add(extent).ok_or_else(invalid)?;
-        let framed = unpadded.checked_next_multiple_of(alignment).ok_or_else(invalid)?;
-        let padded = i32::try_from(framed - extent).map_err(|_| invalid())?;
-        Ok((Self::new(continuation, padded), framed - unpadded))
+        let frame = MessageFrame::of(metadata_length, continuation, alignment)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Arrow IPC metadata framing exceeds its wire length"))?;
+        Ok((Self::new(continuation, frame.metadata_length()), frame.padding()))
     }
 
     pub fn bytes(&self) -> &[u8] { if self.has_continuation() { &self.bytes } else { &self.bytes[..4] } }

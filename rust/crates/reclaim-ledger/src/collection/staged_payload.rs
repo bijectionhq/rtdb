@@ -1,19 +1,21 @@
 use bytes::Bytes;
 use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_keys::{keyrings::KeyringRegions, names::{LineageId, UnitSeal}};
-use std::collections::BTreeSet;
 
 use rtdb_value::{
+    codec::{ImageError, image, read_image},
     error::{Anomaly, Kind, Result, UnavailableKind}, object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest},
 };
 use uuid::Uuid;
 
 use super::{CollectionKey, CollectionRecords, LeaseScope, bad_key};
-use rtdb_unit_store::passthrough::delete_missing_ok;
+use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::delete_missing_ok};
+
+mod stored;
 
 /// Custody of one allocated payload leaf, independent of the lifetime of the staged directory. It records the units its part
 /// carries, never none by type, so an erase's purge receipt holds only on payloads whose units intersect its own
-/// (SHARD-v2 R53, R37). Custody written before units were recorded (format 1) is refused, not read.
+/// (SHARD-v2 R53, R37). Custody in an earlier format is refused, not read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StagedPayloadKey {
     pub address: PhysicalObjectName,
@@ -24,34 +26,28 @@ pub struct StagedPayloadKey {
 
 impl StagedPayloadKey {
     fn encode(&self) -> Bytes {
-        let mut bytes = Vec::with_capacity(47 + 32 * self.units.units().len());
-        bytes.push(2);
-        bytes.extend(self.epoch.to_be_bytes());
-        bytes.extend(self.seal.lineage.0);
-        bytes.extend(self.seal.keyring);
-        bytes.extend(self.seal.object.to_be_bytes());
-        bytes.extend((self.units.units().len() as u32).to_be_bytes());
-        for unit in self.units.units() { bytes.extend(unit.0); }
-        Bytes::from(bytes)
+        Bytes::from(image(&stored::Custody {
+            epoch: self.epoch,
+            lineage: self.seal.lineage.0,
+            keyring: self.seal.keyring,
+            object: self.seal.object,
+            units: self.units.units().iter().map(|unit| unit.0).collect(),
+        }))
     }
 
     fn decode(key: &ObjectKey, address: PhysicalObjectName, bytes: &[u8]) -> Result<Self> {
-        let (version, bytes) = bytes.split_first().ok_or_else(|| bad_key(key, "empty staged payload custody"))?;
-        if *version != 2 { return Err(bad_key(key, "unknown staged payload custody format")); }
-        let Some((epoch, bytes)) = bytes.split_first_chunk::<8>() else { return Err(bad_key(key, "missing writer epoch")); };
-        let Some((lineage, bytes)) = bytes.split_first_chunk::<16>() else { return Err(bad_key(key, "missing lineage")); };
-        let Some((ring, bytes)) = bytes.split_first_chunk::<16>() else { return Err(bad_key(key, "missing keyring")); };
-        let Some((ordinal, bytes)) = bytes.split_first_chunk::<2>() else { return Err(bad_key(key, "invalid staged payload ordinal")); };
-        let Some((count, bytes)) = bytes.split_first_chunk::<4>() else { return Err(bad_key(key, "missing staged payload unit count")); };
-        let count = u32::from_be_bytes(*count) as usize;
-        if count.checked_mul(32) != Some(bytes.len()) { return Err(bad_key(key, "invalid staged payload units")); }
-        let units: BTreeSet<UnitDigest> = bytes.as_chunks::<32>().0.iter().map(|&unit| UnitDigest(unit)).collect();
-        let units = (units.len() == count).then(|| ProtectedUnits::new(units)).flatten()
-            .ok_or_else(|| bad_key(key, "staged payload custody names no units"))?;
+        let custody: stored::Custody = read_image(bytes).map_err(|error| match error {
+            ImageError::Tag(format) => Anomaly::from_code(crate::errors::STAGED_PAYLOAD_FORMAT,
+                format!("Staged payload custody format {format} at {key} is not known to this node")),
+            ImageError::Truncated | ImageError::Trailing => bad_key(key, "malformed staged payload custody"),
+        })?;
+        let units = custody.units.is_sorted_by(|before, after| before < after)
+            .then(|| ProtectedUnits::new(custody.units.into_iter().map(UnitDigest).collect())).flatten()
+            .ok_or_else(|| bad_key(key, "staged payload custody names no units, or not each once in order"))?;
         Ok(Self {
             address,
-            epoch: u64::from_be_bytes(*epoch),
-            seal: UnitSeal { lineage: LineageId(*lineage), keyring: *ring, object: u16::from_be_bytes(*ordinal) },
+            epoch: custody.epoch,
+            seal: UnitSeal { lineage: LineageId(custody.lineage), keyring: custody.keyring, object: custody.object },
             units,
         })
     }
@@ -69,7 +65,7 @@ impl CollectionRecords<'_> {
         &self, database: Uuid, after: Option<&rtdb_blob::ListContinuation>,
     ) -> Result<(Vec<StagedPayloadKey>, Option<rtdb_blob::ListContinuation>)> {
         const PAGE: usize = 64;
-        let prefix = ObjectKey::new(format!("collection/staged-payload/{}", database.simple()))?;
+        let prefix = CollectionKind::StagedPayload.of(database)?.into_key();
         let listed = self.store.list_page(&prefix, after, PAGE).await?;
         let mut payloads = Vec::with_capacity(listed.entries.len());
         for entry in listed.entries {
@@ -119,6 +115,8 @@ impl CollectionRecords<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     #[test]
@@ -137,14 +135,21 @@ mod tests {
         };
         let bytes = payload.encode();
         assert_eq!(StagedPayloadKey::decode(&key, address, &bytes).unwrap(), payload);
-        assert!(StagedPayloadKey::decode(&key, address, &bytes[..bytes.len() - 1]).is_err());
+        for end in 0..bytes.len() { assert!(StagedPayloadKey::decode(&key, address, &bytes[..end]).is_err(), "{end}"); }
+        assert!(StagedPayloadKey::decode(&key, address, &[&bytes[..], &[0]].concat()).is_err());
         assert!(StagedPayloadKey::decode(&key, address, &bytes[1..]).is_err());
-        // Custody recorded before units were (format 1), or naming none, is refused: a hard cutover without a fallback.
-        let mut before = bytes.to_vec();
-        before[0] = 1;
-        assert!(StagedPayloadKey::decode(&key, address, &before).is_err());
-        let mut unitless = bytes[..43].to_vec();
-        unitless.extend(0u32.to_be_bytes());
-        assert!(StagedPayloadKey::decode(&key, address, &unitless).is_err());
+        // Custody in another format, or naming no unit, is refused: a hard cutover without a fallback.
+        for format in (0..=u8::MAX).filter(|format| *format != 3) {
+            let mut other = bytes.to_vec();
+            other[0] = format;
+            assert_eq!(StagedPayloadKey::decode(&key, address, &other).unwrap_err().code, crate::errors::STAGED_PAYLOAD_FORMAT, "{format}");
+        }
+        let naming = |units: &[[u8; 32]]| [&bytes[..43], &(units.len() as u64).to_be_bytes(), units.as_flattened()].concat();
+        assert_eq!(naming(&[[8; 32]]), bytes);
+        assert!(StagedPayloadKey::decode(&key, address, &naming(&[[7; 32], [8; 32]])).is_ok());
+        let refusals: [&[[u8; 32]]; 3] = [&[], &[[8; 32], [8; 32]], &[[8; 32], [7; 32]]];
+        for refused in refusals {
+            assert!(StagedPayloadKey::decode(&key, address, &naming(refused)).is_err(), "{refused:?}");
+        }
     }
 }

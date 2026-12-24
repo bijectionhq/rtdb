@@ -227,6 +227,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "refusalclass_code_confuses_outsideearly": {
+      "defect": "`code` answers `2` where it must answer `1` for `Self::OutsideEarly`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "Self::OutsideEarly => 1,",
+          "replace": "Self::OutsideEarly => 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "framing_into_bytes_always_vec_new": {
+      "defect": "`into_bytes` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "pub fn into_bytes(self) -> Vec<u8> { self.0 }",
+          "replace": "pub fn into_bytes(self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_address_has_no_schema": {
+      "defect": "The address of a row deadline is written without its schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "    to.bytes(leaf::text(schema));\n    to.bytes(leaf::text(table));\n    to.bytes(leaf::row_key(bytes));\n",
+          "replace": "    to.bytes(leaf::text(table));\n    to.bytes(leaf::row_key(bytes));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "put_address",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_armed_deadline_has_no_time": {
+      "defect": "An armed deadline is written without its instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "    to.word(*at_micros as u64);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "put_armed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "framing_word_omits_fixed_big_endian_encode_n": {
+      "defect": "`word` omits `self.fixed(&big_endian::encode(n))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "self.fixed(&big_endian::encode(n));",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "function": "word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "framing_count_omits_word_count_u64": {
+      "defect": "`count` omits `self.word(count as u64)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "self.word(count as u64);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_framing_has_no_domain": {
+      "defect": "A framed record starts without its domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "        bytes.extend_from_slice(domain);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "function": "new",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_fixed_part_is_left_out": {
+      "defect": "A part of fixed width is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "        self.0.extend_from_slice(part);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(self@ =~= old(self)@ + part@); }\n",
+          "replace": "        #[cfg(verus_keep_ghost)]\n        proof! { assert(self@ =~= old(self)@ + part@); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "function": "fixed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "framing_half_omits_fixed_n_24_u32_u8": {
+      "defect": "`half` omits `self.fixed(&[(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8])`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "self.fixed(&[(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "function": "half",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

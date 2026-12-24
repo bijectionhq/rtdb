@@ -44,7 +44,7 @@ impl JsonAccess {
             };
         }
         Ok(if matches!(self, Self::FieldText | Self::PathText) {
-            Expr::cast_target(object, CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8)))
+            Expr::cast_target(object, CastTarget::sql(LogicalType::Scalar(ScalarType::Utf8)))
         } else {
             object
         })

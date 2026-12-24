@@ -51,7 +51,7 @@ class HistoryShellTests(ShellCase):
              "in_flight == 0 && acknowledged.0 == head.0 && head.0.checked_add(1) == Some(next.0)",
              "in_flight == 0 && head.0.checked_add(1) == Some(next.0)"),
             ("a root is put by a settled writer, on a checkpoint of the records that it consumed",
-             "if !cut_names || !consumed.admits(&checkpoint) {", "if !cut_names {"),
+             "CertifiedRoot::of(root, checkpoint, consumed)?", "CertifiedRoot::of(root, checkpoint, ImageEnd::Opened)?"),
             ("a park cuts its root when it is settled and puts it once the seal holds that end",
              "if fenced.end() != end {", "if false {"),
             ("a restore folds its record first and cuts a root only once the fence holds that record",
@@ -82,8 +82,20 @@ class HistoryShellTests(ShellCase):
              ".position).min(loss_start);", ".position);"),
             ("a review trims the checkpoints at the oldest kept root",
              "index.trim_reaction_cuts_below(roots, kept.oldest)", "index.trim_reaction_cuts_below(roots, kept.erased)"),
-            ("a late copy of a birth root leaves with the birth root",
-             "if Passthrough::is_birth_copy(&object.key) {", "if false {"),
+            ("every late root object leaves with the birth root",
+             "            .into_iter().map(|object| object.key).collect();\n        let listed = !late",
+             "            .into_iter().map(|object| object.key).filter(|object| object == birth.key()).collect();\n        let listed = !late"),
+            ("a late birth root is deleted through the retirement, on a completion read after its probe, and its name is closed though none is listed",
+             "retirement.retire(self.store, object).await?;", "delete_missing_ok(self.store, object).await?;"),
+            ("a birth is taken back only once completion is prepared and no tombstone is left",
+             "Ok(!self.is_disposed(database).await?\n            && self.read_disposal_completion", "Ok(self.read_disposal_completion"),
+            ("the listing comes before the head whose version the round remembers",
+             "let seen = log.observe_head().await.map_err(rtdb_log::log_error)?.head.version;", "let seen = head.version;"),
+            ("a round deletes only below a head that moved after its listing, by what that head names",
+             "            if !fences_publication(listed.seen.0, head.version.0) { return Ok(()); }\n", ""),
+            ("every checkpoint of the head and of the slots an ended head keeps is named",
+             "checkpoints.extend(index.reaction_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);", ""),
+            ("a prepared trim lands only on the head it was staged over", " || head.version != trim.over", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         head = "    pub(super) async fn birth_deadline_roots(\n"
@@ -285,6 +297,25 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-event-custody", law, original, (mutant,))
 
+    def test_no_row_is_answered_without_a_reading_of_the_erase_ledgers(self):
+        for law, original, mutant in (
+            ("a reader that read no ledger refuses instead of answering that nothing is erased",
+             "self.reading().ok_or_else(|| Anomaly::from_code(\n            crate::errors::ERASES_UNREAD,",
+             "self.reading().or(Some(Reading { erasures: LineageErasures::none(), mark: LedgerMark::empty() })).ok_or_else(|| Anomaly::from_code(\n            crate::errors::ERASES_UNREAD,"),
+            ("only a finished refresh forms a reading, and another debt at birth ends it",
+             "            cache.birth_masks = masks;\n            cache.current = None;\n", "            cache.birth_masks = masks;\n"),
+            ("an applied head gets its masks from a reading or is refused",
+             "let read = reader.require_reading()?;", "let Some(read) = reader.reading() else { return Ok(head.clone()) };"),
+            ("a due report counts ledgers that were not read as an unfinished erase",
+             "is_none_or(|read| read.erasures().has_unresolved()),\n            ..", "is_some_and(|read| read.erasures().has_unresolved()),\n            .."),
+            ("an applied head is given out after its erase ledgers were read",
+             "db.read_erases_once().await?;\n                    db.require_prefix()", "db.require_prefix()"),
+        ):
+            self.check_rejected_replacements("captured-erasure", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "captured-erasure", "no erase ledger is taken as empty without a reading",
+            "Ok(erasures)", ("Ok(LineageErasures::none())",))
+
     def test_captured_family_mask_only_advances_across_committed_ledger_entries(self):
         shell = "captured-erasure"
         for law, original, mutant in (
@@ -313,8 +344,11 @@ class HistoryShellTests(ShellCase):
             ("a ledger whose mark was lost is refused, and an entry follows the mark of the erase before it",
              "if !is_whole(register.as_ref().map(|mark| mark.value.erase), entries, told) { return Err(missing(Db(db))); }", ""),
             ("an older refresh cannot replace a newer cached ledger prefix",
-             "ledger.retired >= current.retired && ledger.newest() >= current.newest()",
-             "true"),
+             "&& !ledger.is_later(held) {", "&& false {"),
+            ("an older refresh cannot replace a newer cached ledger prefix",
+             "if turn > self.turn {", "if true {"),
+            ("a refresh answers from the ledgers of its own chain",
+             "Reading::of(own, &judged, &self.birth_masks).erasures", "Arc::clone(&shared.erasures)"),
             ("inherited correction subjects come only from the bounded captured ancestor suffix",
              "let end = ledger.positions.binary_search(&through)",
              "let end = ledger.positions.binary_search(&ledger.newest().unwrap())"),
@@ -456,7 +490,7 @@ class HistoryShellTests(ShellCase):
             ("disposal keeps its retirement membership from unlink through the settled receipt",
              "lineage::hold_disposing_child(store, parent, db_id).await?;", ""),
             ("disposal keeps its retirement membership from unlink through the settled receipt",
-             "if let Some(parent) = parent && collection.release_disposed_child(parent, db_id).await? {",
+             "if let Some(parent) = parent && collection.release_disposed_child(parent, db_id, self.storage.object_retirement()).await? {",
              "if let Some(parent) = parent {"),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (mutant,))
@@ -591,25 +625,56 @@ class HistoryShellTests(ShellCase):
              'pub fn throttled(&self) -> bool { self.stage() == ErasureStage::Throttled }',
              ('pub fn throttled(&self) -> bool { self.stage() != ErasureStage::OnTrack }',)),
             ("a write is refused while the database's removal is throttled (K11)",
-             'self.refuse_while_throttled()?;\n        self.admit_erasing(batch, max_l0)',
-             ('self.admit_erasing(batch, max_l0)',)),
-            ("an erase is admitted whatever the removal's standing (K11)",
-             'pub fn admit_erasing(self: &Arc<Self>, batch: u64, max_l0: u32) -> Result<Admission> {\n        let live = self.live.lock();',
-             ('pub fn admit_erasing(self: &Arc<Self>, batch: u64, max_l0: u32) -> Result<Admission> {\n        self.refuse_while_throttled()?;\n        let live = self.live.lock();',)),
+             'self.refuse_while_throttled()?;\n        let live = self.live.lock();',
+             ('let live = self.live.lock();',)),
+            ("an erase is admitted whatever the removal's standing and however much it reads (K11)",
+             'self.grow(&mut written, batch)?;\n        Ok(Admission { scope: Scope::Erasing { budget: Arc::clone(self), written }, ..Admission::read(&memory.overdraft())? })',
+             ('self.grow(&mut written, batch)?;\n        self.refuse_while_throttled()?;\n        Ok(Admission { scope: Scope::Erasing { budget: Arc::clone(self), written }, ..Admission::read(&memory.overdraft())? })',
+              'self.grow(&mut written, batch)?;\n        Ok(Admission { scope: Scope::Erasing { budget: Arc::clone(self), written }, ..Admission::read(memory)? })')),
+            ('one overdraft at a time holds bytes beyond the memory of the node',
+             'if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| self.reserve_turn()); }\n                if beyond.turn.is_none() {',
+             ('if false {',)),
+            ('the reads of one erase have the same limit on every node',
+             'self.overdraft_within(ERASE_READ_BYTES, Beyond::default())',
+             ('self.overdraft_within(self.limit_bytes, Beyond::default())',)),
+            ('the large pages of an erase have one limit on every node and use its turn',
+             'node.overdraft_within(ERASE_PAGE_BYTES, Beyond { keeps_turn: true,',
+             ('node.overdraft_within(usize::MAX, Beyond { keeps_turn: true,', 'node.overdraft_within(ERASE_PAGE_BYTES, Beyond { keeps_turn: false,')),
+            ('a node has one turn beyond its memory',
+             'Arc::new(Semaphore::new(1))',
+             ('Arc::new(Semaphore::new(2))',)),
+            ('a replay that waited for its turn is refused nothing',
+             'self.overdraft_within(usize::MAX, Beyond { keeps_turn: turn.is_some(), turn, ..Beyond::default() })',
+             ('self.overdraft_within(ERASE_READ_BYTES, Beyond { keeps_turn: turn.is_some(), turn, ..Beyond::default() })',
+              'self.overdraft_within(usize::MAX, Beyond::default())')),
+            ('an overdraft gives its turn back with its excess',
+             'if !overdraft::keeps_turn(beyond.bytes, beyond.keeps_turn) { beyond.turn = None; }',
+             ('',)),
+            ('an erase without unpublished room flushes in its own turn and is decided again',
+             'if Box::pin(async { database.flush_writer().flush().await }).await.is_ok() {\n                        resolved = Box::pin(database.apply_serial_transaction(',
+             ('if false {\n                        resolved = Box::pin(database.apply_serial_transaction(',)),
+            ('an erase that reads too much is answered as a fault of the server, with an incident',
+             'if let Some(refused) = self.erase_over_memory(&error) { return Err(refused); }',
+             ('',)),
+            ('an overdraft pays its excess before it gives room back',
+             'if let Some(parent) = &self.parent { parent.release(bytes - repaid); }',
+             ('if let Some(parent) = &self.parent { parent.release(bytes); }',)),
             ("the throttle's refusal is Busy erasure-behind (K11)",
              'pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::ErasureBehind));',
              ('pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Fault(FaultKind::Internal));',
               'pub const ERASURE_BEHIND: Code = Code::new("rtdb/renamed", Kind::Busy(BusyKind::ErasureBehind));',
               'pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::Busy));')),
             ('a request that erases is never throttled, whether or not it also writes (K11)',
-             'if request.adapter_submit().is_some_and(|(_, submit)| submit.erases()) { Self::Never } else { Self::Always }',
-             ('if request.adapter_submit().is_some_and(|(_, submit)| submit.erases()) { Self::Always } else { Self::Never }', 'Self::Always')),
+             'if request.uses_erasure() { Self::Never } else { Self::Always }',
+             ('if request.uses_erasure() { Self::Always } else { Self::Never }', 'Self::Always',
+              'if request.adapter_submit().is_some_and(|(_, typed)| typed.erases()) { Self::Never } else { Self::Always }')),
             ('a never-throttled admission reaches the erasing gate (K11)',
-             'Throttle::Never => self.database.write_state.unpublished.admit_erasing(bytes, max_l0),',
-             ('Throttle::Never => self.database.write_state.unpublished.admit(bytes, max_l0),',)),
-            ('a family erase resolution waits neither for the removal throttle nor for room under the unpublished limit (K11)',
-             'Admission::read(&self.database.options.memory)\n    }',
-             ('self.reserve_unpublished(std::iter::empty(), 0, Throttle::Never)\n    }',
+             'Throttle::Never => self.database.write_state.unpublished.admit_erasing(bytes, &self.database.options.memory),',
+             ('Throttle::Never => self.database.write_state.unpublished.admit(bytes, 0),',)),
+            ('a family erase resolution waits neither for the removal throttle nor for room under the unpublished limit nor for memory (K11)',
+             'Admission::read(&self.database.options.memory.overdraft())\n    }',
+             ('Admission::read(&self.database.options.memory.scope())\n    }',
+              'self.reserve_unpublished(std::iter::empty(), 0, Throttle::Never)\n    }',
               'self.reserve_unpublished(std::iter::empty(), 0, Throttle::Always)\n    }')),
             ("a database's budget is throttled by its own standing alone (K11)",
              'UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?',
@@ -710,7 +775,7 @@ class HistoryShellTests(ShellCase):
              'routers.contains(&key.identity), closes, rtdb_index::occupancy::is_occupancy(key),',
              ('routers.contains(&key.identity), false, rtdb_index::occupancy::is_occupancy(key),',)),
             ("a carried section names no erased version",
-             'Some(mask) => unerased(&merged, &key, mask)?,', ('Some(_) => merged,',)),
+             'Some(mask) => unerased(&section, &key, mask)?,', ('Some(_) => section,',)),
             ("with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)",
              '.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;',
              ('.scan(catalog, erased, &self.store, &self.memory, Some(rtdb_value::timestamp::Timestamp::MIN)).await?;',)),
@@ -781,14 +846,14 @@ class HistoryShellTests(ShellCase):
             ("a refresh reads every mark of the chain and keeps only a held ledger that reaches it",
              "_ if *db == self.own => marks.read(*db).await?,", ("_ if *db == self.own => continue,",)),
             ("a refresh reads every mark of the chain and keeps only a held ledger that reaches it",
-             "&& cached.is_some_and(|ledger| is_held(ledger.newest(), mark.erase, retired))", ("&& cached.is_some()",)),
+             "&& is_held(ledger.newest(), mark.erase, retired)", ("",)),
             ("a fresh mark is read from the register and never from the lease",
              "        let started = self.clock.now();\n        let mark = self.read(db).await?;",
              ("        let started = self.clock.now();\n        let mark = self.leased(db).await?;",)),
             ("a live snapshot reads the mark of its whole chain afresh for each read",
-             "snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh)",
-             ("snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased)",
-              "snapshot.erasures.refresh(&chain[..1], rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh)",)),
+             "snapshot.erasures.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh)",
+             ("snapshot.erasures.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased)",
+              "snapshot.erasures.refresh(async { Ok(chain.await?[..1].to_vec()) }, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh)",)),
         ):
             self.check_rejected_replacements("captured-erasure", law, original, mutants)
 
@@ -1000,7 +1065,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "automatic-expiry", "the single owner nominates exclusively from its fired deadline page (R69)",
-            "index.fired_automatic_expiries(roots, through, PAGE).await?",
+            "index.automatic_expiry_page(roots, through, PAGE, self.row_expiry.stuck.as_ref()).await?",
             ("enumerate_places(roots).await?",),
         )
         self.check_rejected_replacements(
@@ -1009,8 +1074,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "automatic-expiry", "the serving expiry pass never walks an index by place, table, or head version (R69)",
-            "let deadlines = {",
-            ("let _ = expiry_indexes(&self.head()).count();\n        let deadlines = {",),
+            "let mut deadlines = {",
+            ("let _ = expiry_indexes(&self.head()).count();\n        let mut deadlines = {",),
         )
 
     def test_history_pin_stops_holding_at_the_witnessed_expiry(self):
@@ -1142,10 +1207,30 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             "captured-erasure", "reopened reads get the same captured erases", apply, ("",),
         )
-        mask = ".with_lineage_erasures(masks)"
+        kept = "let snapshot = root.snapshot().clone().with_read_floor("
         self.check_rejected_replacements(
-            "captured-erasure", "initial capture masks the snapshot using the admitted erases", mask, ("",),
+            "captured-erasure", "a read keeps the masks that its head was admitted under", kept,
+            ("let snapshot = root.snapshot().clone().without_masks().with_read_floor(",),
         )
+
+    def test_a_read_holds_the_erase_of_each_patch_that_it_reads(self):
+        for law, original, mutants in (
+            ("a reader of files refuses a patch of an erase that its admitted masks miss",
+             "        for trie in &tries { self.check_patches_held(table, trie)?; }\n", ("",)),
+            ("a reader of files refuses a patch of an erase that its admitted masks miss",
+             "patched_by().iter().all(", ("patched_by().iter().any(",)),
+            ("a reader of files refuses a patch of an erase that its admitted masks miss",
+             "let Some(admitted) = &self.visible.admitted else", ("let Some(admitted) = Some(&self.visible.erased) else",)),
+            ("a snapshot that shows masked rows again keeps the masks it was admitted under",
+             "let admitted = self.visible.admitted.clone();\n        self.masked_by(Arc::new(LineageErasures::default()), admitted)",
+             ("self.masked_by(Arc::new(LineageErasures::default()), None)",)),
+            ("a cold run is refused like a hot file", "    snapshot.check_patches_held(table, &trie)?;\n", ("",)),
+            ("the successor walk names the erase of each patch it follows",
+             "            patched_by.insert(patching_erase(&successor.patch)?);\n", ("",)),
+            ("the successor walk names the erase of each patch it follows",
+             "                for page in overlay.values() { patched_by.insert(patching_erase(page.patch.as_str())?); }\n", ("",)),
+        ):
+            self.check_rejected_replacements("captured-erasure", law, original, mutants)
 
     def test_the_mask_uses_both_coordinates_and_includes_the_erase_boundary(self):
         includes = "(system_from, version, ordinal) <= (self.time, self.version, self.ordinal)"
@@ -1218,7 +1303,7 @@ class HistoryShellTests(ShellCase):
             ("the seated writer certifies a root that tells the inherited erases it still owes",
              "depth: basis.meta.fork_depth(), owed: basis.owed.clone()", "depth: basis.meta.fork_depth(), owed: inherited"),
             ("a root owes what was unresolved at its own cut",
-             "self.database.unresolved_birth_erases(root_publish.frontier)", "Vec::new()"),
+             "self.database.unresolved_birth_erases(root_publish.frontier)?", "Vec::new()"),
             ("the debt that a cut root carries is the debt of the root the database opened from",
              "self.seat.opening_debt = root.owed().to_vec();", ""),
             ("writerless promotion requires the exact still protected identity at that epoch",
@@ -1383,7 +1468,7 @@ class HistoryShellTests(ShellCase):
             ("registering a new fork birth checks its source before writing references",
              "Begins::Selected(fork) => registered_fork_version(store, cold, fork).await?", "Begins::Selected(fork) => Version(fork.at)"),
             ("unflushed loss checks the registered prior birth before pinning another edge",
-             "            registered_inherited_loss(store, lost, fork, &cold.basis).await?;\n", ""),
+             "        registered_inherited_loss(store, lost, fork, &cold.basis).await?;\n", ""),
             ("K11 reads the root registry before the pins and includes registered birth catalogs",
              "for (owner, through, digest) in retained.cut.live",
              "for (owner, through, digest) in retained.fork_pins"),
@@ -1489,7 +1574,7 @@ class HistoryShellTests(ShellCase):
             ("the receiving version orders a tied whole erase after a divergent source arm",
              "source.version < at.0", ("source.version <= at.0", "source.version < boundary.version.0")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",
-             "meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|at| at > since)",
+             "entry_after(since.0, meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0))",
              ("boundary.version > since", "meta.erase_on_history(boundary.issuer, boundary.version.0).is_some_and(|at| at > since)")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",
              "&& ledger_erase_after(meta, boundary, since)",
@@ -1520,7 +1605,7 @@ class HistoryShellTests(ShellCase):
              ('iid: self.row, system_from: self.version.0, version: self.version.1, ordinal: self.version.2,\n            },\n            deadline: None,',
               'iid: self.row, system_from: self.version.0, version: 0, ordinal: self.version.2,\n            },\n            deadline: self.deadline,',)),
             ('the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)',
-             'let open = self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(unmasked));',
+             'let open = self.without_masks();',
              ('let open = self.clone();',)),
             ("a kept event settles once per (event, place): the settle-once ledger is keyed by the place and the event's identity (SHARD-v2 R44)",
              "let key = (section, event.place.clone(), event.id());",
@@ -1602,9 +1687,9 @@ class HistoryShellTests(ShellCase):
             ("a lane page looks for the erases of its rows that another lane is told of",
              "key, lane, &receipts, budget.projection()?, time_at, order).await?;",
              ("key, lane, &[], budget.projection()?, time_at, order).await?;",)),
-            ("a keyed page looks for the erases that signed no address",
-             "if index.address_coverage(stands.first_version()) != AddressCoverage::Whole {",
-             ("if index.address_coverage(stands.first_version()) == AddressCoverage::Missing {",)),
+            ("a keyed page looks for the erases that signed no address or name no lane",
+             "if index.address_coverage(stands.first_version()) != AddressCoverage::Whole\n",
+             ("if index.address_coverage(stands.first_version()) == AddressCoverage::Missing\n",)),
             ("a window from before the first signed version is judged from the rows",
              "signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) == AddressCoverage::Whole", ("signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) != AddressCoverage::Missing",)),
             ("an admission starts the signed line after the head and the inherited cut",
@@ -1789,7 +1874,9 @@ class HistoryShellTests(ShellCase):
             (shell, "a fork cap includes positioned assertions only through its time and version",
              "self.leaves(erase, header.system_from,", "self.leaves(false, header.system_from,"),
             (shell, "a fork caps signed section edits at their own commit version",
-             "cap.includes(Timestamp(entry.time), Some(entry.at))", "entry.time <= cap.system_time.0"),
+             "if !cap.includes(Timestamp(entry.time), Some(entry.at)) {", "if entry.time > cap.system_time.0 {"),
+            (shell, "a merge deals each row it keeps to one output and writes every row it dealt",
+             "in dealt.into_outputs() {\n                    outputs", "in dealt.into_outputs().into_iter().skip(1) {\n                    outputs"),
             (shell, "a fork rewrite clips file assertions using the inherited cap",
              "let clipped = cap.clip_page_event(event);", "let clipped = (!cap.hides(&event.header())).then_some(event);"),
             (shell, "a fork by time records its resolved version in the birth image",
@@ -1818,7 +1905,7 @@ class HistoryShellTests(ShellCase):
              "first_read.and_then(|first| meta.as_ref()?.dead_below(table, first))",
              "meta.as_ref().and_then(|meta| meta.dead_below(table, Timestamp::MAX))"),
             ("fold-subfolds", "a merge judges a row behind a drop by its recorded version, before the rows of one time meet",
-             "header.position.is_some() && header.transaction_version() < below", "header.transaction_version() <= below"),
+             "header.position.is_some() && header.version().transaction_version() < below", "header.version().transaction_version() <= below"),
             ("fold-subfolds", "no offload takes a file with rows that a drop hides",
              "hidden.is_some_and(|below| file.first < below)", "false"),
             ("fold-subfolds", "the output of a rewrite past a drop starts at the bound",
@@ -1901,7 +1988,7 @@ class HistoryShellTests(ShellCase):
             ("both named and unnamed ledger boundaries project the issuer's version onto the receiving history",
              "let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;", "let at = boundary.version;"),
             ("a row erase covers versions by full event precedence",
-             "event.header().precedence() <= mark", "event.system_from <= mark.0"),
+             "self.0.covers(event.header().precedence())", "self.0.covers((event.system_from, (0, 0)))"),
             ("a positioned row takes its origin from the write version before any time lookup",
              "let position = u64::try_from(header.position?.transaction.0).ok()?;", "let position = 0;"),
         ):
@@ -1979,7 +2066,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the SQL claim tests an erase by its recorded version too",
-            "matches!(event.operation, StoredOperation::Erase) && written_after(event_version(event), event.system_from, at)",
+            "matches!(event.operation, StoredOperation::Erase) && later(record)",
             ("matches!(event.operation, StoredOperation::Erase) && event.system_from > at.system_time",),
         )
         for law, original, mutant in (
@@ -1988,8 +2075,8 @@ class HistoryShellTests(ShellCase):
             ("a typed unchanged guard separates later writes and basis images by version",
              "Err(_) if masks.hidden_at_both_ends() => None,", "Err(_) => None,"),
             ("a typed unchanged guard checks definition writes after its version",
-             "for event in view.reads.point(&registry, iid)? {\n",
-             "for event in view.reads.point(&registry, iid)?.iter().take(1) {\n"),
+             "for event in view.reads.since(&registry, iid, since.0)? {\n",
+             "for event in view.reads.since(&registry, iid, since.0)?.iter().take(1) {\n"),
             ("a typed witness emits commits after its cut by version",
              "let committed = |event: &StoredEvent| crate::record_effect::event_after(event, after);",
              "let committed = |event: &StoredEvent| event.system_from > after.system_time;"),
@@ -2075,6 +2162,8 @@ class HistoryShellTests(ShellCase):
              "let section = cap_run(owned_only(section, owned), key, cap)?;", "let section = cap_run(section, key, cap)?;"),
             ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
              "cap_run(owned_only(section, owned), key, cap).map(Some)", "cap_run(section, key, cap).map(Some)"),
+            ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
+             "|entry: &SignedEntry| owns(owned, entry) && ", "|entry: &SignedEntry| "),
             ("a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)",
              "events.retain(|event| stays(Found::Cell { owned: owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())) }));", "let _ = owned;"),
         ):
@@ -2703,21 +2792,26 @@ class HistoryShellTests(ShellCase):
              "            from: reader.cut.system_time,\n            to: reader.cut.system_time,"),
             ("a history reads every file, whatever its date",
              "self.at_head.then(|| self.floor())", "Some(self.floor())"),
+            ("only the walk for the changed rows leaves a file closed for its last commit",
+             "selected, columns, Some(cold), None, None, None, |batch",
+             "selected, columns, Some(cold), Some(0), None, None, |batch"),
             ("a history skips a file only by the ids it may hold",
-             "            let files = Files::of(trie);\n",
-             "            if !trie.may_hold_at(self.cut.system_time) { continue; }\n            let files = Files::of(trie);\n"),
+             "after: written_after };", "after: Some(self.cut.basis.position()) };"),
             ("a history skips a file only by the ids it may hold",
-             "            if leaves_out(&seen, &selected, selected.small_points()) { continue; }\n",
-             "            if !leaves_out(&seen, &selected, selected.small_points()) { continue; }\n"),
+             "in kept(files, &wanted) {\n", "in kept(files, &wanted) {\n            if !trie.may_hold_at(self.cut.system_time) { continue; }\n"),
+            ("a history skips a file only by the ids it may hold",
+             "in kept(files, &wanted) {", "in files.into_iter().take(1) {"),
+            ("a file says its date, its partition and its last commit",
+             "self.trie.written_through().map(|last| last.0) }", "Some(self.trie.key.through().0) }"),
             ("a file is judged by its partition, its recorded ids and what earlier reads found",
              "            && !self.files.is_some_and(|files| self.evidence.excludes(self.pool, files, *id))\n",
              "            && self.files.is_some_and(|files| !self.evidence.excludes(self.pool, files, *id))\n"),
-            ("a feed reads its histories with the reader of every file, and takes each version of them",
+            ("a feed reads its histories with the reader of every file, and gives each version of them to its row",
              "let reader = Reader::history(head, storage, Arc::clone(&memory))?;",
              "let reader = Reader::new(head, storage, head.cut(), Arc::clone(&memory))?;"),
-            ("a feed reads its histories with the reader of every file, and takes each version of them",
-             "                let events = numbered_mut(&mut histories, index)?;\n",
-             "                let events = numbered_mut(&mut histories, index)?;\n                if events.len() > 64 { return Ok(()); }\n"),
+            ("a feed reads its histories with the reader of every file, and gives each version of them to its row",
+             "                numbered_mut(&mut histories, index)?.take(needs, event, charge, pool)\n",
+             "                if index > 64 { return Ok(()); }\n                numbered_mut(&mut histories, index)?.take(needs, event, charge, pool)\n"),
             ("a feed drops a page by its keys only when each of its leaves rules it out",
              "or_insert(false) |= possible;", "or_insert(true) &= possible;"),
             ("a feed drops a page by its keys only when each of its leaves rules it out",
@@ -2795,6 +2889,31 @@ class HistoryShellTests(ShellCase):
              "Some(date), job.output.part(), schema)", "Some(date), &job.part, schema)"),
         ):
             self.check_forbidden_replacements("sealed-changes", law, original, (replacement,))
+
+    def test_the_typed_feeds_read_archived_runs_of_every_date(self):
+        for law, original, replacement in (
+            ("a feed finds the changed rows in the archived runs of every date",
+             "self.table, self.reader.effective_cold_window(), rtdb_value::coord::Version(0),",
+             "self.table, crate::persisted::ColdReadWindow { from: self.reader.cut.system_time, to: self.reader.cut.system_time }, rtdb_value::coord::Version(0),"),
+            ("a reader asks for archived runs in the window it was opened with",
+             "        if let Some(window) = self.cold_window {\n            return window;\n        }\n        crate::persisted::ColdReadWindow { from",
+             "        crate::persisted::ColdReadWindow { from"),
+            ("the history of a changed row is read from the archived runs of its reader's window",
+             "table, self.effective_cold_window(), written,",
+             "table, crate::persisted::ColdReadWindow { from: self.floor(), to: self.cut.system_time }, written,"),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
+    def test_a_feed_page_reads_archived_runs_by_position(self):
+        for law, original, replacement in (
+            ("the archived runs of a feed page are chosen by position and never by time",
+             "let written = Version(after.0.saturating_add(1));", "let written = upper;"),
+            ("the archived runs of a feed page are chosen by position and never by time",
+             "tries.retain(|trie| trie.covers(after, upper));", "tries.clear();"),
+            ("the selected position window bounds both stored events and the files opened for them",
+             "tries.extend(&cold);", ""),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (replacement,))
 
     def test_a_restored_database_judges_a_witness_at_the_time_that_stands(self):
         for law, original, replacement in (
@@ -2883,10 +3002,10 @@ class HistoryShellTests(ShellCase):
     def test_fold_meta_checkpoint_uses_the_verified_floor_projection(self):
         law = "the checkpoint codec uses the verified witness projection in both directions"
         self.check_rejected_replacements(
-            "fold-meta", law, "witnessed_lo: self.persisted()", ("witnessed_lo: None",),
+            "fold-meta", law, "Ok(write_maybe(self.persisted()))", ("Ok(write_maybe(None::<i64>))",),
         )
         self.check_rejected_replacements(
-            "fold-meta", law, "super::witness::reopened(snapshot.witnessed_lo)", ("super::witness::reopened(None)",),
+            "fold-meta", law, "super::witness::reopened(read_maybe(bytes).map_err(unread)?)", ("super::witness::reopened(None)",),
         )
 
     def test_fold_meta_cannot_return_a_witnessed_head_on_refusal(self):
@@ -2962,7 +3081,7 @@ class HistoryShellTests(ShellCase):
              "head.meta.grant_predecessor(Some(head.cut().system_time), erased)", ("Some(head.cut().system_time)",
              "head.meta.grant_predecessor(Some(head.cut().system_time), None)")),
             ("hosted-history-basis", "a scoped restore steps past every ordered clock and inherited erase and observes both inclusive floors",
-             ".max(fence).max(head.meta.census_fold().moment_time())", (".max(fence)",)),
+             ".max(fence).max(head.meta.census_floor())", (".max(fence)",)),
             ("hosted-history-basis", "a recorded head uses the register time including its absence",
              "self.observed.lookup(version, self.inherited)", ("self.observed.lookup(version, None)",)),
             ("hosted-history-basis", "a replacement uses the later of its row position and the preserved read basis",
@@ -3120,8 +3239,8 @@ class HistoryShellTests(ShellCase):
              "match file_section(trie, key) {\n        FileSection::Predates => return Ok(runs),",
              ("match file_section(trie, &other_key) {\n        FileSection::Predates => return Ok(runs),",)),
             ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
-             "(\n                    storage, object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, Some(range),\n                ).await?",
-             ("(\n                    storage, object, key, None, trie.owned.as_deref(), repair.memory, Some(range),\n                ).await?",)),
+             "(\n                    storage, object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, Some(ranges),\n                ).await?",
+             ("(\n                    storage, object, key, None, trie.owned.as_deref(), repair.memory, Some(ranges),\n                ).await?",)),
             ("each file run matches the requested projection identity and table generation",
              "let key = (key.identity, key.generation);",
              ("let key = (key.identity, 0);", "let key = ([0; 32], key.generation);")),
@@ -3132,6 +3251,8 @@ class HistoryShellTests(ShellCase):
             ("the shared section reader verifies the stored digest before decoding",
              "let bytes = match storage.object_store().read_object(&object.key, ObjectRead::Sealed(expected)).await {",
              ("let bytes = match storage.object_store().read_object(&object.key, ObjectRead::Whole).await {",)),
+            ("the shared section reader verifies the stored digest before decoding",
+             " && cached.object_digest == digest", ("",)),
             ("sealed section bytes match the catalog digest before they are opened",
              "if !matches(&sealed) { return Err(digest_mismatch(key)); }",
              ("",)),
@@ -3139,8 +3260,8 @@ class HistoryShellTests(ShellCase):
              "bytes.strip_prefix(SECTION_FORMAT.as_slice())",
              ("bytes.get(SECTION_FORMAT.len()..)",)),
             ("missing or damaged section objects are reconstructed from the same retained file at the capture",
-             "let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);",
-             ("let derived = futures::stream::empty();",)),
+             "let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);\n    futures::pin_mut!(derived);\n    while let Some(section) = derived.try_next().await? {\n        let selected",
+             ("let derived = futures::stream::empty();\n    futures::pin_mut!(derived);\n    while let Some(section) = derived.try_next().await? {\n        let selected",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -3206,18 +3327,18 @@ class HistoryShellTests(ShellCase):
             ("filling a burst stops at a nonbatchable command", "Ok(Submission::Write(work)) if work.batchable() => {\n                budget.admit(&work);"),
             ("pre-publication intake also requires batchability", "Ok(Submission::Write(work)) if work.batchable() => {\n                            Box::pin(burst("),
             ("a command arriving during an append joins only if it is batchable", "Some(Submission::Write(work)) if work.batchable() => {"),
-            ("possible erases include both native arms and the typed submit", "self.otherwise.erases() || "),
+            ("possible erases include both native arms and the typed submit", ".and(self.otherwise.used())"),
             ("typed erases include the false arm", ".chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))"),
         ):
             self.check_rejected_replacements(shell, law, original, ("",))
         serial = (
-            "let resolved = Box::pin(database.apply_serial_transaction(\n"
+            "let mut resolved = Box::pin(database.apply_serial_transaction(\n"
             "                    &request, origin.transaction(), origin.premises(),\n"
             "                )).await;"
         )
         self.check_rejected_replacements(
             shell, "a nonbatchable command waits for the serial method before it replies", serial,
-            ("let resolved = Err(order_error(\"unordered\"));", serial.replace("origin.transaction()", "TransactionOrder::Local"),
+            ("let mut resolved = Err(order_error(\"unordered\"));", serial.replace("origin.transaction()", "TransactionOrder::Local"),
              serial.replace("origin.premises()", "None")),
         )
 
@@ -3268,7 +3389,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the actor resolves each missed erase at its recorded in-flight bound",
-            "db.refresh_current().await?;", ("db.refresh().await?;", ""),
+            "db.refresh_for_delivery().await?;", ("db.refresh().await?;", "db.refresh_current().await?;", ""),
         )
         self.check_rejected_replacements(
             shell, "the actor resolves each missed erase at its recorded in-flight bound",
@@ -3454,11 +3575,9 @@ class HistoryShellTests(ShellCase):
              "LaneCommit::CheckFiring { lane, firing, .. } => Edit::CheckFiring(CheckFiring {\n"
              "            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: None,"),
             ("CheckFiring validates the retained prefix under the exact pending guard",
-             "LaneProgress::require_consumed_prefix(&lane, through, at)?;\n            validate_cursor(&lane, through)?;",
-             "LaneProgress::require_consumed_prefix(&lane, through, at)?;"),
+             "        validate_cursor(&lane, commit.through())?;\n", ""),
             ("CheckFiring validates the retained prefix under the exact pending guard",
-             "LaneProgress::require_consumed_prefix(&lane, through, at)?;\n            validate_cursor(&lane, through)?;",
-             "validate_cursor(&lane, through)?;"),
+             "            LaneProgress::require_consumed_prefix(&lane, through, at)?;\n", ""),
         ):
             self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
 
@@ -3472,7 +3591,21 @@ class HistoryShellTests(ShellCase):
              "LaneCommit::CheckFiring { .. } => db.require_firing_cursor(address, key, lane, through)",
              "LaneCommit::CheckFiring { .. } => db.require_lane_cursor(address, key, lane, through)"),
             ("the writer checks prefix retention and owed firing bounds at its accepted predecessor",
-             "lane.predecessor.check_retained_version(oldest)?;", ""),
+             "self.predecessor.check_retained_version(oldest)?;", ""),
+        ):
+            self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
+
+    def test_idle_reaction_lane_mutants(self):
+        for law, original, mutant in (
+            ("only a keyed lane with a pending wake holds history",
+             "if slots.get(REACTION_PURPOSE).is_none() { return Ok(true); }", ""),
+            ("an idle lane passes no wake of an older layout",
+             "if progress == stored || self.superseded_wake(roots, &entry, layout, address).await? { return Ok(roots); }",
+             "if progress == stored { return Ok(roots); }"),
+            ("only the commit that wakes an idle lane moves it up, in the reservation of its wake",
+             "} else if vacant && let Some((place, id, _, start))", "} else if let Some((place, id, _, start))"),
+            ("only the commit that wakes an idle lane moves it up, in the reservation of its wake",
+             "|after| head.idle_lane_goes_on_from(&place.row().table, after, observations.at())", "|_| observations.at().previous()"),
         ):
             self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
 
@@ -3560,12 +3693,14 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
             "if guard.layout_generation != layout.generation", ("if false",))
         self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
-            "through.version() >= at || lane.guard().revised_at >= at", ("through.version() > at",))
+            "if through.version() >= at {", ("if through.version() > at {",))
+        self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
+            "if lane.guard().revised_at >= at {", ("if false {",))
         publication = "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)"
         self.check_rejected_replacements(shell, publication,
             "slot.is_some_and(|slot| slot.is_pending_event(firing))", ("slot.is_some()",))
         self.check_rejected_replacements(shell, publication,
-            "\n        validate_cursor(&lane, through)?;", ("",))
+            "\n        validate_cursor(&lane, commit.through())?;", ("",))
         self.check_rejected_replacements(shell, "repartition guards and replaces only the by-ID layout (R74)",
             "entry.repartition(principal, expected, count, at)?;",
             ("entry.repartition(principal, expected, count, at)?; self.reaction_slots(roots, &entry).await?;",))
@@ -3584,7 +3719,7 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, "only the exact event of an older reaction generation converts (R74)",
             "self.generation() < layout.generation", ("self.generation() <= layout.generation",))
         self.check_rejected_replacements(shell, "conversion coalesces only owed receipts in canonical successor lanes (R74)",
-            "!lane.owes_receipt(hash, receipt)", ("!lane.range().contains(hash)",))
+            "if !work.is_owed(lane, at) {", ("if work.version() > at {",))
         self.check_rejected_replacements(shell, "only a canonical lane of the selected checkpoint layout reopens under the marker (R74)",
             "generation != layout.generation || layout.count.range(start).is_none()",
             ("generation != layout.generation", "layout.count.range(start).is_none()"))
@@ -3616,7 +3751,19 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, "firing lookup uses the shared exact pending-event test (R74)",
             "slot.is_some_and(|slot| slot.is_pending_event(self.event))", ("slot.is_some()",))
         self.check_rejected_replacements(shell, "a replacement arms only successors with matching work after their own frontier (R74)",
-            "!lane.owes_receipt(hash, newest)", ("!lane.range().contains(hash)",))
+            "if !newest.is_owed(&lane, at) {", ("if newest.version() > at {",))
+        self.check_rejected_replacements(shell, "a lane owes an erase that names no lane until its frontier passes the commit (R74)",
+            "Self::Erase(version) => version > lane.retained_after().version(),",
+            ("Self::Erase(_) => true,", "Self::Erase(version) => version >= lane.retained_after().version(),"))
+        self.check_rejected_replacements(shell, "an erase is signed for a column only under the one value of every image that the row showed, or of the newest put that it takes alone (R74)",
+            "Some(signed) => signed.retain(|column, hash| held.get(column) == Some(hash)),", ("Some(_) => {}",))
+        self.check_rejected_replacements(shell, "an embedded erase that names no lane wakes each lane of the place (R74)",
+            "if hash.is_none() && !matches!(event.change.action, ChangeAction::Erased) { continue; }",
+            ("if hash.is_none() { continue; }",))
+        self.check_rejected_replacements(shell,
+            "a lane without an owed change still owes the newest erase that names no lane and that its wake observed (R74)",
+            "return Ok(self.newest_unnamed_erase(table, place, key, after, through.min(observed)).map(LaneWork::Erase));",
+            ("return Ok(None);",))
         self.check_rejected_replacements(shell, "a lane tests a receipt against its own exclusive hash window (R74)",
             "range.contains(hash) && receipt > after",
             ("receipt > self.retained_after()", "range.contains(hash)", "range.contains(hash) && receipt >= after"))
@@ -3664,6 +3811,8 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, live_lane, "if after > lane.retained_after()", ("if false",))
         observed_lane = "signed keyed observations settle at their current lane addresses (R74)"
         self.check_rejected_replacements(shell, observed_lane, "route.coordinate(keyed.key())", ("Some(route.row_hash)",))
+        self.check_rejected_replacements(shell, observed_lane, "if hash.is_none() && !route.erases_in(table) { continue; }",
+            ("if hash.is_none() { continue; }",))
         self.check_rejected_replacements(shell, observed_lane, "place.address.lane(layout.generation, layout.count.covering(hash).start())", ("place.address.clone()",))
         signed_enrollment = "the selected keyed enrollment supplies same-arm receipt coordinates (R74)"
         self.check_rejected_replacements(shell, signed_enrollment,
@@ -3777,14 +3926,14 @@ class HistoryShellTests(ShellCase):
              "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache), storage.head_codec());",
              ("let files = futures::stream::empty();",)),
             ("an exact object the same record adds stays out of collection",
-             "for key in retired.into_iter().filter(|key| !added.contains(key)) {",
-             ("for key in retired {",)),
+             "objects.retain(|key| !added.contains(key));",
+             ("",)),
             ("every recorded object follows sealed successors in the retry order",
              "ordered.append(&mut recorded);",
              ("recorded.append(&mut ordered);",)),
             ("an object collection keeps is never punctured (SHARD-v2 §2, K11)",
-             ".filter(|(key, _)| !added.contains(key) && deleted.contains(key))",
-             (".filter(|(key, _)| !added.contains(key))",)),
+             ".filter(|(key, _)| deleted.contains(key))",
+             ("",)),
             ("a raised floor can replace local root evidence only under aligned admission",
              "raised.position, raised.time.0, meta.placed(), restorable.position, restorable.time_micros,",
              ("raised.position, raised.time.0, false, restorable.position, restorable.time_micros,",)),
@@ -3999,7 +4148,7 @@ class HistoryShellTests(ShellCase):
             ("The checked archive gates idle time before requesting a remote Beacon",
              "if !matches!(observed.value, Head::Hot { .. }) {", "if false {"),
             ("The checked archive gates idle time before requesting a remote Beacon",
-             "through).await? > archive.applied)", "through).await? >= archive.applied)"),
+             "|mark| mark.at > archive.applied)", "|mark| mark.at >= archive.applied)"),
             ("The idle requester uses the authenticated Home route and Mark-only request",
              "MarkRequest { through: through.0, principal: None }",
              "MarkRequest { through: through.0, principal: Some(vec![0; 32]) }"),
@@ -4025,7 +4174,7 @@ class HistoryShellTests(ShellCase):
             ("The base peer session refuses non-Mark paths and encodes the seat reply in-band",
              "if request.uri().path() != IDLE_OWNER_TIME_PATH {", "if false {"),
             ("The base peer session refuses non-Mark paths and encodes the seat reply in-band",
-             "Err(error) => MarkReply { w: 0, error: Some(encode_anomaly(&error)) },",
+             "Err(error) => MarkReply { w: 0, time_micros: None, error: Some(encode_anomaly(&error)) },",
              "Err(_) => MarkReply::default(),"),
             ("The node installs the owner-time client and protocol",
              "Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent))),", ""),
@@ -4050,7 +4199,7 @@ class HistoryShellTests(ShellCase):
             ("A live owner refreshes its archive only on eligible idle advance",
              "if !partial\n            && self.heads.access.advance_idle_owner_time", "if self.heads.access.advance_idle_owner_time"),
             ("A unary owner refreshes its archive after eligible idle advance",
-             "\n            archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error())?;",
+             "\n            archive = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;",
              "\n            let _ = &archive;"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
@@ -4080,20 +4229,6 @@ class HistoryShellTests(ShellCase):
             "floor-evidence", "verified floor search binds the archive to the same database and signed version",
             ".filter(|boundary| boundary.frame().witness.genesis.db.same_database(&log.db))", ("",),
         )
-
-    def test_a_confined_range_never_leaves_its_scope(self):
-        for law, original, mutants in (
-            ("a confined range is the intersection with its scope",
-             "let lower = self.lower.max(first);",
-             ("let lower = self.lower.min(first);", "let lower = first;", "let lower = self.lower;",)),
-            ("a confined range is the intersection with its scope",
-             "let upper = self.upper.min(last);",
-             ("let upper = self.upper.max(last);", "let upper = last;", "let upper = self.upper;",)),
-            ("a confined range is the intersection with its scope",
-             "let Some((first, last)) = scope else { return self };",
-             ("let Some((first, last)) = scope else { return Self { lower: Iid::MIN, upper: Iid::MIN } };",)),
-        ):
-            self.check_rejected_replacements("shard-shares", law, original, mutants)
 
     def test_an_imported_root_opens_only_at_its_own_aligned_birth(self):
         for law, original, mutants in (
@@ -4172,3 +4307,20 @@ class HistoryShellTests(ShellCase):
                "            &mut decoded,"),)),
         ):
             self.check_rejected_replacements("captured-erasure", law, original, mutants)
+
+    def test_history_window_policy(self):
+        for law, original, mutant in (
+            ('a requested history window is refused exactly where the verified bounds refuse it',
+             "if !history_window::window_admitted(", "if history_window::window_admitted("),
+            ('a fork takes no window that the policy did not check',
+             "self.check(window)?;\n        }\n        Ok(asked)", "}\n        Ok(asked)"),
+            ('a new database takes a checked window or the default',
+             "None => Ok(self.default_window),", "None => Ok(self.max_window),"),
+            ('a new database takes a checked window or the default',
+             "self.check(window)?;\n                Ok(window)", "Ok(window)"),
+            ('a new database keeps the resolved window',
+             "self.policy.resolve(*history_window)?", "history_window.unwrap_or_default()"),
+            ('an edited history window is checked before its act',
+             "self.policy.check(*window)?;\n", ""),
+        ):
+            self.check_rejected_replacements("history-window-policy", law, original, (mutant,))

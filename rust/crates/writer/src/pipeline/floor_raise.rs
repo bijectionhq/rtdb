@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_tx::floor::{FloorClamp, FloorHolder, FloorRaise};
 use rtdb_lineage::lineage;
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Remedy, timestamp::Timestamp};
 
 use super::*;
 
@@ -33,7 +33,8 @@ impl WriterCore {
         let writer_epoch = self.authority()?;
         let head = self.require_prefix()?.transactions.head().clone();
         if requested > head.cut().basis.position() {
-            return Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head"));
+            return Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head")
+                .with_remedy(Remedy::CutPastHead { greatest: Some(head.cut().basis.position()) }));
         }
         let clamp = self.floor_clamp(&head).await?.filter(|clamp| clamp.at < requested);
         let raised_to = raise_end(requested, clamp.map(|clamp| clamp.at));
@@ -44,16 +45,36 @@ impl WriterCore {
             head.meta.fold_control(&section, head.meta.head().basis.position())?;
             self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
         }
-        let _ = self.flush_writer().finish_raised_floor(writer_epoch).await?;
+        // The raise is recorded, here or earlier. A later writer or a repeat finishes it, so an error does not undo it.
+        let floor = self.finish_ordered_raise(writer_epoch, raised_to).await.map_err(Anomaly::with_prior_use_unknown)?;
+        Ok(FloorRaise { requested, raised_to, floor, clamp })
+    }
+
+    /// Puts the recorded raise to `raised_to` in force and ends what it passed. Returns the floor in force.
+    async fn finish_ordered_raise(&mut self, writer_epoch: AppendAuthority, raised_to: u64) -> Result<RestorableFloor> {
+        if let Err(refused) = self.flush_writer().finish_raised_floor(writer_epoch).await {
+            if refused.code != rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE || !self.cut_precedes_raise()? { return Err(refused); }
+            // A database that stores no root takes no write in the end, and the raise is its way back.
+            if !matches!(self.seat_lifecycle().roll_past_cut().await?, Roll::InPlace(_)) { return Err(refused); }
+            let _ = self.flush_writer().finish_raised_floor(writer_epoch).await?;
+        }
         let log = &self.db_log.seat().ok_or_else(no_writer)?.log;
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         let history = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(rtdb_log::log_error)?;
         let floor = history.in_force;
         self.end_passed_answers(floor.position).await?;
         if history.collected_before < raised_to.min(floor.position) {
-            self.flush_read().report_collection().await?;
+            // The next root or the park reports the collection again.
+            self.flush_read().arm_collect().await;
         }
-        Ok(FloorRaise { requested, raised_to, floor, clamp })
+        Ok(floor)
+    }
+
+    /// Whether the unpublished cut was taken before the last raise that this head folded.
+    fn cut_precedes_raise(&self) -> Result<bool> {
+        let state = self.require_prefix()?;
+        let raised = state.transactions.head().meta.raised_floor().map(|raised| raised.position);
+        Ok(state.cut.as_ref().is_some_and(|cut| cut.meta.raised_floor().map(|raised| raised.position) != raised))
     }
 
     /// Whether the last raise this head folded is not yet in force: the head annex's floor, or the newest root's
@@ -102,9 +123,9 @@ impl WriterCore {
             .with_lineage(head.snapshot().lineage_keys());
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
         match cap {
-            None => index.reaction_history_after(roots, head.cut().basis.version()).await,
+            None => index.reaction_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await,
             Some(cap) => match index.reaction_cut(roots, cap).await? {
-                Some((_, checkpoint)) => index.reaction_history_after(checkpoint, cap).await,
+                Some((_, checkpoint)) => index.reaction_history_after(checkpoint, cap, Version(0)).await,
                 None => Ok(None),
             },
         }

@@ -21,9 +21,9 @@ pub use logkeeper_law::{Attempt, MutationSends, Sent, TaggedSettlement};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub use rtdb_blob::DeleteOutcome;
+pub use rtdb_blob::{DeleteOutcome, ListContinuation, Tag};
 use rtdb_blob::{
-    ChildPage, ChildRequest, CreateOutcome, ListContinuation, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, TaggedObject, error::Error, key::ObjectKey,
+    ChildPage, ChildRequest, CreateOutcome, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome, StorageRoot, TaggedObject, error::Error, key::ObjectKey,
     memory::MemoryBlobStore,
 };
 
@@ -970,6 +970,23 @@ impl RegisterStore {
         }).await
     }
 
+    /// One provider page of the keys under the directory `prefix`, which ends in `/`, each with the tag of its write, and
+    /// where the listing goes on.
+    pub async fn scan_page(
+        &self, prefix: &str, continuation: Option<&ListContinuation>, limit: usize,
+    ) -> Result<(Vec<(String, Tag)>, Option<ListContinuation>)> {
+        let directory = register_object_key(prefix.trim_end_matches('/'))?;
+        let page = self.space.list_page(Some(&directory), continuation, limit, &self.context.current())
+            .await.map_err(read_error)?;
+        if let Some(next) = &page.next { check_continuation(continuation, next)?; }
+        let entries = page.entries.into_iter().filter(|entry| entry.key.as_str().starts_with(prefix))
+            .map(|entry| {
+                register_object_key(entry.key.as_str())?;
+                Ok((entry.key.to_string(), entry.tag))
+            }).collect::<Result<Vec<_>>>()?;
+        Ok((entries, page.next))
+    }
+
     /// Lists every key under `prefix` in key order, forwarding each native cursor once.
     pub async fn list_all(&self, prefix: &str) -> Result<Vec<String>> {
         self.collect_names(prefix, usize::MAX, |key| key.starts_with(prefix).then_some(key)).await
@@ -1162,18 +1179,8 @@ impl<T> Register<T> {
         &self, prefix: &RegisterPrefix, continuation: Option<&ListContinuation>, limit: usize,
     ) -> Result<(Vec<RegisterKey>, Option<ListContinuation>)> {
         self.check_family(prefix.1)?;
-        let directory = register_object_key(prefix.as_str().trim_end_matches('/'))?;
-        let page = self.store.space.list_page(Some(&directory), continuation, limit, &self.store.context.current())
-            .await.map_err(read_error)?;
-        if let Some(next) = &page.next {
-            check_continuation(continuation, next)?;
-        }
-        let keys = page.entries.into_iter().filter(|entry| entry.key.as_str().starts_with(prefix.as_str()))
-            .map(|entry| {
-                register_object_key(entry.key.as_str())?;
-                Ok(RegisterKey(entry.key.to_string(), self.family))
-            }).collect::<Result<Vec<_>>>()?;
-        Ok((keys, page.next))
+        let (entries, next) = self.store.scan_page(prefix.as_str(), continuation, limit).await?;
+        Ok((entries.into_iter().map(|(key, _)| RegisterKey(key, self.family)).collect(), next))
     }
 }
 

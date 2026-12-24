@@ -141,6 +141,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             .clone()
     };
     let resolved = loop {
+        predecessor.lacking.take();
         match SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, assign,
             Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),
             || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
@@ -191,8 +192,12 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
         }
         Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),
+        Err(Refusal::StoredContradiction { table }) => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
         Err(refusal) => {
+            if *refusal.site_and_cause().1 == Refusal::EvidenceUnavailable && let Some((piece, table)) = predecessor.lacking.take() {
+                return Err(super::super::checked::evidence_not_read(view.cut.basis, piece, &table, &submit.tables()));
+            }
             let reservation_guard = match &refusal {
                 Refusal::AssertFailed { guard, .. } => submit.all_guards().nth(*guard).cloned(),
                 _ => None,
@@ -290,7 +295,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
                 decided.metadata = decided.metadata.with_fence_edits(edits);
             }
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
-            decided.effects.extend(super::super::decide::router::erase_models(view, &digests, Version(position))?);
+            decided.effects.extend(super::super::decide::router::erase_models(view, &super::super::decide::router::ErasedSamples::Units(&digests), Version(position))?);
             // The judge left rows of the closed units to later records of this database. Each version is a mask and a boundary
             // in the ledger's readers, and each part of the erase a few more.
             if *rows_owed != 0 { decided.effects.push(Effect::RowsOwed { subjects: 3 * *rows_owed as u64 }); }
@@ -431,7 +436,7 @@ pub(super) fn counter_decision(
 ) -> Result<Option<rtdb_fold_persisted::history::CounterDecision>> {
     use rtdb_fold_persisted::history::CounterDecision;
     if let [adapter::Mutation::SettleOwnerCounter(settlement)] = ops {
-        let witnessed_lo = witnessed_lo.ok_or_else(clock_refused)?;
+        let witnessed_lo = witnessed_lo.ok_or_else(invalid_record)?;
         return Ok(Some(CounterDecision::Settle { settlement: settlement.clone(), witnessed_lo }));
     }
     let adds = ops.iter().filter_map(|op| match op {
@@ -442,15 +447,17 @@ pub(super) fn counter_decision(
     Ok(Some(CounterDecision::Add { actor: actor.ok_or_else(invalid_record)?, adds }))
 }
 
-fn clock_refused() -> Anomaly {
-    Anomaly::from_code(crate::errors::CLOCK_REFUSED, "The submission's requested time cannot be assigned")
-}
-
+/// The refusal that the receipt of a submission records beside its typed `cause`. A cause that no submission records is a
+/// fault of the record.
 pub(in crate::transact) fn recorded_refusal(cause: &Refusal) -> Anomaly {
-    match cause {
-        Refusal::Fence(cause) => cause.anomaly(),
-        cause if cause.bound_denial().is_some() => Anomaly::capacity_exceeded(),
-        _ => clock_refused(),
+    use rtdb_typed::submit::decision::RefusalClass;
+    match (RefusalClass::of(cause), cause) {
+        (Some(RefusalClass::Fence), Refusal::Fence(cause)) => cause.anomaly(),
+        (Some(RefusalClass::Capacity), _) => Anomaly::capacity_exceeded(),
+        (Some(RefusalClass::OutsideEarly | RefusalClass::OutsideLate | RefusalClass::ClockExhausted), _) =>
+            Anomaly::from_code(crate::errors::CLOCK_REFUSED, "The submission's requested time cannot be assigned"),
+        // A firing whose sources retired records its own refusal without a typed cause.
+        (Some(RefusalClass::Fence | RefusalClass::SourcesRetired) | None, _) => invalid_record(),
     }
 }
 

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
-use rtdb_format::derived::{IndexSpec, KindId};
+use rtdb_format::{derived::{IndexSpec, KindId}, spatial_index_spec::SPATIAL_KIND};
 use rtdb_lang::FunctionCatalog;
 use rtdb_plan::ClaimProvider;
 use rtdb_query_scan::side_index::{IndexReader, SideIndexPlugin};
@@ -76,6 +76,12 @@ impl SideIndexes {
         self.retaining(|_| false)
     }
 
+    /// This registry for a statement that writes, or whose answer decides a write. A spatial index can leave out a
+    /// stored area (`spec/spatial.allium`), so a spatial condition there reads the table.
+    pub fn for_decisions(&self) -> Self {
+        self.retaining(|kind| *kind != SPATIAL_KIND)
+    }
+
     pub fn get(&self, kind: &KindId) -> Option<&SideIndexPlugin> { self.plugins.get(kind) }
 
     pub fn spec(&self, kind: &KindId) -> Option<&dyn IndexSpec> {
@@ -146,6 +152,10 @@ mod tests {
         assert!(registry.spec(&KindId::literal("search")).is_some());
         assert_eq!(SideIndexes::new([plugin("search"), plugin("search")]).err().unwrap().code.name, "rtdb.side-index/duplicate-kind");
         assert_eq!(SideIndexes::new([plugin("entity-history")]).err().unwrap().code.name, "rtdb.side-index/reserved-kind");
+
+        let decisions = SideIndexes::new([plugin("search"), plugin("spatial")]).unwrap().for_decisions();
+        assert_eq!(decisions.plugins().map(|(kind, _)| kind.as_str()).collect::<Vec<_>>(), ["search"]);
+        assert!(decisions.reader(&SPATIAL_KIND).is_none() && decisions.spec(&SPATIAL_KIND).is_some());
 
         let mut mismatched = plugin("spatial");
         mismatched.claims = Arc::new(StubClaims(KindId::literal("search")));

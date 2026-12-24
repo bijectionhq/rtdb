@@ -109,10 +109,10 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/serving.rs"
+        "rust/crates/database/src/serving/access.rs"
       ],
       "require": {
-        "missing and hidden attachment facts both deny any tenant member": "TenantAccess::Hidden => Self::Closed,[\\s\\S]*?pub fn admits\\(&self, principal: Option<TenantMember<'_>>\\) -> bool \\{\\s*match self \\{\\s*Self::Open => true,\\s*Self::Closed => false,[\\s\\S]*?impl Default for AttachmentAccess \\{\\s*fn default\\(\\) -> Self \\{\\s*Self::Closed"
+        "missing and hidden attachment facts both deny any tenant member": "TenantAccess::Hidden => Self::Closed,[\\s\\S]*?pub fn admits\\(&self, principal: Option<TenantMember<'_>>\\) -> bool \\{\\s*match self \\{\\s*Self::Open => admits\\(Admission::Everyone, None\\),\\s*Self::Closed => admits\\(Admission::NoOne, None\\),[\\s\\S]*?impl Default for AttachmentAccess \\{\\s*(?:#\\[[^\\n]*\\n\\s*)?fn default\\(\\) -> Self \\{\\s*Self::Closed"
       }
     },
     {
@@ -137,7 +137,7 @@
         "rust/crates/adapter-server/src/cell/heads/route.rs"
       ],
       "require": {
-        "configured heads and route checks require a whole database right": "principal\\.authorize_whole\\(name,\\s+Right::Read\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)[\\s\\S]*?name\\.map_or\\(Ok\\(false\\),\\s+\\|name\\|\\s+principal\\.authorize_whole\\(name,\\s+right\\)\\.map\\(\\|\\(\\)\\|\\s+true\\)\\)[\\s\\S]*?authorize_whole_name\\(\\&self\\.principal,\\s+name,\\s+Right::Write\\)[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)"
+        "configured heads and route checks require a whole database right": "principal\\.authorize_whole\\(name,\\s+Right::Read\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)[\\s\\S]*?granted\\(name,\\s+\\|name\\|\\s+principal\\.authorize_whole\\(name,\\s+right\\)\\)[\\s\\S]*?None => NameGrant::Unnamed,\\s+Some\\(Ok\\(_\\)\\) => NameGrant::Covered,\\s+Some\\(Err\\(error\\)\\) if error\\.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => NameGrant::Ungranted,\\s+Some\\(Err\\(_\\)\\) => NameGrant::Refused,[\\s\\S]*?\\(None, Some\\(Err\\(error\\)\\)\\) => Err\\(error\\),\\s+\\(named, _\\) => Ok\\(named == Some\\(true\\)\\)[\\s\\S]*?authorize_whole_name\\(\\&self\\.principal,\\s+name,\\s+Right::Write\\)[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)"
       }
     },
     {
@@ -153,7 +153,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
-        "owner feed interests project under their admitted scoped right": "(?s)None => principal\\.authorize_scoped\\(self\\.name\\(\\)\\?, Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?,.*?crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?fn release_reader\\(.*?let read = principal\\.configured_read\\(self\\.name\\(\\)\\?\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(read\\.reader_scope\\(\\)\\)\\?;.*?binding\\.admit_reader\\(principal,\\s*&self\\.local_pool,\\s+self\\.wall\\.now\\(\\)\\).*?let\\s+scope\\s+=\\s+self\\.check_interest\\(\\&principal\\)\\.await\\?;"
+        "owner feed interests project under their admitted scoped right": "(?s)None => principal\\.authorize_scoped\\(self\\.name\\(\\)\\?, Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?,.*?crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?fn release_reader\\(.*?let read = renewed\\.principal\\(\\)\\.configured_read\\(self\\.name\\(\\)\\?\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(read\\.reader_scope\\(\\)\\)\\?;.*?binding\\.admit_reader\\(principal,\\s*&self\\.local_pool,\\s+self\\.wall\\.now\\(\\)\\).*?let\\s+scope\\s+=\\s+self\\.check_interest\\(\\&principal\\)\\.await\\?;"
       }
     },
     {
@@ -161,7 +161,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "sealed reads admit a configured scope and apply it to interests": "let\\s+\\(pool,\\s+name\\)\\s+=\\s+self\\.configured_sealed_binding\\(id\\)\\.await\\?;\\s+Ok\\(\\(pool,\\s+self\\.principal\\.reader_scope\\(\\&name\\)\\)\\)[\\s\\S]*?async fn configured_sealed_binding\\([\\s\\S]*?self\\.principal\\.authorize_scoped\\(name,\\s+Right::Read\\)\\.map\\(\\|_\\|\\s+true\\)[\\s\\S]*?let\\s+\\(mut\\s+interests,\\s+indexed\\)\\s+=\\s+decoded\\.interests\\.admit\\(scope\\.clone\\(\\)\\);"
+        "sealed reads admit a configured scope and apply it to interests": "let\\s+\\(admitted,\\s+pool,\\s+name\\)\\s+=\\s+self\\.configured_sealed_binding\\(id\\)\\.await\\?;\\s+Ok\\(\\(admitted,\\s+pool,\\s+self\\.principal\\.reader_scope\\(\\&name\\)\\)\\)[\\s\\S]*?async fn configured_sealed_binding\\([\\s\\S]*?granted\\(name,\\s+\\|name\\|\\s+self\\.principal\\.authorize_scoped\\(name,\\s+Right::Read\\)\\)[\\s\\S]*?let\\s+\\(mut\\s+interests,\\s+indexed\\)\\s+=\\s+decoded\\.interests\\.admit\\(scope\\.clone\\(\\)\\);"
       }
     },
     {
@@ -320,6 +320,7 @@
         "rust/crates/domain/src/tenant.rs"
       ],
       "require": {
+        "a key of another Cell has no selector in the audience of this one": "TenantMember::CapabilityKey \\{ cell, key_digest \\} if cell == realm =>\\s*Some\\(Self::CapabilityKey \\{ cell: cell\\.clone\\(\\), key_digest \\}\\),\\s*TenantMember::CapabilityKey \\{ \\.\\. \\} => None,",
         "restricted audiences match the same tenant selector that publication derives": "TenantSelector::from_member\\(realm, member\\)\\.is_some_and\\(\\|selector\\| self\\.0\\.contains\\(\\&selector\\)\\)"
       }
     },

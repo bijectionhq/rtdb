@@ -2,7 +2,7 @@
 //!
 //! A wrong value deletes stored bytes, so it is neither `Clone` nor `Copy`. The close of the object's name takes it
 //! (`rtdb_unit_store::retirement::RetirementProbe::close_after`), and so does the deletion of an object whose family
-//! closes no name (`ObjectRetirement::retire_ungated`). `verification/verus/reclaim_kernel_step` mounts this file.
+//! closes no name (`ObjectRetirement::retire_ungated`), as [`Abandoned`]. `verification/verus/reclaim_kernel_step` mounts this file.
 #![allow(unexpected_cfgs)]
 
 use rtdb_blob::{Observed, ReadSince, key::ObjectKey};
@@ -25,12 +25,22 @@ use {crate::kernel_step::removal_of, vstd::prelude::*};
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct Unneeded { database: DatabaseId, object: ObjectKey, since: ReadSince }
 
+/// [`Unneeded`] for an object of a database that ended. Nothing closes the name, so a write can follow the readings. No
+/// reader opens an ended database, and its next inventory finds what was written late, so that write serves nobody.
+#[must_use]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Abandoned(Unneeded);
+
 #[cfg(verus_keep_ghost)]
 verus! {
     impl Unneeded {
         pub closed spec fn of_database(&self) -> DatabaseId { self.database }
         pub closed spec fn of_object(&self) -> ObjectKey { self.object }
         pub closed spec fn holds_from(&self) -> ReadSince { self.since }
+    }
+
+    impl Abandoned {
+        pub closed spec fn evidence(&self) -> Unneeded { self.0 }
     }
 }
 
@@ -71,6 +81,18 @@ impl Unneeded {
         Self { database: self.database, object: self.object, since: self.since.earliest(other) }
     }
 
+    /// The evidence for a name that is never closed: it forms only where the database of the object `ended`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Some) == ended,
+        out matches Some(abandoned) ==> abandoned.evidence().of_database() == self.of_database()
+            && abandoned.evidence().of_object() == self.of_object()
+            && abandoned.evidence().holds_from().place() <= self.holds_from().place()
+            && abandoned.evidence().holds_from().place() <= since.place(),
+    ))]
+    pub(crate) fn abandoned(self, ended: bool, since: ReadSince) -> Option<Abandoned> {
+        if ended { Some(Abandoned(self.earliest(since))) } else { None }
+    }
+
     /// Whether this is about `object`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.of_object().raw() == object.raw())))]
     pub fn names(&self, object: &ObjectKey) -> bool {
@@ -83,4 +105,10 @@ impl Unneeded {
     /// Whether every reading behind this began after the observation had answered.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.holds_from().place() > observed.place())))]
     pub fn follows(&self, observed: Observed) -> bool { self.since.follows(observed) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Abandoned {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.evidence().of_object()))]
+    pub fn object(&self) -> &ObjectKey { &self.0.object }
 }

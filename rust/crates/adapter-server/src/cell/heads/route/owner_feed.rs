@@ -19,6 +19,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
+use crate::protocol::lapse_step::micros_until_lapse;
 use crate::protocol::principal::principal_pin_name;
 use crate::protocol::{
     ChangeFeedPort, FeedPage, FeedRead, RowChangeResponse, SealedChangeResponse, database::to_wire,
@@ -52,7 +53,7 @@ struct OwnerAuthority {
 }
 
 impl OwnerAuthority {
-    fn database(&self) -> DatabaseId { DatabaseId::from(self.binding.database) }
+    fn database(&self) -> DatabaseId { DatabaseId::from(self.binding.database.uuid()) }
 
     fn name(&self) -> Reply<&str> { self.binding.name.as_deref().ok_or(Reason::Internal(Empty {})) }
 
@@ -88,9 +89,9 @@ impl OwnerAuthority {
     }
 
     /// Mints the release of one owner feed page under the reader's current authority, as [`Self::admit_reader`] admits it.
-    fn release_reader(&self, principal: &Principal, owner_pool: &str, sampled: Tick, now: WallTime) -> Reply<AnswerRelease> {
-        let Some(capability) = principal.capability() else {
-            let read = principal.configured_read(self.name()?).map_err(|error| refusal(&error))?;
+    fn release_reader(&self, renewed: Renewed<'_>, owner_pool: &str, sampled: Tick, now: WallTime) -> Reply<AnswerRelease> {
+        let Some(capability) = renewed.capability() else {
+            let read = renewed.principal().configured_read(self.name()?).map_err(|error| refusal(&error))?;
             crate::protocol::change_feed::require_feed_visibility(read.reader_scope())?;
             return Ok(read.into_answer_release());
         };
@@ -105,7 +106,7 @@ impl OwnerAuthority {
         if !capability.leaf().pool_ceiling.admits(&home) {
             return Err(Reason::Forbidden(Empty {}));
         }
-        let birth_key = rtdb_log::feed_key::at_birth(&self.binding.feed_key, self.binding.database);
+        let birth_key = rtdb_log::feed_key::at_birth(&self.binding.feed_key, self.binding.database.uuid());
         capability.authorize_database(owner_pool, self.database().0, &birth_key,
             &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now)
             .map_err(|error| refusal(&error))
@@ -134,10 +135,8 @@ impl NodeHeads {
     async fn owner_authority(&self, principal: &Principal, database: DatabaseId, name: Option<&str>) -> Reply<OwnerAuthority> {
         let (binding, generation) = self.access.owner_feed_binding(database.uuid(), principal.tenant_member(), name)
             .await.map_err(|error| refusal(&error))?
-            .map_err(|failure| match failure {
-                BindingRefusal::Gone(_) => Reason::Forbidden(Empty {}),
-                BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
-            })?;
+            // The same for an unknown id, for another name than the asked one and for an end.
+            .map_err(|_| Reason::Forbidden(Empty {}))?;
         Ok(OwnerAuthority { binding, generation })
     }
 }
@@ -176,6 +175,15 @@ impl OwnerSnapshot {
     }
 }
 
+/// The refusal of a database that the caller may not read, which is the answer for an unknown id. A refused grant root says
+/// nothing of the database.
+fn as_unknown(refused: Reason) -> Reason {
+    match refused {
+        Reason::Unauthorized(refused) if refused.root_id.is_none() => Reason::Forbidden(Empty {}),
+        refused => refused,
+    }
+}
+
 impl OwnerFeedPort {
     pub async fn open(
         heads: Arc<NodeHeads>, open: OwnerFeedOpen<'_>, authorized_pool: &str,
@@ -195,7 +203,7 @@ impl OwnerFeedPort {
         let wall = Arc::clone(&watch.wall);
         let authority = heads.owner_authority(&opener, open.database, open.name).await?;
         authority.require_route_pool(authorized_pool)?;
-        authority.admit_reader(&opener, &local_pool, wall.now())?;
+        authority.admit_reader(&opener, &local_pool, wall.now()).map_err(as_unknown)?;
         let OwnerFeedOpen { after, scope, .. } = open;
         let snapshot = OwnerSnapshot::capture(&heads, &authority, &local_pool, &scope, after).await?;
         snapshot.selection(&scope)?;
@@ -233,7 +241,7 @@ impl OwnerFeedPort {
         ).await.map_err(archive_refusal)?;
         let page = render_owner_page(&snapshot.archive, certificate, request.database, &port.scope, TypedChangesRead {
             interests: &interests, after: request.after, through: request.through, limit_groups: request.limit_groups,
-            after_event: None, event_pages: None,
+            after_event: None, event_pages: None, holds_nothing_at: None,
         }, Some((&snapshot.seat, &snapshot.head))).await?;
         let release = port.release_interest(&opener).await?;
         let page = snapshot.archive.clear_family(&decoded.work, SealedChangeResponse::Rows(page)).await.map_err(|error| refusal(&error))?;
@@ -291,7 +299,8 @@ impl OwnerFeedPort {
     /// Checks the interest's authority after the snapshot a page answers from, and mints the release of that page.
     async fn release_interest(&self, principal: &Principal) -> Reply<AnswerRelease> {
         let binding = self.current_binding(principal).await?;
-        binding.release_reader(principal, &self.local_pool, self.monotonic.now(), self.wall.now())
+        let renewed = Renewed::once(principal, self.wall.now()).await.map_err(|error| refusal(&error))?;
+        binding.release_reader(renewed, &self.local_pool, self.monotonic.now(), self.wall.now())
     }
 
     async fn current_binding(&self, principal: &Principal) -> Reply<OwnerAuthority> {
@@ -321,7 +330,7 @@ impl OwnerFeedPort {
         };
         render_owner_page(&snapshot.archive, certificate, self.authority.database(), &self.scope, TypedChangesRead {
             interests: read.interests, after: read.after, through: read.open.through, limit_groups: read.open.limit_groups,
-            after_event: read.after_event, event_pages: read.open.event_limits,
+            after_event: read.after_event, event_pages: read.open.event_limits, holds_nothing_at: None,
         }, Some((&snapshot.seat, &snapshot.head))).await
             .map(OwnerPage::Read)
     }
@@ -348,7 +357,7 @@ async fn owner_interest_principal(
     chains.subscription(chain, origin.proof, opener, now).await.map_err(|error| refusal(&error))
 }
 
-fn invalid_owner_feed() -> Reason { Reason::InvalidRequest(Empty {}) }
+fn invalid_owner_feed() -> Reason { Reason::InvalidRequest(Default::default()) }
 
 #[async_trait::async_trait]
 impl ChangeFeedPort for OwnerFeedPort {
@@ -435,11 +444,13 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn lapse(&self, at: WallTime) {
-        let wait = at.as_micros().saturating_sub(self.wall.now().as_micros());
-        self.monotonic.sleep(Duration::from_micros(u64::try_from(wait).unwrap_or(0))).await;
+        let wait = micros_until_lapse(at.as_micros(), self.wall.now().as_micros());
+        self.monotonic.sleep(Duration::from_micros(wait)).await;
     }
 
     async fn floor_raised(&self, _: u64) -> Reply<u64> { pending().await }
+
+    async fn applied_head(&self) -> Reply<u64> { Err(invalid_owner_feed()) }
 
     async fn floors(&self) -> Reply<Option<proto::RestorableFloors>> { Ok(None) }
 
@@ -473,7 +484,7 @@ mod tests {
 
     fn home() -> OwnerAuthority {
         OwnerAuthority {
-            binding: Binding { database: uuid::Uuid::from_u128(1), name: Some("orders".into()), pool: "home".into(), feed_key: vec![] },
+            binding: Binding { database: AdmittedDatabase::unasked(uuid::Uuid::from_u128(1)), name: Some("orders".into()), pool: "home".into(), feed_key: vec![] },
             generation: rtdb_cell_records::records::RouteGeneration(3),
         }
     }
@@ -576,11 +587,28 @@ mod tests {
         let now = WallTime::from_micros(1);
         let admit = |coverage| auth.admit_capability_chain(&chain_for(coverage, KEY, Timestamp(20)).encode_cbor(),
             ConnectionProof::Keyed(KEY), ChainBearer::KeyOnly, &roots, now).unwrap();
-        authority.admit_reader(&admit(coverage(authority.binding.database)), "owner", now).unwrap();
-        assert!(authority.admit_reader(&admit(coverage(authority.binding.database)), "third", now).is_err());
+        authority.admit_reader(&admit(coverage(authority.binding.database.uuid())), "owner", now).unwrap();
+        assert!(authority.admit_reader(&admit(coverage(authority.binding.database.uuid())), "third", now).is_err());
         assert!(authority.admit_reader(&admit(coverage(owner_db)), "owner", now).is_err());
         let wrong_birth = Coverage::Database { id: authority.database().0, birth_key: vec![0], labels: LabelCoverage::All };
         assert!(authority.admit_reader(&admit(wrong_birth), "owner", now).is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_owner_feed_answers_an_uncovered_database_as_an_unknown_one() {
+        let auth = authenticator().await;
+        let authority = home();
+        let roots = roots(pool("owner"), &PoolSigner::new(1, &[5; 32]));
+        let now = WallTime::from_micros(1);
+        let elsewhere = auth.admit_capability_chain(
+            &chain_for(coverage(uuid::Uuid::from_u128(77)), KEY, Timestamp(20)).encode_cbor(),
+            ConnectionProof::Keyed(KEY), ChainBearer::KeyOnly, &roots, now,
+        ).unwrap();
+        let refused = authority.admit_reader(&elsewhere, "owner", now).err().unwrap();
+        // `NodeHeads::owner_authority` answers this for an id that no database has.
+        assert_eq!(as_unknown(refused), Reason::Forbidden(Empty {}));
+        let root = Reason::Unauthorized(proto::refusal::Unauthorized { root_id: Some("operator".into()), ..Default::default() });
+        assert_eq!(as_unknown(root.clone()), root);
     }
 
     #[tokio::test(start_paused = true)]
@@ -592,13 +620,13 @@ mod tests {
         let owner_roots = roots(pool("owner"), &PoolSigner::new(1, &[6; 32]));
         let proof = ConnectionProof::Keyed(KEY);
         let now = WallTime::from_micros(1);
-        let raw = chain_for(coverage(authority.binding.database), KEY, Timestamp(20)).encode_cbor();
+        let raw = chain_for(coverage(authority.binding.database.uuid()), KEY, Timestamp(20)).encode_cbor();
         let at_home = auth.admit_capability_chain(&raw, proof, ChainBearer::KeyOnly, &home_roots, now).unwrap();
         let at_owner = auth.admit_capability_chain(&raw, proof, ChainBearer::KeyOnly, &owner_roots, now).unwrap();
         assert_eq!(at_home.receipt_namespace(), at_owner.receipt_namespace());
         assert_eq!(principal_pin_name(&at_home, 9), principal_pin_name(&at_owner, 9));
         let local = home_signer.issue(&CellName::try_from("cell".to_owned()).unwrap(), &pool("home"),
-            authority.database().0, rtdb_log::feed_key::at_birth(&[], authority.binding.database), KEY, Timestamp(1)).unwrap().encode_cbor();
+            authority.database().0, rtdb_log::feed_key::at_birth(&[], authority.binding.database.uuid()), KEY, Timestamp(1)).unwrap().encode_cbor();
         assert!(auth.admit_capability_chain(&local, proof, ChainBearer::KeyOnly, &home_roots, now).is_ok());
         assert!(auth.admit_capability_chain(&local, proof, ChainBearer::KeyOnly, &owner_roots, now).is_err());
     }

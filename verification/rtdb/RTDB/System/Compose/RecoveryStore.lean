@@ -115,8 +115,8 @@ theorem deleted_root_unread {before after : Store} {ref : RootRef Nat D} (r : Re
 
 /-! ## Production's root upload as a deployment step
 
-`publication::put_root` (`put_root_leased`) builds the root's `ColdImage`, refuses unless its bytes read back as the
-root (`image.decode() == root`) and then `put_object` writes those bytes at `catalog::root_name`, which is
+`CertifiedRoot::of` builds the root's `ColdImage`, refuses unless its bytes read back as the
+root (`image.decode() == root`) and `publication::put_root` then writes those bytes at `catalog::root_name`, which is
 `rootKey`. In the deployment that write is one `.object` step whose action is `putRoot`. -/
 
 /-- The object action of production's root upload: the root object's bytes at the placement of its reference.

@@ -16,8 +16,10 @@ use tokio_util::sync::CancellationToken;
 use crate::{QueryCapture, node_runtime::Database, session::{Session, QueryBasis}};
 use crate::session::{AccessSettings, CommitMode, CommitResult, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings};
 use crate::txn::basis::Asks;
-use show_step::{Shown, progress_shown, tells_progress};
+use set::{Asked, Declared};
+use show_step::{ProgressAsked, Shown, needs_progress_authority, progress_shown};
 
+mod set;
 mod show_step;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -229,8 +231,7 @@ impl Session {
         cancellation.run_until_cancelled(async {
             let mut basis = self.state.prepare_basis().await?;
             if let Some(timezone) = timezone { basis.timezone = rtdb_lang::normalize_timezone(timezone)?; }
-            let database = database.unwrap_or_else(|| self.state.database());
-            self.state.service.query_admission(database, &basis, self.state.application_name(), cancellation).await
+            self.state.query_admission(database, &basis, None, cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
@@ -245,7 +246,7 @@ impl Session {
     ) -> Result<QueryAdmission> {
         cancellation.run_until_cancelled(async {
             self.state.check_usable().await?;
-            self.state.service.query_admission_at_cut(self.state.database(), basis, selector, self.state.application_name(), cancellation).await
+            self.state.query_admission(None, basis, selector, cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
@@ -266,8 +267,8 @@ impl Session {
     ) -> Result<(QueryBasis<QueryCapture<Database>>, Arc<QueryContext>)> {
         cancellation.run_until_cancelled(async {
             let basis = self.state.read_basis().await?;
-            let admission = self.state.service
-                .query_admission(self.state.database(), &basis, self.state.application_name(), cancellation)
+            let admission = self.state
+                .query_admission(None, &basis, None, cancellation)
                 .await?
                 .with_default_valid_time(valid_at)?
                 .with_default_valid_time_range(valid_range)?
@@ -283,7 +284,7 @@ impl Session {
     pub async fn query_context_with(&mut self, cancellation: &CancellationToken, checked: bool) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             let basis = if checked { self.state.read_basis().await? } else { self.state.unchecked_read_basis().await? };
-            self.state.service.query_context(self.state.database(), &basis, self.state.application_name(), cancellation).await
+            self.state.query_admission(None, &basis, None, cancellation).await?.open(Default::default())
         }).await.ok_or_else(cancelled)?
     }
 
@@ -308,6 +309,7 @@ impl Session {
     ) -> Result<ControlResult> {
         let arguments = arguments.map(crate::UploadedSqlArguments::arguments);
         if let Some(arguments) = arguments && let Some(page) = arguments.first_arrow_page() {
+            rtdb_columnar::arguments::require_one_row(arguments.row_count())?;
             let parameters = ControlArguments::from_arrow(page, arguments.execution_types(), memory)?;
             Box::pin(self.execute_control_arrow_with(statement, Some(&parameters), cancellation, options)).await
         } else {
@@ -352,6 +354,10 @@ impl Session {
         self.state.require_accepted(control.map_or(Asks::Work, |control| asks(control.0, options)))
     }
 
+    /// Refuses until the client was told that its transaction had failed. A front end asks this before it answers a query
+    /// without a statement, which a failed transaction takes.
+    pub fn require_told(&self) -> Result<()> { self.state.require_accepted(Asks::Inspection) }
+
     async fn admit_prepare(&mut self, arguments: Parameters<'_>, cancellation: &CancellationToken) -> Result<Arc<EvaluationScope>> {
         cancellation.run_until_cancelled(async {
             self.state.revalidate().await?;
@@ -366,159 +372,102 @@ impl Session {
         Ok(allocation)
     }
 
+    /// Runs one control statement: every refusal of the statement itself comes before the evaluation of an argument.
     async fn control(&mut self, statement: &ControlStatement, arguments: Parameters<'_>, arrow_execute: bool, cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
         self.state.revalidate().await?;
-        self.state.require_accepted(asks(statement, options))?;
-        match statement {
-            ControlStatement::SetAwaitToken(_) => self.state.service.require_progress_authority()?,
-            ControlStatement::Show { name } if tells_progress(shown(name)) =>
-                self.state.service.require_progress_authority()?,
-            _ => {}
-        }
-        if arguments.width() < statement.parameter_count() { return Err(Anomaly::from_code(rtdb_plan::errors::MISSING_PARAMETER, "Control statement has fewer parameters than its expressions")); }
+        self.admit_control(statement, arguments, options)?;
         let allocation = self.admit_control_arguments(arguments)?;
-        let admitted_arguments;
-        let arguments = if let Parameters::Values(values) = arguments {
-            rtdb_columnar::validate_client_parameters(values)?;
-            admitted_arguments = values.iter().cloned().map(|mut value| {
-                rtdb_columnar::admit_execution_value(&mut value)?;
-                Ok(value)
-            }).collect::<Result<Vec<_>>>()?;
-            Parameters::Values(&admitted_arguments)
-        } else { arguments };
-        let needs_catalog = match statement {
-            ControlStatement::Begin(options) | ControlStatement::SetTransaction(options) => options.expressions().iter().any(|expr| control_requires_catalog(expr, arguments)),
-            ControlStatement::SetTimeZone(expr) | ControlStatement::SetAwaitToken(expr) | ControlStatement::SetParameter { value: expr, .. } => control_requires_catalog(expr, arguments),
-            ControlStatement::SetClockTime(ControlValue::Expression(expr)) => control_requires_catalog(expr, arguments),
-            _ => false,
-        };
-        let catalog_context = if needs_catalog {
-            let basis = self.state.inspection_basis()?;
-            Some(self.state.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?)
-        } else { None };
-        let catalog = catalog_context.as_ref().map(|context| &context.catalog as &dyn PgCatalogLookup);
-        let entropy = self.state.service.entropy();
-        let monotonic = Some(self.state.service.monotonic());
-        let principal = self.state.user_name();
+        let admitted = admitted_values(arguments)?;
+        let arguments = admitted.as_deref().map_or(arguments, Parameters::Values);
         match statement {
-            ControlStatement::Begin(options) => {
-                self.state.check_begin()?;
-                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.state.database(), principal, self.state.service.query_instant(), entropy.as_deref(), monotonic.as_deref(), self.state.service.memory(), &allocation, catalog).await?;
-                self.state.begin_with(settings)?;
-                Ok(command("BEGIN", allocation))
-            }
-            ControlStatement::SetTransaction(options) => {
-                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.state.database(), principal, self.state.service.query_instant(), entropy.as_deref(), monotonic.as_deref(), self.state.service.memory(), &allocation, catalog).await?;
-                self.state.set_transaction(settings)?; Ok(command("SET TRANSACTION", allocation))
-            }
-            ControlStatement::Commit(mode) => {
-                let result = self.state.commit_tx(mode.map(|mode| match mode { ControlCommitMode::Sync => CommitMode::Sync, ControlCommitMode::Async => CommitMode::Async })).await?.applied()?;
-                Ok(ControlResult::Command { tag: "COMMIT".into(), transaction: Some(result), parameter_status: None, allocation })
-            }
+            ControlStatement::Begin(options) => self.declare_transaction(options, Declared::Begin, arguments, allocation, cancellation).await,
+            ControlStatement::SetTransaction(options) => self.declare_transaction(options, Declared::SetTransaction, arguments, allocation, cancellation).await,
+            ControlStatement::SetTimeZone(zone) => self.set_control(Asked::TimeZone(zone), arguments, allocation, cancellation).await,
+            ControlStatement::SetClockTime(clock) => self.set_control(Asked::Clock(clock), arguments, allocation, cancellation).await,
+            ControlStatement::SetAwaitToken(token) => self.set_control(Asked::AwaitToken(token), arguments, allocation, cancellation).await,
+            ControlStatement::SetParameter { name, value } => self.set_control(Asked::Parameter { name, value }, arguments, allocation, cancellation).await,
+            ControlStatement::Commit(mode) => self.commit_control(*mode, allocation).await,
             ControlStatement::Rollback => { self.state.rollback_tx()?; Ok(command("ROLLBACK", allocation)) }
             // The cursors are the front end's. One that keeps any between two statements closes them on this kind.
             ControlStatement::CloseAll => Ok(command("CLOSE CURSOR ALL", allocation)),
             // LISTEN is refused, so the session hears no channel that it could leave.
             ControlStatement::UnlistenAll => Ok(command("UNLISTEN", allocation)),
             ControlStatement::SetSessionCharacteristics(access) => { self.state.set_session_characteristics(*access)?; Ok(command("SET SESSION CHARACTERISTICS", allocation)) }
-            ControlStatement::SetTimeZone(expression) => {
-                let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
-                let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
-                let timezone = control_string(expression, &eval, "TIME ZONE").await?.ok_or_else(|| invalid("TIME ZONE requires a string"))?;
-                self.set_control_timezone(&timezone, "SET TIME ZONE", allocation)
-            }
-            ControlStatement::SetClockTime(value) => {
-                let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
-                let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
-                let instant = match clock_update(Some(value), &eval).await? {
-                    OptionUpdate::Set(instant) => Some(instant),
-                    OptionUpdate::Clear | OptionUpdate::Unchanged => None,
-                };
-                self.state.set_clock_time(instant)?;
-                Ok(command("SET CLOCK_TIME", allocation))
-            }
-            ControlStatement::SetAwaitToken(expression) => {
-                let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
-                let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
-                let token = control_string(expression, &eval, "AWAIT_TOKEN").await?;
-                self.state.set_await_token(token)?; Ok(command("SET AWAIT_TOKEN", allocation))
-            }
-            ControlStatement::SetParameter { name, value } => {
-                let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
-                let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
-                let value = session_parameter_text(value, &eval, &allocation).await?;
-                if name == "timezone" {
-                    let timezone = value.ok_or_else(|| invalid("TIME ZONE requires a string"))?;
-                    return self.set_control_timezone(&timezone, "SET", allocation);
-                }
-                allocation.reserve(name.len().checked_mul(4).ok_or_else(|| invalid("SET name allocation overflow"))?)?;
-                self.state.set_parameter(name, value.clone())?;
-                Ok(ControlResult::Command { tag: "SET".into(), transaction: None, parameter_status: value.map(|value| (name.clone(), value)), allocation })
-            }
-            ControlStatement::Reset(target) => {
-                match target {
-                    ResetTarget::All => self.state.reset_settings()?,
-                    ResetTarget::Setting(name) => self.state.set_parameter(name, None)?,
-                }
-                Ok(command("RESET", allocation))
-            }
-            ControlStatement::Discard(target) => {
-                if *target == DiscardTarget::All {
-                    self.state.reset()?;
-                }
-                Ok(command(match target { DiscardTarget::All => "DISCARD ALL", DiscardTarget::Plans => "DISCARD PLANS", DiscardTarget::Temporary => "DISCARD TEMP", DiscardTarget::Sequences => "DISCARD SEQUENCES" }, allocation))
-            }
-            ControlStatement::ShowTransactionIsolationLevel => {
-                self.show_transaction_isolation_level(cancellation).await.map(ControlResult::Rows)
-            }
-            ControlStatement::ShowSessionParameter { name } => {
-                self.show(name, false, cancellation).await.map(ControlResult::Rows)
-            }
-            ControlStatement::Show { name } => {
-                self.show(name, statement.requires_read_transaction(), cancellation).await.map(ControlResult::Rows)
-            },
-            ControlStatement::Prepare { name, source } => {
-                allocation.reserve(size(name.len(), source.len())?)?;
-                Ok(ControlResult::Prepare { name: name.clone(), source: source.clone(), allocation })
-            }
-            ControlStatement::Execute { name, arguments: expressions } => {
-                let context = self.query_context_with(cancellation, false).await?;
-                let bound = control_argument_bytes(arguments, 8192)?;
-                let _scratch = context.memory.reserve(size(bound, expressions.len().checked_mul(8192).ok_or_else(|| invalid("EXECUTE allocation size overflow"))?)?)?;
-                let eval = ControlEval {
-                    session: &context.session_env,
-                    instant: context.statement_instant,
-                    memory: &context.memory,
-                    allocation: &allocation,
-                    parameters: arguments,
-                    entropy: context.entropy(),
-                    catalog: Some(&context.catalog),
-                };
-                if arrow_execute {
-                    let arguments = execute_arguments(expressions, &eval, &context.memory, &allocation).await?;
-                    allocation.reserve(name.len())?;
-                    return Ok(ControlResult::ExecuteArrow { name: name.clone(), arguments, allocation });
-                }
-                let mut arguments = Vec::with_capacity(expressions.len());
-                for expression in expressions { arguments.push(eval.eval(expression)?); }
-                let actual = arguments.iter().try_fold(0usize, |bytes, value| size(bytes, value.retained_bytes()?))?;
-                let reservation = context.memory.reserve(size(actual, size(name.len(), 256)?)?)?;
-                allocation.reserve(name.len())?;
-                Ok(ControlResult::Execute { name: name.clone(), arguments, reservation, allocation })
-            }
+            ControlStatement::Reset(target) => { self.reset_control(target)?; Ok(command("RESET", allocation)) }
+            ControlStatement::Discard(target) => { self.discard_control(*target)?; Ok(command(discard_tag(*target), allocation)) }
+            ControlStatement::ShowTransactionIsolationLevel => self.show_transaction_isolation_level(cancellation).await.map(ControlResult::Rows),
+            ControlStatement::ShowSessionParameter { name } => self.show(name, false, cancellation).await.map(ControlResult::Rows),
+            ControlStatement::Show { name } => self.show(name, statement.requires_read_transaction(), cancellation).await.map(ControlResult::Rows),
+            ControlStatement::Prepare { name, source } => prepare_control(name, source, allocation),
+            ControlStatement::Execute { name, arguments: expressions } => self.execute_prepared_control(name, expressions, arguments, arrow_execute, allocation, cancellation).await,
             ControlStatement::CopyOut { .. } => Err(Anomaly::from_code(crate::errors::COPY_OUT_FRONTEND, "COPY TO STDOUT uses the PgWire protocol")),
-            ControlStatement::CopyIn { table, format } => {
-                allocation.reserve(table.iter().try_fold(256usize, |bytes, identifier| size(bytes, size(identifier.text.len(), 128)?))?)?;
-                Ok(ControlResult::CopyIn { target: CopyTarget(table.clone()), format: *format, allocation })
-            }
+            ControlStatement::CopyIn { table, format } => copy_control(table, *format, allocation),
         }
     }
 
-    fn set_control_timezone(&mut self, timezone: &str, tag: &str, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
-        let timezone = rtdb_lang::normalize_timezone(timezone)?;
-        allocation.reserve(timezone.len())?;
-        self.state.set_timezone(timezone.clone())?;
-        Ok(ControlResult::Command { tag: tag.into(), transaction: None, parameter_status: Some(("TimeZone".into(), timezone)), allocation })
+    /// Refuses a statement that the transaction does not accept, one that tells or sets the progress of the database for a
+    /// session that may not know it, and one with too few arguments.
+    fn admit_control(&self, statement: &ControlStatement, arguments: Parameters<'_>, options: ControlExecutionOptions) -> Result<()> {
+        self.state.require_accepted(asks(statement, options))?;
+        if needs_progress_authority(progress_asked(statement)) { self.state.service.require_progress_authority()?; }
+        if arguments.width() < statement.parameter_count() {
+            return Err(Anomaly::from_code(rtdb_plan::errors::MISSING_PARAMETER, "Control statement has fewer parameters than its expressions"));
+        }
+        Ok(())
+    }
+
+    async fn commit_control(&mut self, mode: Option<ControlCommitMode>, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
+        // As in PostgreSQL, a COMMIT after a failure that the client was told is a rollback, and its tag says so.
+        if self.state.failure_is_told() {
+            self.state.rollback_tx()?;
+            return Ok(command("ROLLBACK", allocation));
+        }
+        let mode = mode.map(|mode| match mode { ControlCommitMode::Sync => CommitMode::Sync, ControlCommitMode::Async => CommitMode::Async });
+        let result = self.state.commit_tx(mode).await?.applied()?;
+        Ok(ControlResult::Command { tag: "COMMIT".into(), transaction: Some(result), parameter_status: None, allocation })
+    }
+
+    fn reset_control(&mut self, target: &ResetTarget) -> Result<()> {
+        match target {
+            ResetTarget::All => self.state.reset_settings(),
+            ResetTarget::Setting(name) => self.state.set_parameter(name, None),
+        }
+    }
+
+    fn discard_control(&mut self, target: DiscardTarget) -> Result<()> {
+        match target {
+            DiscardTarget::All => self.state.reset(),
+            DiscardTarget::Plans | DiscardTarget::Temporary | DiscardTarget::Sequences => Ok(()),
+        }
+    }
+
+    /// Evaluates the arguments of an EXECUTE as one read. Their Arrow form keeps the buffers of the caller.
+    async fn execute_prepared_control(
+        &mut self, name: &str, expressions: &[Expr], arguments: Parameters<'_>, arrow: bool, allocation: Arc<EvaluationScope>,
+        cancellation: &CancellationToken,
+    ) -> Result<ControlResult> {
+        let context = self.query_context_with(cancellation, false).await?;
+        let bound = control_argument_bytes(arguments, 8192)?;
+        let _scratch = context.memory.reserve(size(bound, expressions.len().checked_mul(8192).ok_or_else(|| invalid("EXECUTE allocation size overflow"))?)?)?;
+        let eval = ControlEval {
+            session: &context.session_env,
+            instant: context.statement_instant,
+            memory: &context.memory,
+            allocation: &allocation,
+            parameters: arguments,
+            entropy: context.entropy(),
+            catalog: Some(&context.catalog),
+        };
+        if arrow {
+            let arguments = execute_arguments(expressions, &eval, &context.memory, &allocation).await?;
+            allocation.reserve(name.len())?;
+            return Ok(ControlResult::ExecuteArrow { name: name.to_owned(), arguments, allocation });
+        }
+        let arguments = expressions.iter().map(|expression| eval.eval(expression)).collect::<Result<Vec<_>>>()?;
+        let actual = arguments.iter().try_fold(0usize, |bytes, value| size(bytes, value.retained_bytes()?))?;
+        let reservation = context.memory.reserve(size(actual, size(name.len(), 256)?)?)?;
+        allocation.reserve(name.len())?;
+        Ok(ControlResult::Execute { name: name.to_owned(), arguments, reservation, allocation })
     }
 
     fn control_context<'a>(
@@ -527,7 +476,6 @@ impl Session {
         parameters: Parameters<'a>,
         allocation: &'a EvaluationScope,
         entropy: Option<&'a dyn logkeeper_contract::effects::Entropy>,
-        _monotonic: Option<&'a dyn logkeeper_contract::effects::Monotonic>,
         catalog: Option<&'a dyn PgCatalogLookup>,
     ) -> ControlEval<'a> {
         let instant = StatementInstant::observed_instant(self.state.service.query_instant(), None);
@@ -616,6 +564,43 @@ impl Session {
 
 }
 
+fn progress_asked(statement: &ControlStatement) -> ProgressAsked {
+    match statement {
+        ControlStatement::SetAwaitToken(_) => ProgressAsked::Sets,
+        ControlStatement::Show { name } => ProgressAsked::Shows(shown(name)),
+        _ => ProgressAsked::Nothing,
+    }
+}
+
+/// The values of a caller as SQL reads them. Arrow arguments are read in place.
+fn admitted_values(arguments: Parameters<'_>) -> Result<Option<Vec<Value>>> {
+    let Parameters::Values(values) = arguments else { return Ok(None) };
+    rtdb_columnar::validate_client_parameters(values)?;
+    values.iter().cloned().map(|mut value| {
+        rtdb_columnar::admit_execution_value(&mut value)?;
+        Ok(value)
+    }).collect::<Result<Vec<_>>>().map(Some)
+}
+
+fn discard_tag(target: DiscardTarget) -> &'static str {
+    match target {
+        DiscardTarget::All => "DISCARD ALL",
+        DiscardTarget::Plans => "DISCARD PLANS",
+        DiscardTarget::Temporary => "DISCARD TEMP",
+        DiscardTarget::Sequences => "DISCARD SEQUENCES",
+    }
+}
+
+fn prepare_control(name: &str, source: &str, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
+    allocation.reserve(size(name.len(), source.len())?)?;
+    Ok(ControlResult::Prepare { name: name.to_owned(), source: source.to_owned(), allocation })
+}
+
+fn copy_control(table: &[Identifier], format: Option<CopyFormat>, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
+    allocation.reserve(table.iter().try_fold(256usize, |bytes, identifier| size(bytes, size(identifier.text.len(), 128)?))?)?;
+    Ok(ControlResult::CopyIn { target: CopyTarget(table.to_vec()), format, allocation })
+}
+
 fn shown(name: &str) -> Shown {
     match name {
         "await_token" => Shown::AwaitToken,
@@ -653,7 +638,7 @@ fn control_session_env(timezone: &str, database: &str, principal: &str) -> Resul
 /// `catalog` must be the captured basis when an expression resolves relation names.
 /// Evaluation stays on the caller's future; dropping it cancels SLEEP without installing partial settings.
 pub async fn transaction_settings(options: &TransactionOptions, parameters: &[Value], timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_value::instant_text::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn PgCatalogLookup>) -> Result<TransactionSettings> {
-    evaluate_transaction_settings(options, Parameters::Values(parameters), timezone, session_timezone, "rtdb", "rtdb", current_time, None, None, memory, allocation, catalog).await
+    evaluate_transaction_settings(options, Parameters::Values(parameters), timezone, session_timezone, "rtdb", "rtdb", current_time, None, memory, allocation, catalog).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -666,7 +651,6 @@ async fn evaluate_transaction_settings(
     principal: &str,
     current_time: impl Into<rtdb_value::instant_text::Instant>,
     entropy: Option<&dyn logkeeper_contract::effects::Entropy>,
-    _monotonic: Option<&dyn logkeeper_contract::effects::Monotonic>,
     memory: &Arc<MemoryBudget>,
     allocation: &EvaluationScope,
     catalog: Option<&dyn PgCatalogLookup>,
@@ -1031,11 +1015,30 @@ fn size(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::Byte
 fn oversized() -> Anomaly { invalid("Control allocation size overflow") }
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION, message) }
 fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Control execution was cancelled") }
-/// How far the write of a control statement may be when it is stopped: only a COMMIT hands one to a writer.
+/// How far the write of a control statement may be when it is stopped: only a COMMIT hands one to a writer. EXECUTE and COPY
+/// answer what the frontend runs next, and that has its own end.
 fn stopped_write(statement: &ControlStatement) -> WriteState {
     match statement {
         ControlStatement::Commit(_) => WriteState::MaybeHeld,
-        _ => WriteState::NotSent,
+        ControlStatement::Begin(_)
+        | ControlStatement::SetTransaction(_)
+        | ControlStatement::Rollback
+        | ControlStatement::CloseAll
+        | ControlStatement::UnlistenAll
+        | ControlStatement::SetSessionCharacteristics(_)
+        | ControlStatement::SetTimeZone(_)
+        | ControlStatement::SetClockTime(_)
+        | ControlStatement::SetAwaitToken(_)
+        | ControlStatement::SetParameter { .. }
+        | ControlStatement::Reset(_)
+        | ControlStatement::Discard(_)
+        | ControlStatement::Show { .. }
+        | ControlStatement::ShowTransactionIsolationLevel
+        | ControlStatement::Prepare { .. }
+        | ControlStatement::Execute { .. }
+        | ControlStatement::CopyIn { .. }
+        | ControlStatement::CopyOut { .. }
+        | ControlStatement::ShowSessionParameter { .. } => WriteState::NotSent,
     }
 }
 

@@ -1,19 +1,24 @@
 //! A read that finds a file gone restarts on its database's newest root, so collection deletes an unreachable file
 //! without waiting for the reads begun before it became unreachable. A read that finds a file unreadable restarts
 //! once: an erase pass punctures a file once its successor is recorded, and a read whose root it selected before then
-//! reads the successor from the newest root.
+//! reads the successor from the newest root. A read whose masks miss an erase that its files already show restarts once
+//! too, on a fresh basis.
 //!
-//! Decisions key strictly on the typed [`Kind`] — never on code text (Pass N §3.1, I09-13).
+//! A read of an open transaction that keeps its snapshot does not restart: every attempt reads the same files under the
+//! same masks. It is refused as a serialization failure, which asks the client for a new transaction.
+//!
+//! Decisions key strictly on the typed [`Kind`] and [`Code`] — never on code text (Pass N §3.1, I09-13).
 
-use rtdb_database::DatabaseHandle;
+use rtdb_database::{DatabaseHandle, read_progress::erased_since_basis};
 use rtdb_query::DeliveryGuard;
 pub use rtdb_query::LostFile;
-use rtdb_value::error::{Anomaly, Code, FaultKind, Kind, NotFoundKind, Result, UnavailableKind};
+use rtdb_value::error::{Anomaly, Code, ConflictKind, FaultKind, Kind, NotFoundKind, Result, UnavailableKind};
 
 use crate::StatementRead;
 
 mod step;
 
+pub use step::Snapshot;
 use step::{Loss, Next, Restarted, next};
 
 const RESTARTS_EXHAUSTED: Code = Code::new(
@@ -30,9 +35,37 @@ const ROOT_COLLECTED: Code = Code::new(
 fn loss(error: &Anomaly) -> Loss {
     match error.kind {
         Kind::NotFound(NotFoundKind::MissingObject) => Loss::Missing,
-        Kind::Fault(FaultKind::KeyLost | FaultKind::CorruptObject) => Loss::Unreadable,
+        Kind::Fault(FaultKind::KeyLost) | Kind::Conflict(ConflictKind::EraseRetired) => Loss::Erased,
+        Kind::Fault(FaultKind::CorruptObject) => Loss::Damaged,
+        // The masks of the read miss an erase that its files show. A fresh basis reads the masks again.
+        _ if erased_since_basis(error) => Loss::Erased,
         _ => Loss::Other,
     }
+}
+
+/// Whether `error` says that the snapshot of a read is not to be read any more. A lost key says so only before part of the
+/// answer was delivered: [`after_delivery`] leaves it where the newest root needs the key too.
+pub(crate) fn overtaken(error: &Anomaly) -> bool {
+    match loss(error) {
+        Loss::Missing => true,
+        Loss::Erased => !matches!(error.kind, Kind::Fault(FaultKind::KeyLost)),
+        Loss::Damaged | Loss::Other => error.code.is(&ROOT_COLLECTED),
+    }
+}
+
+impl Snapshot {
+    /// `error` of a read from this snapshot, as its client is told it. Where the snapshot belongs to an open transaction and
+    /// is not to be read any more, the client is asked for a new transaction.
+    pub fn told(self, error: Anomaly) -> Anomaly {
+        if self == Self::Renewed || !overtaken(&error) { return error; }
+        superseded().with_context("cause", error.diagnostic_code().into())
+    }
+}
+
+/// What the client of an open transaction is told once its snapshot is not to be read any more.
+pub(crate) fn superseded() -> Anomaly {
+    Anomaly::from_code(crate::errors::SERIALIZATION_FAILURE,
+        "An erase or a newer root overtook the snapshot of this transaction. Roll the transaction back and begin a new one: a repeat of the statement reads the same snapshot")
 }
 
 pub fn restarts_exhausted() -> Anomaly {
@@ -45,13 +78,14 @@ pub fn restarts_exhausted() -> Anomaly {
 /// The error of `read` that lost a file once part of its answer has been delivered. It cannot finish from another
 /// root, so it fails, and retryably where a new read answers: the file is gone, or the newest root reads another one in
 /// its place. A file that the newest root still reads is lost for every read, and the error says so.
-/// `still_reads` asks the newest root. A question that fails leaves the error as it is.
+/// `still_reads` asks the newest root. A question that fails leaves the error as it is, and so does an erase that outran the
+/// masks of the read: its error already tells the caller to open the read again.
 pub async fn after_delivery<F: Future<Output = Result<bool>>>(
     error: Anomaly, read: &StatementRead, still_reads: impl FnOnce(LostFile) -> F,
 ) -> Anomaly {
     let replaced = match loss(&error) {
         Loss::Missing => true,
-        Loss::Unreadable => match read.0.lost_file(&error) {
+        Loss::Erased | Loss::Damaged => match read.0.lost_file(&error) {
             Some(lost) => still_reads(lost).await.is_ok_and(|reads| !reads),
             None => false,
         },
@@ -83,9 +117,10 @@ pub async fn still_reads(database: &DatabaseHandle, lost: &LostFile) -> Result<b
 pub struct ReadRestarts(Restarted);
 
 impl ReadRestarts {
-    /// `Ok` when the read that failed with `error` restarts; otherwise the error it fails with.
-    pub fn retry(&mut self, error: Anomaly) -> Result<()> {
-        match next(self.0, loss(&error)) {
+    /// `Ok` when the read that failed with `error` restarts; otherwise the error it fails with. `snapshot` is what the
+    /// next attempt would read from.
+    pub fn retry(&mut self, error: Anomaly, snapshot: Snapshot) -> Result<()> {
+        match next(self.0, loss(&error), snapshot) {
             Next::Restart(restarted) => {
                 tracing::debug!(code = %error.code.name, "A read lost a file or a unit; restarting on the newest root");
                 self.0 = restarted;
@@ -94,6 +129,10 @@ impl ReadRestarts {
             Next::Exhausted => {
                 tracing::warn!(code = %error.code.name, "A read lost a file on every root it restarted on");
                 Err(restarts_exhausted())
+            }
+            Next::Superseded => {
+                tracing::debug!(code = %error.code.name, "An open transaction lost its snapshot");
+                Err(superseded().with_context("cause", error.diagnostic_code().into()))
             }
             Next::Fail => Err(error),
         }
@@ -113,24 +152,45 @@ mod tests {
     fn a_read_that_keeps_losing_files_refuses_after_the_bound() {
         let mut restarts = ReadRestarts::default();
         for _ in 0..READ_RESTARTS {
-            restarts.retry(missing()).unwrap();
+            restarts.retry(missing(), Snapshot::Renewed).unwrap();
         }
-        assert_eq!(restarts.retry(missing()).unwrap_err().kind, Kind::Unavailable(UnavailableKind::ReadRestartsExhausted));
+        assert_eq!(restarts.retry(missing(), Snapshot::Renewed).unwrap_err().kind, Kind::Unavailable(UnavailableKind::ReadRestartsExhausted));
     }
 
     #[test]
     fn a_unit_still_unreadable_on_the_newest_root_is_returned_after_one_restart() {
         let mut restarts = ReadRestarts::default();
-        restarts.retry(punctured()).unwrap();
-        restarts.retry(missing()).unwrap();
-        assert_eq!(restarts.retry(damaged()).unwrap_err().kind, Kind::Fault(FaultKind::CorruptObject));
-        assert_eq!(restarts.retry(punctured()).unwrap_err().kind, Kind::Fault(FaultKind::KeyLost));
+        restarts.retry(punctured(), Snapshot::Renewed).unwrap();
+        restarts.retry(missing(), Snapshot::Renewed).unwrap();
+        assert_eq!(restarts.retry(damaged(), Snapshot::Renewed).unwrap_err().kind, Kind::Fault(FaultKind::CorruptObject));
+        assert_eq!(restarts.retry(punctured(), Snapshot::Renewed).unwrap_err().kind, Kind::Fault(FaultKind::KeyLost));
+    }
+
+    #[test]
+    fn a_read_whose_masks_miss_an_erase_restarts_once_and_then_tells_the_client_to_open_it_again() {
+        let torn = || Anomaly::from_code(rtdb_database::read_progress::ERASED_SINCE_BASIS, "an erase outran the read");
+        let mut restarts = ReadRestarts::default();
+        restarts.retry(torn(), Snapshot::Renewed).unwrap();
+        let told = restarts.retry(torn(), Snapshot::Renewed).unwrap_err();
+        assert!(erased_since_basis(&told));
+        assert!(matches!(told.kind, Kind::Busy(_)));
+    }
+
+    #[test]
+    fn a_read_of_a_kept_snapshot_asks_for_a_new_transaction_at_once() {
+        let torn = Anomaly::from_code(rtdb_database::read_progress::ERASED_SINCE_BASIS, "an erase outran the read");
+        for lost in [torn, missing(), punctured()] {
+            let told = ReadRestarts::default().retry(lost.clone(), Snapshot::Kept).unwrap_err();
+            assert_eq!(told.code, crate::errors::SERIALIZATION_FAILURE, "{lost:?}");
+        }
+        let told = ReadRestarts::default().retry(damaged(), Snapshot::Kept).unwrap_err();
+        assert_eq!(told.kind, Kind::Fault(FaultKind::CorruptObject), "a new transaction can meet the damage as well");
     }
 
     #[test]
     fn any_other_failure_is_returned_at_once() {
         let other = failed("test/other", Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-        assert_eq!(ReadRestarts::default().retry(other).unwrap_err().code.name, "test/other");
+        assert_eq!(ReadRestarts::default().retry(other, Snapshot::Renewed).unwrap_err().code.name, "test/other");
     }
 
 }

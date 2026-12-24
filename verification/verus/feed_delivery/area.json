@@ -1,5 +1,5 @@
 {
-  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page. `expired` refuses a cursor after which the histories have lost a version, for every feed and from every start (RTDB Read.Changes `admitWindow`). The times that rule compares do not fall along the version line, because a batch joins it only by `TransactionKey::advances` (`a_later_batch_is_no_older`). `Interval` and its `Coverage` decide whether a change page gives all that was asked, so a page that a restore holds back never says so, and a descending one is refused. `scoped_number` numbers the cuts of a label scope so that no restore gives a number again. `signed_line` keeps the first version from which every commit of a line signed the addresses of its rows, through an admission, a fork, a replacement, a restore and a raised floor. A page that lists changes by address alone starts no lower (`a_covered_window_misses_no_commit`), and looks for the records that sign none by their kind (`a_whole_window_misses_no_change`). The gate of a reaction judges the commits that the addresses of a place name, and leaves out none that the reaction is matched with (`a_judged_range_leaves_no_matched_commit_out`). `keep` chooses the receipts of a page that reads several places: they are the least of all it has seen, and it ends before the first one it leaves (`a_page_keeps_the_least`, `a_full_page_leaves_nothing_before_its_end`). `PageStart` gives the first version that a page can hold an event of and how far it may read, so the scan of an index names the versions that `within` admits (`the_scan_starts_where_the_page_does`), and a page with a version in reach goes past its cursor (`a_page_with_a_version_in_reach_advances`). `holds_until` keeps the versions of a page on one side of a drop. `floor_after` names a floor after the cursor that a feed refuses. `told_of_put` and `told_of_end` say what a selection is told of a change, so a follower that applies it holds the row exactly if the selection shows it (RTDB System.Compose.FeedCopy `told_row`). `names_series` tells the series of a removal beside an erase only where a sample that stands has the same key. `RowCommit` says whether a commit or the marker of an erase ends an image that the erase hides, and lets a put state what it replaced only where no erase can have taken the trace of an image. `LinePoint` orders an event and the cut of an erase, also where one of them records no version: the slices that an erase puts again leave none out, and a reader of some rows is told of an erase by an earlier image alone. `is_clear` lets a change be told as a transition only where the entry before it is whole, of an earlier commit and read by the reader (`a_transition_hides_no_image`). `first_stop` and `page_end` end a page where an erase or a drop stops the feed: the page before it says that there is more, and only a page with nothing to give is refused (`a_stopped_feed_is_never_whole`). `edit_keeps` says what an edit of a series keeps after an erase, for the persisted history and for the embedded one: its series only for a sample that stands, its key only where no erased sample had it, and nothing less than a feed named of it before.",
+  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page. `expired` refuses a cursor after which the histories have lost a version, for every feed and from every start (RTDB Read.Changes `admitWindow`). The times that rule compares do not fall along the version line, because a batch joins it only by `TransactionKey::advances` (`a_later_batch_is_no_older`). `Interval` and its `Coverage` decide whether a change page gives all that was asked, so a page that a restore holds back never says so, and a descending one is refused. `scoped_number` numbers the cuts of a label scope so that no restore gives a number again. `signed_line` keeps the first version from which every commit of a line signed the addresses of its rows, through an admission, a fork, a replacement, a restore and a raised floor. A page that lists changes by address alone starts no lower (`a_covered_window_misses_no_commit`), and looks for the records that sign none by their kind (`a_whole_window_misses_no_change`). The gate of a reaction judges the commits that the addresses of a place name, and leaves out none that the reaction is matched with (`a_judged_range_leaves_no_matched_commit_out`). `keep` chooses the receipts of a page that reads several places: they are the least of all it has seen, and it ends before the first one it leaves (`a_page_keeps_the_least`, `a_full_page_leaves_nothing_before_its_end`). `PageStart` gives the first version that a page can hold an event of and how far it may read, so the scan of an index names the versions that `within` admits (`the_scan_starts_where_the_page_does`), and a page with a version in reach goes past its cursor (`a_page_with_a_version_in_reach_advances`). `holds_until` keeps the versions of a page on one side of a drop. `floor_after` names a floor after the cursor that a feed refuses. `told_of_put` and `told_of_end` say what a selection is told of a change, so a follower that applies it holds the row exactly if the selection shows it (RTDB System.Compose.FeedCopy `told_row`). `names_series` tells the series of a removal beside an erase only where a sample that stands has the same key. `RowCommit` says whether a commit or the marker of an erase ends an image that the erase hides, and lets a put state what it replaced only where no erase can have taken the trace of an image. `LinePoint` orders an event and the cut of an erase, also where one of them records no version: the slices that an erase puts again leave none out, and a reader of some rows is told of an erase by an earlier image alone. `is_clear` lets a change be told as a transition only where the entry before it is whole, of an earlier commit and read by the reader (`a_transition_hides_no_image`). `first_stop` and `page_end` end a page where an erase or a drop stops the feed: the page before it says that there is more, and only a page with nothing to give is refused (`a_stopped_feed_is_never_whole`). `edit_keeps` says what an edit of a series keeps after an erase, for the persisted history and for the embedded one: its series only for a sample that stands, its key only where no erased sample had it, and nothing less than a feed named of it before. Where a hosted lane stands in the receipts of the writer (`writer_cursor`).",
   "caller_sources": [
     "rust/crates/typed/src/changes.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
@@ -28,6 +28,45 @@
     "proof::delivery::examined": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::floor_after": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::restore_step": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
+    "proof::coverage::Interval::new": "rust/crates/typed/src/changes/coverage.rs",
+    "proof::coverage::Interval::page": "rust/crates/typed/src/changes/coverage.rs",
+    "proof::coverage::Coverage::through": "rust/crates/typed/src/changes/coverage.rs",
+    "proof::coverage::Coverage::reach": "rust/crates/typed/src/changes/coverage.rs",
+    "proof::scoped_number::scoped_number": "rust/crates/typed/src/changes/scoped_number.rs",
+    "proof::signed_line::later": "rust/crates/fold-persisted/src/history/signed_line.rs",
+    "proof::signed_line::begun": "rust/crates/fold-persisted/src/history/signed_line.rs",
+    "proof::signed_line::trimmed": "rust/crates/fold-persisted/src/history/signed_line.rs",
+    "proof::signed_line::covers": "rust/crates/fold-persisted/src/history/signed_line.rs",
+    "proof::signed_line::coverage": "rust/crates/fold-persisted/src/history/signed_line.rs",
+    "proof::signed_line::possible": "rust/crates/fold-persisted/src/history/signed_line.rs",
+    "proof::delivery::keep": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::replaced::replaced": "rust/crates/typed/src/changes/replaced.rs",
+    "proof::page_start::PageStart::of": "rust/crates/database/src/feeds/page_start.rs",
+    "proof::page_start::PageStart::first": "rust/crates/database/src/feeds/page_start.rs",
+    "proof::page_start::PageStart::is_empty": "rust/crates/database/src/feeds/page_start.rs",
+    "proof::page_start::PageStart::finishes": "rust/crates/database/src/feeds/page_start.rs",
+    "proof::page_start::PageStart::holds_until": "rust/crates/database/src/feeds/page_start.rs",
+    "proof::page_start::PageStart::reach": "rust/crates/database/src/feeds/page_start.rs",
+    "proof::told::told_of_put": "rust/crates/typed/src/changes/told.rs",
+    "proof::told::told_of_end": "rust/crates/typed/src/changes/told.rs",
+    "proof::told::names_series": "rust/crates/typed/src/changes/told.rs",
+    "proof::row_commit::RowCommit::replaced_hidden": "rust/crates/database/src/feeds/row_commit.rs",
+    "proof::row_commit::RowCommit::is_settled": "rust/crates/database/src/feeds/row_commit.rs",
+    "proof::row_commit::RowCommit::origin": "rust/crates/database/src/feeds/row_commit.rs",
+    "proof::line_point::LinePoint::is_through": "rust/crates/database/src/feeds/line_point.rs",
+    "proof::line_point::LinePoint::is_before": "rust/crates/database/src/feeds/line_point.rs",
+    "proof::clear_history::is_clear": "rust/crates/database/src/feeds/clear_history.rs",
+    "proof::page_end::first_stop": "rust/crates/database/src/feeds/page_end.rs",
+    "proof::page_end::page_end": "rust/crates/database/src/feeds/page_end.rs",
+    "proof::told::edit_keeps": "rust/crates/typed/src/changes/told.rs",
+    "proof::writer_cursor::WriterChangeCursor::commit": "rust/crates/typed/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::event": "rust/crates/typed/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::after": "rust/crates/typed/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::version": "rust/crates/typed/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::receipt": "rust/crates/typed/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::first_version": "rust/crates/typed/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::last_receipt": "rust/crates/typed/src/changes/writer_cursor.rs",
     "proof::laws::some_page_gives_each_delivery": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::no_two_pages_give_a_delivery": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::pages_are_in_order": "verification/verus/feed_delivery/laws.rs",
@@ -38,23 +77,11 @@
     "proof::laws::a_lower_end_stays_clear": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::an_undone_cursor_reads_no_page": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::an_admitted_cursor_has_every_later_version": "verification/verus/feed_delivery/laws.rs",
-    "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
     "proof::laws::a_batch_joins_the_line": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_later_batch_is_no_older": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_feed_goes_on_from_the_floor_that_it_named": "verification/verus/feed_delivery/laws.rs",
-    "proof::coverage::Interval::new": "rust/crates/typed/src/changes/coverage.rs",
-    "proof::coverage::Interval::page": "rust/crates/typed/src/changes/coverage.rs",
-    "proof::coverage::Coverage::through": "rust/crates/typed/src/changes/coverage.rs",
-    "proof::coverage::Coverage::reach": "rust/crates/typed/src/changes/coverage.rs",
-    "proof::scoped_number::scoped_number": "rust/crates/typed/src/changes/scoped_number.rs",
     "proof::laws::a_page_held_back_is_not_whole": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_restore_gives_no_number_again": "verification/verus/feed_delivery/laws.rs",
-    "proof::signed_line::later": "rust/crates/fold-persisted/src/history/signed_line.rs",
-    "proof::signed_line::begun": "rust/crates/fold-persisted/src/history/signed_line.rs",
-    "proof::signed_line::trimmed": "rust/crates/fold-persisted/src/history/signed_line.rs",
-    "proof::signed_line::covers": "rust/crates/fold-persisted/src/history/signed_line.rs",
-    "proof::signed_line::coverage": "rust/crates/fold-persisted/src/history/signed_line.rs",
-    "proof::signed_line::possible": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "proof::laws::a_line_begins_after_all_it_holds": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_signed_commit_keeps_it": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_restore_keeps_it": "verification/verus/feed_delivery/laws.rs",
@@ -63,48 +90,31 @@
     "proof::laws::a_judged_range_leaves_no_matched_commit_out": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_recorded_reflection_keeps_it": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_whole_window_misses_no_change": "verification/verus/feed_delivery/laws.rs",
-    "proof::delivery::keep": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::replaced::replaced": "rust/crates/typed/src/changes/replaced.rs",
     "proof::laws::an_unstated_put_tells_nothing_of_its_images": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_repeated_put_is_not_new": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_page_keeps_the_least": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_full_page_leaves_nothing_before_its_end": "verification/verus/feed_delivery/laws.rs",
-    "proof::page_start::PageStart::first": "rust/crates/database/src/feeds/page_start.rs",
-    "proof::page_start::PageStart::is_empty": "rust/crates/database/src/feeds/page_start.rs",
-    "proof::page_start::PageStart::finishes": "rust/crates/database/src/feeds/page_start.rs",
-    "proof::page_start::PageStart::holds_until": "rust/crates/database/src/feeds/page_start.rs",
-    "proof::page_start::PageStart::reach": "rust/crates/database/src/feeds/page_start.rs",
     "proof::laws::the_scan_starts_where_the_page_does": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_page_with_a_version_in_reach_advances": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_feed_without_a_time_floor_goes_on_from_the_floor_that_it_named": "verification/verus/feed_delivery/laws.rs",
-    "proof::told::told_of_put": "rust/crates/typed/src/changes/told.rs",
-    "proof::told::told_of_end": "rust/crates/typed/src/changes/told.rs",
-    "proof::told::names_series": "rust/crates/typed/src/changes/told.rs",
     "proof::laws::a_removal_beside_an_erase_names_only_what_stands": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_follower_of_a_put_holds_what_is_shown": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_follower_of_an_end_holds_nothing": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_reader_is_told_nothing_of_a_row_that_it_cannot_see": "verification/verus/feed_delivery/laws.rs",
-    "proof::row_commit::RowCommit::replaced_hidden": "rust/crates/database/src/feeds/row_commit.rs",
-    "proof::row_commit::RowCommit::is_settled": "rust/crates/database/src/feeds/row_commit.rs",
-    "proof::row_commit::RowCommit::origin": "rust/crates/database/src/feeds/row_commit.rs",
     "proof::laws::a_hidden_image_is_ended_once": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_put_states_nothing_that_an_erase_can_have_taken": "verification/verus/feed_delivery/laws.rs",
-    "proof::line_point::LinePoint::is_through": "rust/crates/database/src/feeds/line_point.rs",
-    "proof::line_point::LinePoint::is_before": "rust/crates/database/src/feeds/line_point.rs",
     "proof::laws::no_event_through_the_cut_is_left_out": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::no_later_image_counts_as_earlier": "verification/verus/feed_delivery/laws.rs",
-    "proof::clear_history::is_clear": "rust/crates/database/src/feeds/clear_history.rs",
     "proof::laws::a_transition_hides_no_image": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_commit_with_two_entries_tells_no_transition": "verification/verus/feed_delivery/laws.rs",
-    "proof::page_end::first_stop": "rust/crates/database/src/feeds/page_end.rs",
-    "proof::page_end::page_end": "rust/crates/database/src/feeds/page_end.rs",
     "proof::laws::a_stopped_feed_is_never_whole": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_refused_page_had_nothing_to_give": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_reader_at_the_stop_is_refused": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::the_first_stop_is_told": "verification/verus/feed_delivery/laws.rs",
-    "proof::told::edit_keeps": "rust/crates/typed/src/changes/told.rs",
     "proof::laws::a_rewrite_takes_no_series_that_the_feed_named": "verification/verus/feed_delivery/laws.rs",
-    "proof::laws::an_erased_sample_leaves_no_series_and_no_key": "verification/verus/feed_delivery/laws.rs"
+    "proof::laws::an_erased_sample_leaves_no_series_and_no_key": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_cursor_leaves_the_rest_of_its_commit": "verification/verus/feed_delivery/laws.rs",
+    "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
     "a_repeated_put_reads_as_new": {
@@ -895,6 +905,176 @@
         {
           "file": "rust/crates/typed/src/changes/told.rs",
           "function": "edit_keeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pagestart_finishes_without_inside": {
+      "defect": "`finishes` no longer asks for `self.inside`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_start.rs",
+          "find": "Some(cap) => self.inside && cap == self.after,",
+          "replace": "Some(cap) => cap == self.after,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_start.rs",
+          "function": "finishes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rowcommit_origin_without_discloses": {
+      "defect": "`origin` no longer asks for `self.discloses`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/row_commit.rs",
+          "find": "if self.discloses && (masked || self.is_settled()) { PutOrigin::Written { masked } } else { PutOrigin::Unstated }",
+          "replace": "if (masked || self.is_settled()) { PutOrigin::Written { masked } } else { PutOrigin::Unstated }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/row_commit.rs",
+          "function": "origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_omits_left_right": {
+      "defect": "`later` never takes the branch of `left < right`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "find": "fn later(left: u64, right: u64) -> u64 { if left < right { right } else { left } }",
+          "replace": "fn later(left: u64, right: u64) -> u64 { if false && left < right { right } else { left } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coverage_through_always_0": {
+      "defect": "`through` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "find": "pub fn through(self) -> u64 { self.through }",
+          "replace": "pub fn through(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_finished_commit_is_read_again": {
+      "defect": "A lane that took a commit whole reads it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "=> Version(self.version.0 + 1),",
+          "replace": "=> self.version,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "function": "first_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_half_taken_commit_passes_for_a_whole_one": {
+      "defect": "A lane that stands within a commit loses the rest of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "Some(receipt) => Self::event(version, receipt),",
+          "replace": "Some(_) => Self::commit(version),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_below_the_version_floor_goes_on": {
+      "defect": "A history that drops versions by number admits a cursor below its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "{ expired(after, floor, 0, 0, false) }",
+          "replace": "{ expired(after, 0, 0, 0, false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "expired_by_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writerchangecursor_receipt_confuses_writercommitend_receipt_receipt": {
+      "defect": "`receipt` answers `None` where it must answer `Some(receipt)` for `WriterCommitEnd::Receipt(receipt)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "pub fn receipt(self) -> Option<[u8; 32]> {\n        match self.end {\n            WriterCommitEnd::Receipt(receipt) => Some(receipt),",
+          "replace": "pub fn receipt(self) -> Option<[u8; 32]> {\n        match self.end {\n            WriterCommitEnd::Receipt(receipt) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "function": "receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_past_a_receipt_starts_before_it": {
+      "defect": "The last receipt of a cursor is the first one there is.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "            WriterCommitEnd::Receipt(receipt) => receipt,\n",
+          "replace": "            WriterCommitEnd::Receipt(receipt) => [0; 32],\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "function": "last_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pagestart_of_asks_is_none_for_is_some": {
+      "defect": "`of` calls `is_none` in place of `is_some` in `receipt.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_start.rs",
+          "find": "pub(super) fn of(after: u64, receipt: Option<[u8; 32]>) -> Self { Self { after, inside: receipt.is_some() } }",
+          "replace": "pub(super) fn of(after: u64, receipt: Option<[u8; 32]>) -> Self { Self { after, inside: receipt.is_none() } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_start.rs",
+          "function": "of",
           "category": "postcondition not satisfied"
         }
       ]

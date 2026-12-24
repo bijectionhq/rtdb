@@ -63,6 +63,18 @@ pub open spec fn unpicked(history: Seq<UndoneSpan>, asked: Asked, from: int) -> 
     forall|i: int| from <= i < history.len() ==> !asked.picks(#[trigger] history[i])
 }
 
+/// No marker lies above `top`.
+pub open spec fn topped(history: Seq<UndoneSpan>, top: Option<u64>) -> bool {
+    forall|i: int| 0 <= i < history.len() ==> within((#[trigger] history[i]).marker, top)
+}
+
+pub open spec fn within(marker: u64, top: Option<u64>) -> bool { top is Some && marker <= top->0 }
+
+/// A restore has this marker.
+pub open spec fn marks(history: Seq<UndoneSpan>, marker: u64) -> bool {
+    exists|i: int| 0 <= i < history.len() && (#[trigger] history[i]).marker == marker
+}
+
 /// `i` is the newest that is asked for.
 pub open spec fn chosen(history: Seq<UndoneSpan>, asked: Asked, i: int) -> bool {
     &&& 0 <= i < history.len()
@@ -184,6 +196,64 @@ fn scan<'a, E: 'a, Project: Fn(&'a E) -> Named>(
     None
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The restores of one line, the newest first: the cap of each one stood when it was done, and its marker is the highest yet.
+pub open spec fn one_line(history: Seq<UndoneSpan>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < history.len() ==> {
+        &&& (#[trigger] history[j]).marker <= (#[trigger] history[i]).marker
+        &&& !covers(history[j], history[i].cap)
+    }
+}
+
+/// An inherited restore undid `version` and left a cap that the birth cut of this database reaches.
+pub open spec fn undone_at_birth(span: UndoneSpan, version: u64, birth: u64) -> bool {
+    covers(span, version) && span.cap <= birth
+}
+
+}
+
+/// The newest restore before the birth of this database that undid `version` and whose cap this database holds, which is
+/// where a birth at the cut `birth` reaches it. No inherited restore undid that cap, so a reader that goes on there is answered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Some(span) => {
+            &&& undone_at_birth(span, version, birth)
+            &&& inherited@.contains(span)
+            &&& one_line(inherited@) ==> clear(inherited@, span.cap, 0)
+        },
+        None => forall|i: int| 0 <= i < inherited@.len() ==> !undone_at_birth(#[trigger] inherited@[i], version, birth),
+    },
+))]
+pub(super) fn before_birth(inherited: &[UndoneSpan], version: u64, birth: u64) -> Option<UndoneSpan> {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= inherited@.len(),
+            forall|j: int| 0 <= j < i ==> !undone_at_birth(#[trigger] inherited@[j], version, birth),
+        decreases inherited@.len() - i,
+    ))]
+    while i < inherited.len() {
+        let span = inherited[i];
+        if span.contains(version) && span.reaches(birth) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(inherited@[i as int] == span);
+                if one_line(inherited@) {
+                    assert forall|j: int| 0 <= j < inherited@.len() implies !covers(#[trigger] inherited@[j], span.cap) by {
+                        // A newer one that covered the cap would cover the version as well.
+                        if j < i { assert(inherited@[i as int].marker <= inherited@[j].marker); }
+                    }
+                }
+            }
+            return Some(span);
+        }
+        i += 1;
+    }
+    None
+}
+
 /// The newest restore that is asked for.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires projects(compact@, older, first@), projects(full@, recent, last@),
@@ -208,6 +278,67 @@ pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn
     let whole = scan(full, recent, asked, #[cfg(verus_keep_ghost)] last);
     if whole.is_some() { return whole; }
     scan(compact, older, asked, #[cfg(verus_keep_ghost)] first)
+}
+
+/// The highest of `least` and the markers of the records.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(records@, project, rows@),
+    ensures
+        topped(spans(rows@), out),
+        least is Some ==> out is Some && least->0 <= out->0,
+        out is Some ==> out == least || marks(spans(rows@), out->0),
+))]
+fn highest<'a, E: 'a, Project: Fn(&'a E) -> Named>(
+    records: &'a [E], project: Project, least: Option<u64>,
+    #[cfg(verus_keep_ghost)] rows: Ghost<Seq<Named>>,
+) -> Option<u64> {
+    let mut top = least;
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= records@.len(),
+            projects(records@, project, rows@),
+            forall|j: int| 0 <= j < i ==> within((#[trigger] spans(rows@)[j]).marker, top),
+            least is Some ==> top is Some && least->0 <= top->0,
+            top is Some ==> top == least || marks(spans(rows@), top->0),
+        decreases records@.len() - i,
+    ))]
+    while i < records.len() {
+        let marker = project(&records[i]).1.marker.0;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(spans(rows@)[i as int].marker == marker);
+            assert(marks(spans(rows@), marker));
+        }
+        let higher = match top { Some(top) => top < marker, None => true };
+        if higher { top = Some(marker); }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(spans(rows@).len() == i);
+    }
+    top
+}
+
+/// The marker of the newest restore, here or in the history before the birth. No restore of either has a higher one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(compact@, older, first@), projects(full@, recent, last@),
+    ensures
+        topped(spans(first@), out),
+        topped(spans(last@), out),
+        inherited is Some ==> out is Some && inherited->0.marker <= out->0,
+        out is Some ==> marks(spans(first@), out->0) || marks(spans(last@), out->0)
+            || (inherited is Some && inherited->0.marker == out->0),
+))]
+pub(super) fn last_undo<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
+    compact: &'a [A], full: &'b [B], older: Older, recent: Recent, inherited: Option<UndoneSpan>,
+    #[cfg(verus_keep_ghost)] first: Ghost<Seq<Named>>,
+    #[cfg(verus_keep_ghost)] last: Ghost<Seq<Named>>,
+) -> Option<u64> {
+    let born = match inherited { Some(span) => Some(span.marker), None => None };
+    let evicted = highest(compact, older, born, #[cfg(verus_keep_ghost)] first);
+    highest(full, recent, evicted, #[cfg(verus_keep_ghost)] last)
 }
 
 /// Whether a restore that is asked for was done, here or in the history before the birth. The inherited ones add masks and
@@ -279,11 +410,33 @@ mod tests {
     }
 
     #[test]
+    fn the_last_undo_is_the_highest_marker_of_the_own_and_the_inherited_restores() {
+        let last = |compact: &[RestoreLink], full: &[RestoreLink], inherited: Option<u64>| {
+            last_undo(compact, full, NAMED, NAMED, inherited.map(|marker| UndoneSpan { cap: 1, marker }))
+        };
+        assert_eq!(last(&[link(2, 5)], &[link(7, 9)], None), Some(9));
+        assert_eq!(last(&[link(2, 5)], &[], Some(4)), Some(5));
+        assert_eq!(last(&[link(2, 5)], &[link(7, 9)], Some(23)), Some(23));
+        assert_eq!(last(&[], &[], Some(3)), Some(3));
+        assert_eq!(last(&[], &[], None), None);
+    }
+
+    #[test]
     fn an_inherited_restore_adds_its_own_versions_only() {
         let inherited = [UndoneSpan { cap: 20, marker: 23 }];
         let done = |asked| done(&[link(2, 5)], &[link(7, 9)], NAMED, NAMED, &inherited, asked);
         assert!(done(Asked::Undone(3)) && done(Asked::Undone(8)) && done(Asked::Undone(21)));
         assert!(!done(Asked::Undone(6)) && !done(Asked::Undone(20)) && !done(Asked::Undone(23)));
         assert!(done(Asked::Within { first: 10, through: 21 }) && !done(Asked::Within { first: 9, through: 20 }));
+    }
+
+    #[test]
+    fn a_restore_before_the_birth_is_named_where_the_birth_cut_reaches_its_cap() {
+        let inherited = [UndoneSpan { cap: 3, marker: 13 }, UndoneSpan { cap: 5, marker: 10 }];
+        let named = |version, birth| before_birth(&inherited, version, birth).map(|span| (span.cap, span.marker));
+        for version in [4, 7, 12] { assert_eq!(named(version, 14), Some((3, 13)), "{version}"); }
+        assert_eq!(named(7, 3), Some((3, 13)));
+        assert_eq!(named(7, 2), None, "the birth cut lies below each cap");
+        for version in [3, 13, 14] { assert_eq!(named(version, 14), None, "{version}"); }
     }
 }

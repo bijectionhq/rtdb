@@ -43,6 +43,15 @@ impl DueReporter for NoopReporter {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }
+    fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_writer::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_writer::due::HeadRead<'a, rtdb_writer::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_writer::due::RowDeadlineDue], _: rtdb_writer::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn clear_ended_row_deadlines<'a>(
+        &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+        Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+    }
 }
 
 #[derive(Default)]
@@ -62,6 +71,7 @@ impl HeadAuthority for StubHeads {
     }
     async fn settle_standing_restore(&self, _: Db) -> Result<()> { Ok(()) }
     async fn give_up_lost_restore(&self, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<bool> { Ok(false) }
+    async fn give_up_refused_restore(&self, _: Db, _: [u8; 32]) -> Result<bool> { Ok(false) }
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
         let (generation, lsn, _) = self.read_standing(db).await?;
         assert_eq!(generation, expected.0);
@@ -72,7 +82,7 @@ impl HeadAuthority for StubHeads {
     async fn selected_drop(&self, db: Db, version: u64) -> Result<DropEvidence> {
         self.drops.lock().get(&(db, version)).cloned().ok_or_else(|| Anomaly::from_code(NOT_FOUND, "missing Drop evidence"))
     }
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<&[u8]>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn admit_loss(&self, _: Db, _: u64, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<()> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
@@ -153,6 +163,27 @@ impl HeadAuthority for StubHeads {
     async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _: Db) {}
     async fn fence_for_move(&self, _: Db, _: rtdb_cell::lifecycle::acts::MoveFenceTarget) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
+    async fn base_under_lost_restore(&self, _: Db, _: Option<&rtdb_cell::decide::LossEvidence>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
+    async fn fork_id_spent(&self, _: Db) -> Result<bool> { Ok(false) }
+    async fn signed_source(&self, _: Db) -> Result<Option<Option<Db>>> { Ok(None) }
+    async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> { Ok(None) }
+    async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> { Ok(None) }
+    async fn forks_no_more(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
+    async fn names_fork(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
+    async fn basis_view(&self, db: Db) -> Result<Option<rtdb_cell::lifecycle::desk::HeadView>> { self.head_view(db).await }
+    async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
+    async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_records::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
+    async fn retire_abandoned_unborn(&self, _: Db) -> Result<rtdb_cell::lifecycle::acts::AbandonedUnborn> { Ok(rtdb_cell::lifecycle::acts::AbandonedUnborn::Occupied) }
+    async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> { Ok(None) }
+    async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
+    async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
+    async fn birth_began(&self, _: Db) -> Result<bool> { Ok(true) }
+    async fn arm_unborn_disposal(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn loss_predecessor(&self, _: Db) -> Result<Option<Db>> { Ok(None) }
+    async fn loss_successor_status(&self, _: Db, _: Db, _: Option<u64>) -> Result<rtdb_cell::lifecycle::acts::LossSuccessorStatus> {
+        Ok(rtdb_cell::lifecycle::acts::LossSuccessorStatus::Superseded)
+    }
 }
 
 struct Direct(Arc<LifecycleActs>);
@@ -160,6 +191,8 @@ struct Direct(Arc<LifecycleActs>);
 impl ActDispatcher for Direct {
     async fn dispatch(&self, _: &Pool, act: LifecycleAct, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> { self.0.act(act).await }
     async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> { self.0.read(read).await }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
@@ -224,7 +257,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: Uuid::from_u128(2),
-        cut_position: 0,
+        cut_version: rtdb_value::coord::Version(0),
         cut_time_micros: None,
         capture_digest: [5; 32],
         sealed_batch: None,
@@ -288,7 +321,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: Uuid::from_u128(4),
-        cut_position: 0,
+        cut_version: rtdb_value::coord::Version(0),
         cut_time_micros: None,
         capture_digest: [5; 32],
         sealed_batch: None,

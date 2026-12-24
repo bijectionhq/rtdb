@@ -26,7 +26,9 @@
     "--verify-module",
     "answer",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "limbs"
   ],
   "required_functions": {
     "proof::state::same_sum": "rust/crates/value/src/exact_sum/state.rs",
@@ -34,9 +36,9 @@
     "proof::state::same_is_equal": "rust/crates/value/src/exact_sum/state.rs",
     "proof::state::a_sum_holds_its_totals": "rust/crates/value/src/exact_sum/state.rs",
     "proof::state::a_state_holds_its_totals": "rust/crates/value/src/exact_sum/state.rs",
-    "proof::state::low_is_below_its_place": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::limbs::low_is_below_its_place": "rust/crates/value/src/limbs.rs",
     "proof::state::the_limbs_hold_the_sum": "rust/crates/value/src/exact_sum/state.rs",
-    "proof::state::low_reads_its_limbs": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::limbs::low_reads_its_limbs": "rust/crates/value/src/limbs.rs",
     "proof::state::shared_limbs": "rust/crates/value/src/exact_sum/state.rs",
     "proof::state::empty_limbs": "rust/crates/value/src/exact_sum/state.rs",
     "proof::state::place_is_a_power": "rust/crates/value/src/exact_sum/state.rs",
@@ -235,6 +237,261 @@
           "file": "rust/crates/value/src/exact_sum/ratio.rs",
           "function": "rounded_ratio",
           "category": "requires not satisfied"
+        }
+      ]
+    },
+    "with_sign_always_0": {
+      "defect": "`with_sign` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "find": "pub(super) fn with_sign(negative: bool, bits: u64) -> u64 { if negative { bits + SIGN } else { bits } }",
+          "replace": "pub(super) fn with_sign(negative: bool, bits: u64) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "function": "with_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "linearsum_contributors_always_0": {
+      "defect": "`contributors` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "pub fn contributors(&self) -> i128 { self.contributors }",
+          "replace": "pub fn contributors(&self) -> i128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "contributors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exactsum_special_without_positive_infinity_0": {
+      "defect": "`special` no longer asks for `self.positive_infinity > 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "find": "if self.nan > 0 || (self.positive_infinity > 0 && self.negative_infinity > 0) { Some(QUIET_NAN) }",
+          "replace": "if self.nan > 0 || (self.negative_infinity > 0) { Some(QUIET_NAN) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "function": "special",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exactsum_bits_always_0": {
+      "defect": "`bits` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "find": "}\n        with_sign(negative, near)",
+          "replace": "}\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "function": "bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "add_limb_moves_the_bound_of_wide_0_x1_0000_0000_0000_0000": {
+      "defect": "`add_limb` compares `wide >= 0x1_0000_0000_0000_0000` with `>` in place of `>=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "(wide as u64, wide >= 0x1_0000_0000_0000_0000)",
+          "replace": "(wide as u64, wide > 0x1_0000_0000_0000_0000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_limb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "take_limb_moves_the_bound_of_wide_0_x1_0000_0000_0000_0000": {
+      "defect": "`take_limb` compares `wide < 0x1_0000_0000_0000_0000` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "(wide as u64, wide < 0x1_0000_0000_0000_0000)",
+          "replace": "(wide as u64, wide <= 0x1_0000_0000_0000_0000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "take_limb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrapped_always_0": {
+      "defect": "`wrapped` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "out\n}",
+          "replace": "0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "wrapped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exactsum_is_multiset_without_nan_0": {
+      "defect": "`is_multiset` no longer asks for `self.nan >= 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "self.nan >= 0 && self.positive_infinity >= 0 && self.negative_infinity >= 0",
+          "replace": "self.positive_infinity >= 0 && self.negative_infinity >= 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "is_multiset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "linearsum_is_multiset_without_floats_0": {
+      "defect": "`is_multiset` no longer asks for `self.floats >= 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "self.floats >= 0 && self.contributors >= self.floats && numbers",
+          "replace": "self.contributors >= self.floats && numbers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "is_multiset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exactsum_quotient_confuses_some_high": {
+      "defect": "`quotient` answers `0` where it must answer `{ #[cfg(verus_keep_ghost)] proof! { lemma_pow2_pos(high as nat); let whole = super::magnitude::va...` for `Some(high)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "find": "Some(high) => {\n                #[cfg(verus_keep_ghost)]\n                proof! {\n                    lemma_pow2_pos(high as nat);\n                    let whole = super::magnitude::value(size);\n                    assert(whole * pow2(0) == whole) by (nonlinear_arith) requires pow2(0) == 1;\n                }\n                rounded_ratio(&of_limbs(&size), &of(count), 0)\n            }",
+          "replace": "Some(high) => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "function": "quotient",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mean_bits_of_an_exact_sum_is_none": {
+      "defect": "`LinearSum::mean_bits` answers no mean for an exact sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "find": "                Some(bits)\n            }\n            Chosen::Integer(sum) => {",
+          "replace": "                None\n            }\n            Chosen::Integer(sum) => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "function": "mean_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "magnitude_keeps_the_complement": {
+      "defect": "`magnitude` answers the limbs of a negative number unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "(negative, if negative { negated(limbs) } else { limbs })",
+          "replace": "(negative, limbs)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "function": "magnitude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "highest_finds_no_bit": {
+      "defect": "`highest` finds no bit in a number that has one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "            return Some(i as u32 * 64 + high);",
+          "replace": "            return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "function": "highest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_under_denies_a_bit": {
+      "defect": "`any_under` denies a bit in the limb of the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "if part != 0 { return true; }",
+          "replace": "if part != 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "function": "any_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_sum_add_integer_adds_a_negative_number": {
+      "defect": "`ExactSum::add_integer` adds what it must take away.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "self.add_units(magnitude, UNIT, value < 0);",
+          "replace": "self.add_units(magnitude, UNIT, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_integer",
+          "category": "postcondition not satisfied"
         }
       ]
     }

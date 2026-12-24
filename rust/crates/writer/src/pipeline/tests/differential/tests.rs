@@ -3,15 +3,21 @@
 //!
 //! The fixtures record `differential::BASELINE`.
 //! Use `RTDB_N1_CURRENT=<dir> cargo test --locked -p rtdb-writer --lib a_capture_is_deterministic` for an authorized capture.
+//! It stores no capture whose bytes differ from the fixture's under the same fold encoder.
 //! The recapture commit records the format changes it incorporates.
 
 use rtdb_value::coord::HOME_OWNER;
-use crate::pipeline::tests::differential::{self, WORKLOADS};
+use crate::pipeline::tests::differential::{self, WIDER, WORKLOADS, Workload};
 
 #[tokio::test]
-async fn n1_frames_keyring_names_and_units_equal_the_qualified_golden() {
+async fn n1_frames_keyring_names_and_units_equal_the_qualified_golden() { equal_their_golden(WORKLOADS).await; }
+
+#[tokio::test]
+async fn typed_erased_and_restored_n1_frames_equal_their_golden() { equal_their_golden(WIDER).await; }
+
+async fn equal_their_golden(workloads: &[Workload]) {
     let mut differences = Vec::new();
-    for workload in WORKLOADS {
+    for workload in workloads {
         let golden = differential::load(workload.name).unwrap_or_else(|error| {
             panic!("{}: {error}; capture the golden fixtures on {} first (VERIFY-DEBT, SHARD-v1 F11)", workload.name, differential::BASELINE)
         });
@@ -38,19 +44,33 @@ async fn n1_writes_nothing_of_the_multi_shard_protocol() {
 }
 
 /// Two stable captures of one workload by one build agree, so a difference against the baseline is the build's, not
-/// noise; a workload that never parks draws nothing at random, so nothing of it is masked.
+/// noise; a plain workload that never parks draws nothing at random, so nothing of it is masked.
 #[tokio::test]
 async fn a_capture_is_deterministic() {
-    let output = std::env::var_os("RTDB_N1_CURRENT").map(std::path::PathBuf::from);
+    captures_agree(WORKLOADS).await;
     for workload in WORKLOADS {
+        if !workload.writes.iter().any(|write| matches!(write, differential::Write::Park)) {
+            let (stable, plain) = (differential::capture_stable(workload).await.unwrap(), differential::capture(workload).await.unwrap());
+            assert_eq!(stable, plain, "{}: a capture masked a byte", workload.name);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_capture_is_deterministic_for_typed_erased_and_restored_rows() { captures_agree(WIDER).await; }
+
+/// Compares two captures of each workload, and stores one where `RTDB_N1_CURRENT` asks for it and the fixture may be replaced.
+async fn captures_agree(workloads: &[Workload]) {
+    let output = std::env::var_os("RTDB_N1_CURRENT").map(std::path::PathBuf::from);
+    for workload in workloads {
         let first = differential::capture_stable(workload).await.unwrap();
         let second = differential::capture_stable(workload).await.unwrap();
         let differences = differential::compare(&first, &second);
         assert!(differences.is_empty(), "{}: two captures differ:\n{}", workload.name, differences.join("\n"));
-        if !workload.writes.iter().any(|write| matches!(write, differential::Write::Park)) {
-            assert_eq!(first, differential::capture(workload).await.unwrap(), "{}: a capture masked a byte", workload.name);
-        }
         if let Some(output) = &output {
+            if let Ok(golden) = differential::load(workload.name) {
+                differential::may_replace(&golden, &first).unwrap_or_else(|refused| panic!("{}: {refused}", workload.name));
+            }
             let path = output.join(format!("{}.json", workload.name));
             std::fs::write(path, serde_json::to_string_pretty(&first).unwrap()).unwrap();
         }
@@ -86,7 +106,7 @@ fn stabilise_masks_what_differs_between_runs_and_nothing_else() {
         "catalog/db/c000000000000006-*");
     assert_eq!(differential::stable_name("catalog/db/8000000000000002"), "catalog/db/8000000000000002");
     // A masked byte agrees only with a masked byte.
-    let capture = |plaintext: &str| json!({ "baseline": differential::BASELINE, "ports": differential::BASELINE_PORTS, "requests": [],
+    let capture = |plaintext: &str| json!({ "baseline": differential::BASELINE, "encoder": 1, "ports": differential::BASELINE_PORTS, "requests": [],
         "frames": [{ "lsn": 1, "kind": "Control", "plaintext": plaintext, "stream": 0, "offset": 0, "ordinal": 0 }], "units": [] });
     assert!(differential::compare(&capture("00xxff"), &capture("00xxff")).is_empty());
     assert!(!differential::compare(&capture("00xxff"), &capture("0011ff")).is_empty());
@@ -117,11 +137,32 @@ fn compare_flags_a_frame_that_is_not_home_s_at_its_log_position() {
         "stream": stream, "offset": offset, "ordinal": 0,
     });
     let capture = |frame: serde_json::Value| json!({
-        "baseline": differential::BASELINE, "ports": differential::BASELINE_PORTS, "requests": [], "frames": [frame], "units": [],
+        "baseline": differential::BASELINE, "encoder": 1, "ports": differential::BASELINE_PORTS, "requests": [], "frames": [frame], "units": [],
     });
     assert!(differential::compare(&capture(frame(0, 0)), &capture(frame(0, 0))).is_empty());
     let shifted = differential::compare(&capture(frame(0, 0)), &capture(frame(-1, 0)));
     assert!(shifted.iter().any(|difference| difference.contains("offset is -1")), "{shifted:?}");
     let other = differential::compare(&capture(frame(0, 0)), &capture(frame(0, 1)));
     assert!(other.iter().any(|difference| difference.contains("stream is 1")), "{other:?}");
+}
+
+/// A fold that writes other bytes needs another number, or a node would open a log that it folds otherwise.
+#[test]
+fn other_bytes_under_the_number_of_the_fixture_are_refused() {
+    use serde_json::json;
+
+    let capture = |encoder: u64, plaintext: &str| json!({
+        "baseline": differential::BASELINE, "encoder": encoder, "ports": differential::BASELINE_PORTS, "requests": [], "units": [],
+        "frames": [{ "lsn": 1, "kind": "Control", "plaintext": plaintext, "stream": 0, "offset": 0, "ordinal": 0 }],
+    });
+    let golden = capture(4, "00");
+    assert!(differential::compare(&golden, &capture(4, "00")).is_empty() && differential::may_replace(&golden, &capture(4, "00")).is_ok());
+
+    assert!(differential::may_replace(&golden, &capture(4, "01")).unwrap_err().contains("advance FOLD_ENCODER"));
+    assert!(differential::compare(&golden, &capture(4, "01")).iter().any(|said| said.contains("advance FOLD_ENCODER")));
+
+    let advanced = differential::compare(&golden, &capture(5, "01"));
+    assert!(advanced.iter().any(|said| said.contains("capture it again")) && !advanced.iter().any(|said| said.contains("advance FOLD_ENCODER")));
+    assert!(differential::may_replace(&golden, &capture(5, "01")).is_ok());
+    assert!(!differential::compare(&golden, &capture(5, "00")).is_empty(), "the fixture names the number of this build");
 }

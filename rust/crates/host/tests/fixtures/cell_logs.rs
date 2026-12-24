@@ -84,14 +84,22 @@ impl CellLogs {
     }
 
     pub fn wal_sample(&self) -> rtdb_log::memory::WalSample {
-        self.keepers.wal_sample().expect("profile keepers must be running")
+        self.keepers.wal_sample().expect("only the keepers of a placed cell write files")
     }
 
     /// `store` is the store `storage` was opened over, which holds every database's root objects, and `jobs` plans and
     /// builds the domain's compactions. The register fetches the roots its checkpoints name from `storage`'s root
     /// objects, as a node's log does.
     pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
-        let keepers = KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start");
+        Self::over(KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start"), storage, jobs, store)
+    }
+
+    /// Keepers that write files, whose clock the caller moves along with the host's: a profile measures their work.
+    pub fn on_disk(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
+        Self::over(KeeperCell::on_disk(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start"), storage, jobs, store)
+    }
+
+    fn over(keepers: KeeperCell, storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
         Self { keepers, monotonic: rtdb_effects::system::monotonic(), capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false, faulty: None }
     }
 
@@ -124,6 +132,18 @@ impl CellLogs {
     /// Sets every keeper's clock to `micros`, which never lies before the time last set.
     pub fn set_time(&self, micros: i64) {
         self.keepers.set_time(micros);
+    }
+
+    /// Moves the keepers' witnessed interval on to `[lower, upper]`, where it does not lie past it already.
+    pub fn reach_interval(&self, lower: i64, upper: i64) {
+        let now = self.keepers.interval();
+        self.keepers.set_interval(now.0.max(lower), now.1.max(upper));
+    }
+
+    /// Lets time pass every write sent so far, so that an erase sent next has its stamp ([`KeeperCell::pass_writes`]). A test
+    /// about that wait does not call this.
+    pub fn pass_writes(&self) {
+        self.keepers.pass_writes(self.storage.settings().wall.now().as_micros());
     }
 
     /// Replaces `keeper` with one that lost its media and whose clock reads `micros`, which may lie before the cell's.
@@ -169,7 +189,9 @@ impl CellLogs {
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        let mut pool = rtdb_log::PoolLog::over(Arc::clone(&self.monotonic), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope());
+        let claims = self.keepers.claims(log.log_node(), self.storage.parent_roots());
+        let mut pool = rtdb_log::PoolLog::over(Arc::clone(&self.monotonic), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
+            .with_claims(claims);
         if let Some(capacity) = &self.capacity { pool = pool.with_append_capacity(Arc::clone(capacity)); }
         pool.with_own_keepers(self.keepers.own_keepers(OBSERVER)).database(db_id)
     }

@@ -599,7 +599,7 @@ theorem a_page_without_a_drop_is_whole {after through : Nat} : ∀ {log : List (
     given head after through log = (between (table log) after through).map fun x => (head x.1, x.2)
   | [], _ => rfl
   | (p, .line l) :: rest, undropped => by
-    have ih := a_page_without_a_drop_is_whole (head := head) fun q mem => undropped q (List.mem_cons_of_mem _ mem)
+    have ih := a_page_without_a_drop_is_whole (log := rest) fun q mem => undropped q (List.mem_cons_of_mem _ mem)
     by_cases inside : (decide (after < p) && decide (p ≤ through)) = true
     · have cut : between (table ((p, .line l) :: rest)) after through = (p, l) :: between (table rest) after through :=
         List.filter_cons_of_pos inside
@@ -613,7 +613,7 @@ theorem a_page_without_a_drop_is_whole {after through : Nat} : ∀ {log : List (
         rw [given, ite_eq_right_of_eq_false _ _ (eq_false inside)]
       rw [left, ih, cut]
   | (p, .drop) :: rest, undropped => by
-    have ih := a_page_without_a_drop_is_whole (head := head) fun q mem => undropped q (List.mem_cons_of_mem _ mem)
+    have ih := a_page_without_a_drop_is_whole (log := rest) fun q mem => undropped q (List.mem_cons_of_mem _ mem)
     have outside : ¬ (decide (after < p) && decide (p ≤ through)) = true := by
       have beside := undropped p List.mem_cons_self
       simp only [Bool.and_eq_true, decide_eq_true_eq]

@@ -469,6 +469,8 @@ async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_ti
     assert_eq!(refused.code, rtdb_database::errors::SNAPSHOT_BEFORE_FLOOR);
     assert_eq!(refused.kind.retry(), rtdb_value::error::Retry::Never);
     assert!(refused.context["position"].as_u64().unwrap() < refused.context["floor"].as_u64().unwrap());
+    let floor = refused.context["floor"].as_u64().unwrap();
+    assert_eq!(refused.remedy(), Some(rtdb_value::error::Remedy::CutBeforeFloor { floor }));
     reader.state_mut().rollback_tx().unwrap();
     placed.stop().await;
 }
@@ -997,7 +999,7 @@ async fn a_write_to_a_database_attached_only_to_read_is_refused_for_want_of_a_wr
     placed.cell.create(db_id).await;
     let reader = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(placed.cell.reader(db_id).await)), Arc::clone(&placed.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
     let permit = node.try_reserve_attachment_open().unwrap().unwrap();
-    let placement = AttachmentGeneration { database: db_id, writer_epoch: 1 };
+    let placement = AttachmentGeneration { database: db_id.into(), writer_epoch: 1 };
     node.attach_hosted("ro_db".into(), reader, placement, permit).await.unwrap();
     let mut session = node.session("ro_db", placed::principal().await).unwrap();
     let error = match session.state_mut().execute_tx(vec![put(node, 1, 1).into()], AutonomousTxOptions::default()).await { Ok(result) => result.error().cloned().expect("rejected"), Err(error) => error };
@@ -1601,7 +1603,7 @@ async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_ba
     placed.flush("rtdb").await;
     placed.compact_all("rtdb").await;
 
-    assert!(placed.head("rtdb").await.snapshot().trie_entries(&TableRef::new("public", "orders")).iter().all(|trie| trie.key.level() == 0));
+    assert!(placed.head("rtdb").await.snapshot().trie_entries(&TableRef::new("public", "orders")).unwrap().iter().all(|trie| trie.key.level() == 0));
 
     let warm = "SELECT _id FROM orders WHERE customer = 'a' ORDER BY priority, _id LIMIT 1";
     assert_eq!(rows(session.query_sql(warm, vec![]).await.unwrap()).await, [vec![Value::I64(1)]]);

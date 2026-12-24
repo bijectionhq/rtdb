@@ -2,10 +2,11 @@
 //!
 //! A record of an earlier build can hold such a change, and every holder of the log replays it. It is an incident once for
 //! each record and process, however often the database opens again, and each kind of change has a count for the metric.
+//! A batch whose commit time lies before its census moment is told in the same way.
 
 use std::{collections::BTreeSet, sync::{Mutex, PoisonError}};
 
-use rtdb_value::coord::DatabaseId;
+use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
 
 /// The kinds that a replay can report. The others are refused at every occasion (`transact/adapter_resolve/licence.rs`).
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -14,16 +15,26 @@ pub(crate) enum Kind { Put, Erase, Drop, Remove }
 /// After so many records the first are forgotten, and a replay of one of them reports it again.
 const REMEMBERED: usize = 4096;
 
-struct Reported { records: BTreeSet<([u8; 16], u64)>, put: u64, erase: u64, drop: u64, remove: u64 }
+/// The records that were reported, by database and position.
+struct Records(BTreeSet<([u8; 16], u64)>);
+
+impl Records {
+    /// Whether this record was not reported yet. It counts as reported from then on.
+    fn first(&mut self, database: [u8; 16], position: u64) -> bool {
+        if self.0.contains(&(database, position)) { return false; }
+        if self.0.len() >= REMEMBERED { self.0.pop_first(); }
+        self.0.insert((database, position))
+    }
+}
+
+struct Reported { records: Records, put: u64, erase: u64, drop: u64, remove: u64 }
 
 impl Reported {
-    const fn new() -> Self { Self { records: BTreeSet::new(), put: 0, erase: 0, drop: 0, remove: 0 } }
+    const fn new() -> Self { Self { records: Records(BTreeSet::new()), put: 0, erase: 0, drop: 0, remove: 0 } }
 
     /// Counts the kinds of a record that was not reported yet, and answers whether it is one.
     fn first(&mut self, database: [u8; 16], position: u64, kinds: &BTreeSet<Kind>) -> bool {
-        if self.records.contains(&(database, position)) { return false; }
-        if self.records.len() >= REMEMBERED { self.records.pop_first(); }
-        self.records.insert((database, position));
+        if !self.records.first(database, position) { return false; }
         for kind in kinds {
             let count = match kind {
                 Kind::Put => &mut self.put, Kind::Erase => &mut self.erase, Kind::Drop => &mut self.drop, Kind::Remove => &mut self.remove,
@@ -39,6 +50,7 @@ impl Reported {
 }
 
 static REPORTED: Mutex<Reported> = Mutex::new(Reported::new());
+static EARLY: Mutex<Records> = Mutex::new(Records(BTreeSet::new()));
 
 /// Tells the incident of one record of the log, with each change and the table it is of.
 pub(crate) fn report(database: [u8; 16], position: u64, changes: &BTreeSet<(String, Kind)>) {
@@ -46,6 +58,15 @@ pub(crate) fn report(database: [u8; 16], position: u64, changes: &BTreeSet<(Stri
     if changes.is_empty() || !REPORTED.lock().unwrap_or_else(PoisonError::into_inner).first(database, position, &kinds) { return; }
     tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, ?changes, code = crate::errors::invalid_record().code.name,
         "No operation of a recorded batch names these changes. The record replays, as it did in the build that wrote it");
+}
+
+/// Tells the incident of a recorded batch whose commit time lies before its census moment. A census promises that no later batch
+/// is timed below the moment that it answers with, by either time, and a caller may have billed by that.
+pub(crate) fn report_early(database: [u8; 16], position: u64, committed: Timestamp, census: Timestamp) {
+    if !EARLY.lock().unwrap_or_else(PoisonError::into_inner).first(database, position) { return; }
+    tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, committed_micros = committed.0,
+        census_micros = census.0, code = crate::errors::invalid_record().code.name,
+        "The commit time of a recorded batch lies before its census moment. A census that answered with a moment between the two does not hold the batch, so take it again before you bill by it. The record replays");
 }
 
 /// How many records held an unexplained change, by the kind of the change. No row names a database.
@@ -70,7 +91,7 @@ mod tests {
         let mut reported = Reported::new();
         let kinds = BTreeSet::from([Kind::Drop]);
         for position in 0..=REMEMBERED as u64 { assert!(reported.first([1; 16], position, &kinds)); }
-        assert_eq!(reported.records.len(), REMEMBERED);
+        assert_eq!(reported.records.0.len(), REMEMBERED);
         assert!(!reported.first([1; 16], REMEMBERED as u64, &kinds));
     }
 }

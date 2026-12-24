@@ -58,3 +58,6 @@ src/test/resources/data/
 /scratch/
 
 __pycache__/
+
+# What census.py keeps between runs
+/.cache/

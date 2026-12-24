@@ -5,6 +5,7 @@
 -- Contains no consumer-specific issuer topology and no Store-writer fence grant.
 -- Control may create one immutable terminal revocation for an authenticated Submit principal in its cell.
 -- The revocation is independent of credential expiry and grant-root rotation.
+-- A revocation refuses no login, no read, no watch and no submission without a fence.
 -- Writers can read a complete cell snapshot of the terminal revocation prefix.
 -- Two complete scans of the create-only keys establish the snapshot when they agree.
 -- Each returned row agrees with the authenticated cell and key, and incomplete or changing scans yield Unavailable.
@@ -109,6 +110,8 @@ rule ChainUsesTheInstalledRoot {
     -- A removed or replaced definition cannot admit an older chain under its former version.
     -- The first link satisfies the installed root rule and ceiling.
     -- Each later link is signed by the prior delegate and can only narrow coverage, rights, access and expiry.
+    -- So whatever the leaf admits, each link above it admits too, however many links the chain has.
+    -- A key range narrows another only if one range of the wider grant holds all of it: two adjacent ranges do not cover a range that crosses them.
     when: ChainVerifiedAgainstRoots(chain, roots, connection, now, monotonic_now)
     requires: chain.cell == roots.cell_roots.cell and monotonic_now < roots.fresh_until
     -- fresh_until is one refresh window after the root read began, less the time the host was suspended since (effects/src/lib.rs HeldSince), because a root removed during a suspend must stop admitting at the wake.
@@ -135,6 +138,11 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- One observation reads the cell set and signer slot together and advances the monitor's register positions.
 -- A refresh requested by admission and a scheduled backstop use the same register read.
 -- A notification can raise the minimum acceptable versions and stale the old observation.
+-- An observation serves for thirty seconds after its read began, so a root that was removed admits no read and releases no answer later than that, and the drift of one clock (Lean RTDB.Trust.RootStaleness).
+-- A write is refused by data as well: the writer decides it only if its Permit stands at the root-set version that the node observes at the decision, or a later one.
+-- So a write that waited for its turn while the node read a new root set is refused as unavailable grant roots and has to be admitted again, also where the change was of another root.
+-- A configured grant stands at the version that recorded the policy, so another root's change refuses none of its writes.
+-- The root-set version does not name the pool signer, so a write under a replaced signer is stopped by the thirty seconds alone.
 -- Reads that fail or time out leave the monitor stale until a successful observation reaches the required versions.
 -- A follower publishes verification material before opening a matching signer in custody.
 -- The register read and signer opening share a one-second deadline.
@@ -189,6 +197,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Renewal verifies the persisted node and local AZ ID before replacing the certificate over the same key.
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
+-- A peer channel, a use of an operator's permit and a request of an ingress client judge that expiry on the host's wall clock, and count the certificate as expired half a second before it (rtdb_effects::HOST_WALL_BEHIND).
+-- So under the premise that a host's wall clock is no further behind than that (Premise ledger X-19), no use follows the certificate's end (Lean RTDB.Trust.CertificateEnd).
 -- Peer I/O derives its monotonic stop from the tick preceding the wall sample and checks a fresh pair before publishing the stream.
 -- The certificate's remaining lifetime is also counted through a host suspend from before the wall sample.
 -- A peer stream that observes expiry at any bound, an invalid wall sample or a regressed monotonic sample stays closed.
@@ -251,6 +261,10 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Named construction keeps the Name and supplies neither proved-account evidence nor tenant membership.
 -- Revalidation of an account-bearing capability requires both its live chain and the retained provider proof.
 -- A reissued watch subscription carries the original account's provider proof.
+-- Each head read, watch page, write reply and publication page revalidates that proof once the answer is ready, and no release of the directory, of a feed or of a sealed page is minted without it.
+-- A refused renewal ends the answer, and an issuer that gives no answer never releases a page.
+-- A watch keeps a ready page back for at most two minutes while the issuer gives no answer, asks once a second, and then ends Unavailable.
+-- Everybody who waited for one renewal of a login takes its answer, and that answer says nothing of another login.
 -- Trust derives receipt namespace bytes from the authenticated principal's stable actor alone: a local account's name and the incarnation its configuration assigns, an issuer-qualified OIDC subject, or a capability's stable member key in its cell.
 -- A configured account named without proof owns its account's namespace, and a capability that names no stable member, such as a pool-signed ticket, owns the namespace of its issuing root and subject key.
 -- Native, SQL and Data adapter writes of one actor share one key space and distinct actors never share one.
@@ -287,7 +301,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Opening an FFI session returns the same typed denial for an absent database and a database outside the caller's authority.
 -- The mediation graph starts each compiled C ABI function with no inherited admission, including functions reachable only through the ABI table.
 -- OIDC tenant selectors match the proved issuer and subject exactly.
--- An account-bound chain uses its proved account for membership, and a key-only chain uses its verified cell and member key.
+-- A chain presented with a proved account uses that account for membership, and one presented without an account uses its verified cell and member key.
+-- No chain names the account that it needs.
 -- Tenant membership intersects the configured name grant or the capability's exact coverage, rights and validity.
 -- Ordinary session and Data capability admission checks use the resolved attachment's database id, immutable birth key and logical pool.
 -- A capability verified for one logical pool needs current verification at another logical pool before doing database work there.
@@ -330,6 +345,7 @@ rule OidcConfersOnlyConfiguredAccess {
     -- A slow_down response adds five seconds to the interval for that retry and every later poll.
     -- A principal's authority is exactly Configured or Capability; a claim such as `rtdb_workload_grant` confers nothing.
     -- Authority beyond configured access, a typed table's included, arrives only as a capability chain from a registered root.
+    -- A chain header has at most 7168 bytes. A longer one is refused LimitExceeded with the kind CapabilityChainBytes before it is read, and never as a failed login.
     when: OidcLoginAdmitted(login, principal)
     requires: principal.authority == "configured" and principal.account == login.issuer_and_sub
 
@@ -338,11 +354,23 @@ rule OidcConfersOnlyConfiguredAccess {
 }
 
 enum Access {
-    -- The access bits of an assigned chain: read 1, write 2, shape 4, recover 8.
+    -- The access bits of an assigned chain: read 1, write 2, shape 4, recover 8, erase 16, export 32, suspend 64, read_suspension 128, resume 256, restore 512, drop 1024, decide_loss_holds 2048, split 4096, read_loss_holds 8192.
+    -- Each bit from suspend on admits its own act on one database, only in a leaf over exactly that database. No other bit implies it, and it implies none.
+    -- decide_loss_holds admits the decision about the legal holds on what is left of one lost database, and read_loss_holds the question how it stands.
     read
     write
     shape
     recover
+    erase
+    export
+    suspend
+    read_suspension
+    resume
+    restore
+    drop
+    decide_loss_holds
+    split
+    read_loss_holds
 }
 
 value CapabilityLink {
@@ -474,7 +502,6 @@ rule AccessAdmitsItsVerbs {
             or (verb == "decide_loss_holds" and leaf.access.contains(decide_loss_holds))
             or (verb == "split" and leaf.access.contains(split))
         ))
-
     ensures:
         leaf.admitted = true
 }
@@ -726,6 +753,9 @@ rule PoolKekRotationNamesWhatItReplaces {
     -- A node takes this request only from Control and only for its own pool.
     -- The first order of a generation stands, and the first request that is told of the successor settles it.
     -- After a node or Control ended in between, a repeat by any operator finds or finishes the same successor and settles the order.
+    -- If a later rotation comes after the order was recorded, Control settles the order, refuses the request and says that its outcome is unknown.
+    -- A node's answer that does not prove the successor leaves the order unsettled and the outcome unknown.
+    -- A request whose time runs out says that no node answered in time, and not what the node that was asked last said.
     -- A rotation wraps no existing segment key again and retires no KEK, so it alone does not answer a compromised key.
     when: PoolKekRotationRequested(operator, pool, replaces)
     requires: operator.certificate.class == operator_identity and operator.certificate.cell == pool.cell
@@ -847,13 +877,15 @@ rule ARegionalHeadAnswersItsRequest {
 rule AStatedEndIsNoPermissionToDelete {
     -- A signed end says what one pool states of how a database ended. It has a signing domain of its own, so no other seal of the pool reads as an end.
     -- It names the cell, the pool that answered, the version of its signer, the database, a digest of the birth key, the kind of the end, the version and position of the End, and the request that it answers.
-    -- The verifier takes the trusted key of the pool, the challenge, the limits of time, the database and its birth key, and it refuses the key of the control process.
+    -- The verifier takes the trusted key of the pool, the challenge, the limits of time, the database and its birth key.
+    -- A statement that was kept is verified again without the challenge and the limits of time.
+    -- That shows that a holder of the key signed it, and neither when nor that the key is still the key of the pool.
     -- A leaked key, a node that reads wrongly or a wrong decision can still sign a false end.
     -- So whoever deletes data on it also reads the End on the head itself, at the version and position that the statement names, and asks no pool and no node for that.
     when: DatabaseEndJudged(stated, asked, own_look)
 
     ensures:
-        stated.accepted implies stated.challenge == asked.challenge and stated.database == asked.database and stated.birth == asked.birth and stated.key != control.key
+        stated.accepted implies stated.challenge == asked.challenge and stated.database == asked.database and stated.birth == asked.birth
         asker.deletes implies stated.accepted and own_look.ended and own_look.version == stated.version and own_look.position == stated.position
 }
 
@@ -987,7 +1019,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Only the operator listener admits named operators for rtdb.operator.v1.
 -- The certificate proves the cell, operator name, key and exclusive chain cutoff.
 -- One permit binds that actor to the typed target, effect and canonical request digest under current terminal revocations.
--- Dispatch and release require that same live permit under a current accepted snapshot.
+-- Dispatch and release require that same live permit under a current accepted snapshot, and it is live only while the certificate's end cannot have passed.
 -- Reissuing an operator certificate preserves the terminal principal and receipt owner across key changes.
 -- Loss of release authority after a mutating request preserves indeterminacy about the applied effect.
 -- Operator Create includes the certified proof key in its restricted audience and preserves the explicit supplied audience.

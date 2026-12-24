@@ -15,4 +15,9 @@ pub mod top_k {
 #[path = "../../../rust/crates/typed/src/maintained/byte_sums.rs"]
 pub mod byte_sums;
 
+#[path = "../../../rust/crates/budget/src/memory/overdraft.rs"]
+mod overdraft;
+
+mod laws;
+
 fn main() {}

@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt. A key of a batch moves the count of the holders of a unique tuple by what its stored row held and what its final row holds.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt. A key of a batch moves the count of the holders of a unique tuple by what its stored row held and what its final row holds. An account is deleted only when no block has spent, no owner has a credit and no lease counts on its headroom, and an absent account then answers as the deleted one under every later maximum. A window that a submission carries states the bounds it was built from and admits at least its first time.",
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/model.rs",
@@ -185,7 +185,14 @@
     "proof::pool::stored": "rust/crates/typed/src/bound/pool.rs",
     "proof::laws::debt_names_the_excess": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::account_moves": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::unique::counted": "rust/crates/typed/src/judge/unique.rs"
+    "proof::unique::counted": "rust/crates/typed/src/judge/unique.rs",
+    "proof::pool::emptied": "rust/crates/typed/src/bound/pool.rs",
+    "proof::laws::a_deleted_account_answers_as_an_absent_one": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::window::HistoryWindow::bounds": "rust/crates/typed/src/submit/window.rs",
+    "proof::window::HistoryWindow::between": "rust/crates/typed/src/submit/window.rs",
+    "proof::window::HistoryWindow::from_bounds": "rust/crates/typed/src/submit/window.rs",
+    "proof::window::HistoryWindow::before": "rust/crates/typed/src/submit/window.rs",
+    "proof::window::HistoryWindow::judge": "rust/crates/typed/src/submit/window.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -578,6 +585,11 @@
         {
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "an_inverted_window_would_admit_no_time",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "the_judge_and_the_window_agree",
           "category": "assertion failed"
         }
       ]
@@ -1971,7 +1983,7 @@
         {
           "file": "rust/crates/typed/src/judge/unchanged.rs",
           "function": "unchanged_conflict",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -1988,7 +2000,7 @@
         {
           "file": "rust/crates/typed/src/judge/unchanged.rs",
           "function": "unchanged_conflict",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -2430,6 +2442,329 @@
         {
           "file": "rust/crates/typed/src/judge/unique.rs",
           "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contains_moves_the_bound_of_from_at": {
+      "defect": "`contains` compares `from <= at` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "find": "from <= at && match to {",
+          "replace": "from < at && match to {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overlaps_moves_the_bound_of_since_end": {
+      "defect": "`overlaps` compares `since < end` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "find": "Some(end) => since < end,",
+          "replace": "Some(end) => since <= end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "function": "overlaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "moved_always_true": {
+      "defect": "`moved` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "find": "contains(from, to, present) != contains(from, to, commit)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_stored_answers_true_for_none": {
+      "defect": "`is_stored` answers `true` where it must answer `false` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "is_stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "judge_window_omits_assigned_not_before": {
+      "defect": "`judge_window` omits the check `assigned < not_before`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "WindowBounds::NotBefore(not_before) => {\n            if assigned < not_before {",
+          "replace": "WindowBounds::NotBefore(not_before) => {\n            if false && assigned < not_before {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "judge_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_omits_b_a": {
+      "defect": "`earlier` never takes the branch of `b < a`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "find": "fn earlier(left: Option<u64>, right: Option<u64>) -> Option<u64> {\n    match (left, right) {\n        (Some(a), Some(b)) => Some(if b < a { b } else { a }),",
+          "replace": "fn earlier(left: Option<u64>, right: Option<u64>) -> Option<u64> {\n    match (left, right) {\n        (Some(a), Some(b)) => Some(if false && b < a { b } else { a }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefix_total_always_0": {
+      "defect": "`total` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "pub(super) fn total(&self) -> i128 { self.delta }",
+          "replace": "pub(super) fn total(&self) -> i128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "groups_find_always_none": {
+      "defect": "`find` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "find": "found.copied()",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "function": "find",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "denied_always_none": {
+      "defect": "`denied` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "selected\n}",
+          "replace": "None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "denied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_granted_total_is_unknown": {
+      "defect": "The total of the granted blocks is told as past its width.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "find": "    Some(total)\n}\n",
+          "replace": "    None\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "function": "granted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scope_part_has_no_tag": {
+      "defect": "A part of a scope is written without its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "find": "    out.push(value);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "function": "put_tag",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "pool_deletes_an_account_that_spent": {
+      "defect": "An account is deleted although one block still has something spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "blocks == headroom && conserved(",
+          "replace": "blocks >= headroom && conserved("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "emptied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_deletes_a_credit": {
+      "defect": "An account is deleted although an owner has a credit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "!leased && !credited && blocks == headroom && conserved(",
+          "replace": "!leased && blocks == headroom && conserved("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "emptied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_deletes_under_a_live_lease": {
+      "defect": "An account is deleted although a lease counts on its headroom.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "!leased && !credited && blocks == headroom && conserved(",
+          "replace": "!credited && blocks == headroom && conserved("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "emptied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_bounds_lose_the_end": {
+      "defect": "The judge reads a window with both bounds as one without an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/window.rs",
+          "find": "Self::Between { not_before, before } => WindowBounds::Between { not_before: not_before.0, before: before.0 },",
+          "replace": "Self::Between { not_before, .. } => WindowBounds::NotBefore(not_before.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/window.rs",
+          "function": "bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_between_drops_a_valid_window": {
+      "defect": "A window with both bounds is built with its end alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/window.rs",
+          "find": "{ Some(Self::Between { not_before, before }) }",
+          "replace": "{ Some(Self::Before(before)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/window.rs",
+          "function": "between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_from_bounds_forgets_the_start": {
+      "defect": "A lower bound given alone makes no window, so every time is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/window.rs",
+          "find": "(Some(not_before), None) => Ok(Some(Self::NotBefore(not_before))),",
+          "replace": "(Some(_), None) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/window.rs",
+          "function": "from_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_before_forgets_an_end": {
+      "defect": "A window with both bounds states no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/window.rs",
+          "find": "            Self::NotBefore(_) => None,\n            Self::Before(before) | Self::Between { before, .. } => Some(before),",
+          "replace": "            Self::NotBefore(_) | Self::Between { .. } => None,\n            Self::Before(before) => Some(before),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/window.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_judge_admits_all": {
+      "defect": "A submission is judged inside whatever its window is.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/window.rs",
+          "find": "judge_window(self.bounds(), assigned.0)",
+          "replace": "{ let _ = judge_window(self.bounds(), assigned.0); Ok(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/window.rs",
+          "function": "judge",
           "category": "postcondition not satisfied"
         }
       ]

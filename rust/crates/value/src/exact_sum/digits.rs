@@ -11,8 +11,10 @@ use super::{magnitude::{highest, window}, state::LIMBS};
 #[cfg(verus_keep_ghost)]
 use super::{
     magnitude::{one_division, shows, split_at, tail, under, value},
-    state::{base, low, low_is_below_its_place, place, place_is_a_power},
+    state::place_is_a_power,
 };
+#[cfg(verus_keep_ghost)]
+use crate::limbs::{base, low, place};
 
 #[cfg(verus_keep_ghost)]
 verus! {

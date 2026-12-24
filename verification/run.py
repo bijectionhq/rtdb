@@ -11,6 +11,7 @@ Use --native-cargo-case to replay a selected case without starting provers.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import itertools
@@ -24,11 +25,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+from threading import Lock
 
 if sys.version_info < (3, 11):
     raise SystemExit("verification/run.py requires Python 3.11 or newer")
 
 import blame
+import control_scope
 import mutants
 from native_cases import CASES as NATIVE_CASES
 
@@ -248,10 +251,49 @@ def logkeeper_sources(config):
     return paths
 
 
+def macro_inputs(config):
+    """What the derives that an area names under `macros` are built from."""
+    return {Path("rust/crates") / crate / file for crate in config.get("macros", []) for file in ("Cargo.toml", "src/lib.rs")}
+
+
+def macro_flags(args, config, scratch):
+    """The derives that an area expands. Each is built once in a run, with the repository's Rust, which is that of Verus."""
+    flags = []
+    for crate in config.get("macros", []):
+        package = f"rtdb-{crate}"
+        library = package.replace("-", "_")
+        directory = scratch / "macros" / crate
+        built = directory / "library"
+        if not built.is_file():
+            directory.mkdir(parents=True, exist_ok=True)
+            command = ["cargo", "build", "--locked", "--package", package, "--target-dir", str(directory / "target"),
+                       "--message-format=json-render-diagnostics"]
+            if slot := getattr(args, "verus_slot", None):
+                command = slot(command)
+            output = run_case_with_timeout(command, ROOT, args.evidence, f"macro-{crate}", getattr(args, "verus_env", None), 600)
+            if output.returncode:
+                raise ValueError(f"{package} does not build:\n{output.stderr[-2000:]}")
+            messages = [json.loads(line) for line in output.stdout.splitlines() if line.startswith("{")]
+            found = [name for message in messages if message.get("reason") == "compiler-artifact"
+                     and message["target"]["name"] == library
+                     for name in message["filenames"] if Path(name).suffix in {".dylib", ".so"}]
+            if len(found) != 1:
+                raise ValueError(f"{package} built {found}, not one procedural macro")
+            built.write_text(found[0])
+        flags += ["--extern", f"{library}={built.read_text()}"]
+    return flags
+
+
 def verify_verus(args, scratch, areas=None, required_functions=None, dependencies=None,
                  case_records=None, jobs=1, on_area_pass=None, keep_going=False):
+    """Verify each area's baseline as a whole, and each control in the narrowest scope that can judge it.
+
+    `case_records` holds for each area its record and, for each case, the key of any pass and that of a pass of the
+    whole area. With `args.full_controls`, only the whole area judges a control.
+    """
     dependencies = dependencies or {}
     profile = getattr(args, "profile", None)
+    full_controls = getattr(args, "full_controls", True)
     failed_areas = []
     for manifest in sorted([*(ROOT / "verification/verus").glob("*/area.json"), *dependencies]):
         area = manifest.parent.relative_to(ROOT)
@@ -259,6 +301,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
             continue
         manifest_bytes = manifest.read_bytes()
         config = json.loads(manifest_bytes)
+        config["flags"] = [*config["flags"], *macro_flags(args, config, scratch)]
         harness = area / "proof.rs"
         paths = verus_paths(manifest)
         sources = {path: (ROOT / path).read_bytes() for path in sorted(paths)}
@@ -293,12 +336,26 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
         rec_pair = (case_records or {}).get(area.name)
         case_record, case_keys = rec_pair if rec_pair is not None else (None, {})
         if case_record is not None and case_keys and profile is None:
-            case_record.load(set(case_keys.values()))
+            case_record.load({keys[full_controls] for keys in case_keys.values()})
+        harness_lock = Lock()
+        harnesses = []
+        judged = {}
+
+        def ladder(control):
+            """The scopes that can judge a case, the area's own flags last."""
+            if control is None or full_controls:
+                return [control_scope.CRATE]
+            with harness_lock:
+                if not harnesses:
+                    harnesses.append(control_scope.Harness(
+                        str(harness), control_scope.rust_texts(sources), config["flags"]))
+            return harnesses[0].scopes(control)
 
         def run_one_case(cname, control):
             case = f"{area.name}-{cname}"
-            ckey = case_keys.get(cname) if case_record is not None and profile is None else None
-            if case_record is not None and ckey is not None and case_record.get(ckey) is not None:
+            ckeys = case_keys.get(cname) if case_record is not None and profile is None else None
+            if ckeys is not None and (hit := case_record.get(ckeys[full_controls])) is not None:
+                judged[cname] = hit
                 print(f"{case}: [CACHE HIT]", flush=True)
                 return
             directory = scratch / case
@@ -312,39 +369,58 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                 if Path(file) not in paths or not re.search(rf"\bfn\s+{re.escape(function)}\b", (directory / file).read_text()):
                     raise ValueError(f"{case}: {rname} has no captured owner at {file}")
             timing = ["--time-expanded"] if required else []
-            command = [args.verus, "--output-json", "--multiple-errors", "5", *timing, *config["flags"], str(harness)]
-            try:
-                output = launch_verus(args, command, directory, args.evidence, case)
-            except TimeoutError as error:
-                raise TimeoutError(f"{error}{explain(args, command, directory, case, timed_out=True)}") from error
-            if profile is not None:
-                print(f"{case}:{explain(args, command, directory, case, function=profile)}", flush=True)
-            report = json.loads(output.stdout)
-            result = report["verification-results"]
+            threads = control_scope.shared_threads(jobs, config["flags"]) if control else []
             expected = sorted({
                 (item["file"], item["function"], item["category"])
                 for item in (control or {}).get("expect", [])
             })
-            observed = verus_errors(output.stderr, directory)
             expected_failed_functions = {(file, function) for file, function, _ in expected}
-            if (
-                output.returncode != int(control is not None)
-                or result["encountered-vir-error"]
-                or result["errors"] != len(expected_failed_functions)
-                or observed != expected
-            ):
-                ran_out = profile is None and blame.exhausted(output.stderr)
-                raise ValueError(f"{case}: {result}, observed {observed}, expected {expected}"
-                                 + (explain(args, command, directory, case) if ran_out else ""))
+
+            def attempt(scope):
+                """The verifier's report on one scope. Its transcripts replace those of a scope that was discarded."""
+                command = [args.verus, "--output-json", "--multiple-errors", "5", *timing,
+                           *scope.flags(config["flags"]), *threads, str(harness)]
+                try:
+                    output = launch_verus(args, command, directory, args.evidence, case)
+                except TimeoutError as error:
+                    raise TimeoutError(f"{error}{explain(args, command, directory, case, timed_out=True)}") from error
+                if profile is not None:
+                    print(f"{case}:{explain(args, command, directory, case, function=profile)}", flush=True)
+                report = json.loads(output.stdout)
+                result = report["verification-results"]
+                observed = verus_errors(output.stderr, directory)
+                if (
+                    output.returncode != int(control is not None)
+                    or result["encountered-vir-error"]
+                    or result["errors"] != len(expected_failed_functions)
+                    or observed != expected
+                ):
+                    ran_out = scope is control_scope.CRATE and profile is None and blame.exhausted(output.stderr)
+                    raise ValueError(f"{case}: {result}, observed {observed}, expected {expected}"
+                                     + (explain(args, command, directory, case) if ran_out else ""))
+                return report
+
+            def discarded(scope, error):
+                print(f"{case}: {scope} did not judge it, a larger scope will: {' '.join(str(error).split())[:300]}",
+                      flush=True)
+
+            scope, report = control_scope.climb(ladder(control), attempt, discarded)
+            result = report["verification-results"]
+            passed = {"verified": result["verified"], "errors": result["errors"]}
+            whole = scope is control_scope.CRATE
+            if not whole:
+                passed |= {"scope": scope.kind, "selection": list(scope.arguments), "exact": scope.exact}
+            judged[cname] = passed
             if required:
                 require_verified_functions(report, required, case)
                 print(f"{case}: all required functions verified", flush=True)
             elif control is None:
                 print(f"{case}: verifier passed, named coverage pending registration", flush=True)
             else:
-                print(f"{case}: expected diagnostics matched", flush=True)
-            if case_record is not None and ckey is not None:
-                case_record.pass_case(ckey, {"verified": result["verified"], "errors": result["errors"]})
+                print(f"{case}: expected diagnostics matched in {scope}", flush=True)
+            if ckeys is not None:
+                for ckey in dict.fromkeys(ckeys if whole else ckeys[:1]):
+                    case_record.pass_case(ckey, passed)
 
         try:
             run_one_case("baseline", None)
@@ -366,6 +442,13 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
             else:
                 for cname, ctrl in controls_items:
                     run_one_case(cname, ctrl)
+            if controls_items:
+                kinds = Counter(judged[cname].get("scope", "crate") for cname, _ in controls_items)
+                partial = sum(not judged[cname].get("exact", True) for cname, _ in controls_items)
+                print(f"{area.name}: controls judged in their function {kinds['function']}, in modules "
+                      f"{kinds['modules']}, in the whole area {kinds['crate']}"
+                      + (f"; {partial} may also break a module that was left out, which --full-controls would show"
+                         if partial else ""), flush=True)
             if "mutants" in config or getattr(args, "mutants", False):
                 survey_mutants(args, scratch, area, config, sources, shipped)
             # Only complete suites have an area record. A copied file is not solver coverage.
@@ -375,6 +458,10 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                 "caller_sources": callers,
                 "required_functions": named,
                 "controls": sorted(config["controls"]),
+                "control_scopes": {
+                    cname: {key: passed[key] for key in ("scope", "selection", "exact")}
+                    for cname, passed in sorted(judged.items()) if "scope" in passed
+                },
             }, indent=2) + "\n")
             if on_area_pass is not None:
                 on_area_pass(area.name)
@@ -452,6 +539,85 @@ def verus_coverage_selftest():
             import mutants_selftest
             mutants_selftest.run_selftest()
 
+        def test_control_scopes_are_chosen_and_judged(self):
+            import control_scope_selftest
+            control_scope_selftest.run_selftest()
+
+        def judge_control(self, answer, *, full, stored=(), exhausted=False):
+            """Run one body control. `answer(selection)` says whether the verifier refuses the edit in that scope."""
+            step = str(self.area / "step.rs")
+            control = {"mutate": [{"file": step, "find": "a < 1", "replace": "a < 2"}],
+                       "expect": [{"file": step, "function": "step", "category": "postcondition not satisfied"}]}
+            stored = dict(stored)
+            record = SimpleNamespace(load=lambda wanted: None, get=stored.get, pass_case=stored.__setitem__,
+                                     publish=lambda: None)
+            selections = []
+
+            def verifier(command, directory, evidence, case, env=None):
+                selection = next((flag for flag in ("--verify-function", "--verify-only-module") if flag in command), "")
+                refused = "a < 2" in (directory / step).read_text()
+                if refused:
+                    selections.append(selection)
+                    refused = answer(selection)
+                results = {"encountered-vir-error": False, "errors": int(refused), "verified": 1}
+                shown = f"error: postcondition not satisfied\n  --> {step}:1:1\n" if refused else ""
+                return SimpleNamespace(returncode=int(refused), stdout=json.dumps({"verification-results": results}),
+                                       stderr=shown + "error: resource limit\n" * exhausted)
+
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                root = Path(temp)
+                area = root / self.area
+                area.mkdir(parents=True)
+                (area / "area.json").write_text(json.dumps({"flags": [], "controls": {"edit": control}}))
+                (area / "proof.rs").write_text("mod step;\nfn unrelated() {}\n")
+                (area / "step.rs").write_text("pub fn step(a: u8) -> bool {\n    a < 1\n}\n")
+                options = SimpleNamespace(verus="verus", evidence=root, full_controls=full)
+                with (patch(__name__ + ".ROOT", root), patch(__name__ + ".run_case", side_effect=verifier),
+                      patch(__name__ + ".explain", return_value="") as explained,
+                      patch.object(blame, "exhausted", return_value=exhausted)):
+                    try:
+                        verify_verus(options, root / "scratch", case_records={
+                            "fixture": (record, {"baseline": ("base", "base"), "edit": ("any", "whole")})})
+                    finally:
+                        self.explanations = explained.call_count
+                self.scope = json.loads((root / "fixture-inputs.json").read_text())["control_scopes"]
+            return selections, stored
+
+        def test_a_control_is_judged_in_its_function_and_kept_as_such(self):
+            selections, stored = self.judge_control(lambda selection: True, full=False)
+            self.assertEqual(selections, ["--verify-function"])
+            self.assertEqual(stored.keys(), {"base", "any"})
+            self.assertEqual(stored["any"]["scope"], "function")
+            self.assertEqual(self.scope["edit"]["selection"],
+                             ["--verify-only-module", "step", "--verify-function", "*step"])
+
+        def test_a_scope_with_another_answer_is_discarded_without_a_diagnosis(self):
+            selections, stored = self.judge_control(lambda selection: not selection, full=False, exhausted=True)
+            self.assertEqual(selections, ["--verify-function", "--verify-only-module", ""])
+            self.assertEqual(self.explanations, 0)
+            # The whole area's pass answers for both kinds of run.
+            self.assertEqual(stored.keys(), {"base", "any", "whole"})
+            self.assertEqual(self.scope, {})
+            with self.assertRaisesRegex(ValueError, "fixture-edit"):
+                self.judge_control(lambda selection: False, full=False, exhausted=True)
+            self.assertEqual(self.explanations, 1)
+
+        def test_a_scoped_pass_does_not_answer_for_the_whole_area(self):
+            _, scoped = self.judge_control(lambda selection: True, full=False)
+            self.assertEqual(self.judge_control(lambda selection: True, full=False, stored=scoped)[0], [])
+            selections, both = self.judge_control(lambda selection: True, full=True, stored=scoped)
+            self.assertEqual(selections, [""])
+            self.assertEqual(both.keys(), {"base", "any", "whole"})
+            for full in (False, True):
+                self.assertEqual(self.judge_control(lambda selection: True, full=full, stored=both)[0], [])
+
+        def test_only_a_control_has_a_key_of_its_own_for_the_whole_area(self):
+            sys.path.insert(0, str(ROOT / "verification/rtdb"))
+            from run_area import case_keys
+            keys = case_keys({"controls": {"edit": {"mutate": []}}})
+            self.assertEqual(*keys["baseline"])
+            self.assertNotEqual(*keys["edit"])
+
         def test_a_registered_area_fails_on_what_its_mutants_leave_unexplained(self):
             with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
                 root = Path(temp)
@@ -486,6 +652,25 @@ def verus_coverage_selftest():
             self.assertEqual(self.scope["required_functions"], {})
             with self.assertRaisesRegex(ValueError, "replace the baseline"):
                 self.verify_area({"controls": {"baseline": {}}}, [])
+
+        def test_a_derive_is_built_once_and_given_to_the_verifier(self):
+            config = {"macros": ["codec-derive"]}
+            built = json.dumps({"reason": "compiler-artifact", "target": {"name": "rtdb_codec_derive"},
+                                "filenames": ["/built/librtdb_codec_derive.so"]})
+            result = SimpleNamespace(returncode=0, stdout=f"{built}\n", stderr="")
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                scratch = Path(temp)
+                options = SimpleNamespace(evidence=scratch)
+                with patch(__name__ + ".run_case_with_timeout", return_value=result) as build:
+                    flags = [macro_flags(options, config, scratch) for _ in range(2)]
+                self.assertEqual(flags, [["--extern", "rtdb_codec_derive=/built/librtdb_codec_derive.so"]] * 2)
+                build.assert_called_once()
+                empty = SimpleNamespace(returncode=0, stdout="", stderr="")
+                with patch(__name__ + ".run_case_with_timeout", return_value=empty), \
+                        self.assertRaisesRegex(ValueError, "not one procedural macro"):
+                    macro_flags(options, config, scratch / "other")
+            self.assertEqual({str(path) for path in macro_inputs(config)},
+                             {"rust/crates/codec-derive/Cargo.toml", "rust/crates/codec-derive/src/lib.rs"})
 
         def test_required_function_needs_its_own_successful_solver_result(self):
             manifest = {"required_functions": {"proof::laws::required": str(self.area / "proof.rs")}}
@@ -629,7 +814,7 @@ def package_lean_path(lean):
     lake = Path(lean).with_name("lake")
     env = os.environ.copy()
     env.pop("LEAN_PATH", None)
-    with cached_lean_build(package, "rtdb"):
+    with cached_lean_build(package, "rtdb", ["RTDB"]):
         subprocess.run([lake, "build", "RTDB"], cwd=package, env=env, check=True)
     return subprocess.check_output(
         [lake, "env", "printenv", "LEAN_PATH"], cwd=package, env=env, text=True,
@@ -815,6 +1000,7 @@ def main():
         ROOT / "Cargo.toml", ROOT / "Cargo.lock",
         ROOT / "verification/native_cases.py",
         ROOT / "verification/mutants.py",
+        ROOT / "verification/control_scope.py",
         ROOT / "verification/cases/original-list.txt",
         ROOT / "verification/rtdb/lean-toolchain",
         ROOT / "verification/rtdb/lakefile.lean",
@@ -829,6 +1015,7 @@ def main():
         source_paths.update(ROOT / relative for relative in verus_paths(manifest))
         config = json.loads(manifest.read_bytes())
         source_paths.update(ROOT / path for path in config.get("caller_sources", []))
+        source_paths.update(ROOT / path for path in macro_inputs(config))
         if config.get("foreign_contracts"):
             source_paths.add(ROOT / "verification/verus/foreign_contracts/leaves.json")
     source_paths.update(ROOT / path for path in (
@@ -838,6 +1025,7 @@ def main():
         "rust/crates/sql-indexes/src/lib.rs",
         "rust/crates/query/src/cursor.rs",
         "rust/crates/plan/src/optimize.rs",
+        "rust/crates/plan/src/rules.rs",
         "rust/crates/lang/src/functions/search.rs",
         "rust/crates/eval/src/run.rs",
         "rust/crates/query/src/point_read.rs",
@@ -861,7 +1049,6 @@ def main():
         "rust/crates/blob/src/io_region.rs",
         "rust/crates/maintenance/src/merge.rs",
         "rust/crates/maintenance/src/merge/planner.rs",
-        "rust/crates/format/src/trie/bucketer.rs",
         "rust/crates/host/tests/native.rs",
         "rust/crates/host/tests/statement.rs",
         "rust/crates/session/src/node_runtime/database.rs",

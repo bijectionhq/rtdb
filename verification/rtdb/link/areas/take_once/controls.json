@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_taken_row_answers_again",
+    "file": "rust/crates/query-operators/src/take_once.rs",
+    "find": "    ensures out == (!all || !taken),",
+    "replace": "    ensures out == true,",
+    "theorem": "link_stands_for"
+  },
+  {
+    "name": "an_answer_takes_nothing",
+    "file": "rust/crates/query-operators/src/take_once.rs",
+    "find": "    ensures out == (all || taken),",
+    "replace": "    ensures out == taken,",
+    "theorem": "link_taken_after"
+  }
+]

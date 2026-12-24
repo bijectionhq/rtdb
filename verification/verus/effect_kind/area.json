@@ -192,6 +192,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "effectkind_row_change_confuses_put_delete_deleteplaced": {
+      "defect": "`row_change` answers `Some(RowChange::Row)` where it must answer `Some(RowChange::Slice)` for `Self::Put | Self::Delete | Self::DeletePlaced`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::Put | Self::Delete | Self::DeletePlaced => Some(RowChange::Slice),",
+          "replace": "Self::Put | Self::Delete | Self::DeletePlaced => Some(RowChange::Row),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "row_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "effectkind_stages_row_answers_false_for_put_delete_deleteplaced_erase": {
+      "defect": "`stages_row` answers `false` where it must answer `true` for `Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup => true,",
+          "replace": "Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "stages_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "effectkind_is_tally_answers_false_for_countgroup_censusindex_foldexpired": {
+      "defect": "`is_tally` answers `false` where it must answer `true` for `Self::CountGroup | Self::CensusIndex | Self::FoldExpired`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::CountGroup | Self::CensusIndex | Self::FoldExpired => true,",
+          "replace": "Self::CountGroup | Self::CensusIndex | Self::FoldExpired => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "is_tally",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rowchange_stages_event_answers_false_for_slice_row": {
+      "defect": "`stages_event` answers `false` where it must answer `true` for `Self::Slice | Self::Row`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::Slice | Self::Row => true,",
+          "replace": "Self::Slice | Self::Row => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "stages_event",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

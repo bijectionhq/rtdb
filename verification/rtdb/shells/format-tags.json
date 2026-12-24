@@ -22,7 +22,7 @@
         "rust/crates/unit-store/src/ephemeral.rs"
       ],
       "require": {
-        "a witness fence is decoded only behind its tag": "let bytes: &\\[u8; 16\\] = rtdb_value::format_tag::body\\(WITNESS_FENCE, bytes\\)"
+        "a witness fence is decoded only behind its tag": "let stored::Fence \\{ floor, generation \\} = rtdb_value::format_tag::body\\(WITNESS_FENCE, bytes\\)\\s*\\.and_then\\(\\|body\\| read_image\\(body\\)\\.ok\\(\\)\\)"
       }
     },
     {
@@ -77,10 +77,10 @@
     },
     {
       "paths": [
-        "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
+        "rust/crates/reclaim-ledger/src/collection/staged_payload/stored.rs"
       ],
       "require": {
-        "staged payload custody checks its version before it reads a field": "let \\(version, bytes\\) = bytes\\.split_first\\(\\)[^;]*;\\s*if \\*version != 2 \\{ return Err\\([^;]*; \\}\\s*let Some\\(\\(epoch, bytes\\)\\)"
+        "staged payload custody checks its version before it reads a field": "#\\[derive\\(CanonicalCodec\\)\\]\\s*#\\[codec\\(tag = 3\\)\\]\\s*pub struct Custody \\{"
       }
     },
     {

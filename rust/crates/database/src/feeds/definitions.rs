@@ -11,8 +11,8 @@ use rtdb_tx::typed::cells;
 use rtdb_typed::{changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName, legal_hold_definition}, read::unknown_table};
 use rtdb_value::{coord::Version, error::Result, id::EntityId, labels::ReaderScope};
 
-use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch, recorded_position}, page_start::PageStart};
-use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
+use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_start::PageStart};
+use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}, retained_batches::recorded_position};
 
 /// What a page that starts after a cursor reads the rows of one table under.
 pub struct FeedDefinition {
@@ -20,6 +20,13 @@ pub struct FeedDefinition {
     pub defined: Option<Defined>,
     /// The last version that a page under this definition may reach.
     pub through: u64,
+}
+
+/// [`read_feed_definition`] of the history that `head` applied.
+pub(crate) async fn read_applied_feed_definition(
+    head: &CapturedHead, storage: &DatabaseFiles, table: &TableName, page: (u64, bool),
+) -> Result<FeedDefinition> {
+    read_feed_definition(head, storage, table, page, super::applied_position(head)).await
 }
 
 /// The definition for a page after `after`, or inside that commit, of a history that is complete through `complete`.
@@ -89,7 +96,7 @@ impl Registered {
         let iid = head.fold().snapshot().iids(&registry).of(&EntityId::Binary(cells::definition_id(table)));
         let mut budget = storage.read_budget()?;
         let rows = storage.feed_point_histories(
-            head, &registry, std::iter::once(iid), None, &ReaderScope::Unrestricted, &mut budget,
+            head, &registry, std::iter::once(iid), None, None, &ReaderScope::Unrestricted, &mut budget,
         ).await?;
         let mut definitions = Vec::new();
         for event in rows.point(&registry, iid)? {

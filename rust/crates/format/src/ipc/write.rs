@@ -12,7 +12,7 @@ use arrow_ipc::writer::{
 use arrow_schema::{ArrowError, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::ipc::schema_translation_bound;
+use rtdb_columnar::ipc::{framing::MessagePrefix, message_frame::{MessageFrame, placed_buffer}, schema_translation_bound};
 use rtdb_layout::Paging;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -395,8 +395,7 @@ pub struct RowStreamEncoder {
 
 /// Detached dictionary and record messages for one row of a V5 stream with 8-byte alignment.
 pub struct PreparedStreamRow {
-    dictionaries: Box<[EncodedData]>,
-    record: EncodedData,
+    messages: Box<[(MessageFrame, EncodedData)]>,
     framed_len: usize,
 }
 
@@ -407,8 +406,8 @@ impl PreparedStreamRow {
 
     /// Appends the messages without allocating an intermediate framed copy of their bodies.
     pub fn append_to(&self, bytes: &mut Vec<u8>) {
-        for message in self.dictionaries.iter().chain(std::iter::once(&self.record)) {
-            append_encapsulated(bytes, &message.ipc_message, &message.arrow_data);
+        for (frame, message) in &self.messages {
+            append_encapsulated(bytes, *frame, &message.ipc_message, &message.arrow_data);
         }
     }
 }
@@ -461,20 +460,16 @@ impl RowStreamEncoder {
     /// Validates framing and measures the exact wire length while encoding the candidate row.
     pub fn prepare(&self, row: &RecordBatch) -> Result<PreparedStreamRow> {
         let (dictionaries, record) = self.messages(row)?;
-        let framed_len = dictionaries
-            .iter()
-            .chain(std::iter::once(&record))
-            .try_fold(0, |len, message| {
-                if !message.arrow_data.len().is_multiple_of(STREAM_ALIGNMENT) {
-                    return Err(invalid(ArrowError::MemoryError("Arrow data not aligned".into())));
-                }
-                allocation_add(len, encapsulated_len(&message.ipc_message, &message.arrow_data)?)
-            })?;
-        Ok(PreparedStreamRow {
-            dictionaries: dictionaries.into_boxed_slice(),
-            record,
-            framed_len,
-        })
+        let mut framed_len = 0;
+        let messages = dictionaries.into_iter().chain(std::iter::once(record)).map(|message| {
+            if !message.arrow_data.len().is_multiple_of(STREAM_ALIGNMENT) {
+                return Err(invalid(ArrowError::MemoryError("Arrow data not aligned".into())));
+            }
+            let (frame, length) = encapsulated(&message.ipc_message, &message.arrow_data)?;
+            framed_len = allocation_add(framed_len, length)?;
+            Ok((frame, message))
+        }).collect::<Result<Box<[_]>>>()?;
+        Ok(PreparedStreamRow { messages, framed_len })
     }
 
     fn messages(&self, row: &RecordBatch) -> Result<(Vec<EncodedData>, EncodedData)> {
@@ -512,27 +507,27 @@ pub(super) fn encode_tracked_stream_batch(
         .map_err(map_arrow_error)
 }
 
-fn encapsulated_len(metadata: &[u8], body: &[u8]) -> Result<usize> {
-    let padded = allocation_add(metadata.len(), STREAM_ALIGNMENT - 1)? & !(STREAM_ALIGNMENT - 1);
-    i32::try_from(padded).map_err(|_| invalid("Arrow IPC metadata exceeds its length field"))?;
-    allocation_add(allocation_add(8, padded)?, body.len())
+/// The frame of a message, and all of its bytes.
+fn encapsulated(metadata: &[u8], body: &[u8]) -> Result<(MessageFrame, usize)> {
+    let frame = MessageFrame::of(metadata.len(), true, STREAM_ALIGNMENT)
+        .ok_or_else(|| invalid("Arrow IPC metadata exceeds its length field"))?;
+    let length = frame.whole(body.len()).ok_or_else(|| invalid("Arrow allocation exceeds addressable memory"))?;
+    Ok((frame, length))
 }
 
-fn append_encapsulated(output: &mut Vec<u8>, metadata: &[u8], body: &[u8]) {
-    let padded = metadata.len().next_multiple_of(STREAM_ALIGNMENT);
-    output.extend_from_slice(&[0xff; 4]);
-    output.extend_from_slice(&(padded as i32).to_le_bytes());
+fn append_encapsulated(output: &mut Vec<u8>, frame: MessageFrame, metadata: &[u8], body: &[u8]) {
+    output.extend_from_slice(MessagePrefix::new(true, frame.metadata_length()).bytes());
     output.extend_from_slice(metadata);
-    output.extend_from_slice(zeros(padded - metadata.len()));
+    output.extend_from_slice(zeros(frame.padding()));
     output.extend_from_slice(body);
 }
 
 /// Writes one funded V5 IPC stream message with its continuation marker and eight-byte metadata alignment.
 pub fn encapsulate(metadata: &[u8], body: &[u8], memory: &Arc<MemoryBudget>) -> Result<Bytes> {
-    let length = encapsulated_len(metadata, body)?;
+    let (frame, length) = encapsulated(metadata, body)?;
     let reservation = memory.reserve(length)?;
     let mut output = Vec::with_capacity(length);
-    append_encapsulated(&mut output, metadata, body);
+    append_encapsulated(&mut output, frame, metadata, body);
     Ok(super::funded::RetainedBytes::with_reservation(output, reservation)?.into_bytes())
 }
 
@@ -585,13 +580,10 @@ pub fn write_uncompressed_stream_from_buffers(
     let options = IpcWriteOptions::try_new(ALIGNMENT, false, arrow_ipc::MetadataVersion::V5)?;
     let nodes = node_lengths.iter().map(|&len| Ok(arrow_ipc::FieldNode::new(ipc_length(len)?, 0)))
         .collect::<std::result::Result<Vec<_>, ArrowError>>()?;
-    let mut body_length = 0usize;
+    let mut body_length = 0;
     let descriptors = buffers.iter().map(|buffer| {
-        let length = buffer.len();
-        let descriptor = arrow_ipc::Buffer::new(ipc_length(body_length)?, ipc_length(length)?);
-        let padded_length = length.checked_next_multiple_of(ALIGNMENT).ok_or_else(length_error)?;
-        body_length = body_length.checked_add(padded_length).ok_or_else(length_error)?;
-        Ok(descriptor)
+        let (length, next) = placed_buffer(body_length, buffer.len(), ALIGNMENT).ok_or_else(length_error)?;
+        Ok(arrow_ipc::Buffer::new(std::mem::replace(&mut body_length, next), length))
     }).collect::<std::result::Result<Vec<_>, ArrowError>>()?;
 
     // Immutable-object retries require the FlatBuffer bytes produced by Arrow's native StreamWriter.
@@ -606,7 +598,7 @@ pub fn write_uncompressed_stream_from_buffers(
     let mut message = arrow_ipc::MessageBuilder::new(&mut builder);
     message.add_version(arrow_ipc::MetadataVersion::V5);
     message.add_header_type(arrow_ipc::MessageHeader::RecordBatch);
-    message.add_bodyLength(ipc_length(body_length)?);
+    message.add_bodyLength(body_length);
     message.add_header(batch.as_union_value());
     let message = message.finish();
     builder.finish(message, None);

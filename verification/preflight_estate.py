@@ -1,0 +1,185 @@
+"""What `preflight.py` has to know about RTDB, and the rules that RTDB adds.
+
+    inventory    a model, an area input or a shell without an active row in `inventory.tsv`, or the reverse
+    fence        a Lean module imports or names what its layer must not reach
+    shell        the source holds no text that a required law of `rtdb/shells` matches
+    area         a Verus area includes a missing file, or requires a function that its file does not define
+
+Each rule calls the checker that owns it, so none is stated twice. The rest stays with those checkers:
+`shell_gate.py` runs the `forbid` and structural laws, the laws over Logkeeper's source and the mutants, and
+`audit_axioms.py` reads the built Lean modules.
+"""
+
+from fnmatch import fnmatch
+from functools import cache
+from importlib import import_module
+import json
+from pathlib import Path
+import re
+import sys
+import warnings
+
+from preflight import Estate, Finding, line_at, reader
+
+HERE = Path(__file__).resolve().parent
+LINK = "verification/rtdb/link"
+
+
+class Repository(Estate):
+    root = HERE.parent
+    lean_roots = (("verification/rtdb", "RTDB"),)
+    foreign = ("Logkeeper",)
+    registries = (
+        "verification/verus/*/area.json", "verification/rtdb/dependencies/*/area.json",
+        "verification/rtdb/link/areas/*/controls.json", "verification/cases/*.json",
+    )
+    ghost_reviews = "verification/ghost_cfg.tsv"
+    rules = ("inventory", "fences", "shells", "areas")
+
+    def default_file(self, registry):
+        # A Link control without a file changes the correspondence itself.
+        return f"{registry.rpartition('/')[0]}/Equivalences.lean" if registry.startswith(LINK) else None
+
+    def elsewhere(self, registry, file):
+        # The source of the pinned Logkeeper revision is copied in beside the area when it runs.
+        return file.startswith("logkeeper/") or (
+            registry.startswith("verification/rtdb/dependencies/") and not (self.root / file).is_file()
+            and file.rpartition("/")[2] in self.logkeeper_sources(registry))
+
+    @cache
+    def logkeeper_sources(self, registry):
+        config = json.loads((self.root / registry).read_text(encoding="utf-8"))
+        return {source.rpartition("/")[2] for source in config.get("logkeeper_sources", ())}
+
+    def link_file(self, area):
+        return f"{LINK}/areas/{area}/Equivalences.lean"
+
+    def skip(self, file):
+        return file.startswith((f"{LINK}/selftest/", f"{LINK}/vendor/"))
+
+    def owner(self, module):
+        """A checker of the checkout that is read, which with `--root` is not this one."""
+        folder = str(self.root.resolve() / "verification/rtdb")
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
+        sys.dont_write_bytecode = True
+        return import_module(module)
+
+    def line_of(self, file, *texts):
+        """The line of the first text that the file holds, or the first line."""
+        content = (self.root / file).read_text(encoding="utf-8")
+        return next((line_at(content, content.index(text)) for text in texts if text in content), 1)
+
+    def inventory(self, files):
+        table = "verification/rtdb/inventory.tsv"
+        checker = self.owner("check_inventory")
+        try:
+            rows = checker.inventory()
+        except ValueError as error:
+            line = re.search(r"inventory\.tsv:(\d+)", str(error))
+            return [Finding(table, int(line[1]) if line else 1, "inventory", str(error))]
+        active = {key for key, row in rows.items() if row["state"] == "active"}
+        actual = checker.model_inputs()
+        areas = {name: manifest.parent.relative_to(checker.ROOT).as_posix() + "/"
+                 for name, manifest in checker.manifests().items()}
+
+        def finding(key, message):
+            path, area = key
+            # The harness and the manifest of an area decide what it reads.
+            folder = areas.get(area)
+            also = tuple(file for file in files if folder and file.startswith(folder))
+            return Finding(table, self.line_of(table, f"\n{path}\t{area}\t") + 1 if key in rows else 1, "inventory",
+                           message.format(path=path, area=area), (path, *also))
+
+        return [*(finding(key, "`{path}` (area {area}) has no active row") for key in actual - active),
+                *(finding(key, "`{path}` (area {area}) has an active row, but nothing reads it") for key in active - actual)]
+
+    def fences(self, files):
+        checker = self.owner("audit_axioms")
+        folder = "verification/rtdb/"
+        paths = {file.removeprefix(folder).removesuffix(".lean").replace("/", "."): file for file in files
+                 if file == f"{folder}RTDB.lean" or file.startswith(f"{folder}RTDB/") and file.endswith(".lean")}
+        sources = {module: (self.root / file).read_text(encoding="utf-8")
+                   for module, file in paths.items() if (self.root / file).is_file()}
+        errors = checker.fence_errors(sources)
+        graph = {module: list(checker.imports(list(checker.lean_tokens(source))))
+                 for module, source in sources.items()} if errors else {}
+        found = []
+        for error in errors:
+            module, _, message = error.partition(": ")
+            name = message.rpartition(" ")[2]
+            # An import between the two modules can cause it as well.
+            also = tuple(sorted(paths[item] for item in checker.reachable(module, graph) if item in paths))
+            found.append(Finding(paths[module], self.line_of(paths[module], f"import {name}", name), "fence", message, also))
+        return found
+
+    def shells(self, files):
+        checker = self.owner("shell_gate")
+        tree = checker.SourceTree(checker.ROOT)
+        manifests = {path.stem: path for path in sorted(checker.RULES.glob("*.json"))}
+        found, rules = [], {}
+
+        def report(name, message, *texts):
+            manifest = manifests[name].relative_to(checker.ROOT).as_posix()
+            patterns = {pattern for check in rules.get(name, {}).get("checks", ()) for pattern in check.get("paths", ())}
+            read = {path.relative_to(checker.ROOT).as_posix() for pattern in patterns for path in checker.ROOT.glob(pattern)}
+            found.append(Finding(manifest, self.line_of(manifest, *texts), "shell", message, tuple(sorted(patterns | read))))
+
+        for name, path in manifests.items():
+            try:
+                rules[name] = json.loads(path.read_text(encoding="utf-8"))
+            except ValueError as error:
+                report(name, f"the rule does not load: {error}")
+
+        @cache
+        def concerned(name):
+            """Whether a changed path can alter what a shell finds. `*` crosses folders here, which takes in too much and never too little."""
+            rule = rules.get(name, {})
+            return (self.changed is None or manifests[name].relative_to(checker.ROOT).as_posix() in self.changed
+                    or any(fnmatch(path, pattern.replace("**/", "*")) for check in rule.get("checks", ())
+                           for pattern in check.get("paths", ()) for path in self.changed)
+                    or any(other in manifests and concerned(other) for other in rule.get("requires", ())))
+
+        # A shell checks those that it requires, so only the others start a check.
+        required = {other for rule in rules.values() for other in rule.get("requires", ())}
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for name in filter(concerned, rules.keys() - required):
+                try:
+                    failures = checker.check_shell(tree, manifests[name], missing_only=True)
+                except (ValueError, KeyError, re.error) as error:
+                    report(name, str(error))
+                    continue
+                for failure in failures:
+                    shell, _, message = failure.partition(": ")
+                    if shell not in manifests:  # A forbidden text, reported as `file:line: shell: forbidden ...`.
+                        shell, message = name, failure
+                    laws = (law for check in rules[shell]["checks"] for law in check.get("require", ()))
+                    law = next((law for law in laws if message.startswith(f"missing {law} ")), None)
+                    report(shell, message, *((json.dumps(law, ensure_ascii=False), json.dumps(law)) if law else ()))
+        return found
+
+    def areas(self, files):
+        checker = self.owner("check_verus_bindings")
+        read = reader(self.root)
+        found = []
+        for file in files:
+            if not re.fullmatch(r"verification/(?:verus|rtdb/dependencies)/\w+/area\.json", file) or not (self.root / file).is_file():
+                continue
+            folder = file.removesuffix("area.json")
+            also = tuple(other for other in files if other.startswith(folder))
+            # A dependency area gets modules from Logkeeper when it runs.
+            problems = checker.harness_problems(checker.ROOT, checker.ROOT / folder) if file.startswith("verification/verus/") else ()
+            found += (Finding(file, 1, "area", problem, also) for problem in problems)
+            try:
+                functions = json.loads((self.root / file).read_text(encoding="utf-8")).get("required_functions", {})
+            except ValueError:
+                continue  # The core reports a registry that does not load.
+            for function, source in functions.items():
+                if self.elsewhere(file, source):
+                    continue
+                text = read(source)
+                if text is None or not checker.defines_function(text, function.rpartition("::")[2]):
+                    found.append(Finding(file, self.line_of(file, json.dumps(function)), "area",
+                                         f"requires `{function}`, which {source} does not define", (source,)))
+        return found

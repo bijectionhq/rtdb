@@ -146,7 +146,7 @@ async fn inherited_join_filters_stop_before_row_bounds_and_window_evaluation() {
 async fn a_scalar_subquery_sees_every_match_so_that_it_can_refuse_a_second_one() {
     let context = context();
     // The one literal row is the build side, so the join sends `q` a filter on `x` and on `w`. The filter that `bar`
-    // reports on `x` shows that. Were `foo` to get the one on `w` too, the scan could skip a second match of an id, and
+    // reports on `x` shows that. The single join keeps `bar` whole, so its own entry on `_id` leaves out nothing. Were `foo` to get the one on `w` too, the scan could skip a second match of an id, and
     // the single join would give an answer where it owes a refusal.
     let sql = "EXPLAIN ANALYZE SELECT q.id FROM (VALUES ('x')) AS f(v) JOIN (SELECT b._id AS id, b.w AS x, (SELECT c.v FROM foo c WHERE c._id = b._id) AS w FROM bar b) q ON f.v = q.x AND f.v = q.w";
     let measured = rows(&context, sql).await.unwrap();
@@ -157,8 +157,12 @@ async fn a_scalar_subquery_sees_every_match_so_that_it_can_refuse_a_second_one()
     };
     assert!(depth("inner-join") < depth("single-join"), "the filter must come from above the single join");
     let bar = filters(scan(&measured, "bar"));
-    assert_eq!(bar.len(), 1);
-    assert_eq!(entry(&bar[0], "column"), Some(&Value::Utf8("w".into())));
+    let [kept, filtered] = bar.as_slice() else { panic!("{bar:?}") };
+    assert_eq!(entry(kept, "column"), Some(&Value::Utf8("_id".into())));
+    assert_eq!(entry(kept, "bloom_filter"), None);
+    assert_eq!(entry(entry(kept, "iids").unwrap(), "count"), Some(&Value::I64(0)));
+    assert_eq!(entry(filtered, "column"), Some(&Value::Utf8("w".into())));
+    assert!(entry(filtered, "bloom_filter").is_some());
     assert_eq!(scan(&measured, "foo")["pushdowns"], Value::Null);
 }
 

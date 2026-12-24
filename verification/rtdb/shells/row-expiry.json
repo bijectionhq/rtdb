@@ -2,9 +2,19 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/query-scan/src/visibility.rs"
+      ],
+      "require": {
+        "a scan judges lifetimes at the instant that the one rule gives": "let transaction = snapshot\\.transaction_time\\(\\)\\.filter\\(\\|_\\| current\\)\\.map\\(\\|time\\| time\\.0\\);\\s*judged_at\\(scan\\.includes_expired, snapshot\\.may_expire\\(&scan\\.table\\.name\\.table\\), last_instant\\(bounds\\)\\.0, transaction\\)\\.map\\(Timestamp\\)",
+        "a scan drops each winner that is not live at that instant": "live_at: expiry_instant\\(snapshot, scan, bounds\\),[\\s\\S]*?match self\\.live_at \\{\\s*Some\\(at\\) => Ok\\(expiry_live_at\\(stored_expiry\\(batch, row\\)\\?, at\\.0\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
+        "a write of an arm leaves the parts of each slice that it does not cover, and then its own row": "let held: Vec<ValidTime> = slices\\.iter\\(\\)\\.map\\(\\|row\\| row\\.valid\\)\\.collect\\(\\);\\s*let mut kept: Vec<Row> = kept_parts\\(&held, valid\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|\\(slice, valid\\)\\| Row \\{ valid, \\.\\.slices\\[slice\\]\\.clone\\(\\) \\}\\)\\.collect\\(\\);\\s*kept\\.extend\\(put\\);\\s*self\\.rows\\.insert\\(\\(table\\.clone\\(\\), key\\), kept\\);",
         "an arm with no writes or results validates at the predecessor": "if let BatchOutcome::Writes \\{ branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, \\.\\. \\} = &outcome\\s*&& submit\\.procedure_digest\\(\\)\\.is_none\\(\\)\\s*&& writes\\.is_empty\\(\\) && adds\\.is_empty\\(\\) && row_deadlines\\.is_empty\\(\\) && cancelled\\.is_empty\\(\\) && erasures\\.is_empty\\(\\) && fit_denials\\.is_empty\\(\\)\\s*&& submit\\.selected_ops\\(\\*branch\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?\\.iter\\(\\)\\.all\\(may_validate_without_append\\)\\s*\\{\\s*return Ok\\(Resolution::Validated \\{ head, branch: \\*branch \\}\\);",
         "a retract chooses only the overlapping live slices at the assigned time and checks their visibility": "let valid = Instant::retract_interval\\(\\*from, \\*to, identity\\.time\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?for row in overlay\\.slices\\(table, &key\\)\\?\\.iter\\(\\)\\s*\\.filter\\(\\|row\\| row\\.live_at\\(identity\\.time\\.0\\)\\)\\s*\\{\\s*if let Some\\(overlap\\) = row\\.valid\\.intersection\\(valid\\) \\{\\s*judged\\.require_label\\(overlay\\.label_column\\(table\\), row\\)\\?;\\s*judged\\.require_row_write\\(column, row\\)\\?;\\s*intervals\\.insert\\(overlap\\);\\s*\\}\\s*\\}[\\s\\S]*?emitted\\.extend\\(intervals\\.into_iter\\(\\)\\.map\\(\\|valid\\| Write::Delete \\{\\s*table: table\\.clone\\(\\), key: key\\.clone\\(\\), valid: DeleteValidTime::Interval\\(valid\\),",
         "a put is judged on the label of the row it writes and of each version it replaces": "judged\\.require_row_write\\(column, &row\\)\\?;\\s*judged\\.require_replaced_writes\\(column, &row, \\|\\| Ok\\(overlay\\.slices\\(table, &row\\.key\\(\\)\\)\\?\\.into_owned\\(\\)\\)\\)\\?;",
@@ -64,7 +74,8 @@
         "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
-        "an unchanged guard's changes carry the shown rows that were live at its basis and can expire": "if def\\.expires \\{\\s*changes\\.expiring = rows_that_can_expire\\(view, defined, predicate, after\\)\\?;\\s*\\}"
+        "an unchanged guard's changes carry the shown rows that ended between its basis and the commit": "if def\\.expires \\{\\s*changes\\.expiring = rows_that_expired\\(view, defined, predicate, after, commit\\)\\?;\\s*\\}",
+        "the rows that ended since a basis are sought from its clock up to the commit": "super::expiry::expiring_keys\\(view, &defined\\.def\\.table, predicate, clock, Some\\(commit\\)\\)\\?"
       }
     },
     {
@@ -72,7 +83,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/expiry.rs"
       ],
       "require": {
-        "an unchanged guard's expiring inputs are live at its basis": "fn\\s+expiring_rows\\(\\s*view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp,\\s*\\)[\\s\\S]*?\\.filter\\(\\|event\\| !event_after\\(event, basis\\)\\)[\\s\\S]*?\\.filter\\(\\|\\(_, row\\)\\|\\s*predicate\\.admits_place\\(&row\\.place\\)\\s*&&\\s*typed::ends_by_time\\(row\\.expires,\\s*live_at\\.0\\)\\)"
+        "the rows that can end a witness are live at its basis": "fn\\s+expiring_rows\\(\\s*view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Option<Cut>, live_at: Timestamp,\\s*\\)[\\s\\S]*?\\.filter\\(\\|event\\| basis\\.is_none_or\\(\\|basis\\| !event_after\\(event, basis\\)\\)\\)[\\s\\S]*?\\.filter\\(\\|\\(_, row\\)\\|\\s*predicate\\.admits_place\\(&row\\.place\\)\\s*&&\\s*typed::ends_by_time\\(row\\.expires,\\s*live_at\\.0\\)\\)"
       }
     },
     {
@@ -80,7 +91,7 @@
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
-        "the hosted change projection takes its batch time from the touch position": "let\\s+time\\s*=\\s*times\\.get\\(&touch\\.at\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*let selected = match &change \\{\\s*HostedChange::Row\\(row\\)\\s*=>\\s*\\{\\s*let\\s*select\\s*=\\s*shared\\.get_or_insert_with\\(\\|\\|\\s*\\{\\s*row\\.shared_selection\\(touch\\.visible,\\s*time\\.0,\\s*def\\.map\\(\\|def\\| &def\\.def\\),\\s*touch\\.origin\\)\\s*\\}\\);\\s*select\\(selection, read\\.interests\\.valid\\(interest\\)\\)\\.map_err\\(\\|_\\|\\s*incomplete\\(\\)\\)\\?\\s*\\.map\\(\\|selected\\| \\(HostedChange::Row\\(selected\\.change\\), selected\\.replaced\\)\\)\\s*\\}\\s*HostedChange::ErasedRange\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*HostedChange::ErasedAddress\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*touch\\.visible\\.then\\(\\|\\|\\s*\\(change\\.clone\\(\\), Replaced::NotStated\\)\\),"
+        "the hosted change projection takes its batch time from the touch position": "let\\s+time\\s*=\\s*times\\.get\\(&touch\\.at\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*let selected = match &change \\{\\s*HostedChange::Row\\(row\\)\\s*=>\\s*\\{\\s*let\\s*select\\s*=\\s*shared\\.get_or_insert_with\\(\\|\\|\\s*\\{\\s*row\\.shared_selection\\(touch\\.visible,\\s*time\\.0,\\s*def\\.map\\(\\|def\\| &def\\.def\\),\\s*touch\\.origin\\)\\s*\\}\\);\\s*select\\(selection, read\\.interests\\.valid\\(interest\\)\\)\\.map_err\\(\\|_\\|\\s*incomplete\\(\\)\\)\\?\\s*\\.map\\(\\|selected\\| \\(HostedChange::Row\\(selected\\.change\\), selected\\.replaced\\)\\)\\s*\\}\\s*HostedChange::ErasedRange\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*HostedChange::ErasedAddress\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*HostedChange::ErasedUnnamed\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*touch\\.visible\\.then\\(\\|\\|\\s*\\(change\\.clone\\(\\), Replaced::NotStated\\)\\),"
       }
     },
     {

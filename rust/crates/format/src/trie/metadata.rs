@@ -160,6 +160,14 @@ pub struct TemporalSummary {
 }
 
 impl TemporalSummary {
+    /// The bounds of the times of a page of a file, or none where the file does not record each of them.
+    pub fn of_leaf(times: &crate::LeafTimes) -> Option<Self> {
+        let Extent { valid, system } = times.extent()?;
+        Some(Self {
+            min_valid_from: Timestamp(valid.0), max_valid_to: Timestamp(valid.1),
+            min_system_from: Timestamp(system.0), max_system_from: Timestamp(system.1),
+        })
+    }
     /// Whether versions with these bounds, none current from `recency` on, may be shown within `bounds`.
     pub fn may_show(self, recency: Timestamp, bounds: TemporalBounds) -> bool {
         let (valid, system) = (bounds.valid_time, bounds.system_time);
@@ -167,7 +175,7 @@ impl TemporalSummary {
             (valid.lower().0, valid.upper().0), (system.lower().0, system.upper().0))
     }
     fn intersects_system_time(self, bounds: TemporalBounds) -> bool { self.min_system_from < bounds.system_time.upper() }
-    fn may_hold_erase(self) -> bool { self.min_valid_from == Timestamp::MIN && self.max_valid_to == Timestamp::MAX }
+    pub fn may_hold_erase(self) -> bool { self.min_valid_from == Timestamp::MIN && self.max_valid_to == Timestamp::MAX }
     fn extent(self) -> Extent {
         Extent {
             valid: (self.min_valid_from.0, self.max_valid_to.0),

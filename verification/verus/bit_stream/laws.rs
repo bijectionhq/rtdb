@@ -1,6 +1,7 @@
 // What a codec over a stream of bits relies on: a read gives back what was written.
 
-use crate::bit_stream::{bit, bits_of, narrow, same_value, stream, BitReader, BitWriter};
+use crate::bit_stream::{bit, bits_of, same_value, stream, BitReader, BitWriter};
+use crate::word_bits::narrow;
 use vstd::prelude::*;
 
 verus! {

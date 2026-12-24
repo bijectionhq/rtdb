@@ -17,6 +17,7 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;
 
+mod stored;
 
 fn record(database: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::birth_record(database)?)
@@ -47,21 +48,18 @@ impl FamilyBirth {
         match self { Self::Root(founder) | Self::Member(founder) => founder }
     }
 
-    fn encode(self) -> [u8; 17] {
-        let mut body = [0; 17];
-        body[0] = match self { Self::Member(_) => 0, Self::Root(_) => 1 };
-        body[1..].copy_from_slice(self.founder().as_bytes());
-        body
+    fn encode(self) -> Vec<u8> {
+        rtdb_value::codec::image(&match self {
+            Self::Member(founder) => stored::FamilyBirth::Member(founder.into_bytes()),
+            Self::Root(founder) => stored::FamilyBirth::Root(founder.into_bytes()),
+        })
     }
 
     fn decode(body: &[u8]) -> Option<Self> {
-        let (kind, founder) = body.split_first()?;
-        let founder = Uuid::from_slice(founder).ok()?;
-        match kind {
-            0 => Some(Self::Member(founder)),
-            1 => Some(Self::Root(founder)),
-            _ => None,
-        }
+        Some(match rtdb_value::codec::read_image(body).ok()? {
+            stored::FamilyBirth::Member(founder) => Self::Member(Uuid::from_bytes(founder)),
+            stored::FamilyBirth::Root(founder) => Self::Root(Uuid::from_bytes(founder)),
+        })
     }
 }
 
@@ -74,7 +72,7 @@ pub async fn write_birth(store: &UnitStore, database: Uuid, parent: Uuid) -> Res
     write_family(store, database, birth).await
 }
 
-const REPLACED_FORMAT: u8 = 2;
+const REPLACED_FORMAT: u8 = 3;
 
 fn replaced_record(founder: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/replaced-regions", founder.simple()))?)
@@ -521,6 +519,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_lease_stored_after_the_birth_record_went_does_not_keep_the_family_secret() {
+        use crate::lineage::{hold_fence::{HoldLease, HoldLeaseState}, spend};
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        write_birth(&store, ROOT, ROOT).await.unwrap();
+        write_birth(&store, CHILD, ROOT).await.unwrap();
+        let secrets = secrets(Arc::clone(&store)).await;
+        secret(&secrets, ROOT).await.unwrap();
+        let state = HoldLeaseState::Opening { sent_through: rtdb_value::coord::Lsn(0) };
+        let lease = HoldLease { epoch: 1, seq: 1, state };
+        lease.write(&store, ROOT, CHILD, None).await.unwrap().unwrap();
+
+        assert!(spend(&store, CHILD).await.unwrap());
+        forget_birth(&store, CHILD).await.unwrap();
+        assert!(HoldLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
+        lease.write(&store, ROOT, CHILD, None).await.unwrap().unwrap();
+
+        secrets.destroy_last_member(ROOT, ROOT).await.unwrap();
+        assert!(secrets.database_destroyed(ROOT).await.unwrap());
+        assert!(HoldLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
+    }
+
+    #[test]
+    fn a_birth_record_has_one_form_and_every_other_is_refused() {
+        let founder = ROOT.as_bytes();
+        assert_eq!(FamilyBirth::Member(ROOT).encode(), [&[0_u8][..], founder].concat());
+        assert_eq!(FamilyBirth::Root(ROOT).encode(), [&[1_u8][..], founder].concat());
+        assert!(matches!(FamilyBirth::decode(&FamilyBirth::Member(ROOT).encode()), Some(FamilyBirth::Member(read)) if read == ROOT));
+        assert!(matches!(FamilyBirth::decode(&FamilyBirth::Root(ROOT).encode()), Some(FamilyBirth::Root(read)) if read == ROOT));
+        for body in [vec![], [&[2_u8][..], founder].concat(), [&[1_u8][..], &founder[1..]].concat(), [&[1_u8][..], founder, &[0]].concat()] {
+            assert!(FamilyBirth::decode(&body).is_none(), "{body:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_birth_record_without_its_root_role_is_refused() {
         let store = rtdb_unit_store::memory::units();
         record(CHILD).unwrap().write(&store, bytes::Bytes::copy_from_slice(ROOT.as_bytes())).await.unwrap();
@@ -563,7 +595,7 @@ mod tests {
     }
 
     fn lost_from(region: &str, loss: u128, since: i64) -> ReplacedRegions {
-        let lost = ReplacedRegion::new(&format!("{region}-cell"), Uuid::from_u128(loss), region, Timestamp(since)).unwrap();
+        let lost = ReplacedRegion::new(&format!("{region}-cell"), Uuid::from_u128(loss), region, Timestamp(since), Timestamp(since)).unwrap();
         ReplacedRegions::default().followed_by(lost).unwrap()
     }
 
@@ -642,7 +674,7 @@ mod tests {
         let bare = rtdb_unit_store::memory::units();
         let store = bare.clone().with_control_statements(Arc::new(SignsAsOne));
         let east = lost_from("east", 1, 17);
-        let both = east.followed_by(ReplacedRegion::new("west-cell", Uuid::from_u128(2), "west", Timestamp(30)).unwrap()).unwrap();
+        let both = east.followed_by(ReplacedRegion::new("west-cell", Uuid::from_u128(2), "west", Timestamp(30), Timestamp(30)).unwrap()).unwrap();
         inherit_birth(&store, CHILD, ROOT, &both).await.unwrap();
         write_birth(&store, OTHER, OTHER).await.unwrap();
         let statement = |cell: &str, loss: u128, text: &str| SignedDestroyedRegion {

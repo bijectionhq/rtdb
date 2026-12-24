@@ -14,8 +14,8 @@ pub fn a_bound_request_names_its_place(tag: &[u8], place: [u8; 4], payload: &[u8
     proof {
         assert(bytes@.subrange(0, tag@.len() as int) =~= tag@);
         assert(anchored(tag@, bytes@));
-        assert(bytes@.subrange(tag@.len() as int, tag@.len() + 4) =~= place@);
-        assert(bytes@.subrange(tag@.len() + 4, bytes@.len() as int) =~= payload@);
+        assert(bytes@.subrange(tag@.len() as int, (tag@.len() + 4) as int) =~= place@);
+        assert(bytes@.subrange((tag@.len() + 4) as int, bytes@.len() as int) =~= payload@);
         assert(split(tag@, bytes@) == Some((place@, payload@)));
     }
     assert(found matches Some(read) && read.0@ == place@ && read.1@ == payload@);

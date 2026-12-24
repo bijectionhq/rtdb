@@ -33,7 +33,7 @@ pub enum RouteClaim {
 
 fn name_taken(name: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::NAME_TAKEN, format!("{name} is bound to another database"))
-        .with_context("name", name.to_string().into())
+        .with_taken_name(name)
 }
 
 fn move_conflict(name: impl std::fmt::Display) -> Anomaly {
@@ -486,7 +486,7 @@ impl ControlRecords {
                 Some(RouteNameBinding::Claiming { database, pool: reserved, generation }) if *database == db && reserved == pool => {
                     let tag = current.as_ref().map(|current| &current.tag);
                     let route = match self.claim_database_route(cell, pool, db).await {
-                        Err(error) if error.code == crate::errors::POOL_CLOSED || error.code == crate::errors::MOVE_CONFLICT => {
+                        Err(error) if error.code.is_one_of(&[crate::errors::POOL_CLOSED, crate::errors::MOVE_CONFLICT]) => {
                             self.route_names().cas(&key, tag, &RouteNameBinding::Vacant { generation: *generation }).await?;
                             return Err(error);
                         }

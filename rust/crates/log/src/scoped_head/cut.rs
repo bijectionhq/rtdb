@@ -96,16 +96,6 @@ pub(super) open spec fn admissible(through: u64, private: bool, cut: RecordedCut
     &&& (tail.len() == 0 || (private && cut.frame_digest is Some))
 }
 
-proof fn prefix(x: Seq<u8>, y: Seq<u8>, a: Seq<u8>, b: Seq<u8>)
-    requires x + a == y + b, x.len() == y.len(),
-    ensures x == y, a == b,
-{
-    assert((x + a).take(x.len() as int) =~= x);
-    assert((y + b).take(y.len() as int) =~= y);
-    assert((x + a).skip(x.len() as int) =~= a);
-    assert((y + b).skip(y.len() as int) =~= b);
-}
-
 proof fn signed(x: i64, y: i64)
     requires big_endian::bytes(x as u64) == big_endian::bytes(y as u64),
     ensures x == y,
@@ -126,20 +116,20 @@ pub(super) proof fn injective(x: RecordedCut, y: RecordedCut, a: Seq<u8>, b: Seq
     assert(x.frame_digest.is_some() == y.frame_digest.is_some());
     assert(x.pending.is_some() == y.pending.is_some());
     assert(x.time_micros.is_some() == y.time_micros.is_some());
-    prefix(body(x), body(y), a, b);
+    big_endian::heads(body(x), body(y), a, b);
     let tag = seq![(128 + words(x)) as u8];
     let dx = digest_field(x.frame_digest);
     let dy = digest_field(y.frame_digest);
     let px = pending_field(x.pending);
     let py = pending_field(y.pending);
-    prefix(tag + dx + px, tag + dy + py, time_field(x.time_micros), time_field(y.time_micros));
-    prefix(tag + dx, tag + dy, px, py);
-    prefix(tag, tag, dx, dy);
+    big_endian::heads(tag + dx + px, tag + dy + py, time_field(x.time_micros), time_field(y.time_micros));
+    big_endian::heads(tag + dx, tag + dy, px, py);
+    big_endian::heads(tag, tag, dx, dy);
     if let (Some(d), Some(e)) = (x.frame_digest, y.frame_digest) {
         assert(d =~= e);
     }
     if let (Some((i, t)), Some((j, u))) = (x.pending, y.pending) {
-        prefix(big_endian::bytes(i.0), big_endian::bytes(j.0),
+        big_endian::heads(big_endian::bytes(i.0), big_endian::bytes(j.0),
             big_endian::bytes(t as u64), big_endian::bytes(u as u64));
         big_endian::value_bytes(i.0);
         big_endian::value_bytes(j.0);

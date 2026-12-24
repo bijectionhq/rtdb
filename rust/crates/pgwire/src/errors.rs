@@ -54,6 +54,10 @@ pub const READER_TASK: Code = Code::new(
     "rtdb.pgwire/reader-task",
     Kind::Fault(FaultKind::Internal),
 );
+pub const SERVER_STOPPING: Code = Code::new(
+    "rtdb.pgwire/server-stopping",
+    Kind::Unavailable(UnavailableKind::Stopping),
+);
 pub const TOO_MANY_CONNECTIONS: Code = Code::new(
     "rtdb.pgwire/too-many-connections",
     Kind::Busy(BusyKind::Overloaded(Overload::Connections)),

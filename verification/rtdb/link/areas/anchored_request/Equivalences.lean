@@ -42,37 +42,33 @@ theorem link_split (tag bytes : List UInt8) :
     have front : seqSubrange bytes 0 (tag.length : Int) = bytes.take tag.length := by
       rw [seqSubrange, ite_eq_left (by omega)]
       simp
-    have middle : seqSubrange bytes (tag.length : Int) ((tag.length : Int) + 4) = (bytes.drop tag.length).take 4 := by
+    have middle : seqSubrange bytes (tag.length : Int) ((tag.length + 4 : Nat) : Int) = (bytes.drop tag.length).take 4 := by
       rw [seqSubrange, ite_eq_left (by omega)]
-      have four : ((tag.length : Int) + 4 - tag.length).toNat = 4 := by omega
+      have four : (((tag.length + 4 : Nat) : Int) - tag.length).toNat = 4 := by omega
       rw [four, Int.toNat_natCast]
-    have back : seqSubrange bytes ((tag.length : Int) + 4) (bytes.length : Int) = (bytes.drop tag.length).drop 4 := by
+    have back : seqSubrange bytes ((tag.length + 4 : Nat) : Int) (bytes.length : Int) = (bytes.drop tag.length).drop 4 := by
       rw [seqSubrange, ite_eq_left (by omega), List.drop_drop]
-      have start : ((tag.length : Int) + 4).toNat = tag.length + 4 := by omega
+      have start : ((tag.length + 4 : Nat) : Int).toNat = tag.length + 4 := by omega
       rw [start]
       apply List.take_of_length_le
       rw [List.length_drop]
       omega
     by_cases tagged : bytes.take tag.length = tag
     · have holds : anchored tag bytes := by
-        unfold anchored
-        exact ⟨by omega, by rw [front]; exact tagged⟩
+        simp [anchored, front, tagged]
+        omega
       unfold split
       rw [ite_eq_left holds, ite_eq_left tagged, middle, back]
       simp only [Option.bind, AnchoredReceipts.firstChunk]
       rw [ite_eq_left left]
       rfl
     · have fails : ¬ anchored tag bytes := by
-        unfold anchored
-        intro held
-        exact tagged (by rw [← front]; exact held.2)
+        simp [anchored, front, tagged]
       unfold split
       rw [ite_eq_right fails, ite_eq_right tagged]
       rfl
   · have fails : ¬ anchored tag bytes := by
-      unfold anchored
-      intro held
-      have := held.1
+      simp [anchored]
       omega
     unfold split
     rw [ite_eq_right fails]

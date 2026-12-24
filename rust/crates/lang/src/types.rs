@@ -420,6 +420,8 @@ pub enum CastTarget {
     SqlInteger(SqlInteger),
     /// REAL as the target of an SQL cast. A value outside its range is refused, where XTQL gives an infinity or zero.
     SqlReal,
+    /// Text as the target of an SQL cast. An infinity is `Infinity` or `-Infinity`, where XTQL writes `inf` or `-inf`.
+    SqlText,
     /// A temporal target of an SQL cast with its `n` digits of a second. They apply to every source, where XTQL applies
     /// them to a text alone.
     SqlTemporal { target: Box<CastTarget>, digits: u32 },
@@ -478,6 +480,7 @@ impl CastTarget {
             LogicalType::Scalar(ScalarType::I32) => Self::SqlInteger(SqlInteger::I32),
             LogicalType::Scalar(ScalarType::I64) => Self::SqlInteger(SqlInteger::I64),
             LogicalType::Scalar(ScalarType::F32) => Self::SqlReal,
+            LogicalType::Scalar(ScalarType::Utf8) => Self::SqlText,
             LogicalType::List { kind: ListKind::List, element } => Self::List(Box::new(Self::sql(*element))),
             other => Self::fixed(other),
         }
@@ -569,7 +572,7 @@ impl CastTarget {
                 scale: *scale,
                 bit_width: *bit_width,
             }),
-            Self::Varchar { .. } | Self::Char { .. } => LogicalType::Scalar(ScalarType::Utf8),
+            Self::Varchar { .. } | Self::Char { .. } | Self::SqlText => LogicalType::Scalar(ScalarType::Utf8),
             Self::Timestamp { unit, timezone, .. } => LogicalType::Scalar(ScalarType::Timestamp {
                 unit: *unit,
                 timezone: match timezone {
@@ -1043,16 +1046,10 @@ pub fn validate_percentile_order_types(ty: &LogicalType) -> Result<()> {
     validate_comparison_types(ty, ty)
 }
 
-/// Validates the possible types of a sort key. URI pairs order by their normal form.
+/// Validates the possible types of a sort key.
 pub fn validate_sort_key_types(ty: &LogicalType) -> Result<()> {
     validate_vector_order_family(ty)?;
-    validate_comparison_pairs(ty, ty, |left, right| {
-        if matches!((left, right), (LogicalType::Scalar(ScalarType::Uri), LogicalType::Scalar(ScalarType::Uri))) {
-            Ok(())
-        } else {
-            validate_comparable_pair(left, right)
-        }
-    })
+    validate_comparison_types(ty, ty)
 }
 
 /// Validates an ordered predicate, including mixed byte-buffer operands.
@@ -1103,6 +1100,8 @@ fn validate_comparable_pair(left: &LogicalType, right: &LogicalType) -> Result<(
         | (S::Utf8, S::Utf8)
         | (S::Keyword, S::Keyword)
         | (S::Uuid, S::Uuid)
+        // By their normal form, as they are equal.
+        | (S::Uri, S::Uri)
         | (S::Binary | S::FixedSizeBinary(_), S::Binary | S::FixedSizeBinary(_))
         | (S::Time { .. }, S::Time { .. })
         | (S::Duration(_), S::Duration(_)) => Ok(()),

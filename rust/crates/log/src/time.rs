@@ -317,6 +317,7 @@ impl crate::segment_log::SeatedLog {
         if stand.segment.db() != &self.log.db {
             return Err(unwitnessed("the stamp segment belongs to another database"));
         }
+        let wall = self.log.wall_gap.as_deref().map(|gap| (gap, gap.begin()));
         let timer = RoundTimer::start(self.log.monotonic.as_ref()).map_err(unwitnessed)?;
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
         let round_time = timer.elapsed_us().map_err(unwitnessed)?;
@@ -330,6 +331,7 @@ impl crate::segment_log::SeatedLog {
             self.log.policy_floor(),
         ).map_err(unwitnessed)?;
         self.log.observe_clock_bounds(round.signed_bounds());
+        if let Some((gap, begun)) = wall { gap.end(begun, round.online_bounds()); }
         Ok(Arc::new(Stamp {
             opening: stand.opening(),
             source: Arc::downgrade(&self.log.monotonic),
@@ -450,6 +452,7 @@ impl KeeperTime {
             return Err(unwitnessed("the requested clock policy floor is invalid"));
         }
         let requested_floor = self.log.policy_floor().join(minimum_policy);
+        let wall = self.log.wall_gap.as_deref().map(|gap| (gap, gap.begin()));
         let timer = RoundTimer::start(self.log.monotonic.as_ref()).map_err(unwitnessed)?;
         let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
         let round_time = timer.elapsed_us().map_err(unwitnessed)?;
@@ -460,6 +463,7 @@ impl KeeperTime {
             requested_floor,
         ).map_err(unwitnessed)?;
         self.log.observe_clock_bounds(round.signed_bounds());
+        if let Some((gap, begun)) = wall { gap.end(begun, round.online_bounds()); }
         let final_floor = self.log.policy_floor().join(requested_floor);
         let round = round.strengthen_policy(final_floor).map_err(unwitnessed)?;
         Ok(round.online_bounds())

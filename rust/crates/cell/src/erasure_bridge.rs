@@ -144,14 +144,6 @@ impl DomainCollection {
         self.reach.behind()
     }
 
-    pub fn families(&self) -> &KeyHomeLineageSecrets {
-        &self.families
-    }
-
-    pub fn reclaim_registers(&self) -> &Registers {
-        &self.registers
-    }
-
     pub(crate) fn erase_collector(&self, floor: &ParkedFloor, time: &KeeperTime) -> rtdb_erasure::Collector {
         let collector = rtdb_erasure::Collector::over(&self.erasure_for(floor), time.clone());
         match floor.due_reporter() {
@@ -198,6 +190,12 @@ impl DomainCollection {
         &self, opener: &DatabaseOpener, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: Timestamp,
     ) -> Result<bool> {
         self.reach.close_fork_edge_attempt(&self.erasure(opener), parent, child, attempt, lower).await
+    }
+
+    /// Takes back what a birth attempt of the disposed `db` wrote after the sweep
+    /// ([`rtdb_reclaim_ledger::collection::CollectionRecords::withdraw_late_birth`]).
+    pub async fn withdraw_late_birth(&self, db: Uuid) -> Result<bool> {
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).withdraw_late_birth(db, &self.objects).await
     }
 
     pub async fn page_unfinished_drop(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
@@ -333,6 +331,15 @@ impl DomainReclaim for ReadOnlyReclaim {
 
     /// A read follower holds no writer seat, so it keeps no segment.
     async fn page_kept_suspension(&self, _: &ParkedFloor, _: &KeeperTime, _: Uuid, _: u64, _: Timestamp) {}
+
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+
+    /// The standing only throttles writes, and a read follower admits none.
+    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
+
+    async fn dispose_ended(&self, _: &ParkedFloor, _: &PoolLog, _: LogEnded) -> Result<rtdb_writer::reclaim::DisposalProgress> {
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower disposes of no database"))
+    }
 }
 
 impl SuccessorSource for ReadOnlyReclaim {

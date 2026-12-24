@@ -116,6 +116,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "latest_omits_a_b": {
+      "defect": "`latest` never takes the branch of `a >= b`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "find": "if a >= b { a } else { b }",
+          "replace": "if false && a >= b { a } else { b }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

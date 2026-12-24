@@ -33,6 +33,7 @@ impl WriterDatabases for TestDatabases {
     fn opener(&self) -> &DatabaseOpener { &self.opener }
     fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+    fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
 }
 
 /// Heads read from one pool's log, as the keepers hold them.
@@ -74,7 +75,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     let cut = TerminalCut { position: 5, time_micros: None };
     let decision = TerminalDecision::successor(successor, cut, [4; 32]);
     let evidence = TerminalSealEvidenceRecord {
-        database: db, successor: successor.0, cut_position: cut.position, cut_time_micros: cut.time_micros,
+        database: db, successor: successor.0, cut_version: rtdb_value::coord::Version(cut.position), cut_time_micros: cut.time_micros,
         capture_digest: [4; 32], sealed_batch: None, split_children: Vec::new(), split_source: None,
         retain_for: 0, retain_until_micros: None,
     };
@@ -191,6 +192,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         objects.create(&key, vec![1_u8]).await.unwrap();
     }
     for location in [&former, &pool] {
+        let report = (rtdb_writer::due::ReportPosition::cover(1), rtdb_writer::due::DueSet::empty());
+        registers.control_records().apply_due_report(&cell, location, db, report.0, report.1).await.unwrap();
         registers.control_records().index_name(&cell, db, location, name).await.unwrap();
         registers.control_records().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
         let binding = ForkPublication {
@@ -294,6 +297,17 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 }
                 assert!(!has_family(&keys(&store).await, family, &db_str), "the recovery left {family:?}");
             }
+            rtdb_cell_records::records::ControlFamily::DueReport => {
+                assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
+                assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
+                for location in [&former, &pool] {
+                    let late = registers.control_records().apply_due_report(
+                        &cell, location, db, rtdb_writer::due::ReportPosition::cover(9), rtdb_writer::due::DueSet::empty(),
+                    ).await.unwrap();
+                    assert!(matches!(late, rtdb_cell_records::records::ApplyReportOutcome::Ignored));
+                }
+                assert!(!has_family(&keys(&store).await, family, &db_str), "a late report brought {family:?} back");
+            }
             rtdb_cell_records::records::ControlFamily::DueTimeIndex => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
@@ -320,7 +334,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::ControlMembers
             | rtdb_cell_records::records::ControlFamily::MembershipHistory(_)
             | rtdb_cell_records::records::ControlFamily::MembershipSummary
-            | rtdb_cell_records::records::ControlFamily::DueReport
             | rtdb_cell_records::records::ControlFamily::DueBuckets
             | rtdb_cell_records::records::ControlFamily::FiredRowDues
             | rtdb_cell_records::records::ControlFamily::Receipt
@@ -345,9 +358,10 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::PoolSigner => {}
         }
     }
-    for legacy in ["terminal/", "terminal-seal/", "masking-mark/"] {
-        assert!(before.iter().any(|key| key.starts_with(legacy) && key.contains(&db_str)), "fixture did not produce {legacy}");
-        assert!(!after.iter().any(|key| key.starts_with(legacy) && key.contains(&db_str)), "disposal left {legacy}");
+    for (prefix, stays) in [("terminal/", false), ("terminal-seal/", false), ("masking-mark/", true)] {
+        let holds = |set: &BTreeSet<String>| set.iter().any(|key| key.starts_with(prefix) && key.contains(&db_str));
+        assert!(holds(&before), "fixture did not produce {prefix}");
+        assert_eq!(holds(&after), stays, "{prefix}");
     }
 }
 

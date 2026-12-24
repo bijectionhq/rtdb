@@ -322,14 +322,6 @@ private theorem majority : Quorum [1,2,3] HistoryA.votes := by
   unfold Quorum
   decide
 
-private theorem voters {P : Nat → Prop} (one : P 1) (two : P 2) :
-    ∀ k ∈ [1,2,3], HistoryA.votes k = true → P k := by
-  intro k _ h
-  unfold HistoryA.votes at h
-  rcases of_decide_eq_true h with rfl | rfl
-  · exact one
-  · exact two
-
 private abbrev State (R : Type) := Sys Nat Nat R Nat
 
 private structure Run (s : State R) where
@@ -365,7 +357,7 @@ private def commit (x : Run s) (seg : Nat) (g : Genesis Nat Nat) (t p : Nat)
     (installed : x.now.installed seg = some t) (lo : g.base ≤ p) (mono : x.now.wcommit seg ≤ p)
     (one : p ≤ x.now.aacc 1 seg) (two : p ≤ x.now.aacc 2 seg) : Run s :=
   push x (.commit _ seg p HistoryA.votes g t gen installed (by rw [members]; exact majority)
-    (by rw [members]; exact voters (P := fun k => p ≤ x.now.aacc k seg) one two) lo mono)
+    (by rw [members]; exact HistoryA.votes_hold (P := fun k => p ≤ x.now.aacc k seg) one two) lo mono)
 
 variable (row : Nat → R)
 
@@ -406,12 +398,12 @@ private def roll : Run (initial row) :=
   let n := push m (.createMember _ 2 2 liveGen rfl (by decide) rfl rfl)
   let cert : Cert n.now 1 HistoryA.votes 3 :=
     ⟨oldGen, rfl, majority,
-      voters (P := fun i => n.now.fenced i 1 = true ∧ n.now.aacc i 1 ≤ 3)
+      HistoryA.votes_hold (P := fun i => n.now.fenced i 1 = true ∧ n.now.aacc i 1 ≤ 3)
         ⟨rfl, Nat.le_refl 3⟩ ⟨rfl, Nat.le_refl 3⟩,
       1, by decide, rfl, Nat.le_refl 3⟩
   let replicated : Replicated n.now 1 3 := by
     refine ⟨oldGen, HistoryA.votes, 1, rfl, majority, ?_⟩
-    apply voters
+    apply HistoryA.votes_hold
     · exact ⟨⟨1,3,1,true⟩, rfl, rfl, Nat.le_refl 3⟩
     · exact ⟨⟨1,3,1,true⟩, rfl, rfl, Nat.le_refl 3⟩
   push n (.sealTo _ 1 HistoryA.votes 3 (.hot 2) 0 rfl cert replicated
@@ -543,7 +535,7 @@ theorem live_kept : (restart row).lost 2 = none := rfl
 
 private theorem counted {p : Nat} (gen : s.gen 2 = some liveGen)
     (a : p ≤ s.aacc 1 2) (b : p ≤ s.aacc 2 2) : Committed s 2 p :=
-  ⟨liveGen, gen, HistoryA.votes, majority, voters (P := fun k => p ≤ s.aacc k 2) a b⟩
+  ⟨liveGen, gen, HistoryA.votes, majority, HistoryA.votes_hold (P := fun k => p ≤ s.aacc k 2) a b⟩
 
 theorem ready_committed : Committed (ready row) 2 10 :=
   counted rfl (Nat.le_refl 10) (Nat.le_refl 10)
@@ -732,12 +724,12 @@ private def firstRoll : Run (initial row) :=
   let n := push m (.createMember _ 2 2 middleGen rfl (by decide) rfl rfl)
   let cert : Cert n.now 1 HistoryA.votes 2 :=
     ⟨oldGen, rfl, majority,
-      voters (P := fun i => n.now.fenced i 1 = true ∧ n.now.aacc i 1 ≤ 2)
+      HistoryA.votes_hold (P := fun i => n.now.fenced i 1 = true ∧ n.now.aacc i 1 ≤ 2)
         ⟨rfl, Nat.le_refl 2⟩ ⟨rfl, Nat.le_refl 2⟩,
       1, by decide, rfl, Nat.le_refl 2⟩
   let copies : Replicated n.now 1 2 := by
     refine ⟨oldGen, HistoryA.votes, 1, rfl, majority, ?_⟩
-    apply voters
+    apply HistoryA.votes_hold
     · exact ⟨⟨1,2,1,true⟩, rfl, rfl, Nat.le_refl 2⟩
     · exact ⟨⟨1,2,1,true⟩, rfl, rfl, Nat.le_refl 2⟩
   push n (.sealTo _ 1 HistoryA.votes 2 (.hot 2) 0 rfl cert copies
@@ -788,12 +780,12 @@ private def recover : Run (published row) :=
   let n := push m (.createMember _ 2 3 liveGen rfl (by decide) rfl rfl)
   let cert : Cert n.now 2 HistoryA.votes 11 :=
     ⟨middleGen, rfl, majority,
-      voters (P := fun i => n.now.fenced i 2 = true ∧ n.now.aacc i 2 ≤ 11)
+      HistoryA.votes_hold (P := fun i => n.now.fenced i 2 = true ∧ n.now.aacc i 2 ≤ 11)
         ⟨rfl, Nat.le_refl 11⟩ ⟨rfl, Nat.le_refl 11⟩,
       1, by decide, rfl, Nat.le_refl 11⟩
   let copies : Replicated n.now 2 11 := by
     refine ⟨middleGen, HistoryA.votes, 2, rfl, majority, ?_⟩
-    apply voters
+    apply HistoryA.votes_hold
     · exact ⟨⟨2,11,10,true⟩, rfl, rfl, Nat.le_refl 11⟩
     · exact ⟨⟨2,11,10,true⟩, rfl, rfl, Nat.le_refl 11⟩
   push n (.sealTo _ 2 HistoryA.votes 11 (.hot 3) 0 rfl cert copies
@@ -852,12 +844,12 @@ private def park : Run (retired row) :=
   let v := push u (.respond _ 3 2 3 liveGen 83 rfl rfl (by decide) ⟨rfl,rfl⟩)
   let cert : Cert v.now 3 HistoryA.votes 15 :=
     ⟨liveGen, rfl, majority,
-      voters (P := fun i => v.now.fenced i 3 = true ∧ v.now.aacc i 3 ≤ 15)
+      HistoryA.votes_hold (P := fun i => v.now.fenced i 3 = true ∧ v.now.aacc i 3 ≤ 15)
         ⟨rfl, Nat.le_refl 15⟩ ⟨rfl, Nat.le_refl 15⟩,
       1, by decide, rfl, Nat.le_refl 15⟩
   let copies : Replicated v.now 3 15 := by
     refine ⟨liveGen, HistoryA.votes, 3, rfl, majority, ?_⟩
-    apply voters
+    apply HistoryA.votes_hold
     · exact ⟨⟨3,15,14,true⟩, rfl, rfl, Nat.le_refl 15⟩
     · exact ⟨⟨3,15,14,true⟩, rfl, rfl, Nat.le_refl 15⟩
   push v (.sealTo _ 3 HistoryA.votes 15 (.cold (coldRoot row).root) 0 rfl cert copies
@@ -923,11 +915,11 @@ theorem reachable : Reachable link seed (restart row) :=
 
 private theorem counted {p : Nat} (gen : s.gen 3 = some liveGen)
     (a : p ≤ s.aacc 1 3) (b : p ≤ s.aacc 2 3) : Committed s 3 p :=
-  ⟨liveGen, gen, HistoryA.votes, majority, voters (P := fun k => p ≤ s.aacc k 3) a b⟩
+  ⟨liveGen, gen, HistoryA.votes, majority, HistoryA.votes_hold (P := fun k => p ≤ s.aacc k 3) a b⟩
 
 theorem published_committed : Committed (published row) 2 11 :=
   ⟨middleGen, rfl, HistoryA.votes, majority,
-    voters (P := fun k => 11 ≤ (published row).aacc k 2) (Nat.le_refl 11) (Nat.le_refl 11)⟩
+    HistoryA.votes_hold (P := fun k => 11 ≤ (published row).aacc k 2) (Nat.le_refl 11) (Nat.le_refl 11)⟩
 
 theorem applied_committed : Committed (applied row) 3 15 :=
   counted rfl (Nat.le_refl 15) (Nat.le_refl 15)

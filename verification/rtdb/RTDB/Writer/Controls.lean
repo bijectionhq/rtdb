@@ -23,13 +23,70 @@ theorem serve_before_catchup :
     .serve 4 ∉ (step beforeCatchUp (.ledgerInstalled 1)).2 ∧
       .serve 4 ∈ withoutCatchUp 4 := by decide
 
-private def waitingForApply : State := ⟨.writable 1 4, 1, 4⟩
+private def waitingForApply : State := ⟨.writable 1 4 [], 1, 4⟩
 
 private def withoutApply (through : Nat) : List Effect := [.ack through]
 
 theorem ack_before_apply :
     .ack 5 ∉ (step waitingForApply (.readBack 1 5 true)).2 ∧
       .ack 5 ∈ withoutApply 5 := by decide
+
+/-! ## Several groups in flight -/
+
+private def serving : State := ⟨.writable 1 4 [], 1, 4⟩
+
+/-- Two groups of one record each go out while nothing past 4 is applied. -/
+theorem two_groups_in_flight :
+    (step serving (.submit 4)).2 = [.append 1 5] ∧
+      (step (step serving (.submit 4)).1 (.submit 5)).2 = [.append 1 6] ∧
+      (step (step serving (.submit 4)).1 (.submit 5)).1 = ⟨.writable 1 4 [5, 6], 1, 4⟩ := by decide
+
+private def twoSent : State := ⟨.writable 1 4 [5, 6], 1, 4⟩
+
+/-- Neither a full pipeline, a busy seat nor a held group lets the next one go. -/
+theorem gate_holds_the_next_group :
+    (step twoSent (.submit 6 0 { depth := 2 })).2 = [] ∧
+      (step twoSent (.submit 6 0 { gate := some .busy })).2 = [] ∧
+      (step twoSent (.submit 6 0 { held := true })).2 = [] ∧
+      (step twoSent (.submit 6 0 { depth := 3 })).2 = [.append 1 7] := by decide
+
+/-- A sent group is not acknowledged before it is applied. -/
+theorem no_ack_from_the_sent_end : (step twoSent (.readBack 1 6 true)).2 = [] := by decide
+
+/-- The groups of two and of three records end at 6 and 9. The log ends inside the second. That group stays in flight. -/
+theorem applied_inside_a_group :
+    (step ⟨.writable 1 4 [6, 9], 1, 4⟩ (.applied 7)).1 = ⟨.writable 1 4 [9], 1, 7⟩ ∧
+      (step ⟨.writable 1 4 [6, 9], 1, 4⟩ (.applied 9)).1 = ⟨.writable 1 4 [], 1, 9⟩ := by decide
+
+/-- A wrong rule: the groups behind a failed one go again whatever became of it. -/
+private def againWithoutAsking (s : State) (ends : List BurstStep.Ended) : State :=
+  match s.phase with
+  | .writable epoch cover flight =>
+    { s with phase := .writable epoch cover (flight.take (flight.length - ends.length)) }
+  | _ => s
+
+/-- The log may hold the group at 5. The wrong rule sends a second record for that position. The writer sends nothing. -/
+theorem held_group_sent_twice :
+    (step (step twoSent (.failed [.mayHold, .absent])).1 (.submit 4)).2 = [] ∧
+      (step (againWithoutAsking twoSent [.mayHold, .absent]) (.submit 4)).2 = [.append 1 5] := by decide
+
+/-- Groups that nobody holds go again, from the end of the last group that stands. -/
+theorem absent_groups_go_again :
+    (step (step twoSent (.failed [.absent])).1 (.submit 5)).2 = [.append 1 6] := by decide
+
+/-- The reply of both groups is lost, and the log holds the first alone. A fresh head at 5 makes the writer replay the
+first. It acknowledges it, and the second goes out anew at 6. -/
+theorem recovery_finds_the_first_group :
+    let lost := (step twoSent (.failed [.mayHold, .absent])).1
+    let read := step lost (.observe 1 5 4 true)
+    let replayed := step read.1 (.applied 5)
+    lost = ⟨.recovering 1, 1, 4⟩ ∧ read.2 = [.readThrough 5] ∧ replayed.2 = [.serve 5] ∧
+      (step replayed.1 (.readBack 1 5 true)).2 = [.ack 5] ∧
+      (step replayed.1 (.submit 5)).2 = [.append 1 6] := by decide
+
+/-- A head of a later epoch ends the writer, and nothing is sent again. -/
+theorem later_epoch_ends_recovery :
+    step ⟨.recovering 1, 1, 4⟩ (.observe 2 5 4 true) = (⟨.withdrawn, 2, 4⟩, [.demote]) := by decide
 
 private def nextAtSeen (seen : Nat) : Option Nat := some seen
 

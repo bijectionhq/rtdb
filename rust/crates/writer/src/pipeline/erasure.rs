@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use logkeeper_contract::effects::Tick;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_erase_ledger::{erase_ledger::ErasureReader, masking_mark::decision::{self, ToldThrough}};
 use rtdb_lineage::lineage::hold_fence::HoldFence;
@@ -17,11 +18,10 @@ pub use hold::{FamilyCapture, RestoreHoldParty, SettledStream, StreamTakeover, c
 /// The maximum lease of a framed Xact (§2.4-X X8).
 pub const HOLD_XACT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Admits an applied head under the stream's current family erasure reading.
-pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>) -> HeadState {
-    let head = head.with_lineage_erasures(reader.current());
-    let Some(mark) = reader.read_mark() else { return head };
-    head.with_erasure_reader(Arc::clone(reader), mark)
+/// Admits an applied head under the stream's current family erasure reading. Refuses while there is none.
+pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>) -> Result<HeadState> {
+    let read = reader.require_reading()?;
+    Ok(head.with_lineage_erasures(Arc::clone(read.erasures())).with_erasure_reader(Arc::clone(reader), read.mark().clone()))
 }
 
 /// The `Hot` tenure a writerless recovery observed: `segment` is the one the head named, with its whole genesis, at the
@@ -53,6 +53,62 @@ pub struct ErasureView<'a> {
 impl WriterCore {
     pub fn erasure(&self) -> ErasureView<'_> {
         ErasureView { database: self }
+    }
+}
+
+/// Paces the attempts to publish an erase that its writer could not publish at its commit, or to record one of an ancestor. It
+/// decides nothing: whether decisions wait follows from the masks alone ([`WriterCore::unmasked_erase`]).
+#[derive(Default)]
+pub(super) struct FinishPause(Option<FailedFinish>);
+
+struct FailedFinish {
+    erase: u64,
+    pause: std::time::Duration,
+    next: Tick,
+}
+
+impl FinishPause {
+    const INITIAL_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+    const MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(32);
+
+    fn due(&self, erase: u64, now: Tick) -> Tick {
+        self.repeated(erase).map_or(now, |failed| failed.next)
+    }
+
+    fn failed(&mut self, erase: u64, now: Tick) {
+        let pause = rtdb_value::pause::next_pause(self.repeated(erase).map(|failed| failed.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
+        self.0 = Some(FailedFinish { erase, pause, next: now.saturating_add(pause) });
+    }
+
+    fn repeated(&self, erase: u64) -> Option<&FailedFinish> { self.0.as_ref().filter(|failed| failed.erase == erase) }
+}
+
+impl WriterCore {
+    /// The newest erase of this database's own log that the state folded and that the masks of the next decision lack. An erase
+    /// stages no event for the rows it takes, so without its mask they still stand, for a guard and for a put alike.
+    ///
+    /// A writer's masks are those of its pipeline. Another reader of the shared ledgers can have read an entry that they lack.
+    pub(super) fn unmasked_erase(&self) -> Option<u64> {
+        match self.seat.phase.writer() {
+            Some(writer) => self.folded_erase().filter(|&at| !writer.pipeline.lineage_erasures().hold_erase_at(&[], at)),
+            None => self.unread_erase(),
+        }
+    }
+
+    /// The newest erase of this database's own log that the state folded and that the ledgers read here lack.
+    pub(super) fn unread_erase(&self) -> Option<u64> {
+        self.folded_erase()
+            .filter(|&at| !self.erasure_reader.reading().is_some_and(|read| read.erasures().hold_erase_at(&[], at)))
+    }
+
+    fn folded_erase(&self) -> Option<u64> {
+        self.seat.phase.prefix()?.transactions.owed_notice().map(|owed| owed.at().0)
+    }
+
+    /// When this writer next tries to publish the erase that its masks lack. `None` where they lack none.
+    pub(super) fn unfinished_erase_due(&self, now: Tick) -> Option<Tick> {
+        self.authority().ok()?;
+        self.unmasked_erase().map(|erase| self.unfinished_erase.due(erase, now))
     }
 }
 
@@ -169,20 +225,71 @@ impl ErasureWork<'_> {
     ///
     /// It first removes the held copies that no closing record keeps. The log alone says so ([`Self::remove_unfinished_copies`]),
     /// and while they cannot be removed nothing is decided here and no writer opens.
+    ///
+    /// Nothing is decided either while the masks lack an erase of this database's own log ([`Self::mask_own_erase`]).
     pub(crate) async fn hold_family_closure(&mut self) -> Result<()> { self.hold_family_closure_keeping(None).await }
 
     /// [`Self::hold_family_closure`] for the erase that closes the preparation of held copies whose unit has the digest `kept`.
     pub(super) async fn hold_family_closure_keeping(&mut self, kept: Option<[u8; 32]>) -> Result<()> {
+        self.mask_own_erase().await?;
         if self.database.durable_transactions()?.head().meta.open_held_copies().is_some_and(|open| Some(open.unit) != kept) {
             Box::pin(self.remove_unfinished_copies()).await?;
         }
         let own = *self.database.options.database.as_bytes();
-        if self.database.erasure_reader.read_mark().is_some_and(|mark| mark.0.iter().all(|(database, _)| *database == own))
-            && !self.database.erasure_reader.current().has_unresolved()
-        {
+        if self.database.erasure_reader.reading().is_some_and(|read| {
+            read.mark().0.iter().all(|(database, _)| *database == own) && !read.erasures().has_unresolved()
+        }) {
             return Ok(());
         }
-        Box::pin(self.hold_family_closure_slow()).await
+        let resolved = Box::pin(self.hold_family_closure_slow()).await;
+        resolved.map_err(|error| self.stopped_by_family_erase(error))
+    }
+
+    /// What a caller is told when an attempt to resolve a family erase failed with `cause`. It names the cause by its code
+    /// alone, because its text can tell of rows that the caller may not see. The incident has the whole of it.
+    /// A writer that lost its log says that, and a write in flight is no failure, so both stay as they are.
+    fn stopped_by_family_erase(&self, cause: Anomaly) -> Anomaly {
+        let unresolved = self.database.erasure_reader.reading().is_some_and(|read| read.erasures().has_unresolved());
+        if !unresolved || cause.code == crate::errors::FLUSH_UNSETTLED || self.database.authority().is_err() { return cause; }
+        let refused = Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED, format!(
+            "Nothing was decided. An erase of the fork family has to take effect in this database before anything else, and the last \
+            attempt failed with {}. The writer tries again by itself. Repeat the request", cause.code));
+        if cause.prior_use_unknown() { refused.with_prior_use_unknown() } else { refused }
+    }
+
+    /// Publishes the erase of the own log that the masks of the next decision lack, or refuses the decision. It asks the state on
+    /// every call, so it holds for a writer that opened over such an erase too. A failed attempt is repeated after a pause, by the
+    /// next decision or by the writer itself. A refusal comes before anything is appended, and says so.
+    pub(super) async fn mask_own_erase(&mut self) -> Result<()> {
+        let Some(erase) = self.database.unmasked_erase() else { return Ok(()) };
+        Box::pin(self.publish_unmasked_erase(erase)).await
+    }
+
+    #[cold]
+    async fn publish_unmasked_erase(&mut self, erase: u64) -> Result<()> {
+        let clock = self.database.monotonic();
+        if self.database.unfinished_erase.due(erase, clock.now()) <= clock.now() {
+            let finished = self.finish_owed_erasure().await;
+            // A writer that lost its log meanwhile says that: another one takes the request.
+            self.database.authority()?;
+            if self.database.unmasked_erase().is_none() { return Ok(()); }
+            self.database.unfinished_erase.failed(erase, clock.now());
+            self.report_unfinished(erase, finished.err());
+        }
+        let wait = self.database.unfinished_erase.due(erase, clock.now()).saturating_duration_since(clock.now());
+        Err(Anomaly::from_code(crate::errors::ERASE_UNFINISHED, format!(
+            "Nothing was decided. The committed erase at {erase} is not published yet, and until it is no write can tell which rows \
+            it took. Repeat the request")).with_retry_after(wait))
+    }
+
+    fn report_unfinished(&self, erase: u64, error: Option<Anomaly>) {
+        let cause = error.map_or_else(|| "its ledger does not show it".to_owned(), |error| error.to_string());
+        let database = self.database.options.database;
+        self.database.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::ERASE_PARTS_STALLED_TOTAL, crate::errors::ERASE_UNFINISHED.name,
+            format!("The committed erase at {erase} could not be published: {cause}. The database takes no write until an attempt \
+                succeeds. The writer tries again by itself"),
+        ).with_database(database.to_string()));
     }
 
     #[cold]
@@ -196,7 +303,7 @@ impl ErasureWork<'_> {
     /// entry has landed past it.
     pub(super) async fn masking_current(&mut self, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<bool> {
         self.refresh_ledgers_now().await?;
-        Ok(*planned == self.database.erasure_reader.mark())
+        Ok(self.database.erasure_reader.reading().is_some_and(|read| read.mark() == planned))
     }
 
     /// Records a member's local resolution of each pending ancestor erase: ordered apply in an unsharded member,
@@ -204,12 +311,12 @@ impl ErasureWork<'_> {
     /// The local entry names the ancestor erase and the versions reached in the member's own history.
     /// Read admission takes the committed family mask independently of this operation.
     pub async fn resolve_family_erasures(&mut self) -> Result<()> {
-        if self.database.seat.phase.writer().is_none() || !self.database.erasure_reader.current().has_unresolved() {
+        if self.database.seat.phase.writer().is_none() || !self.database.erasure_reader.require_reading()?.erasures().has_unresolved() {
             return Ok(());
         }
         let resolved = async {
             self.finish_owed_erasure().await?;
-            for erase in self.database.erasure_reader.current().unresolved() { self.resolve_family_erase(erase).await?; }
+            for erase in self.database.erasure_reader.require_reading()?.erasures().unresolved() { self.resolve_family_erase(erase).await?; }
             self.database.publish_exact_mirror();
             Ok(())
         }.await;
@@ -223,7 +330,8 @@ impl ErasureWork<'_> {
     /// lands.
     fn report_parts_stalled(&self, error: &Anomaly) {
         if error.code == crate::errors::FLUSH_UNSETTLED { return; }
-        let current = self.database.erasure_reader.current();
+        let Some(read) = self.database.erasure_reader.reading() else { return };
+        let current = read.erasures();
         for erase in current.unresolved() {
             let named = match current.resolution_parts(erase.issuer, erase.position) {
                 Some(parts) => format!("{} records in this database and none after them names the rest of its rows, due by {}", parts.entries, parts.erase_by.0),
@@ -244,7 +352,8 @@ impl ErasureWork<'_> {
     async fn resolve_family_erase(&mut self, erase: rtdb_fold_core::erasure::FamilyErase) -> Result<()> {
         let mut next = None;
         loop {
-            let current = self.database.erasure_reader.current();
+            let read = self.database.erasure_reader.require_reading()?;
+            let current = read.erasures();
             if !current.unresolved().contains(&erase) { return Ok(()); }
             let part = current.resolution_parts(erase.issuer, erase.position).map_or(0, |parts| parts.entries);
             if next.is_some_and(|next| part != next) {
@@ -265,7 +374,8 @@ impl ErasureWork<'_> {
     /// for the refused callers to return nor for the next flush. A failure leaves it to the next write or flush.
     /// Answers whether there was one to resolve.
     pub(super) async fn resolve_after_burst(&mut self) -> bool {
-        if !self.database.erasure_reader.current().has_unresolved() || self.database.settled_prefix().is_err() {
+        let owed = self.database.erasure_reader.reading().is_some_and(|read| read.erasures().has_unresolved());
+        if !owed || self.database.settled_prefix().is_err() {
             return false;
         }
         if let Err(error) = self.resolve_family_erasures().await {
@@ -275,10 +385,31 @@ impl ErasureWork<'_> {
         true
     }
 
+    /// Makes one record towards the erases of the ancestors that the writes of this turn met and that no record of this
+    /// database names yet. Until one does, they have no position here, so a guard over their rows fails at every basis. A
+    /// refused write appends nothing that would make a maintenance pass due, and a pass can wait behind a long merge.
+    /// Erases that take several records get one in each turn, so waiting writes go between them. A failure leaves them to a
+    /// later write, after a pause, or to the next pass. Answers whether there was something to record.
+    pub(super) async fn record_inherited_erases(&mut self) -> bool {
+        let Some(read) = self.database.erasure_reader.reading() else { return false };
+        if read.erasures().has_unresolved() || self.database.settled_prefix().is_err() { return false; }
+        let Ok(erases) = self.database.unapplied_lineage_masks(read.mark()) else { return false };
+        let Some(&(_, erase)) = erases.first() else { return false };
+        let clock = self.database.monotonic();
+        if self.database.unrecorded_erase.due(erase, clock.now()) > clock.now() { return false; }
+        if let Err(error) = Box::pin(self.database.apply_lineage_mask_part()).await {
+            self.database.unrecorded_erase.failed(erase, clock.now());
+            tracing::warn!(database = %self.database.options.database, code = %error.code,
+                "An erase of an ancestor is not recorded yet; a later write or the next maintenance pass tries again");
+            Box::pin(self.database.writes().recover_after_failure()).await;
+        }
+        true
+    }
+
     /// Checks the single-log flush gate retained by SHARD-v2 §5.1 K12.
     /// A retryable refusal leaves the flush pending until the local resolution entry is committed.
     pub fn require_family_resolved(&self) -> Result<()> {
-        if !self.database.erasure_reader.current().has_unresolved() { return Ok(()); }
+        if !self.database.erasure_reader.require_reading()?.erasures().has_unresolved() { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
             "This database has not yet resolved an erase by unit its fork family's root issued"))
     }
@@ -295,11 +426,10 @@ impl ErasureWork<'_> {
     ) -> Result<()> {
         // Only a recovered prefix names the ancestors. A chain without them would read their masks as absent.
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
-        let chain = self.database.chain_of(descent).await?;
         let before = self.database.erasure_reader.held_subjects();
-        let mut erasures = self.database.erasure_reader.refresh(&chain, ancestor_marks).await;
+        let mut erasures = self.database.erasure_reader.refresh(self.database.chain_of(descent.clone()), ancestor_marks).await;
         if self.database.erasure().put_mark_back(&erasures, self.database.seat.phase.epoch()).await? {
-            erasures = self.database.erasure_reader.refresh(&chain, ancestor_marks).await;
+            erasures = self.database.erasure_reader.refresh(self.database.chain_of(descent), ancestor_marks).await;
         }
         let erasures = erasures?;
         self.database.erasure().report_ledger_growth(before);
@@ -351,14 +481,8 @@ impl ErasureWork<'_> {
     async fn finish_owed_erasure_once(&mut self) -> Result<()> {
         Box::pin(async move {
             let unmarked = self.database.erasure().unmarked_erasure().await?;
-            if unmarked.is_none() {
-                // Publication can stop after the mark but before refreshing this reader.
-                let Some(owed) = self.database.require_prefix()?.transactions.owed_notice() else { return Ok(()) };
-                let issuer = *self.database.options.database.as_bytes();
-                if self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(issuer)) >= Some(owed.at().0) {
-                    return Ok(());
-                }
-            }
+            // Publication can stop after the mark but before the masks of this writer take the entry.
+            if unmarked.is_none() && self.database.unmasked_erase().is_none() { return Ok(()); }
             let finished = async {
                 if let Some(position) = unmarked {
                     self.database.retire_staged_payload_keys().await?;
@@ -480,8 +604,7 @@ impl ErasureView<'_> {
     pub(super) async fn read_masks(&self) -> Result<Arc<LineageErasures>> {
         let state = self.database.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?;
         let descent = state.transactions.head().meta.descent();
-        let chain = self.database.chain_of(descent).await?;
-        self.database.erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await
+        self.database.erasure_reader.refresh(self.database.chain_of(descent), rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await
     }
 
     /// Whether the writer that opens at `epoch` put the mark back over a ledger that reads as one that never erased, while
@@ -506,7 +629,7 @@ impl ErasureView<'_> {
 
     /// The newest entry of the own ledger that this database's reader took. The mark had reached it.
     fn newest_read_entry(&self) -> Option<u64> {
-        self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(*self.database.options.database.as_bytes()))
+        self.database.erasure_reader.reading().and_then(|read| read.mark().newest(*self.database.options.database.as_bytes()))
     }
 
     /// What the log shows of how far this database's descendants were told ([`decision::told_before`]).
@@ -853,7 +976,7 @@ impl ErasureView<'_> {
     async fn told_mark(&self, owed: u64) -> Result<Option<u64>> {
         let database = self.database.options.database;
         // A mark only rises, so one that was read at or above the erase still answers for it.
-        let read = self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(*database.as_bytes()));
+        let read = self.database.erasure_reader.reading().and_then(|read| read.mark().newest(*database.as_bytes()));
         if read >= Some(owed) { return Ok(read); }
         Ok(self.marks()?.read(database).await?.erase)
     }
@@ -957,7 +1080,7 @@ impl ErasureView<'_> {
 
     /// `head` reading under the lineage erasures as last read, and re-reading its ancestors' masking once afresh for a
     /// key they do not explain.
-    pub fn masked(&self, head: &HeadState) -> HeadState {
+    pub fn masked(&self, head: &HeadState) -> Result<HeadState> {
         mask_applied_head(head, &self.database.erasure_reader)
     }
 
@@ -1058,9 +1181,11 @@ impl ErasureView<'_> {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
             row_expiry_micros: self.database.row_expiry_due(),
             earliest_receipt_reclamation_micros,
-            // A parked database takes no write, so an erase of its family does not wake it.
+            // A parked database takes no write, so an erase of its family does not wake it. One whose ledgers were not read may
+            // owe an erase, so it is due.
             has_unfinished_erase: meta.open_held_copies().is_some()
-                || disposition == crate::due::Disposition::Serving && self.database.erasure_reader.current().has_unresolved(),
+                || disposition == crate::due::Disposition::Serving
+                    && self.database.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()),
             ..crate::due::DeriveInput::default()
         };
         let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);

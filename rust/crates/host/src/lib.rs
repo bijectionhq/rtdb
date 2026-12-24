@@ -30,10 +30,12 @@ pub mod spec;
 pub mod process;
 pub mod database_runtime;
 mod worker;
+#[cfg(feature = "servers")]
 mod follower;
 mod key_births;
 pub mod pool_kek;
 mod firing_authority;
+#[cfg(feature = "servers")]
 mod read_demand;
 mod jobs;
 mod logkeeper_logs;
@@ -50,10 +52,13 @@ pub mod tracing;
 pub mod metric_export;
 pub(crate) mod metrics;
 mod runtime;
+#[cfg(feature = "servers")]
 mod local_listener;
 mod reactors;
 pub mod process_runtime;
 pub mod node_assembly;
 mod resources;
+mod second_key_bucket;
 pub use runtime::{ServerDriver, ServerHandle, HostedOptions};
-pub use resources::KeyHomeMedia;
+pub use resources::{KeyHomeMedia, NodeKeyHome};
+pub use second_key_bucket::SecondKeyBucket;

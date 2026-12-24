@@ -21,6 +21,8 @@ use rtdb_value::{
 use crate::model::Receipt;
 pub use crate::model::TxKey;
 
+mod key_admission;
+
 /// Default upper bound on a retry key's horizon less the witnessed lower bound when a deployment names none (1 hour).
 pub const DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);
 
@@ -120,12 +122,15 @@ pub fn retry_unverifiable(position: u64) -> Anomaly {
 }
 
 /// Judges the key of a request no receipt answers, at the greater of the admission's keeper sample `witnessed_lower` and
-/// the bound the head folded (`folded`), which a row may already have been dropped under. A perpetual key always passes.
+/// the bound the head folded (`folded`), which a row may already have been dropped under. A perpetual key always passes: its
+/// row is never dropped, so the lookup before this answers each repeat of it.
 pub fn admit_key(
     key: &RetryIdentity, witnessed_lower: Timestamp, folded: Option<Timestamp>, history_window: Duration,
 ) -> std::result::Result<(), SubmitRefusal> {
     let max_window = DEFAULT_MAX_RETRY_WINDOW.min(history_window);
-    match key.check_window(witnessed_lower, folded, max_window.as_micros()) {
+    match key_admission::judge_key(
+        key, witnessed_lower, folded, DEFAULT_MAX_RETRY_WINDOW.as_micros(), history_window.as_micros(),
+    ) {
         RetryWindow::Open => Ok(()),
         RetryWindow::Expired(not_after) => Err(SubmitRefusal::KeyExpired { not_after }),
         RetryWindow::TooLong(not_after) => Err(SubmitRefusal::KeyWindowTooLong { not_after, max_window }),

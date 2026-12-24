@@ -57,3 +57,40 @@ pub(super) fn reaches(hosted: bool, born: Option<Born>, wants: Wants) -> bool {
         },
     }
 }
+
+/// What a caller is told whose birth was refused.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum BirthTold {
+    /// The cause of the refusal. It says nothing of another database.
+    Cause,
+    /// Another birth holds the id, or a database ended under it.
+    IdTaken,
+    /// What a caller hears of a database that it does not reach.
+    Unreached,
+}
+
+/// `holder` is absent where the id was not the cause. Otherwise it says whether the caller reaches the database that holds
+/// the id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Cause <==> holder is None,
+        out is IdTaken <==> holder == Some(true),
+))]
+pub(super) fn birth_told(holder: Option<bool>) -> BirthTold {
+    match holder {
+        None => BirthTold::Cause,
+        Some(true) => BirthTold::IdTaken,
+        Some(false) => BirthTold::Unreached,
+    }
+}
+
+/// Whether a split goes on. `source` says whether the caller reaches the database that the children were forked from, and is
+/// absent where that is the split database itself. A split that does not go on is answered only from the caller's own receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (source != Some(false))))]
+pub(super) fn split_goes_on(source: Option<bool>) -> bool {
+    match source {
+        None | Some(true) => true,
+        Some(false) => false,
+    }
+}

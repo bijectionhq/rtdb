@@ -36,6 +36,9 @@ pub(crate) struct RowAddressHistory {
     continued: Vec<Continuation>,
     commits: Map<Version, Arc<RowAddresses>>,
     keyed: Map<TableRef, Map<KeySelector, PlacePostings>>,
+    /// The address of each erase of a row, by the row's table and place. It can leave a column out, and then no posting of the
+    /// column names the erase.
+    erases: Map<TableRef, Map<Iid, Map<(Version, [u8; 32]), ()>>>,
 }
 
 impl RowAddressHistory {
@@ -80,6 +83,9 @@ impl RowAddressHistory {
         let version = addresses.version();
         self.remove(version);
         for (table, row) in addresses.keyed_rows() {
+            if row.erases_in(table) {
+                self.erases.entry(table.clone()).or_default().entry(row.place_digest).or_default().insert((version, row.writer_receipt), ());
+            }
             let keys = self.keyed.entry(table.clone()).or_default();
             for (key, hash) in row.coordinates() {
                 keys.entry(key).or_default().entry(row.place_digest).or_default()
@@ -139,6 +145,18 @@ impl RowAddressHistory {
         Some((version, self.posted(version, receipt)))
     }
 
+    /// The newest commit in `(after, through]` that erased a row of `place` and signed no lane of `key` for it.
+    pub(crate) fn newest_unnamed_erase(
+        &self, table: &TableRef, place: Iid, key: &KeySelector, after: Version, through: Version,
+    ) -> Option<Version> {
+        if after >= through || *key == KeySelector::RowId { return None; }
+        let erases = self.erases.get(table)?.get(&place)?;
+        let window = (Bound::Excluded((after, [u8::MAX; 32])), Bound::Included((through, [u8::MAX; 32])));
+        erases.range(window).rev().map(|(erase, ())| *erase)
+            .find(|(version, receipt)| self.posted(*version, *receipt).coordinate(key).is_none())
+            .map(|(version, _)| version)
+    }
+
     #[allow(clippy::expect_used, reason = "`record` posts every coordinate of a commit's rows, and an entry goes only with its last posting. A posting left behind would wake a lane for a commit that is gone.")]
     fn remove(&mut self, version: Version) {
         let Some(addresses) = self.commits.remove(&version) else { return; };
@@ -152,6 +170,13 @@ impl RowAddressHistory {
                 if places.is_empty() { keys.remove(&key); }
             }
             if keys.is_empty() { self.keyed.remove(table); }
+            if let Some(places) = self.erases.get_mut(table) {
+                if let Some(erases) = places.get_mut(&row.place_digest) {
+                    erases.remove(&(version, row.writer_receipt));
+                    if erases.is_empty() { places.remove(&row.place_digest); }
+                }
+                if places.is_empty() { self.erases.remove(table); }
+            }
         }
     }
 

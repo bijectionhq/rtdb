@@ -11,7 +11,8 @@
 use vstd::prelude::*;
 
 /// Where a preparation stands.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum HeldCopies {
     /// `copies` of it stand, and the closing record may still come.
     Writing { copies: u64 },
@@ -24,7 +25,8 @@ pub enum HeldCopies {
 }
 
 /// What one record does to a preparation.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum HeldCopiesStep {
     /// Writes `copies` more.
     Written { copies: u64 },
@@ -76,7 +78,7 @@ impl HeldCopies {
 
     /// The part of the removal that comes next.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        self is Removing ==> out == self->parts,
+        self matches HeldCopies::Removing { parts } ==> out == parts,
         !(self is Removing) ==> out == 0,
     ))]
     pub fn next_removal(self) -> u64 {
@@ -88,9 +90,9 @@ impl HeldCopies {
 }
 
 /// The state after `step`, or none where the record that makes it is false.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stepped(from, step)))]
-pub fn step(from: Option<HeldCopies>, step: HeldCopiesStep) -> Option<HeldCopies> {
-    match (from, step) {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stepped(from, change)))]
+pub fn step(from: Option<HeldCopies>, change: HeldCopiesStep) -> Option<HeldCopies> {
+    match (from, change) {
         (None, HeldCopiesStep::Written { copies }) => Some(HeldCopies::Writing { copies }),
         (Some(HeldCopies::Writing { copies: before }), HeldCopiesStep::Written { copies }) =>
             if copies <= u64::MAX - before { Some(HeldCopies::Writing { copies: before + copies }) } else { None },

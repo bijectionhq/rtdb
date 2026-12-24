@@ -1,5 +1,6 @@
 // What a run of changes leaves in a recovery witness record (`rtdb_keys` `RecoveryWitness`).
-use crate::record_step::{ExposureStep, GrantStep, PageStep, bucket_closure, bucket_floor, bucket_registration, exposure_step, grant_step, next_version, publication_advances, put_landed, retires, revision_follows};
+use crate::record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, bucket_closure, bucket_floor, bucket_registration, exposure_step, grant_step, next_version, publication_advances, publication_step, put_landed, retires, revision_follows};
+use crate::{fixed::{equal_bytes, hex, valid, width}, key::spelled};
 use vstd::prelude::*;
 
 verus! {
@@ -15,7 +16,7 @@ pub fn no_renewal_shortens_a_grant(generation: u64, first: i64, requests: &[(i64
         decreases requests@.len() - at,
     {
         let (asked, now) = requests[at];
-        match grant_step(generation, generation, Some((true, until)), asked, now) {
+        match grant_step(generation, generation, Some((true, until)), true, asked, now) {
             GrantStep::Renew => { until = asked; }
             _ => {}
         }
@@ -25,9 +26,31 @@ pub fn no_renewal_shortens_a_grant(generation: u64, first: i64, requests: &[(i64
 }
 
 /// A second loss never takes over the generation that another loss holds.
-pub fn another_loss_is_refused(serving: u64, expected: u64, held_until: i64, until: i64, now: i64) {
-    let step = grant_step(serving, expected, Some((false, held_until)), until, now);
+pub fn another_loss_is_refused(serving: u64, expected: u64, held_until: i64, newest: bool, until: i64, now: i64) {
+    let step = grant_step(serving, expected, Some((false, held_until)), newest, until, now);
     assert(step is Refuse);
+}
+
+/// `latest` is the barrier of the newest cut when a loss that names the cut of the barrier `named` asks to be admitted. Over any
+/// run of later publications, the newest cut stays the one that an admitted loss names.
+pub fn an_admitted_loss_keeps_naming_the_newest_cut(
+    generation: u64, latest: u64, named: u64, until: i64, now: i64, later: &[u64],
+) -> (out: (bool, u64))
+    ensures out.0 ==> out.1 == named,
+{
+    let lost = matches!(grant_step(generation, generation, None, latest == named, until, now), GrantStep::Admit);
+    let mut newest = latest;
+    let mut at = 0usize;
+    while at < later.len()
+        invariant at <= later@.len(), lost ==> newest == named,
+        decreases later@.len() - at,
+    {
+        if matches!(publication_step(lost, Some(newest), later[at]), PublicationStep::Publish) {
+            newest = later[at];
+        }
+        at = at + 1;
+    }
+    (lost, newest)
 }
 
 /// The newest publication, each `(expiry, covered position)`, expires no earlier and covers no less than any that it
@@ -53,7 +76,7 @@ pub fn an_expired_newest_rules_out_the_older(first: (i64, u64), later: &[(bool, 
 /// A loss that asked once more after its grant could still retire the writer finds its grant recorded, and another loss
 /// retires nothing.
 pub fn only_the_recorded_loss_retires(generation: u64, held: (bool, i64), until: i64, now: i64) {
-    let renewed = grant_step(generation, generation, Some(held), until, now);
+    let renewed = grant_step(generation, generation, Some(held), true, until, now);
     let retired = retires(generation, generation, held.0, held.1, now);
     assert(!held.0 ==> renewed is Refuse && !retired);
     assert(retired ==> now < held.1);
@@ -141,6 +164,49 @@ pub fn a_floor_never_goes_back(first: u64, floors: &[u64]) -> (out: u64)
         at = at + 1;
     }
     held
+}
+
+/// One key of a kind names one list of components, so no component forges another's path.
+pub proof fn a_key_names_one_list(kind: Seq<u8>, left: Seq<Seq<u8>>, right: Seq<Seq<u8>>)
+    requires spelled(kind, left) == spelled(kind, right),
+    ensures left =~= right,
+    decreases left.len(),
+{
+    reaches(kind, left);
+    reaches(kind, right);
+    if left.len() > 0 && right.len() > 0 {
+        let (a, b) = (spelled(kind, left.drop_last()), spelled(kind, right.drop_last()));
+        let (s, t) = (hex(left.last()), hex(right.last()));
+        let text = spelled(kind, left);
+        width(left.last());
+        width(right.last());
+        assert(text[a.len() as int] == 47u8);
+        assert(text[b.len() as int] == 47u8);
+        if a.len() < b.len() {
+            assert(text[b.len() as int] == s[b.len() - a.len() - 1]);
+            assert(valid(s[b.len() - a.len() - 1]));
+        }
+        if b.len() < a.len() {
+            assert(text[a.len() as int] == t[a.len() - b.len() - 1]);
+            assert(valid(t[a.len() - b.len() - 1]));
+        }
+        assert(a =~= text.take(a.len() as int));
+        assert(b =~= text.take(b.len() as int));
+        assert(s =~= text.skip(a.len() as int + 1));
+        assert(t =~= text.skip(b.len() as int + 1));
+        equal_bytes(left.last(), right.last());
+        a_key_names_one_list(kind, left.drop_last(), right.drop_last());
+        assert(left =~= left.drop_last().push(left.last()));
+        assert(right =~= right.drop_last().push(right.last()));
+    }
+}
+
+/// Each component makes the text longer than its kind.
+proof fn reaches(kind: Seq<u8>, parts: Seq<Seq<u8>>)
+    ensures spelled(kind, parts).len() >= kind.len() + parts.len(),
+    decreases parts.len(),
+{
+    if parts.len() > 0 { reaches(kind, parts.drop_last()); }
 }
 
 }

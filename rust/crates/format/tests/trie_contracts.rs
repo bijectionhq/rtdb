@@ -1,6 +1,6 @@
 use std::{cell::RefCell, cmp::Reverse, convert::Infallible, sync::Arc};
 
-use rtdb_format::trie::{Bucketer, ColumnSummary, Comparison, MemoryHashTrie, PageSummary, Path, PruningOptions, ScalarBounds, StoredNode, TemporalSummary, TrieConfig, TrieNode, select_pages};
+use rtdb_format::trie::{ColumnSummary, Comparison, MemoryHashTrie, PageSummary, PruningOptions, ScalarBounds, StoredNode, TemporalSummary, TrieConfig, TrieNode, base4_bucket, select_pages};
 use rtdb_value::{id::{Iid, IidReader}, time::{EventHeader, EventOp, Interval, TemporalBounds}, error::Result, timestamp::Timestamp, value::Value};
 
 fn iid(value: u32) -> Iid {
@@ -32,45 +32,17 @@ fn indices(trie: &MemoryHashTrie, iids: &[Iid]) -> Vec<u32> {
     rows
 }
 
+/// The base-four digits of an IID, the highest first.
+fn digits(iid: Iid) -> Vec<u8> {
+    iid.0.iter().flat_map(|&byte| [byte / 64, byte / 16 % 4, byte / 4 % 4, byte % 4]).collect()
+}
+
 #[test]
-fn iid_buckets_reconstruct_unsigned_bytes_at_every_width() {
+fn the_buckets_of_an_iid_are_its_digits_from_the_highest() {
     let iid = Iid([0xff, 0x80, 0x7f, 0x00, 0x55, 0xaa, 0x10, 0xfe, 0xab, 0xcd, 0x23, 0x45, 0x67, 0x89, 0x32, 0x10]);
-    for width in [2, 4, 8] {
-        let bucketer = Bucketer::new(width).unwrap();
-        let path = Path::new((0..bucketer.max_depth()).map(|level| bucketer.bucket(iid, level).unwrap()).collect(), bucketer).unwrap();
-        assert_eq!(bucketer.start_iid(&path).unwrap(), iid);
-        assert!(bucketer.contains(&path, iid).unwrap());
-        assert!(bucketer.bucket(iid, bucketer.max_depth()).is_err());
-    }
-}
-
-#[test]
-fn a_path_holds_only_buckets_of_its_width() {
-    let bucketer = Bucketer::DEFAULT;
-    assert!(Path::new(vec![4], bucketer).is_err());
-}
-
-#[test]
-fn base_four_path_comparison_matches_unsigned_lexicographic_prefix_order() {
-    let last = Iid([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
-    let iids = [iid(0), last, iid(0x4000_0000), iid(0x8000_0000), Iid([u8::MAX; 16])];
-    let digits = |iid: Iid| -> Vec<_> {
-        iid.0.iter().flat_map(|&byte| [byte / 64, byte / 16 % 4, byte / 4 % 4, byte % 4]).collect()
-    };
-    let bucketer = Bucketer::DEFAULT;
-    for left in iids {
-        let left_digits = digits(left);
-        for right in iids {
-            let right_digits = digits(right);
-            for depth in 0..=left_digits.len() {
-                let path = Path::new(right_digits[..depth].to_vec(), bucketer).unwrap();
-                assert_eq!(
-                    bucketer.compare_path(left, &path).unwrap(),
-                    left_digits[..depth].cmp(&right_digits[..depth]),
-                );
-            }
-        }
-    }
+    let buckets: Vec<_> = (0..64).map(|depth| base4_bucket(&iid.0, depth).unwrap()).collect();
+    assert_eq!(buckets, digits(iid));
+    assert_eq!(base4_bucket(&iid.0, 64), None);
 }
 
 #[test]
@@ -90,7 +62,7 @@ fn borrowed_leaves_follow_depth_first_bucket_order_and_stop_on_error() {
         visited.push(leaf);
         Ok(())
     }).unwrap();
-    let paths: Vec<_> = visited.iter().map(|leaf| leaf.path().as_slice()).collect();
+    let paths: Vec<_> = visited.iter().map(|leaf| leaf.path()).collect();
     assert_eq!(paths.as_slice(), expected);
     let collected = trie.leaves();
     assert_eq!(collected.len(), visited.len());
@@ -98,7 +70,7 @@ fn borrowed_leaves_follow_depth_first_bucket_order_and_stop_on_error() {
 
     let mut visited = Vec::new();
     let result = trie.try_visit_leaves(|leaf| {
-        visited.push(leaf.path().as_slice());
+        visited.push(leaf.path());
         if visited.len() == 2 { return Err("stop traversal"); }
         Ok(())
     });
@@ -114,7 +86,7 @@ fn the_stored_order_lists_every_leaf_once_and_a_child_before_its_branch() {
     let mut below: Vec<Vec<&[u8]>> = Vec::new();
     for node in trie.stored_order() {
         let paths = match node {
-            StoredNode::Leaf(leaf) => { leaves.push(leaf); vec![leaf.path().as_slice()] }
+            StoredNode::Leaf(leaf) => { leaves.push(leaf); vec![leaf.path()] }
             StoredNode::Branch(children) => children.into_iter().flatten().flat_map(|place| below[place].clone()).collect(),
         };
         below.push(paths);
@@ -286,7 +258,7 @@ fn maximum_depth_leaf_retains_every_version_of_one_iid() {
     let leaves = trie.leaves();
     assert_eq!(leaves.len(), 1);
     assert_eq!(leaves[0].path().len(), 64);
-    assert_eq!(Bucketer::DEFAULT.start_iid(leaves[0].path()).unwrap(), iid(42));
+    assert_eq!(leaves[0].path(), digits(iid(42)));
     assert_eq!(trie.sorted_rows(&iids).unwrap(), (0..50_000).rev().collect::<Vec<_>>());
 }
 
@@ -306,7 +278,7 @@ fn recursive_leaf_splits_keep_path_order_and_repeated_rows() {
     for leaf in trie.leaves() {
         assert!(leaf.pending().is_empty());
         for row in leaf.data() {
-            assert!(Bucketer::DEFAULT.contains(leaf.path(), iids[*row as usize]).unwrap());
+            assert!(digits(iids[*row as usize]).starts_with(leaf.path()));
         }
     }
 }

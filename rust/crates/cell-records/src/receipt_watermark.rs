@@ -69,4 +69,5 @@ impl BlobStore for AdvanceWatermark {
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
     async fn abort(&self, token: &UploadToken) -> Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }

@@ -13,7 +13,7 @@ use rtdb_query_scan::{
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    error::{BusyKind, Kind, Result}, id::Iid, logical::TimeUnit, time::TemporalBounds,
+    error::Result, id::Iid, logical::TimeUnit, time::TemporalBounds,
     timestamp::Timestamp, value::Value,
 };
 
@@ -71,7 +71,7 @@ impl ScanFilter {
             .and_then(|bytes| bytes.checked_add(size_of::<Self>()))
             .ok_or_else(|| invalid(crate::errors::SCAN_FILTER_SIZE, "Scan predicate exceeds addressable memory"))?;
         let reservation = match memory.reserve(bytes) {
-            Err(error) if !range && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Ok(None),
+            Err(error) if !range && error.is_memory_exhausted() => return Ok(None),
             result => result?,
         };
         Ok(Some(Self { schema, compiled, text, _reservation: reservation }))

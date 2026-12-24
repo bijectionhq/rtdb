@@ -25,6 +25,13 @@ pub const REWRITE_UNACCOUNTED_TOTAL: &str = "rtdb_rewrite_unaccounted_total";
 /// plan wants the job. The alert clears when the count stops rising.
 pub const JOB_UNUSABLE_REPLY_TOTAL: &str = "rtdb_job_unusable_reply_total";
 
+/// Maintenance jobs refused because the node or worker that built them had not the memory. A table whose compactions are
+/// refused so gathers files until its writes are refused as a compaction backlog.
+pub const JOB_MEMORY_TOTAL: &str = "rtdb_job_memory_total";
+
+/// Maintenance jobs that were built but took longer than the claim on their uploads allows, so nothing was published.
+pub const JOB_LATE_TOTAL: &str = "rtdb_job_late_total";
+
 /// Reports of a warm run with a value that Parquet cannot hold, which stays warm: one when its move is refused, then one a
 /// minute while the run is live and its database is planned here.
 pub const COLD_RUN_REFUSED_TOTAL: &str = "rtdb_cold_run_refused_total";
@@ -61,10 +68,19 @@ pub const ERASE_LEDGER_FILLING_TOTAL: &str = "rtdb_erase_ledger_filling_total";
 /// Nothing was erased, and the legal duty to erase stands.
 pub const ERASE_LEDGER_FULL_TOTAL: &str = "rtdb_erase_ledger_full_total";
 
+/// Erases refused before they were recorded, because the history of what they name is longer than one erase may read at once.
+/// Nothing was erased, and the legal duty to erase stands.
+pub const ERASE_HISTORY_TOO_LONG_TOTAL: &str = "rtdb_erase_history_too_long_total";
+
+/// Erases refused before they were recorded, because a page of a file that they go through is larger than one erase may hold.
+/// Nothing was erased, and the legal duty to erase stands.
+pub const ERASE_PAGE_TOO_LARGE_TOTAL: &str = "rtdb_erase_page_too_large_total";
+
 /// Attempts to name the rows of an erase that failed: those that it left to later records, and those of a fork, which the
 /// erase of an ancestor hides there. The rows are hidden and stay stored, the database takes no write, and the erase is not
 /// reported purged. The legal deadline runs from the first record.
-/// Also attempts to remove copies under a hold whose erase never closed, which stop the writes in the same way.
+/// Also attempts to remove copies under a hold whose erase never closed, and attempts to publish an erase that its writer could
+/// not publish at its commit. Both stop the writes in the same way.
 pub const ERASE_PARTS_STALLED_TOTAL: &str = "rtdb_erase_parts_stalled_total";
 
 /// Opens of a database whose newest root object, or birth object, does not open: one that recovered from an older root and
@@ -82,8 +98,16 @@ pub const KEPT_COUNT_LOST_TOTAL: &str = "rtdb_kept_count_lost_total";
 /// to the table would be refused there: one for each table and each writer that writes to it. The database itself goes on.
 pub const TEXT_COUNTS_OUTGROWN_TOTAL: &str = "rtdb_text_counts_outgrown_total";
 
+/// Roots with a page above an eighth of what a database opens with: one for each such root, and one for each root that was
+/// refused because a page of it is too large. Of a refused one nothing is stored, and the database keeps its last root.
+pub const ROOT_PAGE_LARGE_TOTAL: &str = "rtdb_root_page_large_total";
+
+/// Tries to remove an expired row that alone fits no log record or no memory: at most one a second,
+/// and at most one a minute for each such row. No read shows the row, and it stays stored.
+pub const ROW_EXPIRY_STUCK_TOTAL: &str = "rtdb_row_expiry_stuck_total";
+
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 21] = [
+pub const METRICS: [(&str, Code); 29] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
@@ -92,6 +116,8 @@ pub const METRICS: [(&str, Code); 21] = [
     (ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS),
     (UNITS_MISSED_TOTAL, rtdb_maintenance::errors::UNITS_MISSED),
     (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
+    (JOB_MEMORY_TOTAL, rtdb_maintenance::errors::JOB_MEMORY),
+    (JOB_LATE_TOTAL, rtdb_maintenance::errors::JOB_LATE),
     (COLD_RUN_REFUSED_TOTAL, rtdb_maintenance::errors::STAYS_WARM),
     (ERASURE_BEHIND_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
     (ERASURE_THROTTLE_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
@@ -101,15 +127,20 @@ pub const METRICS: [(&str, Code); 21] = [
     (OWED_ERASE_REFUSED_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER),
     (ERASE_LEDGER_FILLING_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),
     (ERASE_LEDGER_FULL_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),
+    (ERASE_HISTORY_TOO_LONG_TOTAL, crate::errors::ERASE_HISTORY_TOO_LONG),
+    (ERASE_PAGE_TOO_LARGE_TOTAL, crate::errors::ERASE_PAGE_TOO_LARGE),
     (ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED),
     (ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED),
     (RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED),
     (KEPT_COUNT_LOST_TOTAL, crate::errors::KEPT_COUNT_LOST),
     (TEXT_COUNTS_OUTGROWN_TOTAL, crate::errors::TEXT_COUNTS_OUTGROWN),
+    (ROOT_PAGE_LARGE_TOTAL, rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE),
+    (ROW_EXPIRY_STUCK_TOTAL, rtdb_log::errors::RECORD_TOO_LARGE),
+    (ROW_EXPIRY_STUCK_TOTAL, rtdb_budget::errors::READ_OVER_MEMORY),
 ];
 
 /// Passive: raises an incident for each file a rewrite refuses, each page with rows outside its recorded time bounds, each run that cannot move to the cold tier, each job without a
-/// usable reply and each removal that is behind,
+/// usable reply, refused for memory or too late and each removal that is behind,
 /// and logs failed jobs.
 pub struct CompactionIncidents(Arc<dyn IncidentSink>);
 
@@ -124,6 +155,8 @@ impl CompactionObserver for CompactionIncidents {
         let (metric, code) = match refused {
             Refused::File(_) | Refused::Table(_) => (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
             Refused::Job(_) => (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
+            Refused::Memory(_) => (JOB_MEMORY_TOTAL, rtdb_maintenance::errors::JOB_MEMORY),
+            Refused::Late(_) => (JOB_LATE_TOTAL, rtdb_maintenance::errors::JOB_LATE),
             Refused::Graduation(_) => (COLD_RUN_REFUSED_TOTAL, rtdb_maintenance::errors::STAYS_WARM),
         };
         self.0.record(Incident::new(metric, code.name, refused.to_string())

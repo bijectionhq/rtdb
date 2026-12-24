@@ -442,6 +442,8 @@ impl ProtocolSession {
         let _sample = rtdb_observe::ExecutionSample::new(self.host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);
         let state = self.session.state_mut();
         let result = state.commit_tx(None).await;
+        // A commit that was refused before it began left its transaction open, and the client knows of none.
+        if result.is_err() { state.abandon(); }
         self.end_transaction();
         result?.applied().map(drop)
     }
@@ -490,6 +492,7 @@ impl ProtocolSession {
             Err(Failure::Delivery(failure)) => Err(failure.into()),
             Err(Failure::Refused(error)) => {
                 if self.extended { self.skip_until_sync = true; }
+                let error = self.session.state().of_transaction(error);
                 self.session.state_mut().fail_transaction();
                 if copying {
                     self.copy = CopyMode::Discarding;
@@ -656,7 +659,7 @@ impl ProtocolSession {
                 }
                 writer.empty(b'3').await?;
             }
-            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().status() == TransactionStatus::Failed { self.rollback() } else { self.session.state_mut().renew_work(); Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.session.state_mut().end_unit(); self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
+            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().failure_is_told() { self.rollback() } else { self.session.state_mut().renew_work(); Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.session.state_mut().end_unit(); self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
             b'H' => { input.end()?; writer.flush().await?; }
             b'c' => {
                 input.end()?;
@@ -695,7 +698,7 @@ impl ProtocolSession {
     ) -> Result<Arc<Prepared>> {
         loop {
             match Box::pin(self.prepare_client_once(original, oids.clone(), settings)).await {
-                Err(error) => restarts.retry(error)?,
+                Err(error) => restarts.retry(error, self.session.state().snapshot())?,
                 prepared => return prepared,
             }
         }
@@ -766,7 +769,7 @@ impl ProtocolSession {
         match Box::pin(self.prepare_batch_command_once(command, settings, executing)).await {
             Err(error) => {
                 let mut restarts = ReadRestarts::default();
-                restarts.retry(error)?;
+                restarts.retry(error, self.session.state().snapshot())?;
                 Ok((Box::pin(self.prepare_client_after(restarts, source, Vec::new(), settings)).await?, None))
             }
             prepared => prepared,
@@ -992,7 +995,7 @@ impl ProtocolSession {
             }.await;
             match attempt {
                 Err(_) if token.is_cancelled() => return Err(cancelled()),
-                Err(error) => restarts.retry(error)?,
+                Err(error) => restarts.retry(error, self.session.state().snapshot())?,
                 primed => return primed,
             }
         }
@@ -1215,7 +1218,6 @@ impl ProtocolSession {
                 Ok(())
             }
         }).await?;
-        grant.observe_answer();
         Ok(())
     }
 
@@ -1236,6 +1238,7 @@ impl ProtocolSession {
         if let Some(marker) = simple_query_marker(normalized) {
             self.begin_implicit(None)?;
             let result: Step<()> = async {
+                self.session.require_told()?;
                 match marker {
                     SimpleQueryMarker::Empty => writer.empty(b'I').await,
                     SimpleQueryMarker::Semicolon => {
@@ -1308,7 +1311,7 @@ impl ProtocolSession {
             match attempt {
                 Err(error) => {
                     let mut restarts = ReadRestarts::default();
-                    restarts.retry(error)?;
+                    restarts.retry(error, self.session.state().snapshot())?;
                     (Box::pin(self.prepare_client_after(restarts, source, Vec::new(), None)).await?, None)
                 }
                 prepared => prepared?,
@@ -1345,6 +1348,7 @@ impl ProtocolSession {
             Ok(()) => Ok(()),
             Err(Failure::Delivery(failure)) => Err(failure.into()),
             Err(Failure::Refused(error)) => {
+                let error = self.session.state().of_transaction(error);
                 if self.implicit {
                     self.session.state_mut().abandon();
                     self.end_transaction();
@@ -1358,7 +1362,7 @@ impl ProtocolSession {
 
     async fn settle_simple_transaction(&mut self) -> Result<()> {
         if self.implicit {
-            if self.session.state().status() == TransactionStatus::Failed {
+            if self.session.state().failure_is_told() {
                 self.rollback()?;
             } else {
                 self.session.state_mut().renew_work();
@@ -1467,7 +1471,7 @@ fn cancellation_wins(token: &CancellationToken, failure: Failure) -> Failure {
 }
 
 fn invalid_argument(error: Anomaly, index: usize, format: Format) -> Anomaly {
-    if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) { return error; }
+    if error.is_memory_exhausted() { return error; }
     let (code, format) = match format {
         Format::Text => (crate::errors::INVALID_ARG_TEXT, "text"),
         Format::Binary => (crate::errors::INVALID_ARG_BINARY, "binary"),

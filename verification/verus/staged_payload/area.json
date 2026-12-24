@@ -1,5 +1,8 @@
 {
   "summary": "Tree rows and protected references cover the same canonical body lengths with distinct empty-body conventions. Every accepted protected inventory has the least possible number of 64 KiB references for its declared byte count. Allocated page references identify the exact database, sequence, digest, length, height and summary by a reversible binary grammar. The same admission law governs replacing one held contribution, growth at installation and release. A slot-indexed replay conserves the total under arbitrary limit changes.",
+  "macros": [
+    "codec-derive"
+  ],
   "flags": [
     "--edition",
     "2024",
@@ -33,12 +36,12 @@
     "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
     "proof::cow_page::in_bounds": "rust/crates/format/src/cow_page/reference.rs",
     "proof::cow_page::valid_database": "rust/crates/format/src/cow_page/reference.rs",
-    "proof::cow_page::allocation": "rust/crates/format/src/cow_page/reference.rs",
+    "proof::cow_page::one_width": "rust/crates/format/src/cow_page/reference.rs",
+    "proof::cow_page::one_reference": "rust/crates/format/src/cow_page/reference.rs",
+    "proof::cow_page::one_allocation": "rust/crates/format/src/cow_page/reference.rs",
     "proof::cow_page::open_allocation": "rust/crates/format/src/cow_page/reference.rs",
     "proof::cow_page::Reference::encode": "rust/crates/format/src/cow_page/reference.rs",
     "proof::cow_page::decode": "rust/crates/format/src/cow_page/reference.rs",
-    "proof::projected": "verification/verus/staged_payload/proof.rs",
-    "proof::unique_reference": "verification/verus/staged_payload/proof.rs",
     "proof::reference_round_trip": "verification/verus/staged_payload/proof.rs",
     "proof::canonical_reference": "verification/verus/staged_payload/proof.rs",
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
@@ -221,8 +224,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/cow_page/reference.rs",
-          "find": "Ok((database, sequence))",
-          "replace": "Ok((database, 0))"
+          "find": "    Ok(read)\n}",
+          "replace": "    Ok(Allocation { database: read.database, sequence: 0 })\n}"
         }
       ],
       "expect": [
@@ -255,15 +258,15 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/cow_page/reference.rs",
-          "find": "bytes.extend_from_slice(&self.digest);",
-          "replace": "bytes.extend_from_slice(&[0; 32]);"
+          "find": "image(&self.header)",
+          "replace": "image(&Header {\n            magic: self.header.magic,\n            allocation: Allocation { database: self.header.allocation.database, sequence: self.header.allocation.sequence },\n            digest: [0; 32],\n            length: self.header.length,\n            height: self.header.height,\n        })"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/cow_page/reference.rs",
           "function": "encode",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -272,8 +275,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/cow_page/reference.rs",
-          "find": "if bytes.len() < ROOT_REF_FIXED_BYTES",
-          "replace": "if bytes.len() <= ROOT_REF_FIXED_BYTES"
+          "find": "    if header.magic[..] != MAGIC[..]",
+          "replace": "    if summary.is_empty() || header.magic[..] != MAGIC[..]"
         }
       ],
       "expect": [
@@ -569,6 +572,40 @@
         {
           "file": "verification/verus/staged_payload/proof.rs",
           "function": "retire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pages_consume_answers_false": {
+      "defect": "`consume` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "true",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "consume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "begin_starts_at_the_second_page": {
+      "defect": "`begin` answers the second page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "index: 0",
+          "replace": "index: 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "begin",
           "category": "postcondition not satisfied"
         }
       ]

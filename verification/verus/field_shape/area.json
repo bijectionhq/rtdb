@@ -68,6 +68,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "token_answers_false_for_none": {
+      "defect": "`token` answers `false` where it must answer `true` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+          "function": "token",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

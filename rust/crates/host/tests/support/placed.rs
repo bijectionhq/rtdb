@@ -40,6 +40,7 @@ pub const WRITER_RETRIES: u64 = 16;
 pub fn transient_writer_error(error: &Anomaly) -> bool {
     matches!(error.kind, Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Route(_))
         || error.code == rtdb_writer::errors::ROOT_OVERTAKEN
+        || error.code == rtdb_maintenance::errors::JOB_LATE
 }
 
 pub async fn writer_backoff(attempt: u64) {
@@ -100,7 +101,7 @@ impl JobWorkers for InProcess {
     async fn workers(&self, _: &StorageDomain) -> Result<Vec<NodeId>> {
         Ok(Vec::new())
     }
-    async fn request(&self, _: NodeId, _: &rtdb_maintenance::jobs::JobRequest, _: &tokio_util::sync::CancellationToken) -> Result<rtdb_maintenance::jobs::JobReply> {
+    async fn request(&self, _: NodeId, _: &rtdb_maintenance::jobs::JobRequest, _: &mut rtdb_maintenance::jobs::Renewals<'_>, _: &tokio_util::sync::CancellationToken) -> Result<rtdb_maintenance::jobs::JobReply> {
         panic!("No remote job workers")
     }
 
@@ -238,7 +239,7 @@ impl Placed {
         let seat = Arc::new(Seat::new(self.open_writer_with_retry(db_id, writer_node).await));
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
-        let placement = AttachmentGeneration { database: db_id, writer_epoch: u64::try_from(epoch).unwrap() };
+        let placement = AttachmentGeneration { database: db_id.into(), writer_epoch: u64::try_from(epoch).unwrap() };
         let database = self.node.attach_hosted(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving, seat });
         database
@@ -279,7 +280,7 @@ impl Placed {
                     if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_)) {
                         let accepted = match seat.maintenance().accept_job(request, reply).await {
                             Ok(decision) => decision,
-                            Err(err) if err.code.name == "rtdb/root-overtaken" => None,
+                            Err(err) if matches!(err.code.name, "rtdb/root-overtaken" | "rtdb.maintenance/job-late") => None,
                             Err(err) => panic!("accept_job failed unexpectedly: {err:?}"),
                         };
                         if matches!(accepted, Some(Decision::Applied)) {
@@ -338,6 +339,7 @@ impl Placed {
             then: effects.into_iter().map(Into::into).collect(),
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
         };
+        if request.uses_erasure() { self.cell.pass_writes(); }
         self.serving(name).write().transact(request.into(), &CancellationToken::new()).await.unwrap()
     }
 
@@ -390,7 +392,7 @@ impl Placed {
                 if let Some(reply @ JobReply::Built(_)) = self.jobs.dispatch(request.clone()).await.unwrap() {
                     let decision = match seat.maintenance().accept_job(request, reply).await {
                         Ok(decision) => decision,
-                        Err(err) if err.code.name == "rtdb/root-overtaken" => None,
+                        Err(err) if matches!(err.code.name, "rtdb/root-overtaken" | "rtdb.maintenance/job-late") => None,
                         Err(err) => panic!("accept_job failed unexpectedly: {err:?}"),
                     };
                     applied |= decision == Some(Decision::Applied);

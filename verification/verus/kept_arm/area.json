@@ -1,0 +1,89 @@
+{
+  "summary": "What a record keeps of the arms of its submission: the arm that the answer names, whole and in its order. It reads as applied only where the answer applied it, and a caller's append is told from the writer's own orders, a publication, a full bound and a refusal.",
+  "caller_sources": [
+    "rust/crates/tx/src/family/request/recorded.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::kept_arm::Answered::kept": "rust/crates/tx/src/family/request/kept_arm.rs",
+    "proof::kept_arm::arm_of": "rust/crates/tx/src/family/request/kept_arm.rs",
+    "proof::kept_arm::applied": "rust/crates/tx/src/family/request/kept_arm.rs",
+    "proof::kept_arm::kind_of": "rust/crates/tx/src/family/request/kept_arm.rs",
+    "proof::laws::an_append_keeps_the_arm_that_it_applied": "verification/verus/kept_arm/laws.rs",
+    "proof::laws::every_applied_submission_of_a_caller_is_an_append": "verification/verus/kept_arm/laws.rs",
+    "proof::laws::a_record_gives_back_the_applied_arm": "verification/verus/kept_arm/laws.rs",
+    "proof::laws::a_full_arm_never_reads_as_applied": "verification/verus/kept_arm/laws.rs"
+  },
+  "controls": {
+    "a_publication_reads_as_an_append": {
+      "defect": "The record of a publication reads as a caller's own append.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "find": "Answered::Applied(branch) if publishes => SubmissionKind::Publication(branch),",
+          "replace": "Answered::Applied(branch) if publishes => SubmissionKind::Append(branch),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "function": "kind_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_other_arm_is_kept": {
+      "defect": "The record of an applied alternative keeps the primary arm, and a reader takes it for the one that ran.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "find": "Some(arm) => KeptArm::Whole(arm),",
+          "replace": "Some(_) => KeptArm::Whole(primary),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "function": "arm_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_keeps_an_arm": {
+      "defect": "The record of a refused submission keeps an arm that nobody judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "find": "            Self::Refused => None,",
+          "replace": "            Self::Refused => Some(Branch::Primary),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_arm_reads_as_applied": {
+      "defect": "An arm that a bound had no room for reads as the applied one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "find": "(Answered::Applied(Branch::Primary), Branch::Primary) => Some(kept),",
+          "replace": "(Answered::Applied(Branch::Primary) | Answered::Full(Branch::Primary), Branch::Primary) => Some(kept),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "function": "applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -6,7 +6,7 @@ use rtdb_keys::{
     Generation,
     family_head::recovery::{
         Bucket, ClosureLink, IssuerMark, RegionalKey, Window,
-        cell::{AdmittedLoss, CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, WriterFence},
+        cell::{AdmittedLoss, CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, WriterFence},
     },
 };
 use rtdb_value::timestamp::Timestamp;
@@ -15,15 +15,12 @@ use super::*;
 
 const ONE: NonZeroU64 = NonZeroU64::MIN;
 
-fn fence() -> WriterFence {
-    WriterFence {
-        loss: RegionLoss {
-            operation: uuid::Uuid::from_u128(1), source_cell: "cell".into(), replacement_cell: "replacement".into(),
-            partner_region: "eu-west-1".into(), manifest_digest: [7; 32], expected_writer_generation: ONE,
-        },
-        generation: ONE.checked_add(1).unwrap(),
-        reader_expires_at: Timestamp(1),
-    }
+fn grant() -> ReaderGrant {
+    let loss = RegionLoss {
+        operation: uuid::Uuid::from_u128(1), source_cell: "cell".into(), replacement_cell: "replacement".into(),
+        partner_region: "eu-west-1".into(), manifest_digest: [7; 32], expected_writer_generation: ONE,
+    };
+    ReaderGrant { fence: WriterFence { loss, generation: ONE.checked_add(1).unwrap() }, expires_at: Timestamp(1) }
 }
 
 /// The witness as one node reaches it: no answer while cut off.
@@ -45,7 +42,7 @@ impl WriterJournal for Witness {
 
     async fn admit_loss(&self, _: &AdmittedLoss) -> Result<()> { unreachable!("a node declares no loss") }
 
-    async fn compare_and_retire(&self, _: &WriterFence) -> Result<()> { unreachable!("a node retires no cell") }
+    async fn compare_and_retire(&self, _: &ReaderGrant) -> Result<()> { unreachable!("a node retires no cell") }
 }
 
 /// A host whose suspends the test adds: they move only the clock that counts them.
@@ -97,12 +94,13 @@ impl CellCoverageRead for Cuts {
         let Some((covered_version, now)) = answer else { return Ok(None) };
         let manifest = CellManifest {
             cell: cell.into(), source_region: "east".into(), partner_region: "west".into(), prefix: "recovery/cell/19".into(),
-            barrier: NonZeroU64::new(19).unwrap(),
+            barrier: ONE, census: Timestamp(19),
             databases: vec![DatabaseCut {
                 bucket: bucket(), writer_epoch: ONE, covered_position: covered_version, covered_version,
                 covered_time: Timestamp(18), bucket_time: Timestamp(18),
                 certificate_locator: "recovery/cell/19/1/certificate".into(), certificate_digest: [7; 32],
             }],
+            behind: Default::default(),
         };
         let before = IssuerMark { issuer: uuid::Uuid::from_u128(9), position: 1, chain: [1; 32] };
         let digest = manifest.digest()?;
@@ -111,7 +109,7 @@ impl CellCoverageRead for Cuts {
             live_buckets: vec![LiveBucket {
                 bucket: bucket(),
                 window: Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(30).unwrap() },
-                restorable_floor: 0,
+                restorable_floor: rtdb_value::coord::Version(0),
             }],
             writer: WriterGeneration::Serving { generation: ONE, admitted_loss: None },
         };
@@ -131,7 +129,8 @@ async fn a_node_knows_what_its_newest_valid_cut_covers_and_keeps_it_while_the_wi
     *cuts.0.lock() = Some(Some((12, 25)));
     coverage.observe().await.unwrap();
     assert_eq!(seen(), (Some(12), Some(19)));
-    assert_eq!(coverage.of(uuid::Uuid::from_u128(2)).covered, None, "the cut holds no such database");
+    let other = coverage.of(uuid::Uuid::from_u128(2));
+    assert_eq!((other.covered, other.census_us), (None, None), "the cut holds no such database");
 
     *cuts.0.lock() = None;
     coverage.observe().await.unwrap_err();
@@ -149,7 +148,7 @@ async fn open(witness: &Arc<Witness>, clock: &Arc<Suspending>) -> Result<Observe
 #[tokio::test]
 async fn a_region_that_returns_answers_nothing_from_its_first_statement() {
     let witness = Witness::serving();
-    witness.set(Some(WriterGeneration::Retired(fence())));
+    witness.set(Some(WriterGeneration::Retired(grant())));
     let generation = open(&witness, &Suspending::new()).await.expect("a node of a replaced cell starts, for its maintenance");
     assert_eq!(generation.answer(), RegionAnswer::Replaced);
     assert!(!generation.read().await.unwrap(), "nor does it write");
@@ -161,7 +160,7 @@ async fn a_serving_node_stops_answering_at_its_next_observation_of_the_replaceme
     let generation = open(&witness, &Suspending::new()).await.unwrap();
     assert_eq!(generation.answer(), RegionAnswer::Served);
 
-    witness.set(Some(WriterGeneration::Retired(fence())));
+    witness.set(Some(WriterGeneration::Retired(grant())));
     generation.observe().await.unwrap();
     assert_eq!(generation.answer(), RegionAnswer::Replaced);
 

@@ -58,6 +58,7 @@ pub(super) open spec fn describes(runs: Seq<Run>, stretches: Seq<Stretch>, n: in
 }
 
 /// The sealed runs of `stretches` after a seal at `at`.
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(60))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures describes(out@, stretches@, stretches@.len() as int, at, join)))]
 pub(super) fn sealed_runs(stretches: &[Stretch], at: u64, join: bool) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();

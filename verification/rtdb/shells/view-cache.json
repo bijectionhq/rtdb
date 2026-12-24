@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "the session floor names the same database and a covered durable position": "if floor\\.database_id\\(\\) != self\\.basis\\.database_id\\(\\)\\s*\\|\\| rtdb_value::cut_selection::cut_ahead\\(self\\.basis\\.position\\(\\), floor\\.position\\(\\)\\)\\s*\\{\\s*return Err\\(crate::persisted::basis_ahead\\(\\)\\);",
+        "the session floor names the same database and a covered durable position": "if floor\\.database_id\\(\\) != cut\\.basis\\.database_id\\(\\) \\{ return FloorHeld::HeadBehind; \\}\\s*head\\.meta\\.floor_held\\(cut\\.basis\\.position\\(\\), cut\\.basis\\.position\\(\\), floor\\.position\\(\\)\\)",
         "private segments layer over the observed base": "let snapshot = buffer\\.snapshot_over\\(base\\.snapshot\\(\\)\\)\\?;\\s*Ok\\(Read \\{ head: base\\.head\\.clone\\(\\)\\.with_snapshot\\(snapshot\\), cut: base\\.cut \\}\\)"
       }
     },
@@ -30,7 +30,8 @@
         "rust/crates/session/src/session/state.rs"
       ],
       "require": {
-        "write preparation and execution both project the session floor": "(?s)pub async fn prepare_basis\\(&self\\).*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?pub async fn unchecked_read_basis.*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn read_in_transaction.*?require_seen\\(open\\.read_basis\\(timezone, self\\.read_floor\\.as_deref\\(\\)\\.map\\(\\|floor\\| &floor\\.value\\)\\)\\?\\)"
+        "the session lets go of the floor that a refusal names as undone, and of no other": "(?s)refusal\\.is\\(&Kind::Conflict\\(ConflictKind::CutUndone\\)\\)\\s*&& refusal\\.context\\.get\\(\"floor\"\\).*?== Some\\(floor\\.position\\(\\)\\).*?fn told_undone_floor<T>.*?kept\\.forget\\(&floor\\.database_id\\(\\)\\);",
+        "write preparation and execution both project the session floor": "(?s)async fn opened_prepare_basis\\(&self\\).*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn opened_unchecked_basis.*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn read_in_transaction.*?require_seen\\(open\\.read_basis\\(timezone, self\\.read_floor\\.as_deref\\(\\)\\.map\\(\\|floor\\| &floor\\.value\\)\\)\\?\\)"
       }
     },
     {
@@ -71,7 +72,7 @@
         "rust/crates/session/src/connection/attached_connection.rs"
       ],
       "require": {
-        "both session paths check their sole durable partition before token issuance": "(?s)let \\[partition\\] = snapshot\\.partitions\\(\\) else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_query::errors::NO_PARTITION,.*?if let Some\\(floor\\) = basis\\.await_floor \\{\\s*partition\\.cut\\(\\)\\.require_floor\\(floor\\)\\?;\\s*\\}\\s*let snapshot_token = match",
+        "both session paths check their sole durable partition before token issuance": "(?s)let \\[partition\\] = snapshot\\.partitions\\(\\) else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_query::errors::NO_PARTITION,.*?if let Some\\(floor\\) = basis\\.await_floor \\{\\s*partition\\.read\\(\\)\\.require_floor\\(floor\\)\\?;\\s*\\}\\s*let snapshot_token = match",
         "the guard is built from the attachment admitted for this replay": "(?s)let \\(held, authority\\) = self\\.admit_attached\\(database, Right::Read, principal, placement, cancellation\\)\\.await\\?;.*?HeldQueryDelivery::new\\(\\s*self\\.monotonic\\(\\), Arc::clone\\(self\\.catalog\\(\\)\\), &held, inflight,\\s*\\).*?crate::open_captured_context\\(\\s*&held, held\\.storage\\(\\), basis\\.capture\\.as_ref\\(\\),"
       }
     },
@@ -88,7 +89,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "a second store binding refuses the opener": "parent_roots\\.read_objects\\(Arc::clone\\(&store\\)\\)\\?;\\s*Ok\\(Self \\{ interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication \\}\\)"
+        "a second store binding refuses the opener": "parent_roots\\.read_objects\\(Arc::clone\\(&store\\)\\)\\?;\\s*Ok\\(Self \\{ interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, root_sizes: Arc::default\\(\\), reclaim, ports, replication \\}\\)"
       }
     },
     {
@@ -153,7 +154,7 @@
       "require": {
         "the mirror applies read admission to the same head that it returns": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?let head = if let Some\\(mirrored\\) = self\\.mirrored_head\\(at\\)\\.await\\? \\{\\s*Arc::new\\(mirrored\\)\\s*\\}.*?read_capture::admit\\(&admission\\.mask\\(&head\\), storage, at\\)\\.await\\?;",
         "a statement as of a time takes a head that settles it or that the writer confirmed": "pub async fn statement_head\\(&self, at: ReadSelector\\) -> Result<Arc<UnopenedHead>> \\{\\s*if at\\.is_linearizable\\(\\) \\{\\s*return Ok\\(Arc::new\\(self\\.linearizable_head\\(\\)\\.await\\?\\.into_head\\(\\)\\)\\);\\s*\\}\\s*let applied = self\\.coalesced_head\\(\\)\\.await\\?;\\s*let ReadPoint::AsOf\\(asked\\) = at\\.point else \\{ return Ok\\(applied\\) \\};\\s*let last = applied\\.cut\\(\\)\\.predecessor_time\\(\\)\\.map\\(\\|time\\| time\\.0\\);\\s*if rtdb_tx::system_time::settled\\(last, asked\\.0\\) \\{\\s*return Ok\\(applied\\);\\s*\\}\\s*if !self\\.is_seat\\(\\) \\|\\| self\\.wall\\.now\\(\\)\\.as_micros\\(\\) < asked\\.0 \\{\\s*return Err\\([^;]*basis_ahead\\(\\)\\);\\s*\\}\\s*Ok\\(Arc::new\\(self\\.linearizable_head\\(\\)\\.await\\?\\.into_head\\(\\)\\)\\)",
-        "read admission resolves the cut on the same head": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?else \\{\\s*self\\.statement_head\\(at\\)\\.await\\?\\s*\\};\\s*let admission = self\\.admit_replica_read\\(at\\.required_basis\\(\\)\\.map\\(\\|basis\\| basis\\.position\\(\\)\\)\\)\\.await\\?;\\s*let read = read_capture::admit\\(&admission\\.mask\\(&head\\), storage, at\\)\\.await\\?;\\s*admission\\.require_cut\\(read\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\?;\\s*Ok\\(read\\)\\s*\\}"
+        "read admission resolves the cut on the same head": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?else \\{\\s*self\\.statement_head\\(at\\)\\.await\\?\\s*\\};\\s*let admission = self\\.admit_replica_read\\(&head, at\\.required_basis\\(\\)\\.map\\(\\|basis\\| basis\\.position\\(\\)\\)\\)\\.await\\?;\\s*let read = read_capture::admit\\(&admission\\.mask\\(&head\\), storage, at\\)\\.await\\?;\\s*admission\\.require_cut\\(read\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\?;\\s*Ok\\(read\\)\\s*\\}"
       }
     },
     {
@@ -161,10 +162,10 @@
         "rust/crates/database/src/lib.rs"
       ],
       "require": {
-        "the cell captures the buffer pool of the same residence as the writer": "(?s)fn assembled\\(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, source: Source\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = writes\\.buffers\\(\\);\\s*let tokens = self::read_tokens::ReadTokens::new\\(\\s*Uuid::from_bytes\\(database_id\\), writes\\.token_keys\\(\\), buffers\\.object_store\\(\\)\\.ephemeral_custody\\(\\),\\s*Arc::clone\\(buffers\\.object_store\\(\\)\\.keys\\(\\)\\.entropy\\(\\)\\),\\s*lineage_keys\\.object_names\\(\\)\\.clone\\(\\),\\s*\\);\\s*let tokens = if matches!\\(source, Source::Seat\\) \\{\\s*tokens\\.with_writer\\(&writes\\)\\s*\\} else \\{\\s*tokens\\s*\\};\\s*let exact_mirror = writes\\.exact_mirror\\(\\);\\s*Self \\{\\s*writes, database_id, lineage_keys, tokens, features, buffers,",
+        "the cell captures the buffer pool of the same residence as the writer": "(?s)fn assembled\\(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, source: Source\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = writes\\.buffers\\(\\);\\s*let tokens = self::read_tokens::ReadTokens::new\\(\\s*Uuid::from_bytes\\(database_id\\), writes\\.token_keys\\(\\), buffers\\.object_store\\(\\)\\.ephemeral_custody\\(\\),\\s*Arc::clone\\(buffers\\.object_store\\(\\)\\.keys\\(\\)\\.entropy\\(\\)\\),\\s*lineage_keys\\.object_names\\(\\)\\.clone\\(\\),\\s*\\);\\s*let tokens = if source\\.is_seat\\(\\) \\{\\s*tokens\\.with_writer\\(&writes\\)\\s*\\} else \\{\\s*tokens\\s*\\};\\s*let exact_mirror = writes\\.exact_mirror\\(\\);\\s*Self \\{\\s*writes, database_id, lineage_keys, tokens, features, buffers,",
         "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_lsn\\)\\? \\|\\| !mirrored\\.ledgers_unchanged\\(\\)\\.await\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\.into\\(\\)\\)\\)",
         "the placed handle uses the holder-confirmed head": "(?s)pub async fn linearizable_head\\(&self\\) -> Result<ConfirmedHead> \\{\\s*let start = self\\.monotonic\\.now\\(\\);\\s*let head = self\\.confirmed_heads\\.run\\(false, \\|_\\| async \\{\\s*ConfirmedHead::of\\(&self\\.writes\\)\\.await\\.map_err\\(not_held\\)\\s*\\}\\)\\.await;\\s*tracing::debug!\\([^;]+\\);\\s*head\\s*\\}",
-        "the placed handle watches the database applied head": "(?s)pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*match self\\.followed\\(\\) \\{\\s*Some\\(followed\\) => AppliedProgress::watch\\(followed\\.replica\\.watch_applied\\(\\)\\),\\s*None => AppliedProgress::watch\\(self\\.writes\\.watch_applied\\(\\)\\),"
+        "the placed handle watches the database applied head": "(?s)pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*match self\\.followed\\(\\) \\{\\s*Some\\(followed\\) => AppliedProgress::follow\\(followed\\.replica\\.watch_head\\(\\)\\),\\s*None => AppliedProgress::watch\\(self\\.writes\\.watch_applied\\(\\)\\),"
       }
     },
     {
@@ -172,7 +173,7 @@
         "rust/crates/writer/src/exact_mirror.rs"
       ],
       "require": {
-        "a mirror probe projects the captured masks and keeps their exact evidence": "(?s)let masks = reader\\.captured_masks\\(\\)\\.map\\(\\|\\(erasures, mark\\)\\| MirrorMasks \\{\\s*erasures, reader: Arc::clone\\(reader\\), evidence: ledger\\(\\)\\.exact_masking\\(mark\\.clone\\(\\)\\), mark,\\s*\\}\\);.*?self\\.projected\\.get_or_init\\(\\|\\| match &self\\.masks \\{\\s*Some\\(masks\\) => self\\.applied\\.for_readers\\(Arc::clone\\(&masks\\.erasures\\)\\)\\s*\\.with_erasure_reader\\(Arc::clone\\(&masks\\.reader\\), masks\\.mark\\.clone\\(\\)\\),.*?let committed_lsn = state\\.committed_lsn;\\s*let head = Arc::clone\\(&state\\.head\\);\\s*drop\\(guard\\);\\s*Some\\(ExactMirrorView \\{\\s*head: head\\.projected\\(\\)\\.clone\\(\\),\\s*committed_lsn,\\s*probe: fresh,\\s*masking: head\\.masks\\.as_ref\\(\\)\\.map\\(\\|masks\\| Arc::clone\\(&masks\\.evidence\\)\\),"
+        "a mirror probe projects the captured masks and keeps their exact evidence": "(?s)let read = reader\\.reading\\(\\)\\?;\\s*let masks = MirrorMasks \\{\\s*erasures: Arc::clone\\(read\\.erasures\\(\\)\\), reader: Arc::clone\\(reader\\),\\s*evidence: ledger\\(\\)\\.exact_masking\\(read\\.mark\\(\\)\\.clone\\(\\)\\), mark: read\\.mark\\(\\)\\.clone\\(\\),\\s*\\};.*?let masks = &self\\.masks;\\s*self\\.projected\\.get_or_init\\(\\|\\| self\\.applied\\.for_readers\\(Arc::clone\\(&masks\\.erasures\\)\\)\\s*\\.with_erasure_reader\\(Arc::clone\\(&masks\\.reader\\), masks\\.mark\\.clone\\(\\)\\)\\).*?let committed_lsn = state\\.committed_lsn;\\s*let head = Arc::clone\\(&state\\.head\\);\\s*drop\\(guard\\);\\s*Some\\(ExactMirrorView \\{\\s*head: head\\.projected\\(\\)\\.clone\\(\\),\\s*committed_lsn,\\s*probe: fresh,\\s*masking: Arc::clone\\(&head\\.masks\\.evidence\\),"
       }
     },
     {
@@ -221,7 +222,7 @@
         "rust/crates/writer/src/pipeline/writer/confirmed.rs"
       ],
       "require": {
-        "direct confirmation requires a durable cut and fresh family masks": "(?s)state\\.transactions\\.owed_notice\\(\\)\\.is_some\\(\\).*?state\\.capture_basis\\(database\\.durable_transactions\\(\\)\\.ok\\(\\)\\?\\.head\\(\\)\\.clone\\(\\)\\).*?through: self\\.through\\.0,\\s*target: target\\.0,\\s*last_masking: last_masking\\.0,\\s*owns_segment: current\\.owns_segment\\(segment\\),\\s*doubted: self\\.stand\\.fence_seen\\(\\) \\|\\| self\\.stand\\.unknown_seen\\(\\) \\|\\| current\\.fence_seen\\(\\) \\|\\| current\\.unknown_seen\\(\\),\\s*live: snapshot\\.decision\\.is_live\\(\\),\\s*in_flight: snapshot\\.decision\\.mark\\.position > self\\.head\\.cut\\(\\)\\.basis\\.position\\(\\),\\s*\\}\\.answers\\(\\).*?match prefix\\.answers\\(cut, &snapshot\\) \\{\\s*Answers::Now => break snapshot,\\s*Answers::Later => \\{\\}\\s*Answers::Never => return Ok\\(None\\),.*?snapshot\\.erasures\\.confirmed_masks\\(&chain\\)\\.await\\?.*?current\\.decision\\.mark\\.generation == snapshot\\.decision\\.mark\\.generation\\s*&& prefix\\.answers\\(cut, current\\) == Answers::Now.*?prefix\\.head\\.for_readers\\(masks\\).*?Ok\\(Some\\(\\(head, mark\\)\\)\\)"
+        "direct confirmation requires a durable cut and fresh family masks": "(?s)state\\.transactions\\.owed_notice\\(\\)\\.is_some\\(\\).*?state\\.capture_basis\\(database\\.durable_transactions\\(\\)\\.ok\\(\\)\\?\\.head\\(\\)\\.clone\\(\\)\\).*?through: self\\.through\\.0,\\s*target: target\\.0,\\s*last_masking: last_masking\\.0,\\s*owns_segment: current\\.owns_segment\\(segment\\),\\s*doubted: self\\.stand\\.fence_seen\\(\\) \\|\\| self\\.stand\\.unknown_seen\\(\\) \\|\\| current\\.fence_seen\\(\\) \\|\\| current\\.unknown_seen\\(\\),\\s*live: snapshot\\.decision\\.is_live\\(\\),\\s*in_flight: snapshot\\.decision\\.mark\\.position > self\\.head\\.cut\\(\\)\\.basis\\.position\\(\\),\\s*\\}\\.answers\\(\\).*?match prefix\\.answers\\(cut, &snapshot\\) \\{\\s*Answers::Now => break snapshot,\\s*Answers::Later => \\{\\}\\s*Answers::Never => return Ok\\(None\\),.*?snapshot\\.erasures\\.confirmed_masks\\(&chain\\)\\.await\\?.*?current\\.decision\\.mark\\.generation == snapshot\\.decision\\.mark\\.generation\\s*&& prefix\\.answers\\(cut, current\\) == Answers::Now.*?prefix\\.head\\.for_readers\\(Arc::clone\\(read\\.erasures\\(\\)\\)\\).*?Ok\\(Some\\(\\(head, read\\.mark\\(\\)\\.clone\\(\\)\\)\\)\\)"
       }
     },
     {
@@ -317,7 +318,7 @@
         "an rtdb.v1 query finishes opening its first batch before constructing the response stream": "(?s)async fn v1_query\\b(?:(?!\\n    \\}).)*?let \\(opened, first\\) = self\\.open_first_batch\\(&call, request\\)\\.await(?:(?!\\n    \\}).)*?let stream: Output<proto::QueryFrame> = Box::pin",
         "each first-batch attempt opens its own view and reads from that view": "(?s)async fn open_first_batch\\b(?:(?!\\n    \\}).)*?loop \\{\\s*let attempt = async \\{\\s*let mut opened = self\\.open_v1_query\\(call, request\\.clone\\(\\)\\)\\.await\\?;\\s*let OpenedQuery \\{ cursor, target, inflight, held, \\.\\. \\} = &mut opened;(?:(?!\\n    \\}).)*?let first = held\\.while_served\\(cursor\\.next_batch\\(\\), \\|\\| target\\.check_erased_since\\(inflight, &call\\.cancellation\\)\\)\\s*\\.await",
         "each data batch takes the opened cursor grant before its egress handoff": "(?s)for item in data \\{(?:(?!\\n                \\}).)*?let grant = cursor\\.custody_grant\\(\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*let \\(release, closure\\) = service\\.check_target_delivery\\(&call, &target, &inflight\\)\\.await\\?;\\s*call\\.handoff\\(grant\\.cleared\\(closure\\), release, cutoff\\.clone\\(\\)\\)\\.map_err\\(status::map_status\\)\\?;\\s*yield item;",
-        "only a restartable error retries before the first batch and the retry count is bounded": "(?s)let mut restarts = ReadRestarts::default\\(\\);.*?match attempt \\{\\s*Err\\(status\\) => match rtdb_wire::grpc::decode_status_anomaly\\(&status\\) \\{\\s*Some\\(decoded\\) => match restarts\\.retry\\(decoded\\) \\{\\s*Ok\\(\\(\\)\\) => continue,\\s*Err\\(final_err\\) => return Err\\(rtdb_wire::grpc::anomaly\\(final_err\\)\\),\\s*\\},\\s*None => return Err\\(status\\),\\s*\\},\\s*opened => return opened,"
+        "only a restartable error retries before the first batch and the retry count is bounded": "(?s)let mut restarts = ReadRestarts::default\\(\\);.*?match attempt \\{\\s*Err\\(status\\) => match rtdb_wire::grpc::decode_status_anomaly\\(&status\\) \\{\\s*Some\\(decoded\\) => match restarts\\.retry\\(decoded, Snapshot::Renewed\\) \\{\\s*Ok\\(\\(\\)\\) => continue,\\s*Err\\(final_err\\) => return Err\\(rtdb_wire::grpc::anomaly\\(final_err\\)\\),\\s*\\},\\s*None => return Err\\(status\\),\\s*\\},\\s*opened => return opened,"
       },
       "forbid": {
         "an rtdb.v1 query reopens the view inside the response stream": "(?s)let stream: Output<proto::QueryFrame> = Box::pin\\(async_stream::try_stream! \\{(?:(?!\\n        \\}\\);).)*?\\b(?:open_first_batch|open_v1_query)\\("
@@ -358,7 +359,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "adapter erase requires the lifecycle role before calling it": "impl WriteCall \\{[\\s\\S]*?async fn erase_status_bound\\(&self, request: DecodedEraseStatus\\) -> Outcome<EraseAnswer> \\{[\\s\\S]*?let rtdb_database::serving::EraseStatusRead \\{ state, held_losses, read_at \\} = self\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0, ordinal,\\s*&self\\.cancellation\\)\\.await",
+        "adapter erase requires the lifecycle role before calling it": "impl WriteCall \\{[\\s\\S]*?async fn erase_status_bound\\(&self, request: DecodedEraseStatus\\) -> Outcome<EraseAnswer> \\{[\\s\\S]*?let rtdb_database::serving::EraseStatusRead \\{ state, held_losses, holds, read_at \\} = self\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0, ordinal,\\s*&self\\.cancellation\\)\\.await",
         "a typed erase is submitted only through an attachment with the lifecycle role": "(?s)pub\\(crate\\) type WriteCall = Call<Arc<dyn ServingAttachment>>;.*?impl WriteCall \\{(?:(?!\\nimpl ).)*?async fn submit_bound\\(\\s*&self(?:(?!\\nimpl ).)*?/// The data ports of a writer call[^\\n]*\\nimpl WriteCall \\{(?:(?!\\nimpl ).)*?self\\.submit_bound\\(",
         "only a catalog write call can obtain the required lifecycle port": "pub\\(crate\\) type WriteCall = Call<Arc<dyn ServingAttachment>>;[\\s\\S]*?impl WriteCall \\{(?:\\s*///[^\\n]*)*\\s*fn lifecycle\\(&self\\) -> Lifecycle<'_> \\{ Lifecycle::of\\(self\\.database\\.placed\\(\\)\\) \\}"
       }
@@ -486,10 +487,10 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/serving/multi.rs"
+        "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "SQL statements use the admitted cut": "let read = self\\.0\\.admit_query\\(at, cancellation\\)\\.await\\?;\\s*Ok\\(AdmittedQuery::unscoped\\(read, None\\)\\)"
+        "a query at the database's own cut carries the reader scope of its admission": "let read = query\\.admit\\(at, now, ports\\.cancellation\\)\\.await\\?;\\s*Ok\\(AdmittedQuery \\{ cut: read\\.cut\\(\\), read, claim: None, reader_scope: self\\.reader_scope\\(\\)\\.clone\\(\\) \\}\\)"
       }
     },
     {

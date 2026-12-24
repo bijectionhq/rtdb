@@ -106,3 +106,27 @@ impl Writer for GatedWriter {
         self.inner.reseal(checkpoint)
     }
 }
+
+/// Counts the append groups whose preparation starts after it is armed, and holds the first of them until it is released.
+pub(crate) struct Preparations {
+    armed: AtomicBool,
+    pub(crate) started: watch::Sender<usize>,
+    release: tokio::sync::Notify,
+}
+
+impl Preparations {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self { armed: AtomicBool::new(false), started: watch::channel(0).0, release: tokio::sync::Notify::new() })
+    }
+
+    pub(crate) fn arm(&self) { self.armed.store(true, Ordering::Release); }
+
+    pub(crate) fn release(&self) { self.release.notify_one(); }
+
+    pub(crate) async fn enter(&self) {
+        if !self.armed.load(Ordering::Acquire) { return; }
+        let mut held = false;
+        self.started.send_modify(|started| { held = *started == 0; *started += 1; });
+        if held { self.release.notified().await; }
+    }
+}

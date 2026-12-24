@@ -225,6 +225,25 @@ impl Admission {
         Some(bytes)
     }
 
+    /// Whether a record of `length` bytes is a settled one, for a caller that lists the records and reads only the others.
+    /// It relies on a closed name never passing for a settled one, because nobody else would pay for its deletion.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures forall|state: Self| #[trigger] state.valid() && state.record().wire().len() == length ==>
+            out == (state is Settled),
+    ))]
+    pub(super) fn settled_length(length: u64) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|state: Self| #[trigger] state.valid() implies
+                (state is Settled) == (state.record().wire().len() == 1) by {
+                state.valid_record();
+                state.record().extent();
+                if let Self::Closed { target } = state { varint::width(target.raw().len() as u64); }
+            }
+        }
+        length == 1
+    }
+
     /// A valid prefix does not authorize an edit. All bytes must belong
     /// to the same state and its counters must reserve every reply.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -115,7 +115,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/persisted/read_set.rs"],
       "require": {
-        "receipt history includes sought rows": "let histories = self\\.points\\.iter\\(\\)\\.map\\([^;]+?\\.chain\\(self\\.ranges\\.iter\\(\\)\\.chain\\(&self\\.seeks\\)\\s*\\.flat_map\\([^;]+;\\s*for \\(table, events\\) in histories\\.filter\\(\\|\\(table, _\\)\\| \\*\\*table != receipts\\)",
+        "receipt history includes sought rows": "let histories = self\\.points\\.iter\\(\\)\\.chain\\(believed\\)\\.map\\([^;]+?\\.chain\\(self\\.ranges\\.iter\\(\\)\\.chain\\(&self\\.seeks\\)\\s*\\.flat_map\\([^;]+;\\s*for \\(table, events\\) in histories\\.filter\\(\\|\\(table, _\\)\\| \\*\\*table != receipts\\)",
         "unread receipt is a miss in the read set": "let\\s*row\\s*=\\s*slot::probe\\(&self\\.receipts,\\s*anchor,\\s*namespace\\.copied\\(\\),\\s*key\\)\\s*\\.map_err\\(\\|\\(anchor,\\s*namespace,\\s*key\\)\\|\\s*ReadKey::Receipt\\s*\\{\\s*anchor,\\s*namespace,\\s*key\\s*\\}\\)\\?;\\s*Ok\\(row\\.visible\\(\\)\\)"
       }
     },

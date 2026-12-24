@@ -20,6 +20,9 @@
 //!   [`ScalarError::ByZero`] (verified `rtdb_value::division::quotient`, Lean `RTDB.Query.Arithmetic`), as every
 //!   integer division in RTDB does.
 mod rescale;
+mod value_order;
+
+pub use value_order::compare_values;
 
 use crate::{
     errors::{INVALID_PREDICATE, SCALAR_BY_ZERO, SCALAR_INEXACT, SCALAR_OVERFLOW},
@@ -432,40 +435,11 @@ pub fn same_value_domain(left: &Value, right: &Value) -> bool {
     )
 }
 
-/// Rank of each `Value` variant for [`compare_values`]'s total preorder.
-/// `Int64` and `Decimal` share rank `2` because they compare numerically across scales,
-/// preserving strict transitivity of `Ord` across all 14 `Value` variants (`F12-18`).
-const fn value_order_rank(value: &Value) -> u8 {
-    match value {
-        Value::Null => 0,
-        Value::Bool(_) => 1,
-        Value::Int64(_) | Value::Decimal { .. } => 2,
-        Value::Float64(_) => 3,
-        Value::Utf8(_) => 4,
-        Value::Binary(_) => 5,
-        Value::Timestamp(_) => 6,
-        Value::Id(_) => 7,
-        Value::Vector(_) => 8,
-        Value::Point { .. } => 9,
-        Value::List(_) => 10,
-        Value::Struct(_) => 11,
-        Value::Geometry(_) => 12,
-    }
-}
-
-/// Total comparison order matching the relation IR:
-/// `Null` is lowest and equals `Null`; decimals and integers share one exact numeric rank
-/// and compare numerically across scales without rounding; floats follow `F64`'s binary64
-/// total order (`-0 < +0 < +inf < NaN`); other same-variant values compare by `Value::cmp`.
-/// Two values that an ordered index holds compare as the scalars that it encodes, so a walk of the index meets one
-/// column's values in this order (Verus `ordered_selection`, READ-KEY-7).
-pub fn compare_values(left: &Value, right: &Value) -> Ordering {
-    let rank_ord = value_order_rank(left).cmp(&value_order_rank(right));
-    if rank_ord.is_ne() {
-        return rank_ord;
-    }
+/// The order of two values of one rank that are neither nulls nor timestamps ([`compare_values`]): exact numbers by value
+/// across scales, two values that an ordered index holds as the scalars that it encodes, so a walk of the index meets one
+/// column's values in this order (Verus `ordered_selection`, READ-KEY-7), and any others by `Value::cmp`.
+fn alike(left: &Value, right: &Value) -> Ordering {
     match (left, right) {
-        (Value::Null, Value::Null) => Ordering::Equal,
         (
             Value::Decimal { scale: s1, unscaled: u1 },
             Value::Decimal { scale: s2, unscaled: u2 },

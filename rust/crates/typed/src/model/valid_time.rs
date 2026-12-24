@@ -74,6 +74,86 @@ pub proof fn an_overwrite_leaves_the_rest(held: ValidTime, edit: ValidTime, at: 
 {
 }
 
+/// A part of the slice at `index` holds at `at`.
+pub open spec fn part_of(parts: Seq<(usize, ValidTime)>, index: int, at: i64) -> bool {
+    exists|k: int| 0 <= k < parts.len() && (#[trigger] parts[k]).0 as int == index && holds(parts[k].1, at)
+}
+
+pub proof fn one_more_part(parts: Seq<(usize, ValidTime)>, more: (usize, ValidTime))
+    ensures
+        forall|index: int, at: i64| #[trigger] part_of(parts.push(more), index, at)
+            == (part_of(parts, index, at) || (more.0 as int == index && holds(more.1, at))),
+{
+    let all = parts.push(more);
+    assert(all[parts.len() as int] == more);
+    assert forall|index: int, at: i64| #[trigger] part_of(all, index, at)
+        == (part_of(parts, index, at) || (more.0 as int == index && holds(more.1, at))) by {
+        if part_of(parts, index, at) {
+            let k = choose|k: int| 0 <= k < parts.len() && (#[trigger] parts[k]).0 as int == index && holds(parts[k].1, at);
+            assert(all[k] == parts[k]);
+        }
+        if part_of(all, index, at) {
+            let k = choose|k: int| 0 <= k < all.len() && (#[trigger] all[k]).0 as int == index && holds(all[k].1, at);
+            if k < parts.len() { assert(all[k] == parts[k]); }
+        }
+    }
+}
+
+}
+
+/// What an overwrite by `edit` leaves of the slices of a row, each part with the index of its slice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        forall|k: int| 0 <= k < out@.len() ==> (#[trigger] out@[k]).0 < held@.len(),
+        forall|index: int, at: i64| 0 <= index < held@.len() && at < i64::MAX ==>
+            #[trigger] part_of(out@, index, at) == (holds(held@[index], at) && !holds(edit, at)),
+))]
+pub fn kept_parts(held: &[ValidTime], edit: ValidTime) -> Vec<(usize, ValidTime)> {
+    let mut kept: Vec<(usize, ValidTime)> = Vec::new();
+    let mut next: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= held@.len(),
+            forall|k: int| 0 <= k < kept@.len() ==> (#[trigger] kept@[k]).0 < next,
+            forall|index: int, at: i64| 0 <= index < next && at < i64::MAX ==>
+                #[trigger] part_of(kept@, index, at) == (holds(held@[index], at) && !holds(edit, at)),
+        decreases held@.len() - next,
+    ))]
+    while next < held.len() {
+        let slice = held[next];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|at: i64| !(#[trigger] part_of(kept@, next as int, at)) by {}
+            assert forall|at: i64| at < i64::MAX implies
+                (shared(slice, edit) is None ==> !(#[trigger] holds(slice, at) && holds(edit, at)))
+                && (shared(slice, edit) matches Some(both) ==>
+                    (part_holds(left_before(slice, both), at) || part_holds(left_after(slice, both), at))
+                        == (holds(slice, at) && !holds(edit, at))) by {
+                an_overwrite_leaves_the_rest(slice, edit, at);
+            }
+        }
+        match slice.overwrite_edges(edit) {
+            None => {
+                #[cfg(verus_keep_ghost)]
+                proof! { one_more_part(kept@, (next, slice)); }
+                kept.push((next, slice));
+            }
+            Some(edges) => {
+                if let Some(before) = edges[0] {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { one_more_part(kept@, (next, before)); }
+                    kept.push((next, before));
+                }
+                if let Some(after) = edges[1] {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { one_more_part(kept@, (next, after)); }
+                    kept.push((next, after));
+                }
+            }
+        }
+        next += 1;
+    }
+    kept
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -82,6 +162,14 @@ impl ValidTime {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == made(from, to)))]
     pub fn new(from: i64, to: Option<i64>) -> Option<Self> {
         if from < to.unwrap_or(i64::MAX) { Some(Self { from, to }) } else { None }
+    }
+
+    /// The valid time that is stored as `[from, end)`, with the greatest instant for an open end.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.from == from, stored_end(out.to) == end, out.to != Some(i64::MAX),
+    ))]
+    pub fn stored(from: i64, end: i64) -> Self {
+        Self { from, to: if end == i64::MAX { None } else { Some(end) } }
     }
 
     /// The first instant the version holds.
@@ -117,6 +205,29 @@ impl ValidTime {
         Some([before, after])
     }
 
+    /// What `other` leaves of this valid time around `at`: it ends where `other` begins, or begins where `other` ends.
+    /// A version that holds at `at` leaves nothing there, so then this is unchanged.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            holds(self, at) && !holds(other, at) ==> {
+                &&& holds(out, at)
+                &&& forall|i: i64| #[trigger] holds(out, i) ==> holds(self, i) && !holds(other, i)
+                &&& forall|i: i64| #[trigger] holds(self, i) && !holds(out, i) && i < at ==> (other.to matches Some(end) && i < end)
+                &&& forall|i: i64| #[trigger] holds(self, i) && !holds(out, i) && at < i ==> other.from <= i
+            },
+            holds(other, at) ==> out == self,
+    ))]
+    pub fn beside(self, other: Self, at: i64) -> Self {
+        if at < other.from {
+            let to = match self.to { Some(to) if to < other.from => to, _ => other.from };
+            return Self { from: self.from, to: Some(to) };
+        }
+        match other.to {
+            Some(end) if end <= at => Self { from: if self.from < end { end } else { self.from }, to: self.to },
+            _ => self,
+        }
+    }
+
     /// The instants at which both versions hold.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
@@ -142,6 +253,18 @@ mod tests {
     fn valid(from: i64, to: Option<i64>) -> ValidTime { ValidTime { from, to } }
 
     #[test]
+    fn a_new_version_takes_the_gap_between_its_neighbours() {
+        let gap = |held: &[ValidTime], at| held.iter().fold(ValidTime::ALWAYS, |free, other| free.beside(*other, at));
+        let held = [valid(30, None), valid(-9, Some(2)), valid(10, Some(20)), valid(2, Some(5))];
+        assert_eq!(gap(&held, 7), valid(5, Some(10)));
+        assert_eq!(gap(&held, 5), valid(5, Some(10)));
+        assert_eq!(gap(&held, 25), valid(20, Some(30)));
+        assert_eq!(gap(&held, -10), valid(i64::MIN, Some(-9)));
+        assert_eq!(gap(&held[1..], 25), valid(20, None));
+        assert_eq!(gap(&[], 7), ValidTime::ALWAYS);
+    }
+
+    #[test]
     fn an_overwrite_leaves_what_the_edit_does_not_cover() {
         for from in -2..3 {
             for to in [Some(1), Some(3), None] {
@@ -155,6 +278,10 @@ mod tests {
                         };
                         assert_eq!(kept, held.contains(at) && !edit.contains(at), "{held:?} {edit:?} {at}");
                     }
+                    let parts = kept_parts(&[valid(-9, Some(-7)), held], edit);
+                    assert_eq!(parts[0], (0, valid(-9, Some(-7))));
+                    let edges = left.map_or(vec![held], |edges| edges.into_iter().flatten().collect());
+                    assert_eq!(parts[1..], edges.into_iter().map(|part| (1, part)).collect::<Vec<_>>());
                 }
             }
         }

@@ -18,10 +18,16 @@ impl Candidate<'_> {
         self.meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty())
     }
 
-    /// Keeps the history `id` had before this candidate's first write to it since the last fold.
+    /// The least valid time at which a grouped constraint of `table` counts a row.
+    fn counted_from(&self, table: &TableRef) -> Timestamp {
+        self.meta.table(table).into_iter().flat_map(|definition| definition.grouped_constraints.values())
+            .filter_map(|rule| rule.valid_at).fold(self.cut.system_time, Timestamp::min)
+    }
+
+    /// Keeps the versions of `id` that stood before this candidate's first write to it since the last fold.
     pub(super) fn remember(&mut self, table: &TableRef, id: &EntityId) -> Result<()> {
         if !self.tallied(table) || self.before.contains_key(&(table.clone(), id.clone())) { return Ok(()); }
-        let history = self.history(table, id)?;
+        let history = self.standing(table, id, self.counted_from(table))?;
         self.before.insert((table.clone(), id.clone()), history);
         Ok(())
     }
@@ -29,7 +35,7 @@ impl Candidate<'_> {
     /// The count of `group` as this candidate stands: its own tally, else the group's row.
     fn group_count(&self, group: &CountedGroup) -> Result<GroupCount> {
         if let Some(count) = self.counts.get(group) { return Ok(count.clone()); }
-        let history = self.view.reads.history(&group_counts_table(), &group.id())?;
+        let history = self.view.reads.standing(&group_counts_table(), &group.id(), self.cut.system_time)?;
         GroupCount::from_cells(visible(&history, self.cut.system_time).and_then(|version| version.cells.as_ref()))
     }
 
@@ -39,7 +45,7 @@ impl Candidate<'_> {
         let mut groups = BTreeMap::<CountedGroup, Steps>::new();
         let keys = self.view.head.snapshot().lineage_keys();
         for ((table, id), before) in std::mem::take(&mut self.before) {
-            let after = self.history(&table, &id)?;
+            let after = self.standing(&table, &id, self.counted_from(&table))?;
             let Some(definition) = self.meta.table(&table) else { continue; };
             for (constraint, rule) in &definition.grouped_constraints {
                 let Some(epoch) = self.meta.group_count_epoch(&table, constraint) else { continue; };

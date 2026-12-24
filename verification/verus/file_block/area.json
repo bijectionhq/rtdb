@@ -1,5 +1,5 @@
 {
-  "summary": "A block that an Arrow footer states is used only once its metadata and then its body lie inside the region the file keeps for blocks, and it is cut from a file at hand without a gap between the two.",
+  "summary": "A block that an Arrow footer states is used only once its metadata and then its body lie inside the region the file keeps for blocks, and it is cut from a file at hand without a gap between the two. The pages of a run hold a byte each and lie one behind the other (page_after).",
   "caller_sources": [
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/ipc/read.rs",
@@ -7,7 +7,8 @@
     "rust/crates/format/src/ipc/pages.rs",
     "rust/crates/format/src/ipc/copy_input.rs",
     "rust/crates/format/src/cow_page.rs",
-    "rust/crates/format/src/entity_history.rs"
+    "rust/crates/format/src/entity_history.rs",
+    "rust/crates/format/src/page_directory.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -19,7 +20,9 @@
     "proof::file_block::FileBlock::metadata_length": "rust/crates/format/src/file_block.rs",
     "proof::file_block::FileBlock::body_length": "rust/crates/format/src/file_block.rs",
     "proof::file_block::FileBlock::within": "rust/crates/format/src/file_block.rs",
-    "proof::laws::a_block_is_cut_from_its_file": "verification/verus/file_block/laws.rs"
+    "proof::laws::a_block_is_cut_from_its_file": "verification/verus/file_block/laws.rs",
+    "proof::file_block::page_after": "rust/crates/format/src/file_block.rs",
+    "proof::laws::pages_do_not_overlap": "verification/verus/file_block/laws.rs"
   },
   "controls": {
     "a_block_starts_before_its_region": {
@@ -69,6 +72,108 @@
         {
           "file": "rust/crates/format/src/file_block.rs",
           "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fileblock_metadata_length_always_0": {
+      "defect": "`metadata_length` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "pub fn metadata_length(&self) -> u64 { self.body - self.start }",
+          "replace": "pub fn metadata_length(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "metadata_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fileblock_body_length_always_0": {
+      "defect": "`body_length` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "pub fn body_length(&self) -> u64 { self.end - self.body }",
+          "replace": "pub fn body_length(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "body_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_ends_with_its_metadata": {
+      "defect": "The range of a block leaves out its body.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "pub fn range(&self) -> Range<u64> { self.start..self.end }",
+          "replace": "pub fn range(&self) -> Range<u64> { self.start..self.body }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_metadata_takes_in_the_body": {
+      "defect": "The metadata of a block reaches to the end of its body.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "pub fn metadata(&self) -> Range<u64> { self.start..self.body }",
+          "replace": "pub fn metadata(&self) -> Range<u64> { self.start..self.end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_pages_overlap": {
+      "defect": "A page may start inside the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "page.start < page.end && end <= page.start",
+          "replace": "page.start < page.end && end <= page.end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "page_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_page_is_taken": {
+      "defect": "A page of no byte is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "if page.start < page.end && end",
+          "replace": "if page.start <= page.end && end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "page_after",
           "category": "postcondition not satisfied"
         }
       ]

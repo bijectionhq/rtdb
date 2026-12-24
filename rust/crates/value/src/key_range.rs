@@ -1,18 +1,108 @@
+//! A half-open range of keys whose end may be absent.
+//!
+//! A range that covers another holds each of its keys. The Verus area `capability_narrowing` proves it.
+
+#![allow(unexpected_cfgs)]
+
 use std::cmp::Ordering;
 
+#[cfg(not(verus_keep_ghost))]
 use serde::{Deserialize, Serialize};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
+#[cfg(not(verus_keep_ghost))]
 use crate::error::{Anomaly, Result};
+#[cfg(verus_keep_ghost)]
+use crate::lex;
+use crate::lex_native;
 
+#[cfg(not(verus_keep_ghost))]
 pub const MAX_KEY_RANGE_BYTES: usize = 64;
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "KeyRangeFields", into = "KeyRangeFields")]
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(try_from = "KeyRangeFields", into = "KeyRangeFields"))]
 pub struct KeyRange {
     start: Vec<u8>,
     end: Option<Vec<u8>>,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl KeyRange {
+    pub closed spec fn low(self) -> Seq<u8> { self.start@ }
+
+    pub closed spec fn high(self) -> Option<Seq<u8>> {
+        match self.end {
+            Some(end) => Some(end@),
+            None => None,
+        }
+    }
+
+    pub open spec fn holds(self, key: Seq<u8>) -> bool {
+        !lex::before(key, self.low()) && match self.high() {
+            Some(end) => lex::before(key, end),
+            None => true,
+        }
+    }
+
+    /// Its bounds lie at or outside those of `other`.
+    pub open spec fn spans(self, other: Self) -> bool {
+        !lex::before(other.low(), self.low()) && match (self.high(), other.high()) {
+            (None, _) => true,
+            (Some(end), Some(inner)) => !lex::before(end, inner),
+            (Some(_), None) => false,
+        }
+    }
+}
+
+pub proof fn a_spanned_key_is_held(outer: KeyRange, inner: KeyRange, key: Seq<u8>)
+    requires outer.spans(inner), inner.holds(key),
+    ensures outer.holds(key),
+{
+    lex::chained(outer.low(), inner.low(), key);
+    if let (Some(end), Some(within)) = (outer.high(), inner.high()) { lex::leads(key, within, end); }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl KeyRange {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holds(key@)))]
+    pub fn contains(&self, key: &[u8]) -> bool {
+        !matches!(lex_native::compare(key, self.start.as_slice()), Ordering::Less) && match &self.end {
+            Some(end) => matches!(lex_native::compare(key, end.as_slice()), Ordering::Less),
+            None => true,
+        }
+    }
+
+    /// Whether each key of `other` is one of `self`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == self.spans(*other),
+            out ==> forall|key: Seq<u8>| #[trigger] other.holds(key) ==> self.holds(key),
+    ))]
+    pub fn covers(&self, other: &Self) -> bool {
+        let covered = !matches!(lex_native::compare(other.start.as_slice(), self.start.as_slice()), Ordering::Less)
+            && match (&self.end, &other.end) {
+                (None, _) => true,
+                (Some(end), Some(inner)) => !matches!(lex_native::compare(end.as_slice(), inner.as_slice()), Ordering::Less),
+                (Some(_), None) => false,
+            };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if covered {
+                assert forall|key: Seq<u8>| #[trigger] other.holds(key) implies self.holds(key) by {
+                    a_spanned_key_is_held(*self, *other, key);
+                }
+            }
+        }
+        covered
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct KeyRangeFields {
@@ -20,6 +110,7 @@ struct KeyRangeFields {
     end: Option<Vec<u8>>,
 }
 
+#[cfg(not(verus_keep_ghost))]
 impl KeyRange {
     pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Result<Self> {
         if start.len() > MAX_KEY_RANGE_BYTES
@@ -44,19 +135,6 @@ impl KeyRange {
         self.end.as_deref()
     }
 
-    pub fn contains(&self, key: &[u8]) -> bool {
-        key >= self.start.as_slice() && self.end.as_deref().is_none_or(|end| key < end)
-    }
-
-    pub fn covers(&self, other: &Self) -> bool {
-        self.start <= other.start
-            && match (&self.end, &other.end) {
-                (None, _) => true,
-                (Some(end), Some(other_end)) => end >= other_end,
-                (Some(_), None) => false,
-            }
-    }
-
     pub fn intersects(&self, other: &Self) -> bool {
         self.end.as_ref().is_none_or(|end| other.start < *end)
             && other.end.as_ref().is_none_or(|end| self.start < *end)
@@ -73,6 +151,7 @@ impl KeyRange {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 impl Ord for KeyRange {
     fn cmp(&self, other: &Self) -> Ordering {
         self.start.cmp(&other.start).then_with(|| match (&self.end, &other.end) {
@@ -84,12 +163,14 @@ impl Ord for KeyRange {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 impl PartialOrd for KeyRange {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 impl TryFrom<KeyRangeFields> for KeyRange {
     type Error = Anomaly;
 
@@ -98,13 +179,14 @@ impl TryFrom<KeyRangeFields> for KeyRange {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 impl From<KeyRange> for KeyRangeFields {
     fn from(range: KeyRange) -> Self {
         Self { start: range.start, end: range.end }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
 

@@ -11,7 +11,7 @@ use crate::model::{SCHEMAS, TableName, typed_table};
 use crate::submit::{Branch, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, SubmitSite, supplied_units};
 
 pub mod gate;
-use gate::{Act, Caller, Named, Owner, UnitName, UnitUse, may_name, may_touch, owner_of};
+use gate::{Act, Caller, Named, Owner, UnitName, UnitUse, may_maintain, may_name, may_touch, owner_of};
 
 /// Who writes the rows of `schema.name`.
 pub fn owner(schema: &str, name: &str) -> Owner {
@@ -93,7 +93,7 @@ fn admits(op: &Mutation) -> bool {
 pub fn admit(principal: Digest, submit: &Submit) -> Result<Admitted<'_>, Refusal> {
     let page = submit.sweep_entries().is_some() || submit.bound_reclaim().is_some() || submit.bound_seed().is_some()
         || submit.index_stage_expiry().is_some();
-    if !(page && principal == SWEEP_PRINCIPAL)
+    if !may_maintain(principal == SWEEP_PRINCIPAL, page)
         && let Some(mutation) = submit.all_ops().position(|op| matches!(reach(op), Reach::Maintenance))
     {
         return Err(Refusal::InvalidMutation { mutation });
@@ -163,6 +163,24 @@ mod tests {
         for (table, expected) in bounds.into_iter().chain([binding::table(), binding::attachment_table()].map(|table| (table, Owner::Bindings))) {
             assert_eq!(OwnTable::named(&table).map(OwnTable::owner), Some(expected), "{table}");
             assert_eq!(owner(&table.schema, &table.name), expected, "{table}");
+        }
+    }
+
+    #[test]
+    fn only_the_writer_submits_a_page_of_its_maintenance_and_only_alone() {
+        use crate::submit::ExpiryEntry;
+        use rtdb_value::{place::row_key, retry_identity::RetryIdentity};
+
+        let sweep = |id: &[u8]| Mutation::SweepExpired(vec![ExpiryEntry {
+            table: TableName::new("app", "docs").unwrap(), key: row_key(b"place", id), expires: 1,
+        }]);
+        let submit = |ops| Submit {
+            fence_lineage: None, blinding: None, database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
+            guards: vec![], alternative: None, within: None, ops,
+        };
+        assert!(admit(SWEEP_PRINCIPAL, &submit(vec![sweep(b"a")])).is_ok());
+        for (principal, ops) in [([7; 32], vec![sweep(b"a")]), (SWEEP_PRINCIPAL, vec![sweep(b"a"), sweep(b"b")])] {
+            assert_eq!(admit(principal, &submit(ops)).err(), Some(Refusal::InvalidMutation { mutation: 0 }));
         }
     }
 

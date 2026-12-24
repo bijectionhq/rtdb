@@ -100,6 +100,11 @@
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "function": "doubled",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "doubled",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -167,6 +172,108 @@
         {
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "function": "doubled",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "vacancy_hash_always_0": {
+      "defect": "`hash` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "pub fn hash(&self) -> u32 { self.hash }",
+          "replace": "pub fn hash(&self) -> u32 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "hash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slottable_slots_always_0": {
+      "defect": "`slots` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "pub fn slots(&self) -> usize { self.cells.len() }",
+          "replace": "pub fn slots(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_has_half_its_cells": {
+      "defect": "A table is given half of the slots that it was asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "while cells.len() < size {",
+          "replace": "while cells.len() < size / 2 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "vacant_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_vacancy_is_a_taken_cell": {
+      "defect": "A key is stored over the cell at its home, and the key there is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "while self.cells[at].is_some() {",
+          "replace": "while false && self.cells[at].is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "vacancy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_table_counts_a_key": {
+      "defect": "A table without a key counts one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "Self { cells, held: 0 }",
+          "replace": "Self { cells, held: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "sized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_table_has_no_slot": {
+      "defect": "A new table has no slot, so a search in it never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "Self::sized(FIRST_SIZE)",
+          "replace": "Self::sized(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "new",
           "category": "precondition not satisfied"
         }
       ]

@@ -659,7 +659,7 @@
         {
           "file": "rust/crates/typed/src/ordered_merge/position.rs",
           "function": "settle",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -728,6 +728,108 @@
           "file": "rust/crates/typed/src/ordered_merge/observed.rs",
           "function": "part",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "copied_always_vec_new": {
+      "defect": "`copied` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "find": "copy\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_key_always_vec_new": {
+      "defect": "`position_key` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "key\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "position_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ties_same_confuses_ties_row": {
+      "defect": "`same` answers `matches!(other, Ties::Place)` where it must answer `matches!(other, Ties::Row)` for `Ties::Row`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "find": "Ties::Row => matches!(other, Ties::Row),",
+          "replace": "Ties::Row => matches!(other, Ties::Place),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "variant_confuses_scalar_null": {
+      "defect": "`variant` answers `2` where it must answer `1` for `Scalar::Null`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/order.rs",
+          "find": "Scalar::Null => 1,",
+          "replace": "Scalar::Null => 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/order.rs",
+          "function": "variant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_confuses_ordering_less": {
+      "defect": "`later` answers `a` where it must answer `b` for `Ordering::Less`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "Ordering::Less => b,",
+          "replace": "Ordering::Less => a,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_confuses_ordering_less": {
+      "defect": "`earlier` answers `b` where it must answer `a` for `Ordering::Less`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "Ordering::Less => a,",
+          "replace": "Ordering::Less => b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
         }
       ]
     }

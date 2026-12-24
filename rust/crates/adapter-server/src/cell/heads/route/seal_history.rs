@@ -1,8 +1,9 @@
 use logkeeper_contract::Lsn;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart};
-use rtdb_log::{feed_key, writer_seal::WriterSeal};
+use rtdb_log::feed_key;
 
 use super::*;
+use crate::protocol::seal_evidence::exact_evidence;
 
 const PAGE_SEALS: usize = 32;
 const PAGE_RESTORES: usize = 32;
@@ -10,18 +11,18 @@ const PAGE_RESTORES: usize = 32;
 impl BoundHeads {
     pub(super) async fn seal_history(&self, request: DecodedSealsAfter) -> Reply<(proto::SealsAfterPage, AnswerRelease)> {
         let id = uuid::Uuid::from_bytes(request.database.0);
-        let (pool, key) = if self.principal.is_capability() {
+        let (admitted, pool, key) = if self.principal.is_capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             let confirmed = watch.confirm_interval(&self.heads, &self.principal, id).await;
-            let interval = self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
-            (watch.serving_pool().to_owned(), interval.start)
+            let (admitted, interval) = self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
+            (admitted, watch.serving_pool().to_owned(), interval.start)
         } else {
-            let Binding { database: db, pool, feed_key: key, .. } = self.heads.resolve_database(&self.principal, id)
+            let Binding { database: admitted, pool, feed_key: key, .. } = self.heads.resolve_database(&self.principal, id)
                 .await.map_err(|error| refusal(&error))??;
-            (pool, feed_key::at_birth(&key, db))
+            (admitted, pool, feed_key::at_birth(&key, id))
         };
         let history = self.heads.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        let log = self.heads.access.seal_history_read(&pool, id).await.map_err(|error| refusal(&error))?;
+        let log = self.heads.access.seal_history_read(&pool, admitted).await.map_err(|error| refusal(&error))?;
 
         let through = request.through;
         let start = request.start.map_err(|_| invalid())?;
@@ -60,24 +61,24 @@ impl BoundHeads {
             HistoryError::Read(error) => refusal(&error),
         })?;
         let continuation = entries.last().filter(|entry| entry.witness().seal.is_some_and(|seal| seal.last.0 < through.position))
-            .map(|entry| wire(entry.witness()));
+            .map(|entry| exact_evidence(entry.witness())).transpose().map_err(|error| refusal(&error))?;
         let entries = entries.into_iter().map(|entry| {
             let frames = entry.frames().iter().map(crate::protocol::seal_evidence::frame_evidence)
                 .collect::<std::result::Result<_, _>>().map_err(|error| refusal(&error))?;
-            Ok::<_, Reason>(proto::SealedFrames { sealed: Some(wire(entry.witness())), frames })
+            Ok::<_, Reason>(proto::SealedFrames { sealed: Some(exact_evidence(entry.witness()).map_err(|error| refusal(&error))?), frames })
         }).collect::<std::result::Result<_, _>>()?;
         let release = self.directory_release(id, &pool).await?;
         Ok((proto::SealsAfterPage { entries, continuation }, release))
     }
 
     pub(super) async fn restore_chain_page(&self, request: DecodedRestoreChain) -> Reply<(proto::RestoreChainPage, AnswerRelease)> {
-        let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, uuid::Uuid::from_bytes(request.database.0))
+        let Binding { database: admitted, pool, .. } = self.heads.resolve_database(&self.principal, uuid::Uuid::from_bytes(request.database.0))
             .await.map_err(|error| refusal(&error))??;
         let from_marker = request.from_marker.map(std::num::NonZeroU64::get);
         let database_id = Bytes::copy_from_slice(&request.database.0);
         let history = self.heads.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let page = self.heads.access
-            .restore_chain(&pool, db, self.writer_epoch, history, from_marker, PAGE_RESTORES)
+            .restore_chain(&pool, admitted, self.writer_epoch, history, from_marker, PAGE_RESTORES)
             .await
             .map_err(|error| chain_refusal(&database_id, from_marker, error))?;
         let entries = page.entries.iter()
@@ -91,7 +92,7 @@ impl BoundHeads {
                 crate::cell::heads::floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(Empty {}))?,
             ),
         };
-        let release = self.directory_release(db, &pool).await?;
+        let release = self.directory_release(admitted.uuid(), &pool).await?;
         Ok((proto::RestoreChainPage { entries, end: Some(end) }, release))
     }
 }
@@ -119,10 +120,6 @@ pub(super) fn chain_refusal(database_id: &bytes::Bytes, from_marker: Option<u64>
     }
 }
 
-fn wire(entry: &WriterSeal) -> proto::SealEvidence {
-    seal_evidence(&entry.genesis, entry.seal.as_ref(), proto::SealKind::Exact)
-}
-
 fn invalid() -> Reason {
-    Reason::InvalidRequest(Empty {})
+    Reason::InvalidRequest(Default::default())
 }

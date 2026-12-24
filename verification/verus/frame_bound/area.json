@@ -1,5 +1,5 @@
 {
-  "summary": "The bound under which a member's log frames are judged destroyed. A published root bounds them only when its time reaches the erase's and its image has reached the version its history orders the erase at. Under the log's own order and the member's refusal of closed units, every frame the erase covers then lies at or below the bound, which is never below the first covered root.",
+  "summary": "The bound under which a member's log frames are judged destroyed. A published root bounds them only when its time reaches the erase's and its image has reached the version its history orders the erase at. Under the log's own order and the member's refusal of closed units, every frame the erase covers then lies at or below the bound, which is never below the first covered root. The same order says which earlier erases of the lineage took learned models that the review waits for.",
   "flags": ["--no-external-by-default"],
   "caller_sources": [
     "rust/crates/erasure/src/passes/erasure/frames.rs",
@@ -11,11 +11,39 @@
     "proof::production::bounds_covered": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "proof::production::BoundingRoot::judge": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "proof::production::bound": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+    "proof::production::takes_before": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "proof::a_reflecting_root_bounds_every_covered_frame": "verification/verus/frame_bound/proof.rs",
     "proof::an_unresolved_member_has_no_bounding_root": "verification/verus/frame_bound/proof.rs",
-    "proof::a_member_that_only_masks_has_no_bounding_root": "verification/verus/frame_bound/proof.rs"
+    "proof::a_member_that_only_masks_has_no_bounding_root": "verification/verus/frame_bound/proof.rs",
+    "proof::a_root_from_before_the_member_knew_proves_nothing": "verification/verus/frame_bound/proof.rs",
+    "proof::a_model_taken_before_the_mask_is_waited_for": "verification/verus/frame_bound/proof.rs",
+    "proof::no_erase_waits_for_itself": "verification/verus/frame_bound/proof.rs"
   },
   "controls": {
+    "count_a_root_from_before_the_member_knew": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "find": "        Some(at) => if at <= version { Some(at) } else { None },\n        None => None,",
+        "replace": "        Some(at) => Some(at),\n        None => None,"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "function": "reflected",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "forget_the_models_of_a_nearer_issuer": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "find": "-> bool {\n    other.mask < erase.mask || (other.mask == erase.mask\n        && (other.distance < erase.distance || (other.distance == erase.distance && other.position < erase.position)))\n}",
+        "replace": "-> bool {\n    other.mask < erase.mask\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "function": "takes_before",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "order_by_the_mask_alone": {
       "mutate": [{
         "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
@@ -63,6 +91,40 @@
         "function": "bound",
         "category": "postcondition not satisfied"
       }]
+    },
+    "reflected_moves_the_bound_of_at_version": {
+      "defect": "`reflected` compares `at <= version` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "find": "Some(at) => if at <= version { Some(at) } else { None },\n        None => None,",
+          "replace": "Some(at) => if at < version { Some(at) } else { None },\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "function": "reflected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "boundingroot_judge_omits_bounds_covered_time_erased_version_ordered": {
+      "defect": "`judge` never takes the branch of `bounds_covered(time, erased, version, ordered)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "find": "if bounds_covered(time, erased, version, ordered) {",
+          "replace": "if false && bounds_covered(time, erased, version, ordered) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

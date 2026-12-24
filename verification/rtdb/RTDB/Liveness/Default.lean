@@ -26,7 +26,7 @@ def advance (state : State) (events : List Event) : State × List Effect :=
 
 theorem unobstructed_claim_serves (window : ElectionWindow) :
     let result := advance window.state window.events
-    result.1.phase = .writable window.epoch window.cover ∧ .serve window.cover ∈ result.2 := by
+    result.1.phase = .writable window.epoch window.cover [] ∧ .serve window.cover ∈ result.2 := by
   obtain ⟨state, following, cover, epoch, fresh, coversApplied⟩ := window
   have covers : ¬ cover < state.applied := Nat.not_lt_of_ge coversApplied
   by_cases same : state.applied = cover
@@ -56,7 +56,7 @@ private theorem followsTrace {Trace : Nat → State} {delivered : Nat → Event}
     rw [reached] at done
     simpa [advance, Nat.add_assoc, Nat.add_comm 1 rest.length] using done
 
-def Writable (state : State) : Prop := ∃ epoch cover, state.phase = .writable epoch cover
+def Writable (state : State) : Prop := ∃ epoch cover flight, state.phase = .writable epoch cover flight
 
 structure FairContention (Trace : Nat → State) (delivered : Nat → Event) where
   stableFrom : Nat
@@ -79,7 +79,7 @@ theorem default_converges {Trace : Nat → State} {delivered : Nat → Event}
   have actual := followsTrace fair.transition window.events start delivery
   rw [initial] at actual
   exact none (start + window.events.length) (by omega)
-    ⟨window.epoch, window.cover, actual ▸ (unobstructed_claim_serves window).1⟩
+    ⟨window.epoch, window.cover, [], actual ▸ (unobstructed_claim_serves window).1⟩
 
 theorem unfenced_replay_cannot_replace_install :
     let follower : State := ⟨.follower, 0, 0⟩

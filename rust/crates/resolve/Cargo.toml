@@ -31,6 +31,7 @@ serde_json.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
+rtdb-query = { workspace = true, features = ["test-support"] }
 tokio.workspace = true
 
 [lints]

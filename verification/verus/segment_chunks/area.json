@@ -149,6 +149,244 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "chunk_start_always_0": {
+      "defect": "`start` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "match self {\n            Chunk::Word { word, .. } => word,\n            Chunk::Fill { word, .. } => word,\n        }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunk_end_always_0": {
+      "defect": "`end` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "match self {\n            Chunk::Word { word, .. } => word + 1,\n            Chunk::Fill { word, words } => word + words,\n        }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunks_as_slice_always_empty": {
+      "defect": "`as_slice` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "pub fn as_slice(&self) -> &[Chunk] { self.held.as_slice() }",
+          "replace": "pub fn as_slice(&self) -> &[Chunk] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "as_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunks_last_always_none": {
+      "defect": "`last` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "if self.held.len() == 0 { None } else { Some(self.held[self.held.len() - 1]) }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunks_end_always_0": {
+      "defect": "`end` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "match self.last() { Some(chunk) => chunk.end(), None => 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunks_accept_answers_false": {
+      "defect": "`accept` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "self.held.push(chunk);\n        true",
+          "replace": "self.held.push(chunk);\n        false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "accept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunks_contains_inverts_word_bits_id_64_id_64": {
+      "defect": "`contains` compares `(self.word_bits(id / 64) >> (id % 64)) & 1 == 1` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "pub fn contains(&self, id: u64) -> bool { (self.word_bits(id / 64) >> (id % 64)) & 1 == 1 }",
+          "replace": "pub fn contains(&self, id: u64) -> bool { (self.word_bits(id / 64) >> (id % 64)) & 1 != 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunks_insert_answers_false": {
+      "defect": "`insert` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "assert(((bits | (1u64 << place)) >> q) & 1u64 == 1u64 <==> (place == q || (bits >> q) & 1u64 == 1u64))\n                    by (bit_vector) requires place < 64u64, q < 64u64;\n            }\n        }\n        true",
+          "replace": "assert(((bits | (1u64 << place)) >> q) & 1u64 == 1u64 <==> (place == q || (bits >> q) & 1u64 == 1u64))\n                    by (bit_vector) requires place < 64u64, q < 64u64;\n            }\n        }\n        false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "insert",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunks_remove_answers_false": {
+      "defect": "`remove` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "assert(((bits & !(1u64 << place)) >> q) & 1u64 == 1u64 <==> (place != q && (bits >> q) & 1u64 == 1u64))\n                    by (bit_vector) requires place < 64u64, q < 64u64;\n            }\n        }\n        true",
+          "replace": "assert(((bits & !(1u64 << place)) >> q) & 1u64 == 1u64 <==> (place != q && (bits >> q) & 1u64 == 1u64))\n                    by (bit_vector) requires place < 64u64, q < 64u64;\n            }\n        }\n        false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "remove",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunks_started_moves_the_bound_of_chunk_start_word": {
+      "defect": "`started` compares `(*chunk).start() <= word` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "|chunk: &Chunk| -> bool { (*chunk).start() <= word }",
+          "replace": "|chunk: &Chunk| -> bool { (*chunk).start() < word }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "started",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "stretch_clears_a_word": {
+      "defect": "`Chunks::stretch` answers no bit for a stored word.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "Chunk::Word { bits, .. } => (bits, 1),",
+          "replace": "Chunk::Word { .. } => (0, 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "stretch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_single_word_is_not_appended": {
+      "defect": "A run of one word is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "if bits == 0 || words == 0 { return; }",
+          "replace": "if bits == 0 || words <= 1 { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_goes_back_to_the_first_chunk": {
+      "defect": "A walk stands at the first chunk again, although it has passed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "if self.held[next].end() > word { break; }\n            next += 1;\n        }\n        next",
+          "replace": "if self.held[next].end() > word { break; }\n            next += 1;\n        }\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merged_set_is_empty": {
+      "defect": "The merged set holds no identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "clear_between(out.seq(), out.seq().len() as int, at);\n                }\n            }\n        }\n        out",
+          "replace": "clear_between(out.seq(), out.seq().len() as int, at);\n                }\n            }\n        }\n        Chunks::with_capacity(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "merged",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

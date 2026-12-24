@@ -47,8 +47,8 @@ pub use scan::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
 pub use query_cpu::QueryCpu;
 
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wording) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message)
 }
 
 /// The one lease of a charge that its page has not shared yet.

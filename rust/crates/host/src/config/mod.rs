@@ -11,7 +11,7 @@ use rtdb_auth::AuthConfig;
 use yaml::{Yaml, YamlFields, parse_yaml, resolve_env_vars, scalar_string};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_value::position::TxId};
 
-pub(crate) use node::require_page_schema;
+pub(crate) use node::{erase_reserve_shortage, require_page_schema};
 pub use remotes::RemoteConfig;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument};
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
@@ -25,12 +25,14 @@ impl Default for PgwireSettings { fn default() -> Self { Self { connections: 42 
 
 /// The gRPC services' settings: `paging.pageTokenTtl` bounds the continuation tokens they issue, Native and Flight SQL
 /// alike, and `flightSql` mounts Flight SQL beside `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1` unless
-/// it is null. The engine binds no socket: a node's client front, its peer relay, the cell ingress and a local
-/// deployment's loopback listener hand the services their connections.
+/// it is null. `typedReadTimeout` ends one read of `rtdb.data.v1`. The engine binds no socket: a node's client front, its
+/// peer relay, the cell ingress and a local deployment's loopback listener hand the services their connections.
 #[derive(Clone, Debug)]
-pub struct GrpcSettings { pub page_token_ttl: Duration, pub flight_sql: Option<FlightSettings> }
+pub struct GrpcSettings { pub page_token_ttl: Duration, pub typed_read_time: Duration, pub flight_sql: Option<FlightSettings> }
+/// How long one read of `rtdb.data.v1` may take where the configuration does not say.
+const TYPED_READ_SECONDS: u64 = 300;
 impl Default for GrpcSettings {
-    fn default() -> Self { Self { page_token_ttl: Duration::from_secs(900), flight_sql: Some(FlightSettings::default()) } }
+    fn default() -> Self { Self { page_token_ttl: Duration::from_secs(900), typed_read_time: Duration::from_secs(TYPED_READ_SECONDS), flight_sql: Some(FlightSettings::default()) } }
 }
 /// `flightSql`: the session leases of the Flight SQL service.
 #[derive(Clone, Debug)]
@@ -197,8 +199,11 @@ pub struct NodeConfiguration {
     pub pgwire: Option<PgwireSettings>,
     /// The gRPC services, absent only for an ingest configuration, which serves nothing.
     pub grpc: Option<GrpcSettings>,
+    #[cfg(feature = "servers")]
     pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>,
+    #[cfg(feature = "servers")]
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
+    #[cfg(feature = "servers")]
     pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>>,
     pub(crate) cell_trust: Option<CellTrust>,
     pub remotes: BTreeMap<String, RemoteConfig>,
@@ -244,6 +249,7 @@ impl std::fmt::Debug for NodeConfiguration {
 
 impl NodeConfiguration {
     /// Mounts the pool's lifecycle route on the ordinary Flight listener.
+    #[cfg(feature = "servers")]
     pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>) -> Self {
         self.adapter_lifecycle = Some(route);
         self
@@ -256,6 +262,7 @@ impl NodeConfiguration {
     }
 
     /// Serves the adapter's batched head read on the ordinary Flight listener through `route`.
+    #[cfg(feature = "servers")]
     pub fn with_adapter_heads(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>) -> Self {
         self.adapter_heads = Some(route);
         self
@@ -303,8 +310,11 @@ impl NodeConfiguration {
         let apple_sync = apple_sync(environment)?;
         let configuration = if ingest {
             Self { playground: false, pgwire: None, grpc: None,
+                #[cfg(feature = "servers")]
                 installation_admin: None,
+                #[cfg(feature = "servers")]
                 adapter_lifecycle: None,
+                #[cfg(feature = "servers")]
                 adapter_heads: None,
                 cell_trust: None,
                 remotes, memory_cache, disk_cache, peer_cache,
@@ -317,7 +327,8 @@ impl NodeConfiguration {
             }
         } else {
             let pgwire = Some(fields.take("pgwire").map(pgwire).transpose()?.unwrap_or_default());
-            let grpc = Some(grpc(fields.take("paging"), fields.take("flightSql"))?);
+            let typed_read_time = duration(&mut fields, "typedReadTimeout", TYPED_READ_SECONDS)?;
+            let grpc = Some(grpc(fields.take("paging"), fields.take("flightSql"), typed_read_time)?);
             let analytical = analytical(fields.take_nullable("analytical"))?;
             let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
             let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?.filter(|timeout| !timeout.is_zero());
@@ -325,9 +336,12 @@ impl NodeConfiguration {
             let garbage = garbage(fields.take("garbageCollector"))?;
             let search = search(fields.take("search"))?;
             let auth = fields.take("authn").map(|value| authentication::decode(value, environment)).transpose()?.unwrap_or_else(|| authentication::default_auth(environment));
+            #[cfg(feature = "servers")]
             let installation_admin = authentication::installation_administrators(
                 fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?,
             )?;
+            #[cfg(not(feature = "servers"))]
+            let _ = (fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?);
             let tracing = tracing(fields.take("tracer"))?;
             let modules = fields.sequence("modules")?.unwrap_or_default().into_iter().map(module).collect::<Result<_>>()?;
             let read_only_databases = fields.boolean("readOnlyDatabases")?.unwrap_or(false);
@@ -339,8 +353,11 @@ impl NodeConfiguration {
             let census_client_roots = fields.sequence("censusClientRoots")?.unwrap_or_default().iter()
                 .map(|value| rtdb_domain::names::RootId::try_from(scalar_string(value, "censusClientRoots")?)).collect::<Result<_>>()?;
             let config = Self { playground: false, pgwire, grpc,
+                #[cfg(feature = "servers")]
                 installation_admin,
+                #[cfg(feature = "servers")]
                 adapter_lifecycle: None,
+                #[cfg(feature = "servers")]
                 adapter_heads: None,
                 cell_trust: None,
                 remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, census_client_roots, node_id, join_build_rows, generate_series_end_exclusive,
@@ -416,7 +433,8 @@ fn pgwire(value: Yaml) -> Result<PgwireSettings> {
     Ok(PgwireSettings { connections })
 }
 /// Decodes the gRPC services' paging and their optional Flight SQL service, which `flightSql: null` unmounts.
-fn grpc(paging: Option<Yaml>, flight_sql: Option<Yaml>) -> Result<GrpcSettings> {
+fn grpc(paging: Option<Yaml>, flight_sql: Option<Yaml>, typed_read_time: Duration) -> Result<GrpcSettings> {
+    if typed_read_time.is_zero() { return Err(invalid("typedReadTimeout must be positive")); }
     let flight_sql = match flight_sql {
         None => Some(FlightSettings::default()),
         Some(Yaml::Null) => None,
@@ -428,7 +446,7 @@ fn grpc(paging: Option<Yaml>, flight_sql: Option<Yaml>) -> Result<GrpcSettings> 
         return Err(invalid("paging.pageTokenTtl must be positive"));
     }
     fields.finish()?;
-    Ok(GrpcSettings { page_token_ttl, flight_sql })
+    Ok(GrpcSettings { page_token_ttl, typed_read_time, flight_sql })
 }
 fn flight(value: Yaml) -> Result<FlightSettings> {
     let mut fields = YamlFields::new(value, "flightSql")?;

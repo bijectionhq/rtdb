@@ -35,7 +35,7 @@ pub use cold_manifest::{
 pub use page_view::{page_overlay, page_view};
 pub use fork_cap::ForkCap;
 pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
-pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};
+pub use pressure::{Admission, LEVEL_ZERO_FILES, Limits, StagingRoom, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest};
 pub use publish_record::{
     ColdEraseSettlement, ColdReplacement, ColdSuccession, ColdSuccessor, Derivation, PublishRecord, Retirement, Rewrite, derived_publication, derived_retirement, file_meta, index_backfill, recorded_rows,
@@ -46,7 +46,7 @@ pub use registry::{
     DefinitionEvent, DefinitionKey, DefinitionRow, HeldDefinition, SketchDrop, SketchGeneration,
     TableCatalog, TableMeta, TableOids,
 };
-pub use successors::{NoSuccessors, Successors};
+pub use successors::{FollowedFile, NoSuccessors, PatchedBy, Successors};
 pub use unit_filter::{
     RecordedUnits, SegmentUnits, UnitEvidence, erasure_units_of, event_units, held_copy_source, posting_unit_of, require_hold_selected, unit_anchor_keys_of,
 };

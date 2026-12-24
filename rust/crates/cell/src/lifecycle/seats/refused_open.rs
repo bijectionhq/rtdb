@@ -1,64 +1,207 @@
-//! Tells an operator of a database that no writer opens because its history has a gap or this build cannot read it.
+//! Tells an operator of a database that no writer opens. Every refusal of an open is told, unless it is one that passes by
+//! itself or the database is meant to have no writer. One that passes is told as well once it lasts.
 
 use std::collections::BTreeMap;
 
 use logkeeper_contract::effects::Tick;
 use parking_lot::Mutex;
 use rtdb_observe::Incident;
-use rtdb_value::error::Code;
+use rtdb_value::error::{Code, ConflictKind, FaultKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal};
 
 use super::*;
 
-/// Databases that no writer opens, or whose loss cannot be declared, because a part of their log is missing or this build
-/// does not read their schemas. Counted once
-/// when it begins, and again after each [`TOLD_AGAIN_AFTER`] in which somebody tries.
+/// Databases that no writer opens, or whose loss cannot be declared. Counted once when it begins, and again after each
+/// [`TOLD_AGAIN_AFTER`] in which somebody tries.
 pub const OPEN_REFUSED_TOTAL: &str = "rtdb_open_refused_total";
 
-/// Metric name and anomaly code for each series a host registers at startup. A refusal with another code is not told here.
-pub const METRICS: [(&str, Code); 4] = [
+/// Counts the refusals of every code that [`METRICS`] does not name. The detail of the incident begins with their own code.
+pub const OPEN_REFUSED: Code = Code::new("rtdb/open-refused", Kind::Fault(FaultKind::Internal));
+
+/// Metric name and anomaly code for each series a host registers at startup.
+pub const METRICS: [(&str, Code); 9] = [
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::LOSS_UNCOVERED),
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::SEGMENT_FORGOTTEN), (OPEN_REFUSED_TOTAL, rtdb_value::errors::BEHIND_SCHEMA),
+    (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::FOLD_ENCODER), (OPEN_REFUSED_TOTAL, rtdb_tx::errors::MULTI_REPLAY),
+    (OPEN_REFUSED_TOTAL, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED),
+    (OPEN_REFUSED_TOTAL, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED), (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
 ];
 
 /// How long a refusal that lasts stays untold after it was told. The alert looks back twice as long.
 const TOLD_AGAIN_AFTER: Duration = Duration::from_secs(30 * 60);
 
-/// Passive: until when each refusal counts as told.
-#[derive(Default)]
-pub(super) struct RefusedOpens(Mutex<BTreeMap<(Db, &'static str), Tick>>);
+/// How long a refusal that passes by itself may go on before it is told. A failover and a move end well within it.
+const PASSES_WITHIN: Duration = Duration::from_secs(5 * 60);
 
-impl RefusedOpens {
-    /// The incident of `refused`, unless it is of another kind or was told a short time ago.
-    fn incident(&self, db: Db, refused: &Anomaly, now: Tick) -> Option<Incident> {
-        if !METRICS.iter().any(|(_, code)| *code == refused.code) { return None; }
-        let mut told = self.0.lock();
-        told.retain(|_, until| *until > now);
-        let key = (db, refused.code.name);
-        if told.contains_key(&key) { return None; }
-        told.insert(key, now.saturating_add(TOLD_AGAIN_AFTER));
-        let next = if refused.code == rtdb_value::errors::BEHIND_SCHEMA {
-            "Its records are whole. A node of the build that wrote them, or a later one, opens it"
-        } else if refused.code == rtdb_writer::errors::SEGMENT_FORGOTTEN {
-            "Keep its head and the disks of its keepers as they are, and contact the developers with this line. No tool repairs this"
-        } else {
-            "Leave the disks of its keepers as they are. Bring back every keeper that is down"
-        };
-        let detail = format!("{refused}. Do not declare a loss and do not drop the database. {next}");
-        Some(Incident::new(OPEN_REFUSED_TOTAL, refused.code.name, detail).with_database(db.0.to_string()))
-    }
+/// Refused tries belong to one trouble unless a writer opens between them or nobody tries for this long.
+const ONE_TROUBLE_WITHIN: Duration = Duration::from_secs(2 * 60 * 60);
 
-    fn opened(&self, db: Db) { self.0.lock().retain(|(refused, _), _| *refused != db); }
+/// What a refused open says of its database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Says {
+    /// The database is meant to have no writer here: it ended, moved, is suspended or is quarantined. Or its newest root
+    /// is damaged, which `Seats::report_damaged_root` tells.
+    ToldElsewhere,
+    /// Another try may open it: its head moves, something is busy, or something does not answer.
+    Passing,
+    /// The same database is refused again.
+    Lasting,
 }
 
-impl Seats {
-    /// Tells an operator when `refused` says that no retry on this node opens `db`.
-    pub(in crate::lifecycle) fn report_refused_open(&self, db: Db, refused: &Anomaly) {
-        if let Some(incident) = self.refused_opens.incident(db, refused, self.own.monotonic().now()) {
-            self.databases.opener().incidents().record(incident);
+fn says(refused: &Anomaly) -> Says {
+    if refused.code.is_one_of(&[rtdb_cell_records::errors::SEAT_REFUSED, rtdb_writer::errors::ROOT_DAMAGED]) {
+        return Says::ToldElsewhere;
+    }
+    if refused.code == rtdb_cell_records::errors::LOSS_UNCOVERED { return Says::Lasting; }
+    // The step stood over a head, a writer or a segment that another step has replaced since.
+    if refused.code.is_one_of(&[
+        rtdb_cell_records::errors::PARKED_SEAL_MOVED,
+        rtdb_cell_records::errors::MOVE_CONFLICT, rtdb_writer::errors::RESTORE_HEAD_MOVED,
+        rtdb_log::errors::LOG_CONFLICT, rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_FORBIDDEN,
+        rtdb_log::errors::REFUSED_NOT_FOUND,
+    ]) { return Says::Passing; }
+    match &refused.kind {
+        Kind::Conflict(ConflictKind::Suspended | ConflictKind::Quarantined) | Kind::NotFound(NotFoundKind::Database)
+        | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. })
+        | Kind::Interrupted(InterruptedKind::Equivocated) => Says::ToldElsewhere,
+        // A standing that has just changed reads like one that does not fit its head.
+        Kind::Conflict(
+            ConflictKind::HeadMoved | ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::StandingState,
+        )
+        | Kind::NotFound(NotFoundKind::NoHead)
+        | Kind::Route(RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat)
+        | Kind::Interrupted(_) | Kind::Busy(_) | Kind::Unavailable(_) => Says::Passing,
+        Kind::Conflict(_) | Kind::NotFound(_) | Kind::Incorrect(_) | Kind::Unsupported(_) | Kind::Forbidden(_) | Kind::Fault(_) => Says::Lasting,
+    }
+}
+
+/// What an operator does about `refused`.
+fn advice(refused: &Anomaly) -> &'static str {
+    if refused.code == rtdb_value::errors::BEHIND_SCHEMA {
+        "Its records are whole. A node of the build that wrote them, or a later one, opens it"
+    } else if refused.code == rtdb_fold_persisted::errors::FOLD_ENCODER {
+        "Its records are whole. Only a node of a build with the encoder that wrote them opens it"
+    } else if refused.code == rtdb_writer::errors::SEGMENT_FORGOTTEN {
+        "Keep its head and the disks of its keepers as they are, and contact the developers with this line. No tool repairs this"
+    } else if refused.code.is_one_of(&[rtdb_writer::errors::GENESIS_MISSING, rtdb_cell_records::errors::LOSS_UNCOVERED]) {
+        "Leave the disks of its keepers as they are. Bring back every keeper that is down"
+    } else if refused.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED {
+        "Its records are whole. Open it on a node with more free memory"
+    } else if says(refused) == Says::Passing {
+        "Its records are kept. Look at the keepers, the object store and the key home, and at the load of the node"
+    } else {
+        "Its records are kept. Keep its head, its objects and the disks of its keepers as they are, and contact the developers with this line"
+    }
+}
+
+/// The tries at one database that were refused for a reason that passes by itself.
+struct Trying {
+    since: Tick,
+    /// When the trouble is over if nobody tries again.
+    until: Tick,
+}
+
+#[derive(Default)]
+struct Refusals {
+    /// Until when each refusal counts as told.
+    told: BTreeMap<(Db, &'static str), Tick>,
+    trying: BTreeMap<Db, Trying>,
+}
+
+/// Passive: which databases were refused, and what of it was told.
+#[derive(Default)]
+pub(super) struct RefusedOpens(Mutex<Refusals>);
+
+impl RefusedOpens {
+    /// The incident of an open that was `refused`, unless that is told elsewhere, may still pass or was told a short time
+    /// ago.
+    fn opening(&self, db: Db, refused: &Anomaly, now: Tick) -> Option<Incident> {
+        let mut refusals = self.0.lock();
+        let lasted = match says(refused) {
+            Says::ToldElsewhere => return None,
+            Says::Lasting => None,
+            Says::Passing => {
+                refusals.trying.retain(|_, trying| trying.until > now);
+                let trying = refusals.trying.entry(db).or_insert(Trying { since: now, until: now });
+                trying.until = now.saturating_add(ONE_TROUBLE_WITHIN);
+                let lasted = now.saturating_duration_since(trying.since);
+                if lasted < PASSES_WITHIN { return None; }
+                Some(lasted)
+            }
+        };
+        refusals.tell(db, refused, lasted, now)
+    }
+
+    /// The incident of a roll that was refused after it took the writer down, as of a refused open. A writer that is still
+    /// `held` serves on, and a fresh one ends the trouble.
+    fn rolling(&self, db: Db, rolled: &Result<Rolled>, held: bool, now: Tick) -> Option<Incident> {
+        match rolled {
+            Ok(Rolled::Reseated(_)) => {
+                self.opened(db);
+                None
+            }
+            Err(refused) if !held => self.opening(db, refused, now),
+            Ok(_) | Err(_) => None,
         }
     }
 
-    /// A writer of `db` opened, so its next refusal is told at once.
+    /// The incident of a declared loss that was `refused`. Most of its refusals answer the operator who ordered it, so only
+    /// those of [`METRICS`] that last are told.
+    fn declaring(&self, db: Db, refused: &Anomaly, now: Tick) -> Option<Incident> {
+        if says(refused) != Says::Lasting || !named(refused) { return None; }
+        self.0.lock().tell(db, refused, None, now)
+    }
+
+    fn opened(&self, db: Db) {
+        let mut refusals = self.0.lock();
+        refusals.told.retain(|(refused, _), _| *refused != db);
+        refusals.trying.remove(&db);
+    }
+}
+
+fn named(refused: &Anomaly) -> bool { METRICS.iter().any(|(_, code)| *code == refused.code) }
+
+impl Refusals {
+    fn tell(&mut self, db: Db, refused: &Anomaly, lasted: Option<Duration>, now: Tick) -> Option<Incident> {
+        self.told.retain(|_, until| *until > now);
+        let key = (db, refused.code.name);
+        if self.told.contains_key(&key) { return None; }
+        self.told.insert(key, now.saturating_add(TOLD_AGAIN_AFTER));
+        let mut detail = format!("{refused}. ");
+        if let Some(at) = refused.context.get(rtdb_tx::replay::REFUSED_RECORD) {
+            detail.push_str(&format!("The record at position {at} was refused. "));
+        }
+        if let Some(lasted) = lasted {
+            detail.push_str(&format!("This node has opened no writer of it since the first refusal {} minutes ago. ", lasted.as_secs() / 60));
+        }
+        detail.push_str("Do not reset or drop the database. ");
+        if lasted.is_none() { detail.push_str("Do not declare a loss. "); }
+        detail.push_str(advice(refused));
+        let code = if named(refused) { refused.code.name } else { OPEN_REFUSED.name };
+        Some(Incident::new(OPEN_REFUSED_TOTAL, code, detail).with_database(db.0.to_string()))
+    }
+}
+
+impl Seats {
+    /// Tells an operator of an open of `db` that was `refused`, if no try on this node ends that by itself.
+    pub(in crate::lifecycle) fn report_refused_open(&self, db: Db, refused: &Anomaly) {
+        self.tell(self.refused_opens.opening(db, refused, self.own.monotonic().now()));
+    }
+
+    /// Tells an operator of a roll that left `db` without a writer.
+    pub(super) fn report_rolled(&self, db: Db, rolled: &Result<Rolled>) {
+        self.tell(self.refused_opens.rolling(db, rolled, self.held(db).is_some(), self.own.monotonic().now()));
+    }
+
+    /// Tells an operator when a gap or another build refuses to declare `db` lost.
+    pub(in crate::lifecycle) fn report_refused_loss(&self, db: Db, refused: &Anomaly) {
+        self.tell(self.refused_opens.declaring(db, refused, self.own.monotonic().now()));
+    }
+
+    fn tell(&self, incident: Option<Incident>) {
+        if let Some(incident) = incident { self.databases.opener().incidents().record(incident); }
+    }
+
+    /// This node writes `db`, so its next refusal begins a new trouble.
     pub(in crate::lifecycle) fn opened(&self, db: Db) { self.refused_opens.opened(db); }
 }
 
@@ -66,38 +209,135 @@ impl Seats {
 mod tests {
     use super::*;
 
+    const DB: Db = Db(uuid::Uuid::from_u128(1));
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    fn refused(code: Code) -> Anomaly { Anomaly::from_code(code, "refused") }
+
+    fn start() -> (RefusedOpens, Tick) { (RefusedOpens::default(), Tick::from_std(std::time::Instant::now())) }
+
+    #[test]
+    fn a_roll_that_leaves_no_writer_is_told_at_once_and_one_that_kept_its_writer_is_not() {
+        let (opens, now) = start();
+        let refused = || Err(refused(rtdb_writer::errors::GENESIS_MISSING));
+        assert!(opens.rolling(DB, &refused(), true, now).is_none(), "the writer serves on");
+        assert!(opens.rolling(DB, &Ok(Rolled::Released), false, now).is_none(), "another writer took over");
+        let told = opens.rolling(DB, &refused(), false, now).expect("nobody has to wake the database first");
+        assert_eq!((told.kind, told.database), (OPEN_REFUSED_TOTAL, Some(DB.0.to_string())));
+        assert!(opens.rolling(DB, &refused(), false, now).is_none(), "told once");
+        assert!(opens.rolling(DB, &Ok(Rolled::Reseated(no_reopening()())), true, now).is_none());
+        assert!(opens.rolling(DB, &refused(), false, now).is_some(), "a fresh writer ended the first trouble");
+    }
+
     #[test]
     fn a_gap_is_told_once_and_again_while_it_lasts() {
-        let (opens, now) = (RefusedOpens::default(), Tick::from_std(std::time::Instant::now()));
-        let (db, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
-        let gap = Anomaly::from_code(rtdb_writer::errors::GENESIS_MISSING, "gap");
-        let uncovered = Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, "uncovered");
-
-        let told = opens.incident(db, &gap, now).expect("the first refusal is told");
+        let (opens, now) = start();
+        let gap = refused(rtdb_writer::errors::GENESIS_MISSING);
+        let told = opens.opening(DB, &gap, now).expect("the first refusal is told");
         assert_eq!((told.kind, told.code), (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING.name));
-        assert_eq!(told.database, Some(db.0.to_string()));
-        assert!(opens.incident(db, &gap, now.saturating_add(Duration::from_secs(60))).is_none(), "a retry is not told");
-        assert!(opens.incident(db, &uncovered, now).is_some(), "another reason is told");
-        assert!(opens.incident(other, &gap, now).is_some(), "another database is told");
-        assert!(opens.incident(db, &gap, now.saturating_add(TOLD_AGAIN_AFTER)).is_some(), "it still lasts");
+        assert_eq!(told.database, Some(DB.0.to_string()));
+        assert!(opens.opening(DB, &gap, now.saturating_add(MINUTE)).is_none(), "a retry is not told");
+        assert!(opens.opening(DB, &refused(rtdb_writer::errors::SEGMENT_FORGOTTEN), now).is_some(), "another reason is told");
+        assert!(opens.opening(Db(uuid::Uuid::from_u128(2)), &gap, now).is_some(), "another database is told");
+        assert!(opens.opening(DB, &gap, now.saturating_add(TOLD_AGAIN_AFTER)).is_some(), "it still lasts");
     }
 
     #[test]
     fn an_open_database_is_told_at_once_when_it_fails_again() {
-        let (opens, now) = (RefusedOpens::default(), Tick::from_std(std::time::Instant::now()));
-        let (db, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
-        let gap = Anomaly::from_code(rtdb_writer::errors::GENESIS_MISSING, "gap");
-        assert!(opens.incident(db, &gap, now).is_some() && opens.incident(other, &gap, now).is_some());
-        opens.opened(db);
-        assert!(opens.incident(db, &gap, now).is_some());
-        assert!(opens.incident(other, &gap, now).is_none(), "the other database did not open");
+        let (opens, now) = start();
+        let other = Db(uuid::Uuid::from_u128(2));
+        let gap = refused(rtdb_writer::errors::GENESIS_MISSING);
+        assert!(opens.opening(DB, &gap, now).is_some() && opens.opening(other, &gap, now).is_some());
+        opens.opened(DB);
+        assert!(opens.opening(DB, &gap, now).is_some());
+        assert!(opens.opening(other, &gap, now).is_none(), "the other database did not open");
     }
 
     #[test]
-    fn a_moved_head_or_a_silent_keeper_is_no_gap() {
-        let (opens, now) = (RefusedOpens::default(), Tick::from_std(std::time::Instant::now()));
-        for code in [rtdb_log::errors::HEAD_MOVED, rtdb_log::errors::LOG_UNAVAILABLE, rtdb_writer::errors::ROOT_DAMAGED] {
-            assert!(opens.incident(Db(uuid::Uuid::from_u128(1)), &Anomaly::from_code(code, "other"), now).is_none());
+    fn a_database_of_another_encoder_is_told_as_whole() {
+        let (opens, now) = start();
+        let told = opens.opening(DB, &refused(rtdb_fold_persisted::errors::FOLD_ENCODER), now).expect("the refusal is told");
+        assert_eq!(told.code, rtdb_fold_persisted::errors::FOLD_ENCODER.name);
+        assert!(told.detail.contains("Its records are whole"));
+    }
+
+    #[test]
+    fn an_unknown_code_is_told_with_its_name() {
+        let (opens, now) = start();
+        let unknown = Code::new("rtdb.test/never-listed", Kind::Fault(FaultKind::Internal));
+        let told = opens.opening(DB, &refused(unknown), now).expect("a code that nobody listed is told");
+        assert_eq!((told.kind, told.code), (OPEN_REFUSED_TOTAL, OPEN_REFUSED.name));
+        assert!(told.detail.starts_with("rtdb.test/never-listed"));
+    }
+
+    #[test]
+    fn a_refused_record_is_told_with_its_position() {
+        let (opens, now) = start();
+        let replay = rtdb_tx::replay::refused_at(refused(rtdb_tx::errors::MULTI_REPLAY), logkeeper_contract::Lsn(4711));
+        let told = opens.opening(DB, &replay, now).expect("the refusal is told");
+        assert_eq!(told.code, rtdb_tx::errors::MULTI_REPLAY.name);
+        assert!(told.detail.contains("position 4711") && told.detail.contains("Do not reset"));
+    }
+
+    #[test]
+    fn a_refusal_that_passes_is_told_once_it_lasts() {
+        for code in [
+            rtdb_log::errors::MOVING, rtdb_log::errors::HEAD_MOVED, rtdb_log::errors::LOG_UNAVAILABLE,
+            rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED, STANDING_STATE,
+        ] {
+            let (opens, now) = start();
+            let passing = refused(code);
+            assert!(opens.opening(DB, &passing, now).is_none());
+            assert!(opens.opening(DB, &passing, now.saturating_add(MINUTE)).is_none());
+            assert!(opens.opening(DB, &passing, now.saturating_add(PASSES_WITHIN)).is_some());
+            opens.opened(DB);
+            assert!(opens.opening(DB, &passing, now.saturating_add(PASSES_WITHIN + MINUTE)).is_none(), "an open ends it");
         }
+    }
+
+    #[test]
+    fn refusals_that_pass_are_one_series_over_every_wake_and_code() {
+        let (opens, now) = start();
+        let (short, moving) = (refused(rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED), refused(rtdb_log::errors::MOVING));
+        assert!(opens.opening(DB, &short, now).is_none());
+        assert!(opens.opening(DB, &moving, now.saturating_add(MINUTE * 2)).is_none());
+        assert!(opens.opening(DB, &short, now.saturating_add(MINUTE * 6)).is_some(), "a wake does not start the time again");
+        assert!(opens.opening(DB, &short, now.saturating_add(MINUTE * 7)).is_none(), "it was just told");
+        assert!(opens.opening(DB, &short, now.saturating_add(MINUTE * 66)).is_some(), "wakes an hour apart are one series");
+    }
+
+    #[test]
+    fn a_passing_refusal_of_a_roll_is_told_by_the_tries_of_its_due_alone() {
+        let (opens, now) = start();
+        let silent = refused(rtdb_log::errors::LOG_UNAVAILABLE);
+        assert!(opens.rolling(DB, &Err(silent.clone()), false, now).is_none(), "it may pass");
+        assert!(opens.opening(DB, &silent, now.saturating_add(MINUTE * 2)).is_none());
+        assert!(opens.opening(DB, &silent, now.saturating_add(PASSES_WITHIN)).is_some(), "the time counts from the roll");
+    }
+
+    #[test]
+    fn tries_that_lie_far_apart_are_no_lasting_refusal() {
+        let (opens, now) = start();
+        let silent = refused(rtdb_log::errors::LOG_UNAVAILABLE);
+        assert!(opens.opening(DB, &silent, now).is_none());
+        assert!(opens.opening(DB, &silent, now.saturating_add(ONE_TROUBLE_WITHIN)).is_none());
+    }
+
+    #[test]
+    fn a_database_that_is_due_no_writer_or_has_a_damaged_root_is_told_elsewhere() {
+        let (opens, now) = start();
+        for code in [
+            rtdb_writer::errors::SUSPENDED, rtdb_writer::errors::WRITER_QUARANTINED, rtdb_writer::errors::ROOT_DAMAGED,
+            rtdb_log::errors::DATABASE_ENDED, rtdb_cell_records::errors::SEAT_REFUSED,
+        ] {
+            assert!(opens.opening(DB, &refused(code), now).is_none());
+        }
+    }
+
+    #[test]
+    fn a_refused_declaration_tells_a_gap_and_nothing_that_answers_its_caller() {
+        let (opens, now) = start();
+        assert!(opens.declaring(DB, &refused(rtdb_cell_records::errors::LOSS_UNCOVERED), now).is_some());
+        assert!(opens.declaring(DB, &refused(rtdb_log::errors::NOT_LOST), now).is_none());
     }
 }

@@ -20,9 +20,11 @@ use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_cell_records::standing::continuation::{Continuation, LiveWriter, continuation};
 use rtdb_cell_records::standing::{Service, Standing};
-use rtdb_cell_records::told_end::hears_end;
+use rtdb_head_look::told_end::hears_end;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
+mod audience;
+pub use audience::{AdmittedDatabase, FootprintAudience, ForkOpening};
 pub mod ended;
 pub mod fork_attachable;
 use ended::{OwnHead, ReadThrough};
@@ -44,7 +46,7 @@ mod owner_archive;
 pub use owner_archive::{ArchiveOwnerCertificate, ArchiveOwnerCut, ArchiveOwnerProof, LiveOwner, OwnerArchive};
 pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, Retirement};
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
-pub use logical_census::{Census, CensusAt, CensusContents, CensusHead};
+pub use logical_census::{Census, CensusAsk, CensusAt, CensusContents, CensusCut, CensusHead};
 pub use row_deadlines::{
     ARMED_DEADLINE_SCAN, DatabaseFiredDues, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingDuesRead, PendingResume, PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, ReactionDebtRead,
 };
@@ -100,10 +102,10 @@ pub struct SealedChangesReader {
     idle_beacon: Option<Arc<dyn IdleBeacon>>,
 }
 
-/// Requests the single-log Home's idle time through the authenticated peer route.
+/// Requests the single-log Home's idle time through the authenticated peer route. `None` where the writer marked none.
 #[async_trait::async_trait]
 pub trait IdleBeacon: Send + Sync {
-    async fn request(&self, database: DatabaseId, through: Version) -> Result<Version>;
+    async fn request(&self, database: DatabaseId, through: Version) -> Result<Option<rtdb_writer::writer::IdleMark>>;
 }
 
 impl SealedChangesReader {
@@ -182,15 +184,16 @@ impl SealedDatabase {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding {
-    pub database: Uuid,
+    pub database: AdmittedDatabase,
     pub name: Option<String>,
     pub pool: String,
     pub feed_key: Vec<u8>,
 }
 
-impl From<head_evidence::Binding> for Binding {
-    fn from(binding: head_evidence::Binding) -> Self {
-        Self { database: binding.db.0, name: binding.name, pool: binding.pool.to_string(), feed_key: binding.feed_key }
+impl Binding {
+    /// Of a `binding` that the audience check of its reader answered.
+    fn admitted(binding: head_evidence::Binding) -> Self {
+        Self { database: AdmittedDatabase::admitted(binding.db.0), name: binding.name, pool: binding.pool.to_string(), feed_key: binding.feed_key }
     }
 }
 
@@ -216,6 +219,29 @@ pub enum CommittedEnd {
     /// Every commit acknowledged before the read began lies at or below this position.
     At(Lsn),
     Ended { address: DbRef, observed: Box<HeadObservation> },
+}
+
+/// The line of the database whose head is `observed` ([`HeadAccess::version_line`]).
+pub(crate) async fn observed_line(log: &DatabaseLog, observed: &HeadObservation) -> Result<Option<FrameCoordinates>> {
+    use rtdb_fold_persisted::durable_roots::ColdRoot;
+
+    if let Some(birth) = observed.birth(&log.db).map_err(keeper_refusal)? {
+        return birth.version_line(log.facts()).map(Some);
+    }
+    // No writer has signed the birth yet, or its copy is not in the head yet.
+    let root = match &observed.head.value {
+        Head::Hot { genesis, .. } => return log.first_frame_line(genesis).await,
+        Head::Cold(image) => &image.root,
+        Head::End { root: Some(root), .. } => root,
+        Head::End { root: None, .. } => return Ok(None),
+    };
+    Ok(Some(match ColdRoot::decode(root)? {
+        ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())?,
+        ColdRoot::Fork(fork) => fork.line()?,
+        ColdRoot::Empty { .. } => FrameCoordinates::default(),
+        // A flushed root follows a commit, whose writer put the birth into the head first.
+        ColdRoot::Root(_) => return Err(keeper_refusal(Refusal::Unreachable)),
+    }))
 }
 
 impl HeadAccess {
@@ -299,7 +325,7 @@ impl HeadAccess {
         &self, database: Uuid, user: Option<rtdb_domain::tenant::TenantMember<'_>>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         let told = head_evidence::binding(self.registers.directory(), &self.cell, Db(database), user, may_read).await?;
-        Ok(self.judged(Db(database), told).await?.map(Binding::from))
+        Ok(self.judged(Db(database), told).await?.map(Binding::admitted))
     }
 
     /// The published logical database of an owner feed, with its route generation from the same directory read.
@@ -311,7 +337,7 @@ impl HeadAccess {
         }).await?;
         Ok(self.judged(Db(database), told).await?.map(|binding| {
             let generation = binding.route_generation;
-            (Binding::from(binding), generation)
+            (Binding::admitted(binding), generation)
         }))
     }
 
@@ -418,11 +444,11 @@ impl HeadAccess {
             && terminal.value.record.replay().is_some()
         {
             return Ok(Ok(Binding {
-                database, name: named.name, pool: terminal.value.pool.to_string(), feed_key: named.feed_key,
+                database: AdmittedDatabase::admitted(database), name: named.name, pool: terminal.value.pool.to_string(), feed_key: named.feed_key,
             }));
         }
         let told = head_evidence::routed_binding(&records, &self.cell, db, named, |_, _| Ok(true)).await?;
-        Ok(self.judged(db, told).await?.map(Binding::from))
+        Ok(self.judged(db, told).await?.map(Binding::admitted))
     }
 
     /// Refuses a quarantined database. The record of the quarantine stands until the disposal, so a database that was dropped or
@@ -440,8 +466,9 @@ impl HeadAccess {
     /// Confirms that `database` is terminally sealed with a retained closing root and an active
     /// keeper-witnessed retention hold, returning its terminal cut and frozen restorable floor.
     pub async fn confirm_sealed_hold(
-        &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
+        &self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase,
     ) -> std::result::Result<SealedHold, SealedChangesError> {
+        let database = database.uuid();
         if reader.views.pool().as_str() != pool {
             return Err(SealedChangesError::Read(keeper_refusal(Refusal::Unreachable)));
         }
@@ -504,9 +531,10 @@ impl HeadAccess {
     /// snapshot reads from its pinned floor through its terminal cut, refreshing all lineage erase and custody
     /// revocation masks afresh.
     pub async fn open_sealed_changes(
-        &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
+        &self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase,
     ) -> std::result::Result<SealedDatabase, SealedChangesError> {
         let hold = self.confirm_sealed_hold(reader, pool, database).await?;
+        let database = database.uuid();
         let log = self.logs.of(reader.views.pool()).await?.database(database);
         let mut pinned_floor = hold.pinned_floor;
         let view = reader.views.open_cut_view(DatabaseId::from(database), HeadSelector::Sealed(hold)).await?;
@@ -552,12 +580,12 @@ impl HeadAccess {
         if !matches!(observed.value, Head::Hot { .. }) {
             return Ok(false);
         }
-        Ok(beacon.request(DatabaseId::from(database), through).await? > archive.applied)
+        Ok(beacon.request(DatabaseId::from(database), through).await?.is_some_and(|mark| mark.at > archive.applied))
     }
 
     /// Opens an owner archive without waking Home or taking either writer seat.
     pub async fn open_owner_archive(
-        &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
+        &self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase,
     ) -> std::result::Result<OwnerArchive, SealedChangesError> {
         if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
         self.open_owner_feed_archive(reader, pool, database).await
@@ -566,8 +594,9 @@ impl HeadAccess {
     /// Opens the logical database's placement and proof history across its authorized pool.
     /// The caller checks the route and only serves rows from an owner whose installed head is in this pool.
     pub async fn open_owner_feed_archive(
-        &self, reader: &SealedChangesReader, home_pool: &str, database: Uuid,
+        &self, reader: &SealedChangesReader, home_pool: &str, admitted: AdmittedDatabase,
     ) -> std::result::Result<OwnerArchive, SealedChangesError> {
+        let database = admitted.uuid();
         self.require_unquarantined(&Pool::new(home_pool), Db(database)).await?;
         if reader.views.opener().disposed(database).await? { return Err(SealedChangesError::Disposed); }
         let log = self.logs.of(&Pool::new(home_pool)).await?.database(database);
@@ -576,7 +605,7 @@ impl HeadAccess {
         let terminal = matches!(observed.value, Head::End { .. });
         let db_id = DatabaseId::from(database);
         let (view, mut floor) = if terminal {
-            let hold = self.confirm_sealed_hold(reader, home_pool, database).await?;
+            let hold = self.confirm_sealed_hold(reader, home_pool, admitted).await?;
             let floor = hold.pinned_floor;
             (reader.views.open_cut_view(db_id, HeadSelector::Sealed(hold)).await?, floor)
         } else {
@@ -629,8 +658,8 @@ impl HeadAccess {
         Ok(head_evidence::told_by_name(db, state.as_ref()))
     }
 
-    pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {
-        head_evidence::read(self.logs.as_ref(), self.registers.directory(), &self.cell, &Pool::new(pool), Db(database), writer_epoch, history).await
+    pub async fn read(&self, pool: &str, database: AdmittedDatabase, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {
+        head_evidence::read(self.logs.as_ref(), self.registers.directory(), &self.cell, &Pool::new(pool), Db(database.uuid()), writer_epoch, history).await
     }
 
     /// The committed end by the one reader rule. A cached or registered Hot head names only its segment's start.
@@ -653,8 +682,9 @@ impl HeadAccess {
     }
 
     pub async fn open_fork_filter(
-        &self, reader: &ForkFilterReader, pool: &str, database: Uuid, writer_epoch: Option<u64>,
+        &self, reader: &ForkFilterReader, pool: &str, child: ForkOpening, writer_epoch: Option<u64>,
     ) -> Result<Option<ForkFilterOpening>> {
+        let database = child.uuid();
         if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable)); }
         let db = Db(database);
         self.require_unquarantined(&reader.pool, db).await?;
@@ -668,14 +698,14 @@ impl HeadAccess {
         Ok(opening)
     }
 
-    pub async fn serving_epoch(&self, pool: &str, database: Uuid) -> Result<ServingEpoch> {
+    pub async fn serving_epoch(&self, pool: &str, database: AdmittedDatabase) -> Result<ServingEpoch> {
         self.served(pool, database, |_, observed, _| Ok(observed.writer_epoch.0)).await
     }
 
     /// Whether the writer that serves `database` continues the one of `asked`, in the incarnation that the restore at
     /// `restored_at` opened (`None` is the birth), with the epoch that serves. One observation of the head answers it all.
     pub async fn writer_continuation(
-        &self, pool: &str, database: Uuid, asked: u64, restored_at: Option<u64>,
+        &self, pool: &str, database: AdmittedDatabase, asked: u64, restored_at: Option<u64>,
     ) -> Result<Served<(u64, Continuation)>> {
         self.served(pool, database, |log, observed, standing| {
             let live = LiveWriter {
@@ -688,9 +718,10 @@ impl HeadAccess {
 
     /// Reads one head and answers `read` of it if the database serves here.
     async fn served<T>(
-        &self, pool: &str, database: Uuid,
+        &self, pool: &str, database: AdmittedDatabase,
         read: impl FnOnce(&DatabaseLog, &HeadObservation, &Standing) -> Result<T>,
     ) -> Result<Served<T>> {
+        let database = database.uuid();
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
@@ -727,15 +758,16 @@ impl HeadAccess {
     }
 
     /// The class recorded with the database's birth.
-    pub async fn class(&self, database: Uuid) -> Result<rtdb_history::lineage::DatabaseClass> {
-        self.registers.control_records().class(&self.cell, Db(database)).await
+    pub async fn class(&self, database: AdmittedDatabase) -> Result<rtdb_history::lineage::DatabaseClass> {
+        self.registers.control_records().class(&self.cell, Db(database.uuid())).await
     }
 
     /// The database's recorded class and audience, with its published signed birth.
     /// A birth that signs another class, statement, audience or database is refused.
     pub async fn signed_binding(
-        &self, pool: &str, database: Uuid,
+        &self, pool: &str, database: AdmittedDatabase,
     ) -> Result<(rtdb_cell_records::records::DatabaseBinding, Option<rtdb_log::sealed_frame::SealedBirth>)> {
+        let database = database.uuid();
         let db = Db(database);
         let binding = self.registers.control_records().binding(&self.cell, db).await?.ok_or_else(|| Anomaly::from_code(
             rtdb_cell_records::errors::CLASS_UNRECORDED, format!("{db} has no birth record"),
@@ -823,25 +855,9 @@ impl HeadAccess {
     ///
     /// `None` while the first writer has started and committed nothing: the log then has no frame that states it.
     pub async fn version_line(&self, pool: &str, database: Uuid) -> Result<Option<FrameCoordinates>> {
-        use rtdb_fold_persisted::durable_roots::ColdRoot;
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let observed = log.observe_head().await.map_err(keeper_refusal)?;
-        if let Some(birth) = observed.birth(&log.db).map_err(keeper_refusal)? {
-            return birth.version_line(log.facts()).map(Some);
-        }
-        // No writer has signed the birth yet, or its copy is not in the head yet.
-        let root = match &observed.head.value {
-            Head::Hot { genesis, .. } => return log.first_frame_line(genesis).await,
-            Head::Cold(image) => &image.root,
-            Head::End { root, .. } => root,
-        };
-        Ok(Some(match ColdRoot::decode(root)? {
-            ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())?,
-            ColdRoot::Fork(fork) => fork.line()?,
-            ColdRoot::Empty { .. } => FrameCoordinates::default(),
-            // A flushed root follows a commit, whose writer put the birth into the head first.
-            ColdRoot::Root(_) => return Err(keeper_refusal(Refusal::Unreachable)),
-        }))
+        observed_line(&log, &observed).await
     }
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
@@ -849,27 +865,24 @@ impl HeadAccess {
         Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, database)))
     }
 
+    /// `database` and the key it was born with, if its audience admits `member`.
     pub async fn admitted_birth_feed_key(
         &self, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
-    ) -> Result<Option<Vec<u8>>> {
+    ) -> Result<Option<(AdmittedDatabase, Vec<u8>)>> {
         let binding = self.registers.control_records().binding(&self.cell, Db(database)).await?;
         Ok(binding.filter(|binding| binding.access.admits(member))
-            .map(|binding| rtdb_log::feed_key::at_birth(&binding.birth.feed_key, database)))
+            .map(|binding| (AdmittedDatabase::admitted(database), rtdb_log::feed_key::at_birth(&binding.birth.feed_key, database))))
     }
 
     /// The birth key of the child `database`, for a caller that opens its fork filter. The audience of the child decides. A
     /// fork that is not attached has none yet, so there the audience of its parent does, whose rows the filter selects.
     pub async fn fork_opening_birth_feed_key(
         &self, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
-    ) -> Result<Option<Vec<u8>>> {
+    ) -> Result<Option<(ForkOpening, Vec<u8>)>> {
         let records = self.registers.control_records();
         let Some(child) = records.binding(&self.cell, Db(database)).await? else { return Ok(None) };
-        let admitted = match &child.birth.fork_source {
-            Some(source) if child.access.is_hidden() => records.binding(&self.cell, source.parent).await?
-                .is_some_and(|parent| parent.access.admits(member)),
-            _ => child.access.admits(member),
-        };
-        Ok(admitted.then(|| rtdb_log::feed_key::at_birth(&child.birth.feed_key, database)))
+        let admitted = self.fork_admits(&records, &child.access, &child.birth, member).await?;
+        Ok(admitted.then(|| (ForkOpening::admitted(database), rtdb_log::feed_key::at_birth(&child.birth.feed_key, database))))
     }
 
     /// Reopens the current live keeper head after directory coverage has been checked. An ended head answers how it ended.
@@ -921,14 +934,15 @@ impl HeadAccess {
         })
     }
 
-    pub async fn seal_history_read(&self, pool: &str, database: Uuid) -> Result<SealHistoryRead> {
-        Ok(SealHistoryRead(self.logs.of(&Pool::new(pool)).await?.database(database)))
+    pub async fn seal_history_read(&self, pool: &str, database: AdmittedDatabase) -> Result<SealHistoryRead> {
+        Ok(SealHistoryRead(self.logs.of(&Pool::new(pool)).await?.database(database.uuid())))
     }
 
     pub async fn restore_chain(
-        &self, pool: &str, database: Uuid, writer_epoch: Option<u64>,
+        &self, pool: &str, database: AdmittedDatabase, writer_epoch: Option<u64>,
         history: &SealHistory, from_marker: Option<u64>, limit: usize,
     ) -> std::result::Result<rtdb_cell_records::seal_history::RestoreChainPage, HistoryError> {
+        let database = database.uuid();
         let pool_log = self.logs.of(&Pool::new(pool)).await?;
         let db = Db(database);
         if let Some(epoch) = writer_epoch {

@@ -1,8 +1,13 @@
 //! Kernel-facing serving for a placed database.
 
+mod access;
+mod delivery_step;
 mod family_member;
 mod feed_wait;
 mod owner_counters;
+mod role;
+pub use access::AttachmentAccess;
+pub use role::ServingRole;
 pub use owner_counters::CounterCoverage;
 pub use family_member::{
     FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectPage,
@@ -10,7 +15,7 @@ pub use family_member::{
 };
 pub use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
 
-use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
+use rtdb_typed::{changes::feed_hold_step::hold_judged_at, filter::WitnessSelection, summary_witness::SummaryWitness};
 use std::future::Future;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -24,7 +29,6 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use rtdb_domain::{
-    names::CellName,
     tenant::TenantMember,
 };
 use tokio::time::Instant;
@@ -38,7 +42,7 @@ use crate::{
     confirmed_head::ConfirmedHead,
     read_capture::{CapturedHead, UnopenedHead},
     read_files::DatabaseFiles,
-    read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis, ReadCutProgress, READ_CUT_WAIT},
+    read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis, ReadCutProgress, READ_CUT_WAIT, read_past_erase},
     read_selector::{ReadPoint, ReadSelector},
     read_tokens::ReadTokens,
     transaction::{AnchorRouter, OrderedTransaction},
@@ -81,14 +85,16 @@ pub fn check_attachment(
     cancellation: &CancellationToken,
     require_current: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-    attachment.placed().authorize_provisioned(principal)?;
-    check_capability()?;
-    if cancellation.is_cancelled() {
-        return Err(interrupted());
+    let access = attachment.placed().authorize_provisioned(principal);
+    delivery_step::may_leave(access, check_capability(), cancellation.is_cancelled(), require_current().is_ok()).map_err(withheld)
+}
+
+fn withheld(why: delivery_step::Withheld<Anomaly>) -> Anomaly {
+    match why {
+        delivery_step::Withheld::Refused(error) => error,
+        delivery_step::Withheld::Interrupted => interrupted(),
+        delivery_step::Withheld::Replaced => Anomaly::from_code(crate::errors::UNAVAILABLE, "Database attachment changed during the request"),
     }
-    require_current().map_err(|_| {
-        Anomaly::from_code(crate::errors::UNAVAILABLE, "Database attachment changed during the request")
-    })
 }
 
 /// Rechecks the speculative answer's admitted generation, floor and committed mask.
@@ -177,23 +183,7 @@ impl AdapterWitnessHead {
     }
 }
 
-/// Access to one published attachment.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AttachmentAccess {
-    Open,
-    Closed,
-    Restricted { realm: CellName, identities: rtdb_domain::tenant::TenantSelectors, ceilings: rtdb_domain::tenant::ExplicitCeilings },
-}
-
 impl AttachmentAccess {
-    pub fn from_birth(realm: CellName, tenant: crate::attached::TenantAccess) -> Self {
-        match tenant {
-            crate::attached::TenantAccess::Hidden => Self::Closed,
-            crate::attached::TenantAccess::Open => Self::Open,
-            crate::attached::TenantAccess::Restricted { identities, ceilings } => Self::Restricted { realm, identities, ceilings },
-        }
-    }
-
     /// The birth's explicit Erase and Export extensions, under which a capability is authorized at this attachment.
     pub fn explicit_ceilings(&self) -> &rtdb_domain::tenant::ExplicitCeilings {
         static NONE: rtdb_domain::tenant::ExplicitCeilings = rtdb_domain::tenant::ExplicitCeilings::NONE;
@@ -202,49 +192,13 @@ impl AttachmentAccess {
             Self::Open | Self::Closed => &NONE,
         }
     }
-
-    /// The audience the database's birth signed: the same as [`crate::attached::TenantAccess::audience`] of its birth access.
-    pub fn audience(&self) -> rtdb_history::lineage::Audience<'_> {
-        use rtdb_history::lineage::Audience;
-        match self {
-            Self::Closed => Audience::Closed,
-            Self::Open => Audience::Open,
-            Self::Restricted { identities, ceilings, .. } => Audience::Restricted { identities, ceilings },
-        }
-    }
-
-    pub fn is_hidden(&self) -> bool {
-        matches!(self, Self::Closed)
-    }
-
-    pub fn contains_audience(&self, audience: &rtdb_domain::tenant::TenantSelectors) -> bool {
-        match self {
-            Self::Open => true,
-            Self::Restricted { identities, .. } =>
-                identities.contains_audience(audience),
-            Self::Closed => false,
-        }
-    }
-
-    pub fn admits(&self, principal: Option<TenantMember<'_>>) -> bool {
-        match self {
-            Self::Open => true,
-            Self::Closed => false,
-            Self::Restricted { realm, identities, .. } => principal.is_some_and(|member| identities.admits(realm, member)),
-        }
-    }
-}
-
-impl Default for AttachmentAccess {
-    fn default() -> Self {
-        Self::Closed
-    }
 }
 
 #[cfg(test)]
 mod attachment_access_tests {
     use super::*;
     use crate::attached::TenantAccess;
+    use rtdb_domain::names::CellName;
 
     #[test]
     fn missing_tenant_access_denies_by_default_and_explicit_grants_take_priority() {
@@ -329,17 +283,6 @@ pub struct PlannedJoinOrder {
     pub served_by_replica: bool,
 }
 
-/// Sealed serving role of a placed database handle.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ServingRole {
-    /// Standard node serving reads and (when seated as writer) writes.
-    #[default]
-    ReadWrite,
-    /// Stateless read-only analytical reader holding no writer tenure or Logkeeper write seat.
-    /// Executes cut-pinned reads under an isolated analytical `MemoryBudget` and refuses all writes.
-    StatelessAnalytical,
-}
-
 pub struct HostedDatabase {
     monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     handle: Arc<DatabaseHandle>,
@@ -361,20 +304,22 @@ impl HostedDatabase {
         &self, selection: rtdb_typed::interest::IndexedSelection, at: u64, positioned: bool, now: Timestamp,
         scope: &ReaderScope, cancellation: &CancellationToken, report: &rtdb_typed::read::ReadReport,
     ) -> Result<rtdb_typed::interest::WitnessInterest> {
-        cancellation.run_until_cancelled(async {
-            let admission = self.handle.admit_replica_read(Some(at)).await?;
-            let admission = &admission;
+        let selection = &selection;
+        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
+            let floor = self.handle.read_floor(Some(at)).await?;
+            let captured = self.handle.applied_head().await?;
+            let admission = &self.handle.admit_head(floor, &captured).await?;
             let (interest, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                self.handle.applied_head(), None, None, |head, read_ctx| async move {
+                captured, None, None, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
                     admission.require_cut(cut.basis.position())?;
                     crate::feeds::capture_indexed_interest(&head, &storage, cut, scope,
-                        selection, positioned, now, report).await
+                        selection.clone(), positioned, now, report).await
                 }).await?;
             let _grant = delivery.grant().await?;
             Ok(interest)
-        }).await.ok_or_else(interrupted)?
+        })).await.ok_or_else(interrupted)?
     }
 
     /// The follower read API of this attachment, whose database must be followed ([`DatabaseHandle::follow`]).
@@ -425,7 +370,7 @@ impl HostedDatabase {
     pub fn serving_role(&self) -> ServingRole { self.role }
 
     pub fn is_stateless_analytical(&self) -> bool {
-        self.role == ServingRole::StatelessAnalytical
+        self.role.is_stateless_analytical()
     }
 
     /// Refuses any write or mutation on a stateless analytical reader handle.
@@ -575,6 +520,8 @@ pub struct EraseStatusRead {
     pub state: rtdb_typed::purge::ErasureState,
     /// Absent where the erase's record counted nothing. For the service that erases, never for the caller or an app.
     pub held_losses: Option<rtdb_typed::held_losses::HeldLosses>,
+    /// What can hold the erase, while it is pending.
+    pub holds: Option<crate::standing_holds::StandingHolds>,
     pub read_at: rtdb_value::coord::TimedCut,
 }
 
@@ -684,12 +631,12 @@ impl HostedDatabase {
     ) -> Result<ChangePage> {
         request.require_limit()?;
         let request = &request;
-        request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || async move {
+        request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || read_past_erase(None, move || async move {
             let (head, floor) = self.admitted_change_head().await?;
             let page = change_page(self.change_source_with(&head, storage, floor), request, scope).await?;
             self.handle.require_current_family(&InflightBasis::of(&head)).await?;
             Ok(page)
-        }).await
+        })).await
     }
 
 
@@ -803,29 +750,23 @@ impl HostedDatabase {
         })
     }
 
-    /// The admission of a read at `at`, and the head that the cut needs before the answer is protected.
-    async fn admit_cut(&self, at: TypedCut) -> Result<(ReadAdmission, Option<UnopenedHead>)> {
-        match at {
+    /// The head that a read at `at` answers from, and its admission. A cut below the floor is refused before the read waits
+    /// for its head, and the masks are read once the head is taken.
+    async fn admit_cut(&self, at: TypedCut) -> Result<(ReadAdmission, UnopenedHead)> {
+        let (floor, head) = match at {
             TypedCut::Head => {
                 let head = self.handle.confirm_head_read_captured().await?;
-                let admission = self.handle.admit_replica_read(None).await?;
-                Ok((admission, Some(head)))
+                (self.handle.read_floor(None).await?, head)
             }
-            TypedCut::Exact(position) => Ok((self.handle.admit_replica_read(Some(position)).await?, None)),
+            TypedCut::Exact(position) => {
+                (self.handle.read_floor(Some(position)).await?, self.handle.applied_head().await?)
+            }
             TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {
-                let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
-                let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;
-                Ok((admission, Some(head)))
+                let floor = self.handle.read_floor(Some(min_cut.position)).await?;
+                (floor, self.handle.admitted_head(min_cut.position, min_cut.until).await?)
             }
-        }
-    }
-
-    /// The head that [`Self::admit_cut`] took, or the applied one for a cut that needs none.
-    async fn captured(&self, head: Option<UnopenedHead>) -> Result<UnopenedHead> {
-        match head {
-            Some(head) => Ok(head),
-            None => self.handle.applied_head().await,
-        }
+        };
+        Ok((self.handle.admit_head(floor, &head).await?, head))
     }
 
     async fn plan_join_order_cut(
@@ -837,14 +778,13 @@ impl HostedDatabase {
         report: &rtdb_typed::read::ReadReport,
     ) -> Result<PlannedJoinOrder> {
         let may_probe = request.may_probe_stats(request.stats_access(scope))?;
-        cancellation.run_until_cancelled(async {
+        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
             let (admission, captured_head) = self.admit_cut(at).await?;
             let admission = &admission;
-            let capture = self.captured(captured_head);
             let ((cut, choice, custody_edep), delivery) = self.handle.protected_answer(
                 Arc::clone(&self.memory),
                 admission,
-                capture,
+                captured_head,
                 None,
                 Some(report),
                 |head, read_ctx| async move {
@@ -877,7 +817,7 @@ impl HostedDatabase {
                 custody_edep,
                 served_by_replica: !self.handle.is_seat(),
             })
-        }).await.ok_or_else(interrupted)?
+        })).await.ok_or_else(interrupted)?
     }
 
     /// Captures a page from Home and the progress to wait on if there are no selected changes yet.
@@ -890,7 +830,7 @@ impl HostedDatabase {
         require_scope(scope)?;
         let progress = self.watch_applied().await;
         let head = self.linearizable_head().await?;
-        let admission = self.handle.admit_replica_read(None).await?;
+        let admission = self.handle.admit_replica_read(&head, None).await?;
         let fold = head.registers().fold();
         let birth = fold.meta.inherited_birth_version().unwrap_or_default();
         let floor = Version(admission.floor_in_force()).max(birth);
@@ -923,16 +863,17 @@ impl HostedDatabase {
     ) -> Result<(rtdb_typed::place_census::ObservedPage, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use rtdb_typed::place_census::Start;
 
-        cancellation.run_until_cancelled(async {
+        let request = &request;
+        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
             request.check_limit()?;
-            let (at, cursor, captured_head) = match request.start {
+            let (at, cursor, captured_head) = match &request.start {
                 Start::Head => {
                     let head = self.handle.confirm_head_read_captured().await?;
                     (None, None, Some(head))
                 }
-                Start::At(at) => (Some(at), None, None),
+                Start::At(at) => (Some(*at), None, None),
                 Start::Resume(token) => {
-                    let cursor = self.tokens.open_place_census_cursor(&token).await?;
+                    let cursor = self.tokens.open_place_census_cursor(token).await?;
                     let (at, head) = if request.hold.is_some() {
                         (None, Some(self.handle.confirm_head_read_captured().await?))
                     } else {
@@ -941,24 +882,22 @@ impl HostedDatabase {
                     (at, Some(cursor), head)
                 }
             };
-            let admission = self.handle.admit_replica_read(at).await?;
-            let admission = &admission;
-            let capture = async {
-                match captured_head {
-                    Some(head) => Ok(head),
-                    None => self.handle.applied_head().await,
-                }
+            let floor = self.handle.read_floor(at).await?;
+            let captured_head = match captured_head {
+                Some(head) => head,
+                None => self.handle.applied_head().await?,
             };
+            let admission = &self.handle.admit_head(floor, &captured_head).await?;
             let (page, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                capture, None, Some(report), |head, read_ctx| async move {
+                captured_head, None, Some(report), |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
                     admission.require_cut(cut.basis.position())?;
-                    crate::place_census::page(&head, &storage, &self.tokens, scope, request.table,
-                        cut, cursor, request.limit, request.hold, report).await
+                    crate::place_census::page(&head, &storage, &self.tokens, scope, request.table.clone(),
+                        cut, cursor, request.limit, request.hold.clone(), report).await
                 }).await?;
             Ok((page, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
-        }).await.ok_or_else(interrupted)?
+        })).await.ok_or_else(interrupted)?
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1029,7 +968,8 @@ impl HostedDatabase {
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
         let work = &work;
-        cancellation.run_until_cancelled(async {
+        let queries = &queries;
+        cancellation.run_until_cancelled(read_past_erase(Some(work), || async {
             if !self.handle.is_seat() { return Err(rtdb_writer::adapter_submit::not_seat()); }
             if queries.iter().flat_map(|query| query.predicates()).any(|predicate| predicate.has_membership()) {
                 return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"));
@@ -1041,14 +981,13 @@ impl HostedDatabase {
                 report: work.clone(),
                 mask: admission.family_closure().read_fingerprint(),
             };
-            let capture = std::future::ready(Ok(UnopenedHead::from(head)));
-            let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), None, |head, read_ctx| async move {
+            let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, UnopenedHead::from(head), Some(release), None, |head, read_ctx| async move {
                 let storage = self.storage.with_read_context(&read_ctx);
                 // The writer's row cut includes the speculative suffix and excludes control-only log positions.
                 let cut = head.cut();
                 let register = head.census_register().clone();
                 let options = crate::feeds::TypedReadOptions { prefer_columnar, max_page_bytes, ..Default::default() };
-                let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, options, None, work).await;
+                let rows = crate::feeds::read_typed_at(&head, &storage, queries, cut, register, scope, options, None, work).await;
                 if rows.is_err() && work.enabled()
                     && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
                 {
@@ -1058,7 +997,7 @@ impl HostedDatabase {
                 rows
             }).await?;
             Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>, generation, position))
-        }).await.ok_or_else(interrupted)?
+        })).await.ok_or_else(interrupted)?
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1105,15 +1044,15 @@ impl HostedDatabase {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
         }
         let work = &work;
-        let (inner, view) = cancellation.run_until_cancelled(async {
+        let queries = &queries;
+        let (inner, view) = cancellation.run_until_cancelled(read_past_erase(Some(work), || async {
             // A fresh generation must precede the family-mask opening on every route.
             let custody = if record_answers && !strict_scan {
                 Some(self.tokens.admit_answers().await?)
             } else { None };
             let (admission, captured_head) = self.admit_cut(at).await?;
             let admission = &admission;
-            let capture = self.captured(captured_head);
-            self.handle.protected_answer(Arc::clone(&self.memory), admission, capture, None, Some(work), |head, read_ctx| async move {
+            self.handle.protected_answer(Arc::clone(&self.memory), admission, captured_head, None, Some(work), |head, read_ctx| async move {
                 let storage = self.storage.with_read_context(&read_ctx);
                 let exact = at.selected(&head)?;
                 let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
@@ -1158,7 +1097,7 @@ impl HostedDatabase {
                         record_answers, prefer_columnar, max_page_bytes,
                     };
                     read_typed_at(
-                        &head, &storage, &queries, cut, register, scope, options, Some(&self.tokens), work,
+                        &head, &storage, queries, cut, register, scope, options, Some(&self.tokens), work,
                     ).await
                 };
                 if rows.is_err() && work.enabled()
@@ -1199,7 +1138,7 @@ impl HostedDatabase {
                 }
                 Ok::<_, Anomaly>(TypedReadInner::Read { rows, epochs, observed_epochs })
             }).await
-        }).await.ok_or_else(interrupted)??;
+        })).await.ok_or_else(interrupted)??;
         Ok(match inner {
             TypedReadInner::Read { rows, epochs, observed_epochs } => {
                 CommittedReadOutcome::Read(CommittedRead { rows, delivery: view, epochs, observed_epochs })
@@ -1231,14 +1170,16 @@ impl HostedDatabase {
     pub async fn adapter_changes(
         &self, request: crate::feeds::AdapterChangesRequest, _cancellation: &CancellationToken,
     ) -> Result<crate::feeds::AdapterChanges> {
-        let head = self.applied_head().await?;
-        let admission = self.handle.admit_replica_read(None).await?;
-        let head = admission.mask(&head);
-        let page = crate::feeds::read_adapter_changes_from_floor(
-            &head, &self.storage, &request, admission.floor_in_force(),
-        ).await?;
-        self.handle.require_current_family(&InflightBasis::of(&head)).await?;
-        Ok(page)
+        read_past_erase(None, || async {
+            let head = self.applied_head().await?;
+            let admission = self.handle.admit_replica_read(&head, None).await?;
+            let head = admission.mask(&head);
+            let page = crate::feeds::read_adapter_changes_from_floor(
+                &head, &self.storage, &request, admission.floor_in_force(),
+            ).await?;
+            self.handle.require_current_family(&InflightBasis::of(&head)).await?;
+            Ok(page)
+        }).await
     }
 
     /// Reads a captured lane using the never-placed owner's signed postings and ordinary read admission.
@@ -1247,9 +1188,9 @@ impl HostedDatabase {
         lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>,
         cancellation: &CancellationToken,
     ) -> Result<crate::feeds::AdapterChanges> {
-        cancellation.run_until_cancelled(async {
+        cancellation.run_until_cancelled(read_past_erase(None, || async {
             let head = self.applied_head().await?;
-            let admission = self.handle.admit_replica_read(None).await?;
+            let admission = self.handle.admit_replica_read(&head, None).await?;
             let head = admission.mask(&head);
             let keyed_basis = InflightBasis::of(&head);
             let page = crate::feeds::read_adapter_keyed_changes(
@@ -1257,7 +1198,7 @@ impl HostedDatabase {
             ).await?;
             self.handle.require_current_family(&keyed_basis).await?;
             Ok(page)
-        }).await.ok_or_else(interrupted)?
+        })).await.ok_or_else(interrupted)?
     }
 
     /// Resolves the exact cursor revision named by a live keyed interest.
@@ -1277,6 +1218,13 @@ impl HostedDatabase {
         &self, firing: rtdb_typed::submit::reaction::ReactionFiring, principal: rtdb_value::hash::Digest,
     ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {
         self.handle.writes.reaction_lane_for_firing(firing, principal).await
+    }
+
+    /// Asks the attached writer where the host of a pending unkeyed wake can start to read.
+    pub async fn member_start(
+        &self, wake: rtdb_typed::submit::reaction::MemberWake, principal: rtdb_value::hash::Digest,
+    ) -> Result<rtdb_typed::submit::reaction::MemberStart> {
+        self.handle.writes.member_start(wake, principal).await
     }
 
     /// Checks the current signed-history enrollment for a standalone declared-column filter.
@@ -1319,7 +1267,8 @@ impl HostedDatabase {
         &self, name: &str, after: u64, bound: Option<&rtdb_index_witness::witness::PlaceCensusHold>,
     ) -> Result<crate::read_capture::FeedHold> {
         let time = self.handle.writes.keeper_time().await?.witness().await?;
-        Ok(self.handle.linearizable_head().await?.named_feed_hold(name, after, time.lower(), bound))
+        let judged = Timestamp(hold_judged_at(time.lower().0, time.upper().0));
+        Ok(self.handle.linearizable_head().await?.named_feed_hold(name, after, judged, bound))
     }
 
     pub async fn admitted_feed_head(&self) -> Result<CapturedHead> {
@@ -1336,7 +1285,7 @@ impl HostedDatabase {
     /// The SQL change feed's masked head and the live floor governing its cursor. A page from it ends at the cut it names.
     pub async fn admitted_change_head(&self) -> Result<(CapturedHead, u64)> {
         let head = self.applied_head().await?;
-        let admission = self.handle.admit_replica_read(None).await?;
+        let admission = self.handle.admit_replica_read(&head, None).await?;
         Ok((admission.mask(&head), admission.floor_in_force()))
     }
 
@@ -1708,11 +1657,15 @@ impl HostedDatabase {
         let recorded = self.handle.recorded_erase(position, ordinal).await?;
         let held_losses = recorded.held_losses;
         if let Some(state) = recorded.retired {
-            return Ok(EraseStatusRead { state, held_losses, read_at: current });
+            return Ok(EraseStatusRead { state, held_losses, holds: None, read_at: current });
         }
         let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
         let state = self.handle.erase_status(erased, &head).await?;
-        Ok(EraseStatusRead { state, held_losses, read_at: current })
+        let holds = match &state {
+            rtdb_typed::purge::ErasureState::Pending { .. } => Some(self.handle.standing_holds(position, &head).await),
+            rtdb_typed::purge::ErasureState::Purged { .. } => None,
+        };
+        Ok(EraseStatusRead { state, held_losses, holds, read_at: current })
     }
 
 }
@@ -1756,20 +1709,16 @@ impl HostedFollower {
 
     pub async fn progress(&self, cut: Basis, observe: bool, cancellation: &CancellationToken)
         -> Result<Option<MultiFollowerProgress>> {
-        self.serving.serve(async {
-            if !observe { return Ok(None); }
-            cancellation.run_until_cancelled(async {
-                let (writer_head, writer_head_position) = self.serving.handle.follower_progress().await?;
-                Ok(Some(MultiFollowerProgress::selected(cut, writer_head, writer_head_position)?))
-            }).await.ok_or_else(interrupted)?
-        }).await
+        if !observe { return Ok(None); }
+        cancellation.run_until_cancelled(async {
+            let (writer_head, writer_head_position) = self.serving.handle.follower_progress().await?;
+            Ok(Some(MultiFollowerProgress::selected(cut, writer_head, writer_head_position)?))
+        }).await.ok_or_else(interrupted)?
     }
 
     /// Admits the selected cut at the replica.
     pub async fn admit(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
-        self.serving.serve(async {
-            cancellation.run_until_cancelled(self.admitted(at)).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(self.admitted(at)).await.ok_or_else(interrupted)?
     }
 
     async fn admitted(&self, at: ReadSelector) -> Result<HeldRead> {
@@ -1778,8 +1727,10 @@ impl HostedFollower {
             return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower selects Latest, AtLeast or Exactly"));
         }
         self.serving.wait_for_statement_cut(READ_CUT_WAIT, || async {
-            let admission = self.serving.handle.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
-            let head = admission.mask(&self.follower_head()?);
+            let floor = self.serving.handle.read_floor(at.required_basis().map(|basis| basis.position())).await?;
+            let head = self.follower_head()?;
+            let admission = self.serving.handle.admit_head(floor, &head).await?;
+            let head = admission.mask(&head);
             let selected = crate::read_capture::admit(&head, &self.serving.storage, at).await?;
             admission.require_cut(selected.cut().basis.position())?;
             Ok(HeldRead::from(selected))
@@ -1788,13 +1739,11 @@ impl HostedFollower {
 
     /// Refuses delivery when the selected basis is no longer readable.
     pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
-        self.serving.serve(async {
-            cancellation.run_until_cancelled(async {
-                let admission = self.serving.handle.admit_replica_read(Some(basis.position())).await?;
-                let head = admission.mask(&self.follower_head()?);
-                crate::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            let head = self.follower_head()?;
+            let admission = self.serving.handle.admit_replica_read(&head, Some(basis.position())).await?;
+            crate::read_capture::exact(&admission.mask(&head), &self.serving.storage, basis).await.map(drop)
+        }).await.ok_or_else(interrupted)?
     }
 }
 

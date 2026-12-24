@@ -28,11 +28,18 @@
     },
     {
       "paths": [
+        "rust/crates/domain/src/tenant.rs"
+      ],
+      "require": {
+        "the account encoding distinguishes local realm and exact OIDC issuer": "(?s)Self::Local \\{ realm, subject, incarnation \\} => Identity::Local \\{\\s*realm: realm\\.as_str\\(\\)\\.as_bytes\\(\\), subject: subject\\.as_bytes\\(\\), incarnation: incarnation\\.as_bytes\\(\\),\\s*\\},\\s*Self::Oidc \\{ issuer, subject \\} => Identity::Oidc \\{ issuer: issuer\\.as_bytes\\(\\), subject: subject\\.as_bytes\\(\\) \\},\\s*Self::CapabilityKey \\{ cell, key_digest \\} => Identity::Key \\{ cell: cell\\.as_str\\(\\)\\.as_bytes\\(\\), digest: key_digest \\},"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/trust/src/actor.rs"
       ],
       "require": {
-        "the account encoding distinguishes local realm and exact OIDC issuer": "(?s)TenantSelector::Local \\{ realm, subject,\\s*incarnation \\} => \\{\\s*hash\\.update\\(\\[0\\]\\);\\s*text\\(hash, realm\\.as_str\\(\\)\\);\\s*text\\(hash, subject\\);\\s*hash\\.update\\(incarnation\\.as_bytes\\(\\)\\);\\s*\\}.*?TenantSelector::Oidc \\{ issuer, subject \\} => \\{\\s*hash\\.update\\(\\[1\\]\\);\\s*text\\(hash, issuer\\);\\s*text\\(hash, subject\\);\\s*\\}.*?TenantSelector::CapabilityKey \\{ cell, key_digest \\} => \\{\\s*hash\\.update\\(\\[2\\]\\);\\s*text\\(hash, cell\\.as_str\\(\\)\\);\\s*hash\\.update\\(key_digest\\);",
-        "actor digest purposes have distinct domain prefixes": "(?s)Purpose::ReceiptOwner => b\"rtdb\\.auth/receipt-key-owner/v1\\\\0\",\\s*Purpose::ReceiptCandidate => b\"rtdb\\.authz/receipt-actor/v1\\\\0\",\\s*Purpose::TerminalRevocation => b\"rtdb\\.authz/terminal-actor/v1\\\\0\",\\s*Purpose::FenceActor => b\"rtdb\\.fence/actor/v1\\\\0\",\\s*\\};\\s*let mut hash = Sha256::new_with_prefix\\(domain\\);"
+        "actor digest purposes have distinct domain prefixes": "(?s)const RECEIPT_OWNER: &\\[u8\\] = b\"rtdb\\.auth/receipt-key-owner/v1\\\\0\";\\s*const RECEIPT_CANDIDATE: &\\[u8\\] = b\"rtdb\\.authz/receipt-actor/v1\\\\0\";\\s*const TERMINAL_ACTOR: &\\[u8\\] = b\"rtdb\\.authz/terminal-actor/v1\\\\0\";\\s*const FENCE_ACTOR: &\\[u8\\] = b\"rtdb\\.fence/actor/v1\\\\0\";.*?Purpose::ReceiptOwner => RECEIPT_OWNER,\\s*Purpose::ReceiptCandidate => RECEIPT_CANDIDATE,\\s*Purpose::TerminalRevocation => TERMINAL_ACTOR,\\s*Purpose::FenceActor => FENCE_ACTOR,\\s*\\};\\s*layout::of_actor\\(domain, &actor\\.identity\\(\\)\\)"
       }
     }
   ]

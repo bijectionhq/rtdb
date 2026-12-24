@@ -1,7 +1,8 @@
 //! Which part of a spill a row goes to: some neighbouring bits of the hash of its key.
 //!
 //! How many parts there are is a guess about size and never about the answer. [`Split::of`] checks a guess, and a row's
-//! part then depends on its hash alone, so all rows of one key share a part. A join may cut its probe side finer than its
+//! part then depends on its hash alone, so all rows of one key share a part. [`Split::deal`] is the one place that hands the
+//! rows of a page to their parts, for a join as for a grouping or a set operation (Lean `Splits.part`). A join may cut its probe side finer than its
 //! build side. [`Nesting`] checks the two splits and pairs their parts: while one build part is loaded, every probe row
 //! that can match it is read, and each probe part is read once. [`Walk`] takes the pairs in turn and closes a build part
 //! only past its last probe part, so its unmatched rows are known then. A part that is too large is split again by
@@ -9,6 +10,7 @@
 //! `a_step_shrinks_the_work`). `verification/verus/hash_split` mounts this file.
 
 #![allow(unexpected_cfgs)]
+#![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -124,6 +126,19 @@ impl Split {
         self.bits < 32 && self.shift < 32 && self.shift + self.bits <= 32 && self.mask == sub(1u32 << self.bits, 1)
     }
 
+    /// The rows of one part among the first `count` rows of a page, in the order of the page.
+    pub open spec fn dealt(self, page: usize, hashes: Seq<u32>, part: nat, count: int) -> Seq<(usize, usize)>
+        decreases count,
+    {
+        if count <= 0 {
+            Seq::empty()
+        } else if self.part_of(hashes[count - 1]) == part {
+            self.dealt(page, hashes, part, count - 1).push((page, (count - 1) as usize))
+        } else {
+            self.dealt(page, hashes, part, count - 1)
+        }
+    }
+
     /// How many parts there are.
     pub closed spec fn count(self) -> nat { (1u32 << self.bits) as nat }
 
@@ -159,18 +174,20 @@ impl Nesting {
     pub proof fn every_probe_row_has_a_turn(self, hash: u32)
         requires self.sound(),
         ensures exists|turn: nat| turn < self.turns_of()
-            && #[trigger] self.read_at(self.build.part_of(hash), turn) == self.probe.part_of(hash),
+            && #[trigger] self.read_at(self.build().part_of(hash), turn) == self.probe().part_of(hash),
     {
         let bits = hash >> self.build.shift;
         let turn = (bits & self.probe.mask) >> self.build.bits;
         a_part_splits(bits, self.build.bits, self.probe.bits);
-        assert(self.read_at(self.build.part_of(hash), turn as nat) == self.probe.part_of(hash));
+        let turn = turn as nat;
+        assert(turn < self.turns_of());
+        assert(self.read_at(self.build().part_of(hash), turn) == self.probe().part_of(hash));
     }
 
     /// No probe part is read twice.
     pub proof fn a_probe_part_is_read_once(self, part: nat, turn: nat, other_part: nat, other_turn: nat)
         requires
-            self.sound(), part < self.build.count(), other_part < self.build.count(),
+            self.sound(), part < self.build().count(), other_part < self.build().count(),
             turn < self.turns_of(), other_turn < self.turns_of(),
             self.read_at(part, turn) == self.read_at(other_part, other_turn),
         ensures part == other_part, turn == other_turn,
@@ -296,6 +313,56 @@ impl Split {
         #[cfg(verus_keep_ghost)]
         proof! { a_part_is_below(hash >> self.shift, self.bits); }
         ((hash >> self.shift) & self.mask) as usize
+    }
+
+    /// The rows of each part, as positions in `page`, where `hashes` holds the hash of each row. Each row is in the part of its
+    /// hash and in no other (`laws.rs` `a_row_is_in_the_part_of_its_hash`), and a part keeps the order of the page.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.sound(),
+        ensures
+            out@.len() == self.count(),
+            forall|part: int| 0 <= part < out@.len() ==>
+                #[trigger] out@[part]@ == self.dealt(page, hashes@, part as nat, hashes@.len() as int),
+    ))]
+    pub fn deal(self, page: usize, hashes: &[u32]) -> Vec<Vec<(usize, usize)>> {
+        let parts = self.parts();
+        let mut dealt: Vec<Vec<(usize, usize)>> = Vec::with_capacity(parts);
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                dealt@.len() <= parts,
+                forall|part: int| 0 <= part < dealt@.len() ==>
+                    #[trigger] dealt@[part]@ == self.dealt(page, hashes@, part as nat, 0),
+            decreases parts - dealt@.len(),
+        ))]
+        while dealt.len() < parts {
+            let none: Vec<(usize, usize)> = Vec::new();
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(none@ =~= self.dealt(page, hashes@, dealt@.len() as nat, 0)); }
+            dealt.push(none);
+        }
+        let mut row = 0usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                self.sound(), row <= hashes@.len(), dealt@.len() == self.count(),
+                forall|part: int| 0 <= part < dealt@.len() ==>
+                    #[trigger] dealt@[part]@ == self.dealt(page, hashes@, part as nat, row as int),
+            decreases hashes@.len() - row,
+        ))]
+        while row < hashes.len() {
+            let part = self.part(hashes[row]);
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost before = dealt@; }
+            dealt[part].push((page, row));
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|other: int| 0 <= other < dealt@.len() implies
+                    #[trigger] dealt@[other]@ == self.dealt(page, hashes@, other as nat, row + 1) by {
+                    assert(before[other]@ == self.dealt(page, hashes@, other as nat, row as int));
+                }
+            }
+            row += 1;
+        }
+        dealt
     }
 }
 
@@ -476,6 +543,13 @@ mod tests {
         ] {
             assert_eq!(Split::of(parts, shift).map(Split::parts), admitted.then_some(parts), "{parts} from bit {shift}");
         }
+    }
+
+    #[test]
+    fn a_page_is_dealt_whole_and_in_order() {
+        let split = Split::of(4, 0).unwrap();
+        assert_eq!(split.deal(7, &[2, 6, 1, 2]), [vec![], vec![(7, 2)], vec![(7, 0), (7, 1), (7, 3)], vec![]]);
+        assert_eq!(split.deal(0, &[]), vec![vec![]; 4]);
     }
 
     #[test]

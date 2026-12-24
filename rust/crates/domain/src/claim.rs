@@ -26,11 +26,12 @@ impl ClaimReads {
         };
     }
 
+    /// Records rows of which the transaction reads what stands.
     pub fn record_iids(&self, table: &TableRef, iids: &BTreeSet<Iid>) {
         if iids.len() > MAX_REGIONS_PER_TABLE {
             self.record_table(table);
         } else {
-            self.record(ClaimFootprint::from_regions(iids.iter().map(|&iid| ClaimRegion::Row { table: table.clone(), iid })));
+            self.record(ClaimFootprint::from_regions(iids.iter().map(|&iid| ClaimRegion::Row { table: table.clone(), iid, standing: true })));
         }
     }
 
@@ -59,7 +60,7 @@ mod tests {
             reads.record_iids(&docs, &BTreeSet::from([iid(n as u8)]));
         }
         assert_eq!(reads.footprint().regions().unwrap(),
-            &BTreeSet::from([ClaimRegion::Table(docs), ClaimRegion::Row { table: notes.clone(), iid: iid(3) }]));
+            &BTreeSet::from([ClaimRegion::Table(docs), ClaimRegion::Row { table: notes.clone(), iid: iid(3), standing: true }]));
 
         reads.record_database();
         reads.record_iids(&notes, &BTreeSet::from([iid(5)]));

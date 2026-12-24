@@ -51,7 +51,8 @@ pub use rtdb_reclaim_ledger::collection::{
     AboveEnd, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, NoneStandsBasis,
 };
 pub use super::receipt_step::{
-    ExistingReceipt, FinishReceiptStep, OutsiderStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step, outsider_step,
+    ExistingReceipt, FinishReceiptStep, ForkReceipt, OutsiderStep, ReceiptAdmissionStep, UnseenOrder, admit_receipt_step, finish_receipt_step,
+    no_fork_step, nothing_recorded, outsider_step, unseen_order_step,
 };
 
 /// Typed caller scope admitted by [`LifecycleDesk`] (replaces synthetic control pool, I05-09).
@@ -104,6 +105,34 @@ impl DropScope {
                 Self::Quarantined { version, evidence_digest: mark.evidence_digest },
             _ => Self::Ordinary,
         }
+    }
+
+    /// The scope of an operator's drop of `db` over the head in `view`. `holds_read_after` is the digest of the quarantine after
+    /// which the operator says that the holds were read. Nothing can suspend a quarantined database, so the digest stands in
+    /// for the fence that another order carries: whoever names it wrote the order after the quarantine. That the holds were
+    /// read after it too is the operator's word.
+    ///
+    /// Over a head that ended, the order is taken for a repetition whose first answer was lost. It ends nothing more, and
+    /// the act answers what the first one recorded.
+    pub(crate) fn ordered(db: Db, view: &HeadView, holds_read_after: Option<[u8; 32]>) -> Result<Self> {
+        if view.standing.is_ended() { return Ok(Self::Ordinary); }
+        match (Self::observed(view.version, &view.standing), holds_read_after) {
+            (scope @ Self::Quarantined { evidence_digest, .. }, Some(named)) if named == evidence_digest => Ok(scope),
+            (Self::Ordinary, None) => Ok(Self::Ordinary),
+            (Self::Quarantined { .. }, _) => Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_QUARANTINE, format!(
+                "The drop of {db} does not name the quarantine that stands. This database is quarantined: send `read_quarantine`, \
+                    then read its legal holds, and then name its `digest` as `holds_read_after_quarantine`",
+            ))),
+            (Self::Ordinary, Some(_)) => Err(Self::no_quarantine(db)),
+        }
+    }
+
+    /// The refusal of an order that names a quarantine where none stands.
+    pub(crate) fn no_quarantine(db: Db) -> Anomaly {
+        Anomaly::from_code(rtdb_cell_records::errors::DROP_QUARANTINE, format!(
+            "The drop of {db} names a quarantine, and none stands. Suspend the database, then read its legal holds, and then order \
+                the drop with the suspended epoch and its fence, without `holds_read_after_quarantine`",
+        ))
     }
 }
 
@@ -280,6 +309,19 @@ impl LifecycleRequest {
             | Self::EditCensusRegister { pool, .. }
             | Self::Extension { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
+        }
+    }
+
+    /// Where a receipt of this order can lie.
+    fn receipt_home(&self) -> ReceiptHome {
+        match self {
+            Self::Create { planned, .. } => ReceiptHome::Birth(*planned),
+            Self::Attach { child, .. } => ReceiptHome::Birth(*child),
+            Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => ReceiptHome::Routed(*parent_db),
+            Self::DiscardFork { target, .. } => ReceiptHome::Routed(target.parent),
+            Self::Drop { db, .. } | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
+            | Self::MovePool { db, .. } | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. }
+            | Self::SealTerminal { db, .. } | Self::EditCensusRegister { db, .. } | Self::Extension { db, .. } => ReceiptHome::Routed(*db),
         }
     }
 
@@ -791,8 +833,11 @@ pub enum LifecycleReadAnswer {
     /// `None` before the database's birth.
     Head(Option<HeadView>),
     RestorePoints(rtdb_cell_records::restore_points::RestorePoints),
-    /// `None` until the child's head carries a signed birth.
+    /// The signed birth of the child. For a read that names the parent, `None` says that nothing tells of such a fork. For
+    /// any other it says only that no head of this pool carries the birth.
     ForkBirth(Option<Vec<u8>>),
+    /// Something tells of the fork, and this pool has no signed birth of it: it is under way, or another pool holds it.
+    ForkUnsettled,
     /// The child was born and ended. `birth` is its signed birth while that can still be read, and `unread` says that the
     /// attempt to read it failed, so its absence proves nothing.
     ForkEnded { end: rtdb_cell_records::records::DatabaseEnd, birth: Option<Vec<u8>>, unread: bool },
@@ -848,9 +893,9 @@ pub trait ActDispatcher: Send + Sync {
     /// Arms the timer in `pool` that ends the birth of `db` if no attempt finishes it, and refuses an id that a database was
     /// born under or that ended unborn. Before the birth is reserved, so that no reservation is left without an end. Only the
     /// control process reserves births.
-    async fn arm_birth(&self, _pool: &Pool, _db: Db, _budget: &DispatchBudget) -> Result<()> { Ok(()) }
+    async fn arm_birth(&self, pool: &Pool, db: Db, budget: &DispatchBudget) -> Result<()>;
     /// Whether the id `db` was fenced in `pool` before a database was born under it. Only the control process asks.
-    async fn ended_unborn(&self, _pool: &Pool, _db: Db) -> Result<bool> { Ok(false) }
+    async fn ended_unborn(&self, pool: &Pool, db: Db) -> Result<bool>;
 }
 
 /// Passive lifecycle admission desk hosted by the control process (Pass C §3.2).
@@ -963,8 +1008,11 @@ mod admission;
 mod loss;
 mod operations;
 mod reads;
+mod refused;
 pub use admission::OwnOrder;
 pub use reads::DeskReads;
+pub use refused::OrderRefused;
+use refused::ReceiptHome;
 pub(crate) use loss::LossDeclaration;
 
 #[cfg(test)]

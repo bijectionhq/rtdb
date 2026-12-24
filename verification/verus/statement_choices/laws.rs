@@ -2,8 +2,9 @@
 
 use super::arrow_step::{ArrowBinds, ArrowOpens, arrow_binds, arrow_opens};
 use super::placement_step::{Absent, absent, takes};
+use super::prepared_result::PreparedResult;
 use super::rebind_step::{Rebinds, plans_in_the_query, rebinds};
-use super::show_step::{Shown, progress_shown, tells_progress};
+use super::show_step::{ProgressAsked, Shown, needs_progress_authority, progress_shown};
 use vstd::prelude::*;
 
 verus! {
@@ -26,7 +27,7 @@ fn a_bound_request_takes_no_other_attachment(same_name: Option<bool>) {
 /// CHOICE-3: every SHOW that reads the progress of a database is one that only a reader of every row may run.
 fn a_show_of_progress_needs_the_authority(shown: Shown, checked: bool) {
     let reads = progress_shown(shown, checked);
-    let guarded = tells_progress(shown);
+    let guarded = needs_progress_authority(ProgressAsked::Shows(shown));
     assert(reads.await_token || reads.snapshot_token || reads.last_error || reads.databases ==> guarded);
 }
 
@@ -53,6 +54,16 @@ fn a_tracked_query_records_its_reads(empty: bool, plain: bool, all_given: bool) 
 fn a_row_that_no_rule_binds_is_read_as_values(track: bool, collections: bool) {
     let binds = arrow_binds(track, false, collections, false, false);
     assert(binds is Values);
+}
+
+/// CHOICE-8: a write has a use of its rows, and none of the ways that a query alone is opened by.
+fn a_write_is_no_query(result: &PreparedResult) {
+    let writes = result.is_dml();
+    let used = result.row_use();
+    let projects = result.projects_parameters();
+    let confines = result.confines_iid_scan();
+    assert(writes == (used is Some));
+    assert(writes ==> !projects && !confines);
 }
 
 } // verus!

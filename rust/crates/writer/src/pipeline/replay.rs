@@ -10,7 +10,7 @@ use std::sync::Arc;
 use logkeeper_contract::{Head, Lsn};
 use rtdb_log::{DatabaseLog, ends::FreshEnd, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
-use rtdb_tx::replay::{Committed, ReplayError, SegmentStart};
+use rtdb_tx::replay::{Committed, ReplayError, SegmentStart, refused_at};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result}};
 
 use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::Health};
@@ -208,16 +208,42 @@ impl WriterCore {
     /// it: a move keeps the image and an end keeps the root and the position. A wake that appended nothing and parked
     /// again can name another image at the same position, and that image folds the same log. A receipt changes only by a
     /// row above the position.
-    async fn opened_root_receipts(&self) -> Result<ReceiptsNow> {
-        let (Some(register), Some(state)) = (&self.seat.register, self.seat.phase.prefix()) else {
-            return Err(rtdb_log::no_writer());
-        };
-        let through = match register.head().await.map_err(rtdb_log::log_anomaly)?.value {
+    async fn opened_root_receipts(&self) -> Result<ReceiptsNow> { self.receipts_of_settled(&self.settled_head().await?) }
+
+    /// The register as it stands now, for a prefix opened with no seat. Every opener of such a prefix installs the register it
+    /// was opened at (`open_reader`, `open_terminal_reader`), so only a database that nothing opened has none.
+    async fn settled_head(&self) -> Result<Head> {
+        let register = self.seat.register.as_ref().ok_or_else(rtdb_log::no_writer)?;
+        Ok(register.head().await.map_err(rtdb_log::log_anomaly)?.value)
+    }
+
+    fn receipts_of_settled(&self, head: &Head) -> Result<ReceiptsNow> {
+        let state = self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?;
+        let through = match head {
             Head::Cold(image) => image.cut.through,
-            Head::End { end, .. } => end,
+            Head::End { end, .. } => *end,
             Head::Hot { .. } => return Err(rtdb_log::no_writer()),
         };
         ReceiptsNow::of_settled(through, self.prefix_at(state.head)).ok_or_else(rtdb_log::no_writer)
+    }
+
+    /// [`Self::refresh_current`] before an answer leaves, which also refuses a database that has ended. A drop destroys the
+    /// keys of the database, and rows that a reader already opened would outlive them.
+    ///
+    /// Behind a segment the refresh itself finds the log fenced by the end. A reader of a parked database has no segment, and
+    /// the end keeps the root and the position it reads at. The one read of the register tells both.
+    pub(super) async fn refresh_for_delivery(&mut self) -> Result<()> {
+        if self.db_log.seat().is_some() || self.seat.phase.ready().is_none() || self.seat.phase.recovering() {
+            return self.refresh_current().await;
+        }
+        let head = self.settled_head().await?;
+        match &head {
+            Head::Cold(_) | Head::Hot { .. } => {}
+            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => return Err(Anomaly::ended()),
+            Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
+        }
+        self.receipts_of_settled(&head)?;
+        self.erasure_work().refresh_ledgers().await.map(drop)
     }
 
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {
@@ -283,10 +309,10 @@ impl WriterCore {
 
     fn keep_replayed(&mut self, error: ReplayError) -> Anomaly {
         match error {
-            ReplayError::Extension { kind, resume, .. } => {
+            ReplayError::Extension { kind, resume, at, .. } => {
                 self.seat.phase.install(*resume);
                 self.publish_exact_mirror();
-                kind.anomaly()
+                refused_at(kind.anomaly(), at)
             }
             ReplayError::Failed { error, resume } => {
                 // Without a resumable prefix the writer is not put back.

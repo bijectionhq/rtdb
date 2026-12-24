@@ -5,13 +5,15 @@ use rtdb_value::labels::Visibility;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, GuardedWrite, Row, RowEffect, Window};
 use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_writer::WriterHandle;
+use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::MaskingMarkRegisters};
+use rtdb_log::terminal_register::Registers;
 use uuid::Uuid;
 
 use std::sync::Arc;
 
 use rtdb_database::replica::ReplicaHandle;
 use logkeeper_contract::effects::{Monotonic, Tick};
-use crate::test_support::hosted_cell::HostedCell;
+use crate::test_support::hosted_cell::{HostedCell, lose_erase_entry};
 
 const DATABASE: Uuid = Uuid::from_u128(7);
 
@@ -99,6 +101,95 @@ async fn a_replica_that_reads_no_log_drops_its_rows_in_ten_minutes_however_often
     }).await.expect("commands do not keep the rows");
     assert_eq!(closed.code.name, "rtdb/replica-closed");
     assert!(replica.applied().ended && replica.head().is_err());
+}
+
+/// Marks of `DATABASE` that stand at no erase, beside the ones that its writer raises.
+async fn unraised(cell: &HostedCell) -> Registers {
+    let marks = Registers::in_memory();
+    MaskingMarkRegisters::new(marks.objects())
+        .open_masking_mark(cell.storage().domain_name(), rtdb_store::register::Db(DATABASE)).await.unwrap();
+    marks
+}
+
+/// A read-only seat that reads `marks`: an erase is unpublished for it until the test marks it there.
+async fn reader_of(cell: &HostedCell, marks: &Registers) -> WriterHandle {
+    let masking = MaskingMarks::new(
+        marks.clone(), cell.storage().domain_name().to_owned(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
+    );
+    let storage = cell.storage().reattached(|ports| ports.masking_marks = Some(masking));
+    cell.logs().with_storage(storage).reader(DATABASE).await.unwrap()
+}
+
+async fn follow_marks(cell: &HostedCell, marks: &Registers, clock: Arc<dyn Monotonic>) -> (WriterHandle, Arc<()>, ReplicaHandle) {
+    let reader = reader_of(cell, marks).await;
+    let owner = Arc::new(());
+    let seed = reader.assign_follower(&owner).await.unwrap();
+    (reader, owner, ReplicaHandle::spawn(seed, clock).await.unwrap())
+}
+
+fn erase(key: u8, id: i64) -> GuardedWrite {
+    request(key, RowEffect::Erase { table: notes(), ids: vec![EntityId::Integer(id)], permit_digest: None })
+}
+
+#[tokio::test]
+async fn a_replica_answers_at_its_cut_before_an_erase_until_its_masks_hold_the_erase() {
+    let cell = cell().await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put(1, 1, 0)).await.unwrap();
+    let marks = unraised(&cell).await;
+    let (_reader, _owner, replica) = follow_marks(&cell, &marks, monotonic()).await;
+
+    cell.pass_writes();
+    let erased = writer.transact(erase(2, 1)).await.unwrap().basis.position();
+    let (folded, _) = replica.progress().await.unwrap();
+    assert_eq!(folded.position(), erased, "it folded the erase");
+    let before = replica.applied().cut_position();
+    assert!(0 < before && before < erased, "and shows no cut that holds it: {before}");
+    assert_eq!(replica.admitted(erased, within(Duration::from_millis(200))).await.err().unwrap().code.name, "rtdb/basis-ahead");
+    replica.admitted(before, within(Duration::from_millis(200))).await.unwrap();
+
+    lose_erase_entry(&marks, cell.storage().domain_name(), DATABASE, erased).await;
+    let head = replica.admitted(erased, within(Duration::from_secs(20))).await.expect("no reader and no record wakes it");
+    assert!(head.snapshot().lineage_erasures().hold_erase_at(&[], erased));
+}
+
+#[tokio::test]
+async fn a_replica_that_opens_over_an_erase_without_a_mask_shows_no_cut() {
+    let cell = cell().await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put(1, 1, 0)).await.unwrap();
+    cell.pass_writes();
+    let erased = writer.transact(erase(2, 1)).await.unwrap().basis.position();
+    let marks = unraised(&cell).await;
+    let (_reader, _owner, replica) = follow_marks(&cell, &marks, monotonic()).await;
+    assert_eq!(replica.head().err().unwrap().code.name, "rtdb/follower-unavailable");
+    let reader = reader_of(&cell, &marks).await;
+    assert_eq!(reader.replayed_head().await.err().unwrap().code, rtdb_writer::errors::ERASE_UNFINISHED);
+
+    lose_erase_entry(&marks, cell.storage().domain_name(), DATABASE, erased).await;
+    replica.admitted(erased, within(Duration::from_secs(20))).await.unwrap();
+    reader.replayed_head().await.unwrap();
+}
+
+/// The cut before the erase holds rows that the erase took. Reads of the log make it no younger.
+#[tokio::test]
+async fn a_replica_that_waits_for_the_mask_of_an_erase_drops_its_rows_in_ten_minutes() {
+    let cell = cell().await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put(1, 1, 0)).await.unwrap();
+    let clock = Arc::new(Ahead(monotonic(), Default::default()));
+    let (_reader, _owner, replica) = follow_marks(&cell, &unraised(&cell).await, Arc::clone(&clock) as Arc<dyn Monotonic>).await;
+    cell.pass_writes();
+    let erased = writer.transact(erase(2, 1)).await.unwrap().basis.position();
+    assert_eq!(replica.progress().await.unwrap().0.position(), erased);
+
+    clock.1.store(400, std::sync::atomic::Ordering::SeqCst);
+    replica.progress().await.expect("it still reads its log");
+    clock.1.store(601, std::sync::atomic::Ordering::SeqCst);
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !replica.applied().ended { tokio::time::sleep(Duration::from_millis(5)).await; }
+    }).await.expect("the replica ends");
+    assert!(replica.head().is_err());
 }
 
 #[tokio::test]

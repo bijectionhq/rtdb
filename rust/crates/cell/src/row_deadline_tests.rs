@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
 use crate::head_access::SealedChangesReader;
 use bytes::Bytes;
@@ -360,6 +360,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
         fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
         fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+        fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
     }
 
 
@@ -474,7 +475,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
         arm(&registers, &Cell::new("cell"), &from, db, timer, "test").await.unwrap();
     }
     let index = RowDeadlineIndex::new(registers.deadlines(), &cell.memory, "cell", db);
-    let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
+    let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
     from_db.compare_row_deadline_roots(parked, roots).await.unwrap();
     let timers = registers.timers();
     let ready_marker = DueMarker::of_row_deadline(from.clone(), db, &named(db, &ready).await);
@@ -539,7 +540,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert!(records.publish_route_move(&cell_name, &from, db, &relocation).await.unwrap().is_some());
     assert!(!records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
     let reader = sealed_reader(&to, &to_log, cell.storage());
-    let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
+    let pending = || heads.pending_row_dues(&reader, to.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0),
         crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), None, 4);
     assert!(pending().await.is_err(), "the adopted head still carries its move fence");
     for _ in 0..2 {
@@ -640,7 +641,7 @@ async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &named(db, &ready).await);
 
     let identity = SuspensionId { database_id: db.0, writer_epoch: parked.version.0, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let cut = SuspensionCut { head_position: 0, head_version: parked.version.0 + 1, time_micros: None, frame_digest: None };
+    let cut = SuspensionCut { head_position: 0, cut_version: rtdb_value::coord::Version(0), head_version: parked.version.0 + 1, time_micros: None, frame_digest: None };
     let standing = Standing::default().suspend_at(identity, cut, None).unwrap();
     let parked = log.compare_control_annex(parked, standing.encode().unwrap()).await.unwrap();
 
@@ -716,10 +717,20 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     assert!(timers.row_deadline_markers_of(&pool, db).await.unwrap().is_empty());
 }
 
-/// A reaction's wake names the place of the row that an erase ended, and its handler never consumes it. The erase stays
-/// pending and names the enrollment, however often the images are reviewed. It settles once the enrollment is withdrawn.
 #[tokio::test]
 async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollment_is_withdrawn() {
+    an_erase_settles_only_after(WakeEnd::Withdrawn).await;
+}
+
+#[tokio::test]
+async fn a_wake_holds_an_erase_until_a_bare_advance_consumes_it() { an_erase_settles_only_after(WakeEnd::Consumed).await; }
+
+#[derive(Clone, Copy)]
+enum WakeEnd { Consumed, Withdrawn }
+
+/// A reaction's wake names the place of the row that an erase ended. The erase stays pending and names the enrollment,
+/// however often the images are reviewed. It settles once `end` ended the wake and a later root is published.
+async fn an_erase_settles_only_after(end: WakeEnd) {
     use std::sync::atomic::AtomicI64;
 
     use crate::test_support::hosted_cell::HostedCell;
@@ -727,8 +738,9 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
     use rtdb_erasure::{Collector, ImageStanding, ImagesHeld, Reclamation};
     use rtdb_typed::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
-        submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term, reaction::{ReactionInterest, ReactionMutation}},
+        submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term, reaction::{ReactionAddress, ReactionInterest, ReactionMutation}},
     };
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_value::timestamp::Timestamp;
 
     const DATABASE: Uuid = Uuid::from_u128(23);
@@ -763,9 +775,11 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
             alternative: None, ops,
         }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "submit {retry}: {receipt:?}");
+        receipt.basis.version()
     };
 
     let table = TableName::new("app", "seats").unwrap();
+    let place = ReactionAddress::new(table.table_ref(), b"person", Uuid::from_u128(73)).unwrap().row().clone();
     let enrollment = Uuid::from_u128(73);
     submit(1, vec![Mutation::Define(TableDef {
         table: table.clone(),
@@ -779,7 +793,10 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
         valid_from: None, valid_to: None, expires: None,
         columns: [("value".into(), Term::Value(TypedValue::Binary(b"personal".to_vec())))].into(),
     } }]).await;
-    submit(4, vec![Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None })]).await;
+    advance(2_000_000);
+    let erased = submit(4, vec![
+        Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }),
+    ]).await;
     writer.retained_root(None).await.unwrap();
 
     let log = logs.observer(DATABASE);
@@ -804,7 +821,22 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
         assert_eq!(held, ImagesHeld::Wake { enrollment });
     }
 
-    submit(5, vec![Mutation::Reaction(ReactionMutation::Withdraw { id: enrollment, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]).await;
+    let ended = match end {
+        WakeEnd::Withdrawn => ReactionMutation::Withdraw { id: enrollment, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp },
+        WakeEnd::Consumed => {
+            let index = RowDeadlineIndex::new(registers.deadlines(), &cell.memory, log.db.cell.as_str(), Db(DATABASE));
+            let head = log.head().await.unwrap();
+            let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head") };
+            let Some(Slot::Armed(armed)) = index.slots(roots, &place).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed wake") };
+            let (fired, _) = index.stage_fire(roots, place.clone(), REACTION_PURPOSE, armed.event_id, now.load(Ordering::SeqCst))
+                .await.unwrap().unwrap();
+            log.publish_row_deadline_fire(head, fired).await.unwrap();
+            ReactionMutation::Advance {
+                interest: enrollment, place: b"person".to_vec(), event: armed.event_id, through: erased, lost: None,
+            }
+        }
+    };
+    submit(5, vec![Mutation::Reaction(ended)]).await;
     writer.retained_root(None).await.unwrap();
     assert_eq!(reviewed(|standing| *standing == ImageStanding::Settled).await, ImageStanding::Settled);
 }
@@ -915,8 +947,9 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &named(db, &earlier_fired).await)).await.unwrap());
     let observed = log.observe_head().await.unwrap();
     let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let line = crate::head_access::observed_line(&log, &observed).await.unwrap().unwrap();
     let cut = SuspensionCut {
-        head_position: observed.head.value.recorded().0, head_version: observed.head.version.0 + 1,
+        head_position: observed.head.value.recorded().0, cut_version: line.version(observed.head.value.recorded()).unwrap(), head_version: observed.head.version.0 + 1,
         time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
     };
     let standing = Standing::default().suspend_at(identity, cut, None).unwrap();
@@ -931,7 +964,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     let heads = HeadAccess::new(registers.clone(), logs, None, cell_name.clone());
     let reader = sealed_reader(&pool, &pool_log, cell.storage());
     let selection = RowRange { table: None, start: b"", end: None };
-    let while_suspended = heads.pending_row_dues(&reader, pool.as_str(), db.0, crate::head_access::PendingScope::of_rows(selection), None, 4)
+    let while_suspended = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), crate::head_access::PendingScope::of_rows(selection), None, 4)
         .await.ok().expect("pending_row_dues succeeds while suspended");
     assert!(!while_suspended.terminal);
     assert_eq!(opened_version(&while_suspended), while_suspended.cut);
@@ -939,12 +972,12 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
         while_suspended.rows.iter().map(|due| (due.row.slot.armed.event_id, due.row.slot.armed.at_micros)).collect::<Vec<_>>(),
         vec![(earlier_fired.event_id, 0), (due_during.event_id, 20_000)],
     );
-    let page_one = heads.pending_row_dues(&reader, pool.as_str(), db.0,
+    let page_one = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0),
         crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), None, 1)
         .await.ok().expect("first suspended page");
     assert_eq!(page_one.rows.len(), 1);
     assert_eq!(page_one.rows[0].row.slot.armed.event_id, earlier_fired.event_id);
-    let page_two = heads.pending_row_dues(&reader, pool.as_str(), db.0,
+    let page_two = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0),
         crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), page_one.resume.map(Into::into), 1)
         .await.ok().expect("second suspended page");
     assert_eq!(page_two.rows.len(), 1);
@@ -961,21 +994,21 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
         let everything = || RowRange { table: None, start: b"", end: None };
         let watermark = page_one.watermark.clone().expect("a page that lists a due carries its watermark");
         assert_eq!(watermark.after, page_one.rows[0].row.key());
-        let resumed = heads.pending_row_dues(&reader, pool.as_str(), db.0, PendingScope::of_rows(everything()),
+        let resumed = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), PendingScope::of_rows(everything()),
             Some(PendingResume::Watermark(watermark)), 1).await.ok().expect("a watermark resumes");
         assert_eq!(resumed.rows, page_two.rows);
         let at = |owner, hashes| PendingScope { owner, hashes, ..PendingScope::of_rows(everything()) };
-        let home = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(Some(rtdb_writer::cut_evidence::HOME_OWNER), None), None, 4)
+        let home = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), at(Some(rtdb_writer::cut_evidence::HOME_OWNER), None), None, 4)
             .await.ok().expect("home's scope");
         assert_eq!(home.rows, while_suspended.rows);
-        let other = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(Some(7), None), None, 4)
+        let other = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), at(Some(7), None), None, 4)
             .await.ok().expect("another owner's scope");
         assert!(other.rows.is_empty() && other.resume.is_none() && other.watermark.is_none());
         let window = |start, end| rtdb_domain::cell::KeyHashRange::new(start, end);
-        let low = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(None, window(0, 1)), None, 4)
+        let low = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), at(None, window(0, 1)), None, 4)
             .await.ok().expect("the window of coordinate 0");
         assert_eq!(low.rows, while_suspended.rows);
-        let high = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(None, window(1, 1 << 32)), None, 4)
+        let high = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), at(None, window(1, 1 << 32)), None, 4)
             .await.ok().expect("a window above coordinate 0");
         assert!(high.rows.is_empty() && high.watermark.is_none());
     }
@@ -991,7 +1024,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     assert!(fire(&registers, &pool_log, &due_marker).await.unwrap());
     assert_eq!(log.head().await.unwrap(), fired_head);
 
-    let after_resume = heads.pending_row_dues(&reader, pool.as_str(), db.0,
+    let after_resume = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0),
         crate::head_access::PendingScope::of_rows(selection), None, 4)
         .await.ok().expect("pending_row_dues after resume");
     assert_eq!(after_resume.rows.len(), 2);
@@ -1155,7 +1188,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new(cell_id.as_str()));
     let reader = sealed_reader(&pool, &pool_log, &storage);
     let selection = || crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None });
-    let pre_restore_page = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), None, 1)
+    let pre_restore_page = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), selection(), None, 1)
         .await.ok().expect("pre-restore pending_row_dues page 1");
     assert!(pre_restore_page.last_restore.is_none());
     let pre_restore_cursor = pre_restore_page.resume.expect("page 1 leaves a continuation cursor");
@@ -1202,13 +1235,13 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
         cap: r1.basis.version(), at: rtdb_value::coord::Version(restore_at), cap_time_micros: Some(r1.system_time.0),
     };
     assert!(matches!(
-        heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(pre_restore_cursor.clone().into()), 4).await,
+        heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), selection(), Some(pre_restore_cursor.clone().into()), 4).await,
         Err(PendingRowDuesError::Restored(Some(mark))) if mark == expected_mark
     ));
 
     // Fire the restored fire_above deadline -> publishes NEW event_id and no stale FiredPending survives.
     assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &named(db, &timer("fire_above", 20_000, expected_rekeyed)).await)).await.unwrap());
-    let post_restore = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), None, 4)
+    let post_restore = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), selection(), None, 4)
         .await.ok().expect("post-restore pending_row_dues succeeds");
     assert_eq!(post_restore.last_restore, Some(expected_mark));
     assert_eq!(post_restore.rows.len(), 1);
@@ -1217,13 +1250,13 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     assert_ne!(post_restore.rows[0].row.slot.armed.event_id, fire_above_id);
     let watermark = post_restore.watermark.expect("the first post-restore page has a watermark");
     assert!(watermark.cut >= expected_mark.at.0);
-    let resumed = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(watermark.into()), 4)
+    let resumed = heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), selection(), Some(watermark.into()), 4)
         .await.ok().expect("a watermark issued after the restore resumes");
     assert!(resumed.rows.is_empty());
     // Past the marker, the pre-restore cursor still decodes (no incarnation binds it) and still lies in the undone
     // interval: the discontinuity, never an expiry or a silent restart.
     assert!(matches!(
-        heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(pre_restore_cursor.into()), 4).await,
+        heads.pending_row_dues(&reader, pool.as_str(), crate::head_access::AdmittedDatabase::unasked(db.0), selection(), Some(pre_restore_cursor.into()), 4).await,
         Err(PendingRowDuesError::Restored(Some(mark))) if mark == expected_mark
     ));
 
@@ -1261,6 +1294,7 @@ impl rtdb_blob::BlobStore for Listings {
     async fn complete(&self, token: &UploadToken) -> StoreResult<CreateOutcome> { self.inner.complete(token).await }
     async fn abort(&self, token: &UploadToken) -> StoreResult<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &UploadToken) -> StoreResult<Option<BlobMeta>> { self.inner.completed(token).await }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 #[tokio::test]

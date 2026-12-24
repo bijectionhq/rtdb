@@ -21,7 +21,7 @@
 //! - The copies of row deadlines outside the database, which the cell crate clears, and the lease space of a real provider.
 //! - The memory of a process, its caches, spilled files, metrics and messages.
 //! - An answer that the server holds for a client: no session runs here. The host test
-//!   `a_held_answer_names_its_units_and_places_in_the_clear_until_an_erase_reaches_it` looks at one.
+//!   `a_held_answer_names_its_units_and_places_under_a_key_alone` looks at one.
 //! - A row that the unit filter of its file leaves out, which stays until a merge reads the file.
 //! - What a client, a backup or a provider that keeps old versions has.
 
@@ -163,6 +163,7 @@ impl World {
         let copies = MemoryBlobStore::new("copies");
         let keys = keyrings(&serving, &recovery, &kms, &lease).await;
         let cell = Cell::with_recovery_region(keys, lease.clone(), RegionCopies(copies.clone()));
+        cell.logs.keepers().keeper_set().keep_appended();
         cell.create(DATABASE).await;
         Self { cell, lease, kms, serving, recovery, copies, members: vec![DATABASE] }
     }
@@ -201,7 +202,6 @@ impl World {
             stored.push((format!("head of {member}"), head.to_vec()));
             for (home, keys) in &homes { self.log_of(member, home, keys, &mut stored).await; }
         }
-        files_under(self.cell.logs.keepers().media().expect("the keepers write files"), &mut stored);
         stored
     }
 
@@ -233,6 +233,19 @@ impl World {
         let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (place, bytes) in self.stored().await {
             for name in needles.found_in(&bytes) { found.entry(name).or_default().insert(place.clone()); }
+        }
+        // A simulated disk says only whether it holds given bytes. A keeper compresses nothing itself, so what is wrapped in its
+        // files came wrapped in a record: each such part of every record ever appended is looked for as it was sent.
+        let keepers = self.cell.logs.keepers().keeper_set();
+        for (name, places) in needles.found_by(|needle| keepers.files_holding(needle)) {
+            found.entry(name).or_default().extend(places);
+        }
+        for record in keepers.appended() {
+            for (names, piece) in needles.wrapped_in(&record) {
+                let places = keepers.files_holding(piece);
+                if places.is_empty() { continue; }
+                for name in names { found.entry(name).or_default().extend(places.iter().cloned()); }
+            }
         }
         found
     }
@@ -325,18 +338,6 @@ async fn opened(units: &UnitStore, unit: &rtdb_blob::key::ObjectKey) -> Vec<Vec<
         }
     }
     parts
-}
-
-fn files_under(directory: &std::path::Path, stored: &mut Vec<(String, Vec<u8>)>) {
-    for entry in std::fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            files_under(&path, stored);
-        } else if let Ok(bytes) = std::fs::read(&path) {
-            // A keeper can drop a segment while it is listed.
-            stored.push((format!("keeper file {}", path.display()), bytes));
-        }
-    }
 }
 
 fn slices() -> TableName { TableName::new("app", "slices").unwrap() }
@@ -441,7 +442,9 @@ async fn write(schedule: Schedule) -> Written {
         indexes: vec![], place_by: None, domain: None,
     };
     applied(&world, &mut root, epoch, 1, vec![
-        adapter::Mutation::Define(every_index()), adapter::Mutation::Define(valid), adapter::Mutation::Define(series),
+        // The kept total sums a field of the rows with a unit, so the definition says that no unit covers it.
+        adapter::Mutation::DefineWithCoverage { def: every_index(), visibility: None, uncovered_fields: [COUNTER_FIELD.to_owned()].into() },
+        adapter::Mutation::Define(valid), adapter::Mutation::Define(series),
         adapter::Mutation::DefineGoverned { def: binding::definition(), visibility: place },
     ]).await;
     // The kept total has the sum of two rows, so that it does not repeat the number of one.
@@ -588,6 +591,38 @@ async fn without_the_passes_of_a_fork_its_own_row_is_found_and_no_receipt_comes(
     assert!(!Box::pin(world.settle(position, &[CHILD])).await, "the receipt would be wrong");
     let found = Box::pin(world.found(&needles)).await;
     assert!(found.contains_key("fork.value"), "the search is blind: {found:#?}");
+}
+
+/// A fork trained a vector model on a row that its parent then erased by its id. The entry of the parent names no model of the
+/// fork. Without the passes of the fork the model stays, and the review of the parent's erase names the fork that has it.
+#[tokio::test(start_paused = true)]
+async fn the_receipt_of_an_erase_by_row_id_waits_for_a_model_that_a_fork_trained_before_it_knew() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_fold_core::erasure::LedgerMark;
+
+    let mut world = World::open().await;
+    world.cell.at(10 * DAY);
+    let mut root = world.cell.writer(DATABASE, 1).await;
+    root.apply_transaction(&super::super::put(1, 1, "erased")).await.unwrap();
+    let (at, image) = root.forks().retained_root(None).await.unwrap();
+    world.cell.child(DATABASE, at, image).await;
+    world.members.push(CHILD);
+    let mut child = world.cell.writer(CHILD, 1).await;
+    let epoch = child.writes().adapter_writer().await.unwrap().epoch;
+    let stage = super::super::model_without_units(&child.head(), super::super::table(), Vec::new());
+    child.writes().apply_router(epoch, &LedgerMark::empty(), rtdb_tx::request::Request::Router(stage)).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
+
+    let position = world.cell.erase(&mut root, &super::super::erase(3, 1)).await.unwrap().basis.position();
+    assert!(child.apply_lineage_masks().await.unwrap());
+    world.park(child).await;
+    world.park(root).await;
+    assert!(!Box::pin(world.settle(position, &[CHILD])).await, "the receipt would be wrong");
+    let collector = Collector::over(&world.cell.passes, world.cell.keeper_time(DATABASE));
+    let standing = collector.review_images(&world.cell.logs.observer(CHILD), DATABASE, position).await.unwrap();
+    assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::Model { database, .. }, .. } if database == CHILD), "{standing:?}");
+
+    assert!(Box::pin(world.settle(position, &[])).await, "{}", world.held(position).await);
 }
 
 /// The control for a stored piece that a purge did not repair. The retractions of an index section, which hold the key and

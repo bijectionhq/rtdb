@@ -148,7 +148,9 @@ impl DataService {
             }),
             None => None,
         };
+        let service = self.clone();
         let mut response = Response::new(Box::pin(async_stream::try_stream! {
+            service.check_account(&admitted, RefusalEffect::NotApplied).await?;
             if let Some(delivery) = page.delivery {
                 delivery.handoff(&egress, page.cutoff)?;
             }
@@ -177,9 +179,11 @@ impl DataService {
             let UnaryRequest { admitted, metadata, body, .. } =
                 self.unary_request(request, UnaryBudget::Uncharged)?;
             let _charged = charge(admitted.memory(), charged_bytes, 1)?;
-            run(&admitted, family.read_family_member(
+            let page = run(&admitted, family.read_family_member(
                 body, &selection, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),
-            ), relay_effect(Verb::FamilyMemberPage)).await??
+            ), relay_effect(Verb::FamilyMemberPage)).await??;
+            self.check_account(&admitted, relay_effect(Verb::FamilyMemberPage)).await?;
+            page
         } else {
             let peer = PublicCall::of(&request)?;
             let _charged = charge(peer.memory(), charged_bytes, 1)?;
@@ -204,12 +208,14 @@ impl DataService {
         let page = if request.get_ref().routed.is_some() {
             let UnaryRequest { admitted, metadata, body, _charge, controls, .. } =
                 self.unary_request(request, UnaryBudget::Message(32))?;
-            run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, async {
+            let page = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, async {
                 let family = self.family_subjects().ok_or_else(incomplete)?;
                 family.read_descendant_probe(
                     body, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),
                 ).await
-            }, relay_effect(Verb::DescendantBindingProbe)).await??
+            }, relay_effect(Verb::DescendantBindingProbe)).await??;
+            self.check_account(&admitted, relay_effect(Verb::DescendantBindingProbe)).await?;
+            page
         } else {
             let peer = PublicCall::of(&request)?;
             let _charged = charge(peer.memory(), body_bytes, 32)?;

@@ -1091,7 +1091,7 @@ fn unnest_rows(input: Arc<Relation>, expr: Expr, element: &Field, ordinality: Op
 /// would count the null extension (`Controls.unfiltered_count_star_counts_the_extension`).
 fn empty_group_safe(aggregate: &AggregateExpr) -> bool {
     use AggregateFunction as A;
-    aggregate.order_by.is_empty() && matches!(aggregate.function, A::Count | A::CountStar | A::Sum | A::Average | A::Min | A::Max | A::Every | A::Any
+    aggregate.order_by.is_empty() && matches!(aggregate.function, A::Count | A::CountStar | A::Sum | A::SqlSum | A::Average | A::Min | A::Max | A::Every | A::Any
         | A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample)
 }
 

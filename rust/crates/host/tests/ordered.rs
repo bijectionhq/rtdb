@@ -137,6 +137,7 @@ async fn an_erased_indexed_row_never_appears_through_the_index() {
     let section = indexed_orders(&placed, &mut session).await;
     assert_eq!(ids(session.query_sql(ORDERED, vec![]).await.unwrap()).await, [10, 11, 12]);
 
+    placed.cell.pass_writes();
     commit(&mut session, "ERASE FROM orders WHERE _id = 11").await;
     assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [12], "before the index is rebuilt");
     placed.flush("rtdb").await;
@@ -167,6 +168,7 @@ async fn an_erase_reaches_a_row_whose_lifetime_ended() {
     commit(&mut session, "DELETE FROM orders WHERE _id = 1").await;
     assert_eq!(ids(session.query_sql("SELECT _id FROM orders ORDER BY _id", vec![]).await.unwrap()).await, [2, 3]);
     assert_eq!(ids(session.query_sql(BEFORE, vec![]).await.unwrap()).await, [1, 2]);
+    placed.cell.pass_writes();
     commit(&mut session, "ERASE FROM orders WHERE _id = 1").await;
     assert_eq!(ids(session.query_sql(BEFORE, vec![]).await.unwrap()).await, [2]);
     drop(session);
@@ -190,7 +192,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     let seat = Seat::new(placed.cell.writer(child_id, 1).await);
     let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&placed.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
     let permit = placed.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
-    let placement = AttachmentGeneration { database: child_id, writer_epoch: 1_000 };
+    let placement = AttachmentGeneration { database: child_id.into(), writer_epoch: 1_000 };
     placed.node.attach_hosted("child".into(), Arc::clone(&serving), placement, permit).await.unwrap();
 
     let child_head = seat.maintenance().applied_head().await.unwrap().make_resident(&[orders()]).await.unwrap();

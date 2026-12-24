@@ -8,6 +8,7 @@
 
 use rtdb_crypto::KeyDigest;
 use logkeeper_contract::effects::WallTime;
+use rtdb_effects::certificate_cutoff;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::CellName, principal_revocation::PrincipalRevocations};
 use sha2::{Digest, Sha256};
@@ -141,7 +142,7 @@ fn operator_grant(operation: &OperatorOperation) -> bool {
 }
 
 impl Permit {
-    /// Requires the permit's certificate cutoff to be strictly after `now` and the actor to be unrevoked in the
+    /// Requires the permit's certificate to be live at `now` ([`Self::require_live`]) and the actor to be unrevoked in the
     /// cell's current accepted terminal observation.
     pub fn advance(&self, accepted: &PrincipalRevocations, now: WallTime) -> Result<()> {
         self.require_live(now)?;
@@ -151,9 +152,10 @@ impl Permit {
         Ok(())
     }
 
-    /// Requires the certificate cutoff alone, for a use already ordered under an accepted observation.
+    /// Requires the certificate alone, for a use already ordered under an accepted observation. It is refused once its end
+    /// can have passed, although the host's wall clock is behind ([`certificate_cutoff`]).
     pub fn require_live(&self, now: WallTime) -> Result<()> {
-        if now >= self.actor.not_after {
+        if now >= certificate_cutoff(self.actor.not_after) {
             return Err(denied("The operator certificate has expired"));
         }
         Ok(())
@@ -216,6 +218,17 @@ mod tests {
         assert_eq!(permit.advance(&revoked, now).unwrap_err().code, OPERATOR_DENIED);
         assert!(authorize(&cell("cell-one"), operator(2, 2_000_000), operation(OperatorEffect::Read), &revoked, now).is_ok());
         assert_eq!(permit.require_live(WallTime::from_micros(2_000_000)).unwrap_err().code, OPERATOR_DENIED);
+    }
+
+    #[test]
+    fn a_permit_ends_as_soon_as_its_certificate_can_have_ended() {
+        let empty = PrincipalRevocations::empty("cell-one".to_owned());
+        let permit = authorize(
+            &cell("cell-one"), operator(1, 2_000_000), operation(OperatorEffect::Write), &empty, WallTime::from_micros(1_000_000),
+        ).unwrap();
+        let cutoff = 2_000_000 - i64::try_from(rtdb_effects::HOST_WALL_BEHIND.as_micros()).unwrap();
+        assert!(permit.require_live(WallTime::from_micros(cutoff - 1)).is_ok());
+        assert_eq!(permit.require_live(WallTime::from_micros(cutoff)).unwrap_err().code, OPERATOR_DENIED);
     }
 
     #[test]

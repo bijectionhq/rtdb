@@ -1,5 +1,5 @@
 {
-  "summary": "The number after a counter in rtdb_value::counter. It is one higher, or the refusal of the caller at the end of the type, so versions and identifiers never wrap and none is given twice.",
+  "summary": "The number after a counter in rtdb_value::counter. It is one higher, or the refusal of the caller at the end of the type, so versions and identifiers never wrap and none is given twice. A count of work goes up by one and stays at the end of its type.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/changes.rs",
     "rust/crates/budget/src/memory.rs",
@@ -12,7 +12,10 @@
     "rust/crates/plan/src/rewrite.rs",
     "rust/crates/sql/src/plan_ids.rs",
     "rust/crates/trust/src/capability.rs",
-    "rust/crates/xtql/src/bind.rs"
+    "rust/crates/xtql/src/bind.rs",
+    "rust/crates/typed/src/submit.rs",
+    "rust/crates/typed/src/held_losses.rs",
+    "rust/crates/typed/src/read/work.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -22,7 +25,8 @@
     "proof::counter::next_u64": "rust/crates/value/src/counter.rs",
     "proof::counter::next_usize": "rust/crates/value/src/counter.rs",
     "proof::laws::no_number_is_given_twice": "verification/verus/counter/laws.rs",
-    "proof::laws::a_line_with_room_goes_on": "verification/verus/counter/laws.rs"
+    "proof::laws::a_line_with_room_goes_on": "verification/verus/counter/laws.rs",
+    "proof::counter::count": "rust/crates/value/src/counter.rs"
   },
   "controls": {
     "a_version_stays_where_it_was": {
@@ -38,6 +42,57 @@
         {
           "file": "rust/crates/value/src/counter.rs",
           "function": "next_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_u32_confuses_some_next": {
+      "defect": "`next_u32` answers `Err(refuse())` where it must answer `Ok(next)` for `Some(next)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "find": "pub fn next_u32<E, F: FnOnce() -> E>(n: u32, refuse: F) -> Result<u32, E> {\n    match n.checked_add(1) {\n        Some(next) => Ok(next),",
+          "replace": "pub fn next_u32<E, F: FnOnce() -> E>(n: u32, refuse: F) -> Result<u32, E> {\n    match n.checked_add(1) {\n        Some(next) => Err(refuse()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "function": "next_u32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_usize_confuses_some_next": {
+      "defect": "`next_usize` answers `Err(refuse())` where it must answer `Ok(next)` for `Some(next)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "find": "pub fn next_usize<E, F: FnOnce() -> E>(n: usize, refuse: F) -> Result<usize, E> {\n    match n.checked_add(1) {\n        Some(next) => Ok(next),",
+          "replace": "pub fn next_usize<E, F: FnOnce() -> E>(n: usize, refuse: F) -> Result<usize, E> {\n    match n.checked_add(1) {\n        Some(next) => Err(refuse()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "function": "next_usize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "work_is_not_counted": {
+      "defect": "A step of work leaves its count where it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "find": "    *count = count.saturating_add(1);\n",
+          "replace": "    *count = count.saturating_add(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "function": "count",
           "category": "postcondition not satisfied"
         }
       ]

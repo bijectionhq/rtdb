@@ -665,6 +665,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "entry_sections_always_empty": {
+      "defect": "`sections` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "pub fn sections(&self) -> &[Framed] { self.sections.as_slice() }",
+          "replace": "pub fn sections(&self) -> &[Framed] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_is_empty_always_true": {
+      "defect": "`is_empty` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "pub fn is_empty(&self) -> bool { self.sections.is_empty() }",
+          "replace": "pub fn is_empty(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "framed_bytes_always_empty": {
+      "defect": "`bytes` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "find": "pub fn bytes(&self) -> &[u8] { self.bytes.as_slice() }",
+          "replace": "pub fn bytes(&self) -> &[u8] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_on_page_omits_listed_sections_i_family_names": {
+      "defect": "`on_page` omits the check `listed(self.sections[i].family(), names) != side`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "if listed(self.sections[i].family(), names) != side { return false; }",
+          "replace": "if false && listed(self.sections[i].family(), names) != side { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "on_page",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

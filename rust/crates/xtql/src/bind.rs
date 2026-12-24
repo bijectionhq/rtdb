@@ -46,7 +46,7 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
             };
             let data_type = options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Null);
             parameters.lexical.insert(name.clone(), compiler.binder.parameter(index, data_type));
-            *compiler.next_parameter = (*compiler.next_parameter).max(parameter_after(*index)?);
+            *compiler.next_parameter = (*compiler.next_parameter).max(parameter_after(index)?);
         }
         body.as_ref()
     } else { &query };
@@ -167,9 +167,9 @@ impl Compiler<'_, '_> {
         for (period, from, to) in [("_valid_time", "_valid_from", "_valid_to"), ("_system_time", "_system_from", "_system_to")] {
             if names.remove(period) { names.insert(from.into()); names.insert(to.into()); }
         }
-        let columns = names.iter().map(|name| self.binder.field(name, None, table.shown_column_type(name))).collect::<Result<Vec<_>>>()?;
         let valid_time = self.temporal(from.valid_time.as_ref(), parameters)?;
         let system_time = self.temporal(from.system_time.as_ref(), parameters)?;
+        let columns = names.iter().map(|name| self.binder.field(name, None, table.shown_column_type(name, &system_time))).collect::<Result<Vec<_>>>()?;
         let scan = Scan { table, columns, valid_time, system_time, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false, };
         let scan = Relation::shown_scan(scan, |name, ty| self.binder.field(name, None, ty))?;
         let mut bound = Bound::from_relation(scan);

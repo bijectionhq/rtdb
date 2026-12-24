@@ -11,9 +11,9 @@
 //! held without a barrier, while the floor that ends it is a durable Settlement fact
 //! ([`CollectionRecords::raise_held_answer_floor`]).
 
-use rtdb_unit_store::{ephemeral::{AnswerHome, WitnessAdmission, WitnessBatch}, unit_store::UnitStore};
+use rtdb_unit_store::{ephemeral::{ANSWER_SEAL_BYTES, AnswerHome, WitnessAdmission, WitnessBatch}, unit_store::UnitStore};
 
-use rtdb_blob::{error::Error, key::ObjectKey, spaces::LeaseSpace};
+use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_value::{error::Result, lapse::{Lease, Verdict, WitnessedTime}};
@@ -22,7 +22,11 @@ use uuid::Uuid;
 use crate::collection::CollectionRecords;
 use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement, scoped_path::ScopedObjectPath};
 
+/// How many ended answers a pass deletes at a time.
+const RETIRED_AT_ONCE: usize = 16;
+
 const MAX_HELD_ANSWER_BYTES: usize = 256 * 1024 * 1024;
+const MAX_STORED_ANSWER_BYTES: usize = MAX_HELD_ANSWER_BYTES + ANSWER_SEAL_BYTES;
 
 /// How a read witness's lease ended: the floor passed its cut, or its custody lost it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +64,7 @@ impl HeldAnswers {
     }
 
     pub fn prefix(database: Uuid) -> Result<ScopedObjectPath> {
-        Ok(ScopedObjectPath::directory(database, format!("held-answers/{}", database.simple()))?)
+        Ok(AnswerHome::directory(database)?)
     }
 
     fn directory(&self) -> Result<ObjectKey> {
@@ -99,23 +103,26 @@ impl HeldAnswers {
 
     /// The first fence can rule out a cut without opening any body. Only a
     /// second fence after the read can authorize returning the observed bytes.
+    /// Every caller got the handle from a seal that it opened, so the refusal may name the floor.
     async fn redeem_since(
         &self, handle: AnswerHandle, before: rtdb_unit_store::ephemeral::WitnessFence,
     ) -> Result<bytes::Bytes> {
-        if handle.position < before.floor { return Err(AnswerReadToken::invalid()); }
+        let ended = |floor: u64| AnswerReadToken::invalid().with_answer_floor(floor);
+        if handle.position < before.floor { return Err(ended(before.floor)); }
         let key = self.key(handle)?;
         let size = match self.custody.head_fresh(&key).await {
-            Ok(head) => usize::try_from(head.size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES)
+            Ok(head) => usize::try_from(head.size).ok().filter(|size| *size <= MAX_STORED_ANSWER_BYTES)
                 .ok_or_else(AnswerReadToken::invalid)?,
             Err(Error::MissingObject(_)) => return Err(AnswerReadToken::invalid()),
             Err(error) => return Err(error.into()),
         };
         let body = match self.custody.read_exact(&key, size).await {
-            Ok(body) if !LeaseSpace::is_pending(&body) && AnswerHandle::from_body(handle.position, &body) == handle => Some(body),
-            Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => None,
+            Ok(stored) => self.home.open(&key, &stored).filter(|body| AnswerHandle::from_body(handle.position, body) == handle),
+            Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => None,
             Err(error) => return Err(error.into()),
         };
         let fence = self.custody.fence(self.home.database()).await?;
+        if handle.position < fence.floor { return Err(ended(fence.floor)); }
         let usable = before.generation == fence.generation && witness_usable(handle.position, fence.floor, body.is_some());
         body.filter(|_| usable).ok_or_else(AnswerReadToken::invalid)
     }
@@ -145,20 +152,23 @@ impl HeldAnswers {
     }
 
     async fn remove(&self, key: &ObjectKey, position: u64, size: u64, matches: &impl Fn(AnswerHandle, &[u8]) -> Result<bool>) -> Result<bool> {
-        let Some(size) = usize::try_from(size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES) else { return Ok(true) };
-        let body = match self.custody.read_exact(key, size).await {
-            Ok(body) => body,
+        let Some(size) = usize::try_from(size).ok().filter(|size| *size <= MAX_STORED_ANSWER_BYTES) else { return Ok(true) };
+        let stored = match self.custody.read_exact(key, size).await {
+            Ok(stored) => stored,
             Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => return Ok(true),
             Err(error) => return Err(error.into()),
         };
         // A digest is only meaningful at the exact name the issuer constructs.
-        // Never interpret fragments, aliases, torn bytes or pending markers.
-        if LeaseSpace::is_pending(&body) { return Ok(true); }
+        // Never interpret fragments, aliases, torn bytes or pending markers. None of them opens under its name.
+        let Some(body) = self.home.open(key, &stored) else { return Ok(true) };
         let address = AnswerHandle::from_body(position, &body);
         if &self.key(address)? != key { return Ok(true); }
         matches(address, &body)
     }
 
+    /// Deletes the answers below `floor`, and with `matches` also those above it that it names. The names are listed in the
+    /// order of their cuts, so without `matches` the pass ends at the first cut that the floor leaves: it costs what has
+    /// ended, not what stands. An interrupted pass goes on where it stopped, because what it deleted is no longer listed.
     async fn retire(
         &self, retirement: &ObjectRetirement, floor: u64,
         matches: Option<impl Fn(AnswerHandle, &[u8]) -> Result<bool>>,
@@ -170,6 +180,7 @@ impl HeldAnswers {
         loop {
             let page = self.custody.list_page(&directory, after.as_ref(), 128).await?;
             cursors.observe(page.next.as_ref(), Some(&directory))?;
+            let (mut ended, mut passed) = (Vec::new(), false);
             for object in page.entries {
                 let key = object.key;
                 let suffix = key.strip_prefix(&directory).ok_or_else(AnswerReadToken::invalid)?;
@@ -177,7 +188,7 @@ impl HeldAnswers {
                     .and_then(|(cut, _)| rtdb_value::ordered_hex::parse_u64_hex16(cut));
                 match position {
                     Some(cut) if cut >= floor => {
-                        let Some(matches) = &matches else { continue };
+                        let Some(matches) = &matches else { passed = true; break };
                         if !self.remove(&key, cut, object.size, matches).await? { continue; }
                     }
                     Some(_) => {}
@@ -189,9 +200,15 @@ impl HeldAnswers {
                     }
                     None => {}
                 }
-                retirement.retire_lease(&self.custody, &key).await?;
-                deleted += 1;
+                ended.push(key);
             }
+            for keys in ended.chunks(RETIRED_AT_ONCE) {
+                for retired in futures::future::join_all(keys.iter().map(|key| retirement.retire_lease(&self.custody, key))).await {
+                    retired?;
+                    deleted += 1;
+                }
+            }
+            if passed { return Ok(deleted) }
             let Some(next) = page.next else { return Ok(deleted) };
             after = Some(next);
         }
@@ -322,8 +339,9 @@ mod tests {
         let handle = AnswerHandle::from_body(7, b"clean");
         let key = holds.key(handle).unwrap();
         let alias = ObjectKey::new(key.as_str().replace("/0000000000000007/", "/7/")).unwrap();
+        let stored = holds.home.seal(&key, b"clean").unwrap();
         for path in [&key, &alias] {
-            leaf.create(&stored_key(path).unwrap(), bytes::Bytes::from_static(b"clean")).await.unwrap();
+            leaf.create(&stored_key(path).unwrap(), stored.clone()).await.unwrap();
         }
         holds.purge_matching(&store, &retirement, |address, body| {
             assert_eq!(address, handle);
@@ -332,6 +350,24 @@ mod tests {
         }).await.unwrap();
         assert_eq!(holds.get(handle).await.unwrap().as_ref(), b"clean");
         assert!(matches!(holds.custody.head_fresh(&alias).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn a_body_that_was_stored_without_a_key_is_refused_and_leaves_with_the_next_purge() {
+        use rtdb_blob::{BlobStore, StorageRoot, memory::MemoryBlobStore};
+        use rtdb_unit_store::unit_name::stored_key;
+
+        let leaf = MemoryBlobStore::new("plain-answer");
+        let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        let holds = home_of(store.ephemeral_custody(), Uuid::nil());
+        let handle = AnswerHandle::from_body(7, b"plain");
+        let key = holds.key(handle).unwrap();
+        leaf.create(&stored_key(&key).unwrap(), bytes::Bytes::from_static(b"plain")).await.unwrap();
+        assert!(holds.get(handle).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        holds.purge_matching(&store, &retirement, |_, _| panic!("judged a body that does not open")).await.unwrap();
+        assert!(matches!(store.head_fresh(&key).await, Err(Error::MissingObject(_))));
     }
 
     #[tokio::test]
@@ -555,5 +591,39 @@ mod tests {
             assert_eq!(remaining.len(), 1);
             assert_eq!(remaining[0].key, holds.key(AnswerHandle::from_body(129, b"keep")).unwrap());
         }
+    }
+
+    /// The answers above the floor cost a pass nothing: the listing ends at the first name that the floor leaves.
+    #[tokio::test]
+    async fn a_floor_pass_ends_every_answer_below_the_floor_and_leaves_the_rest() {
+        let (objects, retirement) = answer_store();
+        let holds = home_of(objects.ephemeral_custody(), Uuid::from_u128(1));
+        for position in 0..400 {
+            let handle = AnswerHandle::from_body(position, b"rows");
+            let mut batch = holds.reserve(holds.admit().await.unwrap(), [handle].into()).await.unwrap();
+            holds.hold(&mut batch, handle, b"rows".to_vec()).await.unwrap();
+        }
+        // In key order every cut lies below the next one, also where its number has more digits.
+        let names: Vec<_> = (0..400).map(|at| holds.key(AnswerHandle::from_body(at, b"rows")).unwrap()).collect();
+        assert!(names.is_sorted());
+
+        CollectionRecords::new(&objects).raise_held_answer_floor(Uuid::from_u128(1), 200).await.unwrap();
+        assert_eq!(holds.collect_retired(&retirement).await.unwrap(), 200);
+        let left: Vec<_> = objects.list(Some(&holds.directory().unwrap())).await.unwrap().into_iter().map(|entry| entry.key).collect();
+        assert_eq!(left, names[200..]);
+        assert_eq!(holds.collect_retired(&retirement).await.unwrap(), 0, "a repeat finds nothing to end");
+    }
+
+    #[tokio::test]
+    async fn a_read_at_an_ended_cut_is_told_to_read_at_a_newer_one() {
+        let (objects, _) = answer_store();
+        let db = Uuid::from_u128(1);
+        let holds = home_of(objects.ephemeral_custody(), db);
+        CollectionRecords::new(&objects).raise_held_answer_floor(db, 5).await.unwrap();
+        let reserve = async |position| holds.reserve(holds.admit().await.unwrap(), [AnswerHandle::from_body(position, b"rows")].into()).await;
+        let refused = reserve(4).await.unwrap_err();
+        assert!(refused.is(&AnswerReadToken::invalid().kind));
+        assert!(refused.message.as_ref().is_some_and(|said| said.contains("newer cut")), "{refused:?}");
+        assert!(reserve(5).await.is_ok());
     }
 }

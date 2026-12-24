@@ -150,6 +150,7 @@
 -- A catalog event, census edit, restore or lineage mask supersedes that image.
 -- Repeating an identity keeps one recovery slot and leaves the later live head intact.
 -- RootPublish and HistoryFloorRaised advance the live readable floor monotonically and immediately prune the visible registry.
+-- The writer history floor of a RootPublish is a version, at most the version that the root covers. It is never compared with the root's log position, which an imported or forked line numbers from its own start.
 -- The live floor and pruning allocate no pages and change neither digest of the installed root (RootLife.image_floor_free).
 -- The next fresh checkpoint records the floor and pruned schema together.
 -- Whether the head still names its newest root is a fold of the records applied since it (Committed::names_newest_root): every unrooted record moves it but a re-publication, RootCovered, a puncture log and a floor raise.
@@ -158,6 +159,7 @@
 -- On every schedule the writer's first append on a continuing segment is its boundary cut, whatever runs between the segment's install and that cut (Schedule.opens_with_boundary; Schedule.Control.roll_strands, dff60dfc7d).
 -- The boundary root it completes has through = E and Sealed evidence: S's header from the seat tail and the fence certificate G's genesis carries, over Logkeeper's chain at E.
 -- The boundary root is never built from Committed evidence over S's writer seal, whose commit can lie below E.
+-- S can end in records that decide nothing: a Beacon, a reservation, a publication, a pin, an inherited mask or an observation of the trust root. The root covers them too, with the time of the last decision. A record of any other kind above the last decision, or one that the reader no longer holds, refuses the recovery.
 -- A hot root with identity (through, catalog digest) has a RootPublish at p and becomes covered on RootCovered at c.
 -- Require through < p < c in physical log positions and match the last applied publication's p and exact identity.
 -- Neither writing an object nor applying RootPublish establishes coverage.
@@ -178,6 +180,8 @@
 -- It verifies that exact identity against the retained register or live lineage edge before use.
 -- An uncovered opening stays withheld and owes erase work from the start of every ledger over its replacement, even on an idle writer.
 -- An authenticated imported birth supplies its own observation at zero.
+-- The register keeps that catalog but does not publish it as a root of the database, since no root object stands for it.
+-- Until the first root of its own the birth root answers every reader, a declared loss and a disposal included.
 -- A Cold head, a matching wake genesis or a covered writerless predecessor binds a sealed observation to its checkpoint object digest.
 -- A listed object alone supplies no observation.
 -- The epoch-fenced register projects the replay fold at the newest covered position and retained physical boundaries.
@@ -247,6 +251,17 @@
 -- The register's checkpoint section holds at most 16 MiB. A grant that would exceed it is refused as exhausted reservation stock before it is appended. The message names the receipts and says that the policy's turn limit is not the cause.
 -- A database whose history floor does not rise keeps every receipt and in the end refuses new turns.
 -- The schema, the statistics and the head of a root are read back as an opener reads them before a page of the root is stored. A root of which this build cannot read one of them is refused, and the writer keeps its last root and its log.
+-- A new root of which one page is larger than what every provider gives back in one read, less a sixteenth, is refused before a page of its catalog is stored. The database stays open from its last root and its log.
+-- A root whose schema or statistics page is larger than an eighth of that limit is told to an operator (rtdb_root_page_large_total), and so is a refused one.
+-- The registers beside those pages are split over small pages, so no such limit refuses them. They are told from the same size on, since each node that opens the database holds them in memory.
+-- An opening charges the stored bytes of the registers, the schema page and the statistics page to the execution memory of the whole node, before they are decoded, and each opened head holds its charge until the last head derived from it ends.
+-- An opening that the node has no room for is refused as busy (rtdb/memory-budget-exceeded). It names the database, the bytes and, once the root is read, its largest section. Nothing is quarantined, and the other databases of the node serve on.
+-- Each root that a writer stores moves the charge to its own size. Where the node has no room for the growth the writer serves on, the charge stays as it was, and a large root is told.
+-- What the root decodes to, the reaction checkpoints and the growth between two roots are not charged.
+-- What is told names the largest section of the part and what makes that section smaller.
+-- The size of each section is also a gauge (rtdb_root_section_bytes) under a fixed set of names. It is counted from the bytes that the root was encoded to, and it names no database and no table.
+-- An ordered raise is the way back. It appends one record without rows. Where the root of the unpublished cut is still refused, since that cut was taken before the raise, the writer rolls its segment, and the boundary cut takes the rows at the head after the raise.
+-- What a fold keeps is part of what the log says: a replay derives each published root again and refuses one that differs. So a fold drops, adds or orders state only as a record says, and a new rule needs a new record. An older build refuses a record that it does not know, and it would refuse the root in any case.
 -- A write is refused before its record is appended where the types of its rows, joined with those its table holds, fit no page: more than 127 union legs, a layout nested deeper than a reader opens, or a page schema that needs more than 64 MiB of memory. The state that it is asked against holds the writes in flight before it. A replay refuses no such write.
 -- An absent reservation register emits no checkpoint section.
 -- A writer records the end of every stored turn that lapsed before it cuts a root: before the FlushCut of a flush, and in the opening of a head checkpoint or a park.
@@ -289,7 +304,7 @@
 -- The child's manifest keeps the refusal of an unlink that found it held, so every helper of that unlink finishes it alike.
 -- A link or unlink that stopped halfway is finished by whoever touches the parent next, and a link whose child ended meanwhile is withdrawn, so no stopped attempt holds a parent for ever.
 -- A helper of a link that stopped after it wrote the index entry can leave one for a child that has ended. No count holds it, and the parent's next collection removes it.
--- A birth attempt reads its own manifest again after its last write. If the id was spent and disposed meanwhile, the attempt removes its birth record and birth root and is refused.
+-- A birth attempt reads its own manifest again after its last write. If the id was spent and disposed meanwhile, the attempt removes its birth record and is refused. It cannot delete an object, so its birth root goes with the disposal or with the timer it armed.
 -- One attempt writes for at most four minutes. The timer it armed fires at seven and removes both for an id whose disposal has finished, so an attempt that crashed after its last write leaves neither.
 -- The three minutes between are for the request it sent last: the store does not stop a request whose caller gave up, and ends one after at most two minutes on Google Cloud Storage and Azure.
 -- A regional import arms no such timer, because a lost source can be imported into one replacement only and ending an unfinished one would lose it. Its import record stays claimed until a retry installs it.
@@ -650,6 +665,8 @@ entity IncarnationFloor {
 entity RaisedFloor {
     -- A database's history floor raised by one act (rtdb.data.v1 RaiseFloor, wave 46 R1): a HistoryFloorRaised control record at the batch it raises to, with that batch's system time, folded into the retention register and, in the same fold, into the head catalog's read floor.
     -- Hosted RaiseFloor orders the decoded cut on the bound database and accepts a reply only for that database and requested cut.
+    -- Once the raise is recorded, here or by an earlier call, an error of its later steps says that the outcome is open. A repeat or a later writer finishes the raise.
+    -- A collection that the act cannot report does not refuse the raise, because the next root or the park reports it again.
     -- From the record on, a read below the raised time or at an exact version below the raised version is refused, on the writer, on every follower that applied the record and on every later writer.
     -- An exact version before the raised version remains retired when both batches have the same system time.
     -- A sealed database's pinned floor is the restorable floor its seal left, which the raise already moved.
@@ -731,20 +748,31 @@ entity ReplayCursor {
 entity FeedPin {
     -- PinFeed records one named history pin on its database as its own control record.
     -- Hosted PinFeed and ReleaseFeedPin dispatch only after the decoded database id matches the admitted writer route.
+    -- A recorded release succeeds even if the floor can not advance past the pin at once, because every collection advances it again.
+    -- An error after a pin is recorded says that the outcome is open.
     -- PinFeed missing its expiry returns OutOfWindow before interpreting the database binding.
     -- The embedded database records the same principal-scoped pin, renewal and release on its own cut line and takes witnessed time from its caller.
-    -- At one owner a durable keyed lane is an R62 history hold at its least advanced constituent frontier.
-    -- An implicit member lane holds from the enrollment predecessor or its inherited birth cut.
-    -- A family or unrestricted member selection also holds that implicit start, since further places may enter the selection.
+    -- At one owner a keyed lane with an armed or fired wake is an R62 history hold at its least advanced constituent frontier.
+    -- A lane without a wake holds nothing, however far it lies behind, and neither does its enrollment: each row change, instant sample edit and erase wakes in its own commit every lane that it concerns, so without a wake none is owed.
+    -- That includes an erase that names its rows in later records, by each of those records, and the mask of an ancestor's erase.
+    -- A wake of an older layout holds for its whole place until it is converted.
+    -- The commit that wakes an idle lane moves its frontier up to the commit before itself, at most to the head before its append group, in the reservation of the wake.
+    -- A restore wakes nobody, and neither does a definition. The lane stays at its frontier if a restore lies in between, or a definition that changes the generation of the table, drops it or changes its label column, or if the head no longer holds the definition before one in between. If the floor has passed the frontier, the lane then states the loss as BelowFloor.
+    -- Any other definition in between is not told to the lane, which reads under the definition in force.
+    -- A reaction without a key holds no history. Its host reads from a cursor of its own, so a cursor below the floor is answered Expired. A host that asks LookupReactionLane at the wake first learns where to start if nothing of the reaction lies in between, and rebuilds only otherwise. Nothing is lost in silence.
+    -- The embedded engine has no such question, and its host rebuilds.
     -- Raising the keeper floor explicitly, projecting its window for collection and publishing the readable root honor that hold.
     -- The hold needs no live subscription or clock renewal.
     -- Repartition keeps every constituent frontier and every implicit place baseline at the same position.
     -- Retiring an old wake cannot release this hold before its outstanding receipts are consumed.
     -- The selected restore checkpoint preserves exact surviving progress and gets the restore marker as its new generation.
     -- A fork inherits the count at its selected cut and starts its own receipt line at its birth cut.
-    -- Withdrawal releases the enrollment's hold.
+    -- Consuming the wake or withdrawing the enrollment releases the hold.
     -- R60 refuses a historical checkpoint whose reopened cursor precedes the retained floor.
-    -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins, keyed lane holds and linked fork births.
+    -- The embedded engine holds by the same rule, and a wake moves an idle lane too. There the lane stops at every definition of its table, also at one that changes nothing for it: which one did is not in the snapshot, and an engine that replays the journal under another floor has to move the lane alike.
+    -- A snapshot of it opens with a pending lane below the floor, and such a lane consumes its wake only by naming the loss.
+    -- Its restore refuses a cut at which such a lane is pending, by R60. The cut at which the lane has named the loss is restorable.
+    -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins, the frontiers of keyed lanes with a wake and linked fork births.
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
     -- Taking a pin refuses BasisRetired when after is below the restorable floor or past the head.
     -- PinFeed at c answers whether c remains retained and returns the pin's own recorded cut after c.
@@ -752,6 +780,11 @@ entity FeedPin {
     -- The pin expires when the folded keeper-witnessed lower bound on now reaches until (reclamation.allium claim ends: the one lapse law).
     -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
     -- An until more than the maximum history window (36,525 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
+    -- An until that is not after the pinned time refuses OutOfWindow too, and that refusal names the earliest until that can be admitted.
+    -- An until that the witness has reached refuses InvalidRequest whose remedy PIN_END_TOO_EARLY names the earliest until that can be admitted, on a new pin and on a repeat alike.
+    -- A hold that was settled before its repeat refuses InvalidRequest whose remedy PIN_SETTLED says that the same request can be sent again.
+    -- A cursor that a Changes feed enrolls names no until, because the register sets its deadline.
+    -- An acknowledgement of a cursor past the head refuses InvalidRequest whose remedy CUT_PAST_HEAD names no position, because a scoped reader may not learn the head.
     -- R45. Ordering counts one member per live key, in the class the pin names, in the database's pin register under the keeper witness (PinRegisterBudget).
     -- A new ordinary or cursor pin needs a free slot of its class, and a renewal or acknowledgement retains that key's slot in the class that admitted it.
     -- A full class refuses CapacityExceeded naming the class and the requesting holder, without a count or another holder's details.
@@ -770,6 +803,7 @@ entity FeedPin {
     -- A successor uses the folded register and its own authority.
     -- R112 live and sealed change requests can name the reader's admitted pin and start at or above its pinned cursor.
     -- The page checks the same enrollment before and after the read under a keeper-witnessed lower bound.
+    -- That end of the witness never lets the history of a hold go early. An erase that waits for the hold can wait past its expiry by the width of the witness.
     -- A released, replaced or expired enrollment refuses FeedPinLapsed, which names no floor: the cursor may still be readable, and the reader takes a new pin there.
     -- A cursor before the pinned cursor, or before the retained history, refuses CursorExpired with the start of that pin or history as the floor, which lies after the cursor.
     database: DatabaseId
@@ -967,7 +1001,7 @@ rule PinLeaseSettlement {
     -- A placement under an identity derived from a record it committed first needs no arming: its retries reuse the key, and the append that ends that record releases it.
     -- The append that carries a placement settles it: committed or unknown keeps the key for the record that names it, refused releases it.
     -- The append that ends a record (release, closure, replacement, retraction, supersession, terminal settlement, verification or retirement) frees the key that record names once it commits, and only then.
-    -- An unknown append is settled by its own retry key: once the keeper-witnessed lower bound passes the batch's before fence, a resend under the same key returns its recorded receipt if it was ordered (ReplayRecordedReceipt), and no grant at or past before orders it (TimeWindowFilledAtGrant).
+    -- An unknown append is settled by its own retry key: once the keeper-witnessed lower bound passes the batch's before fence, a resend under the same key returns its recorded receipt if it was ordered and its answer is still retained (ReplayRecordedReceipt), and no grant at or past before orders it (TimeWindowFilledAtGrant).
     -- A receipt settles the append as committed, and a refusal the Store recorded under the key settles it as refused.
     -- Any other refusal of the resend (unavailable, busy, moved, deposed, not the seat, a fence refusal) answers only the resend, so the append stays unknown and keeps its placements; an expired or unverifiable key leaves it unknown for good.
     -- The resend's timing is pacing only: an early resend may order the batch once, under its one key, and a late one cannot order it.
@@ -1018,6 +1052,14 @@ rule PinFenceSettlement {
     -- Both engines check the fence even on an unchanged renewal before returning its original cut.
     -- The writer checks again after resolving the history floor, and replay cannot recreate a release target lost at the header witness.
     -- An arming whose fence the folded bound has already reached is refused OutOfWindow; a replay that folds one settles it at once.
+    -- The writer judges a pin when its request runs, under the keeper witness that the pin's own record will carry, since the fold takes that witness before the pin.
+    -- The record is sealed only while its witness is below the pin's expiry, the expiry of the live pin that it renews, and every fence that its admission counts on.
+    -- Below them a later witness never raises the charged count, so the fold admits what the writer ordered.
+    -- A pin that the newest witness has passed is refused rtdb/pin-expiry and orders nothing.
+    -- The refusal names an end after the refused one and after the newest witness, and no earlier end could be admitted (rtdb_history::pin_charge::earliest_end).
+    -- Late means late by that witness and not by true time.
+    -- An ordered placement that its own record's witness has passed folds to a pin that is not held, on every node alike, and its caller is told rtdb/pin-expiry.
+    -- A database of an earlier fold encoder is refused at its opening for its encoder, whatever pins it holds.
     -- An armed pin is therefore a Logkeeper.Settlement waiting record on its submission: pending until a receipt, a definite refusal or the fence decides it kept or released, never lapsed at its own expiry.
     -- A crash of the holder's process, a lost release and an abandoned holder are the same case: the holder never sends again, and the register decides from what it recorded.
     -- Submit and Publish use the same receipt key for the same principal and retry key.
@@ -1190,7 +1232,7 @@ rule RecordInPlaceRestore {
     -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.
     -- A restore's cap survives: the fold refuses a restore whose cap lies strictly inside an earlier link's undone interval, kept or evicted, with restore-chain, as History's exact opening refuses it for the writer's selection.
     -- In-place restore is the succession of a line by itself; fork and declared loss are births of another line.
-    -- Each succession declares one carry class for every register of the head: an in-place restore rewinds the definitions, global generations, owner counters, custody dependencies, text epochs and row addresses to the cap, clears total clearance, the pending staging publication and fence confirmations, ends the undone session and hold claims, and keeps every other register.
+    -- Each succession declares one carry class for every register of the head: an in-place restore rewinds the definitions, global generations, owner counters, custody dependencies, text epochs and row addresses to the cap, clears the pending staging publication and fence confirmations, ends the undone session and hold claims, and keeps every other register.
     -- One function names each register with its class and applies that class's operation, and the writer's restore, recovery replay and the index fold of a Restored section all restore through it, so no class can name an operation another path applies.
     -- The kept registers are forgetting state (erasure, grouped carries, generation floors, revocations), monotone evidence (the witness, admitted schemas, fence entries and seals), fork pins and configuration; the marker's census section replaces the live census.
     -- A restore rewinds every row except those of the tables that survive it, rtdb$receipts and sys.held with its index tables, whose rows stay in place.
@@ -1221,11 +1263,16 @@ rule RecordInPlaceRestore {
     -- Head and Exact do not apply the AsOf time interval.
     -- R123b: a restore to the current head appends one Beacon at the next assigned version when it carries a client stamp.
     -- The Beacon binds the admitted cover and retry digest, joins the owner register and preserves the incarnation and masks.
+    -- One decision says what a restore to an ordered cut appends, for an awake writer and for a parked database: nothing where the cut reaches the head, one stamp there if the order has a custody dependency, and below the head exactly one marker whose cap is the ordered cut (RTDB.System.OrderedRestore).
+    -- A cut below a parked head that no published root holds is refused as unrooted, never answered as done.
+    -- A restore by time of an awake writer takes no retry identity, so a repeated call is a second restore. At the recorded time of the first cap it appends a second marker and takes back the writes since the first. At a later time below the first marker it is refused cut_undone.
     -- A parked restore that ends before its append is declined, whatever the error was: the private segment is fenced and shown to be empty, and the head returns to its parked base.
     -- An append that the writer refuses before it claims a position counts as not started.
     -- A started append that the log refuses for certain is declined in the same way, unless the refusal is an equivocation or the fence finds a record.
     -- Once the outcome of the append is unknown, or the segment holds its record, the restore stands and a retry or a later act finishes it. Every error from then on says that the restore may have been applied.
     -- A writer that stops before its append, or that cannot carry out the decline, leaves the restore pending.
+    -- A decline asks for the fence while it still holds the writer of the segment, so the keepers take it at once. Where they refuse the fence, the error says that the restore may have been applied.
+    -- A repeat of the restore whose segment's writer the keepers heard within the quiet window is told Busy as well.
     -- The next writer with the same retry fences the segment the pending head names: it begins again or declines when that segment is empty, and finishes the record otherwise.
     -- A later wake, restore, drop, pool move, declared loss, terminal seal, fork or due of the database ends a pending restore too, whatever retry began it. Only the fence decides, no clock and no guess about the first caller.
     -- A parked restore arms a due of its own (`restore`) after it read the parked head and before it marks it, so a pending restore ends without a later caller.
@@ -1283,6 +1330,8 @@ rule RecordInPlaceRestore {
     -- A declared-loss restore floor equals the signed start version recorded in folded ancestry, or zero for an empty start.
     -- The fork's folded ancestry ends at its selected cut even when it references a later checkpoint.
     -- An unflushed loss successor of a fork inherits the original fork cut even when its checkpoint extends past that cut.
+    -- Its birth root names the version that the lost child read, except beside a shared capped catalog, where the manifest of the lost child gives it.
+    -- The first version that a loss successor writes follows the version of the root it takes over, so it never reuses a version that this root covers.
     -- For a filtered fork the successor signs the recorded time of the projected rows and census even though the original child owns the filter opening.
     -- A fork inherits the parent's raised version floor along its inherited version line.
     -- The definition fold, file reads, signed sections and compaction preserve that cut.
@@ -1383,6 +1432,13 @@ rule RaiseFloor {
     -- Equality is admitted on both lines.
     -- Floor advancement keeps the newest reaction checkpoint at or below the trim bar and every later checkpoint. The bar is the lower of the in-force floor and the newest root that the root register publishes, since the successor of a declared loss starts at that root and the floor can stand above it. While the newest root is not registered nothing is trimmed (RTDB.Reclaim.CheckpointTrim.every_reader_finds_its_checkpoint).
     -- A continuing fork and an exported image read the checkpoint after their cut was admitted, and the parent may have trimmed since. Below the floor of the head that they then read, the read is refused as a retired cut and never answers that there is no reaction.
+    -- While the database is awake, the owner of its writer deletes the pages of the deadline index that no head names, in rounds of bounded size.
+    -- A round deletes only what it listed before the head moved and what neither the moved head nor any checkpoint of it names. It deletes nothing while an append is undecided or a checkpoint cannot be read.
+    -- A page stays at least five minutes after a round found that nothing names it. A reader of an older head that finds its page gone gets a retryable refusal and never an empty answer.
+    -- A page missing under a head that has not moved since the reader took it is lost. That is a damaged object, which no repeat finds, and the sweep raises the alert for it.
+    -- An erase review removes the superseded pages in rounds of bounded size too, and the erase stays pending until a listing has reached its end. The head lets go of every checkpoint with an erased row before the listing, which leaves out what the head names.
+    -- Each delete is progress that the next review or the next owner finds done.
+    -- A prepared trim of the checkpoints lands only on the head version it was staged over.
     -- Superseded checkpoints are dropped from the open deadline root, so a pool transfer follows only the retained checkpoints.
     -- Lineage-mask evidence follows arming identity because an old arming may still be selected at or above the floor.
     -- The asked time of a fork remains its effective cap and does not qualify the selected cut for retention.
@@ -1622,6 +1678,11 @@ rule DerivedSaltOpeningNeverRevealsRecordSalt {
 
 invariant UndoneIntervalExcluded {
     -- Any cut strictly inside (cap, marker) of any active RestoreLink is undone and must never be answered with cap state.
+    -- The same holds for an inherited interval whose cap the birth cut reaches: an exact cut inside it is refused cut_undone under the identity of this database, with the inherited marker and cap and the recorded time of the cap.
+    -- The restore is named also where the floor has passed the cut.
+    -- An inherited interval whose cap lies above the birth cut refuses no cut, because this database never held its cap.
+    -- A read that must see a floor inside any inherited interval is refused.
+    -- A filtered fork keeps no interval, and its history starts at its birth, so an older cut is retired there.
     for fold in HistoryFold:
         for link in fold.restores:
             link.cap.value < link.marker.value

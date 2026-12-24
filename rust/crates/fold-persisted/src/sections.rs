@@ -3,6 +3,7 @@
 pub mod catalog;
 pub mod rows;
 mod addresses;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod fields;
 mod ordered_codec;
 mod plain;
@@ -142,20 +143,11 @@ impl Schema for HistoryPinReleased {
     const ID: SchemaId = HISTORY_PIN_RELEASED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::HistoryPinReleased { name: Some(self.name.clone()) }.encode_to_vec())
+        Ok(fields::write_text(&self.name))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::HistoryPinReleased::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::HistoryPinReleased> for HistoryPinReleased {
-    type Error = Anomaly;
-
-    fn try_from(released: proto::HistoryPinReleased) -> Result<Self> {
-        let name = released.name.ok_or_else(|| invalid("A history pin release requires its name"))?;
-        Ok(Self { name })
+        Ok(Self { name: fields::read_text(bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned)).map_err(unread)? })
     }
 }
 

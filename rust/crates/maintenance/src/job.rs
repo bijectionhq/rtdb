@@ -452,7 +452,8 @@ pub(crate) async fn plan_catalog_tables<'a>(
         if let Some(below) = dead_below {
             let older = before_drop(&tries, below);
             for job in &mut planned {
-                job.dropped_below = job.names().any(|name| older.contains(&name)).then_some(below);
+                let has_older = job.names().any(|name| older.contains(&name));
+                job.dropped_below = has_older.then_some(below);
             }
         }
         jobs.extend(planned);
@@ -637,7 +638,7 @@ fn table_jobs(
         }
     }
     for job in &mut jobs {
-        job.horizon = horizon.filter(|_| job.inputs.len() == tries.files().len());
+        job.horizon = crate::compact::horizon_step::horizon_of_whole(horizon, job.inputs.len(), tries.files().len());
     }
     Ok(jobs)
 }

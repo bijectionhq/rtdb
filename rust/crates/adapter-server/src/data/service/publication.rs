@@ -91,6 +91,7 @@ impl DataService {
                         let (_held, _charged) = (held, charged);
                         for page in pages {
                             service.check(&admitted, &database, effect)?;
+                            service.check_account(&admitted, effect).await?;
                             yield page;
                         }
                     })

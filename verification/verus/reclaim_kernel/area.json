@@ -1800,6 +1800,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "tiled_deadline_takes_another_tail": {
+      "defect": "`tiled_deadline` answers for a tail that does not end the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if !complete_tail(order.len()",
+          "replace": "if false && !complete_tail(order.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "tiled_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "predecessor_settled_beside_the_chain": {
+      "defect": "`predecessor_settled` takes a barrier that is not on the chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "    order.contains(&position)\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "predecessor_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [

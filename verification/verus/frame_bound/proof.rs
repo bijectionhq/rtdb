@@ -1,7 +1,7 @@
 #[path = "../../../rust/crates/erasure/src/passes/erasure/frame_bound.rs"]
 mod production;
 
-use production::BoundingRoot;
+use production::{BoundingRoot, EraseTurn};
 use vstd::prelude::*;
 
 verus! {
@@ -55,6 +55,38 @@ fn a_member_that_only_masks_has_no_bounding_root(
     let ordered = production::ordered(false, position, Some(masked), true, None);
     let root = BoundingRoot::judge(through, time, erased, version, ordered);
     assert(root.is_none());
+}
+
+/// LAW: a root from before the member knew of the erase proves nothing, neither of the frames nor of the images, however late
+/// it was published or audited.
+fn a_root_from_before_the_member_knew_proves_nothing(
+    through: u64, time: i64, erased: i64, version: u64, position: u64, masked: u64, by_unit: bool, resolution: Option<u64>,
+)
+    requires version < masked,
+{
+    let ordered = production::ordered(false, position, Some(masked), by_unit, resolution);
+    let clean_from = production::reflected(version, ordered);
+    let root = BoundingRoot::judge(through, time, erased, version, ordered);
+    assert(clean_from.is_none() && root.is_none());
+}
+
+/// LAW: the review waits for each model that a fork took before it recorded that it knows the erase, at any issuer's distance.
+fn a_model_taken_before_the_mask_is_waited_for(taken: u64, masked: u64, distance: u64, position: u64)
+    requires taken < masked,
+{
+    let own = EraseTurn { mask: taken, distance: 0, position: taken };
+    let out = production::takes_before(own, EraseTurn { mask: masked, distance, position });
+    assert(out);
+}
+
+/// LAW: erases that wait for one another never close a ring, so each review can finish.
+fn no_erase_waits_for_itself(first: EraseTurn, second: EraseTurn, third: EraseTurn) {
+    let here = production::takes_before(first, second);
+    let there = production::takes_before(second, third);
+    let across = production::takes_before(first, third);
+    let back = production::takes_before(second, first);
+    assert(!(here && back));
+    if here && there { assert(across); }
 }
 
 }

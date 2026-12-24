@@ -1,4 +1,4 @@
-#![deny(unsafe_code)]
+#![cfg_attr(not(verus_keep_ghost), deny(unsafe_code))]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
@@ -45,6 +45,8 @@ pub mod vector_index_spec;
 mod field;
 mod file_block;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod list_ends;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod frame_step;
 pub mod page_directory;
 pub mod probe;
@@ -61,6 +63,7 @@ mod label_slots;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_facts;
 pub mod page_ids;
+pub mod page_limit;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_instants;
 pub use page_instants::LeafTimes;
@@ -75,7 +78,7 @@ pub use statistics::columns_for_event_page;
 mod iid_block;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod iid_bounds;
-mod iid_native;
+pub mod iid_native;
 mod iid_prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod page_walk;

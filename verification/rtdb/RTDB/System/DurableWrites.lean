@@ -14,7 +14,7 @@ statement about the final history among the premises of the writes.
 | Write | What it checked | Source |
 | --- | --- | --- |
 | `append` | A quorum of the segment that the head named admitted the next position. | `VerifiedAppend`, from the seat or from a restore. `Writes.acknowledged` takes it from `Acknowledged`. An append whose reply was lost can have been admitted too. |
-| `put` | The register holds the root as pending. The folds behind it each ended on the digest that a checked certificate names. Its cut is at or below the records that were stored. | `put_root_leased`, called by the flush, and `put_root`, called by `writerless_boundary`. `put_cold`, called by a park, a restore and a wake. |
+| `put` | The register holds the root as pending. The folds behind it each ended on the digest that a checked certificate names. Its cut is at or below the records that were stored. | `put_root`, called by the flush and by `writerless_boundary`. It takes the first two as values, `StagedRoot` and `CertifiedRoot`. `put_cold`, called by a park, a restore and a wake. |
 | `other` | The guard of `CrashRecovery.Step` for a register edit, a deletion or a trim. It stores no record and lists no root. | `RootRegister::edited`, `reclaim::removal_step`, `TrimCut` |
 
 `put` takes the state of the root to be the fold of its records, so it says nothing of what a snapshot lists.

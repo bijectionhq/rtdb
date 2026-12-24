@@ -1,5 +1,5 @@
 {
-  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves and whose last commit is the one the operator saw, also when the writer parks after the order was admitted. A decision about another database is refused. A caller of a hosted cell resumes only the suspension that its own order began, by its epoch and retry key, and restores only under one that a hosted caller began, so never under the freeze of an operator or of Control. Once a judged Drop or a fence rebuild relies on a suspension, no hosted caller ends it. A freeze alone relies on none, so a caller that finds a legal hold gives the database back. A Resume that ended a suspension answers every later order of a party that could have ended it, if the order names that suspension and the cut that was resumed.",
+  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves and whose last commit is the one the operator saw, also when the writer parks after the order was admitted. A decision about another database is refused. A caller of a hosted cell resumes only the suspension that its own order began, by its epoch and retry key, and restores only under one that a hosted caller began, so never under the freeze of an operator or of Control. Once a judged Drop or a fence rebuild relies on a suspension, no hosted caller ends it. A freeze alone relies on none, so a caller that finds a legal hold gives the database back. A Resume that ended a suspension answers every later order of a party that could have ended it, if the order names that suspension and the cut that was resumed. A refused restore is given up under its key only under a suspension, never for a refusal that can pass, and never where it keeps the undone head.",
   "caller_sources": [
     "rust/crates/cell-records/src/records/restore.rs",
     "rust/crates/cell-records/src/records.rs",
@@ -28,7 +28,8 @@
     "proof::restore_step::resume_answers": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::lifts": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::undoes": "rust/crates/cell-records/src/records/restore_step.rs",
-    "proof::restore_step::relies": "rust/crates/cell-records/src/records/restore_step.rs"
+    "proof::restore_step::relies": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::refused_for_good": "rust/crates/cell-records/src/records/restore_step.rs"
   },
   "controls": {
     "delayed_order_undoes_later_commits": {
@@ -334,6 +335,108 @@
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
           "function": "relies",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedrestore_database_always_0": {
+      "defect": "`database` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "pub fn database(&self) -> u128 { self.database }",
+          "replace": "pub fn database(&self) -> u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedrestore_ends_suspension_always_true": {
+      "defect": "`ends_suspension` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "pub fn ends_suspension(&self) -> bool { self.ends_suspension }",
+          "replace": "pub fn ends_suspension(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "ends_suspension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_time_inverts_a_b": {
+      "defect": "`same_time` compares `a == b` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "(Some(a), Some(b)) => a == b,",
+          "replace": "(Some(a), Some(b)) => a != b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "same_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_passing_refusal_ends_the_order": {
+      "defect": "A node that is only busy uses up the key of a restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "        RestoreRefusal::Passing => false,",
+          "replace": "        RestoreRefusal::Passing => under_suspension && !keeps_undone,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "refused_for_good",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_fork_is_told_as_no_effect": {
+      "defect": "A refused restore that bore the fork of the undone head is told to have done nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "            under_suspension && !keeps_undone\n",
+          "replace": "            under_suspension\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "refused_for_good",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_bytes_omits_a_len_b_len": {
+      "defect": "`same_bytes` omits the check `a.len() != b.len()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "if a.len() != b.len() {",
+          "replace": "if false && a.len() != b.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "same_bytes",
+          "category": "invariant not satisfied before loop"
         }
       ]
     }

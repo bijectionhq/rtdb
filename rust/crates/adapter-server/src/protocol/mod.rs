@@ -15,6 +15,7 @@ pub mod fences;
 pub mod fields;
 pub mod errors;
 pub mod interests;
+pub(crate) mod lapse_step;
 pub mod lifecycle;
 pub mod pages;
 pub mod principal;
@@ -23,10 +24,11 @@ pub use native::decode_client_admission_tag;
 pub(crate) use native::decode_generation_lease;
 mod ports;
 pub(crate) mod read_step;
-mod retention;
 mod verb;
 pub mod read_cursors;
 pub mod release;
+pub(crate) mod renewal_step;
+pub(crate) mod renewed;
 pub(crate) mod requirement;
 mod requirement_step;
 pub mod seal_evidence;
@@ -49,7 +51,7 @@ pub use change_feed::{ChangeFeedPort, FeedPage, FeedRead};
 pub use watch::{watch_bytes_refusal, watch_memory, watch_subscription_refusal};
 pub use ports::{
     EraseAnswer, EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
-    SubmitResult, Subscription, SuspensionRead, WriterBinding,
+    SubmitResult, Subscription, SuspensionRead, WriteOutcome, WriterBinding,
 };
 
 pub enum SealedChangeResponse {
@@ -66,7 +68,6 @@ pub use native::{DecodedSubmit, SubmitOrder, dedicated_turn, lower_publication_p
 pub use ports::SubmitAnswer;
 #[cfg(test)]
 pub(crate) use native::{lower_submit_branches, submit};
-pub use retention::admit_read_floor;
 pub use status::{
     RefusalEffect, decode_status_refusal, effect_for, status_code, status_from_anomaly,
     status_from_external, status_from_refusal, status_with_metadata,

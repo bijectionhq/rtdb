@@ -40,7 +40,7 @@ macro_rules! cases {
 cases! {
     PageOperator::Describe => [(None, Shape::Describe)],
     PageOperator::PrimaryRows => [(None, Shape::PrimaryRows {
-        project: Projection::All, limit: 10, after: None, resume_empty_window: false, include_system_from: false,
+        project: Projection::All, limit: 10, after: None, include_system_from: false,
     })],
     PageOperator::Units(_) => [(
         Some(Filter::Contains { column: Column::Units, value: Value::Binary(UNIT.to_vec()) }),

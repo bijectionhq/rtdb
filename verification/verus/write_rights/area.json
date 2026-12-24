@@ -1,29 +1,135 @@
 {
-  "summary": "Which rights a write needs, from what it does and the path that it takes. Native Transact, a session's submission and opening, and typed Submit all take their rights from it. Premise: each path says truly whether its write erases, has another effect, and reads stored rows that its caller did not supply. A configured grant admits the rights of a request together or not at all, and none to a request that names no right.",
+  "summary": "Which rights a write needs, from what it does and the path that it takes. Native Transact, a session's submission and opening, and typed Submit all take their rights from it. What the effects of both branches of a native write do is counted effect by effect, so no effect goes without its right. Premise: each path says truly whether its write reads stored rows that its caller did not supply, and each effect is told as an erase or another write. A configured grant admits the rights of a request together or not at all, and none to a request that names no right. A write that opens before its statements are known asks for every right but that of an erase. The set that a write asks for is held by exactly the grants that hold each of its rights. What a set of rights holds is stated by right: each right has a bit of its own.",
   "caller_sources": [
     "rust/crates/trust/src/rights.rs",
     "rust/crates/session/src/admission.rs",
     "rust/crates/session/src/connection/attached_connection.rs",
     "rust/crates/adapter-server/src/protocol/native.rs",
-    "rust/crates/auth/src/lib.rs"
+    "rust/crates/auth/src/lib.rs",
+    "rust/crates/tx/src/model.rs",
+    "rust/crates/database/src/transaction.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::write_step::write_needs": "rust/crates/trust/src/rights/write_step.rs",
+    "proof::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
+    "proof::write_step::WriteUse::unknown": "rust/crates/trust/src/rights/write_step.rs",
+    "proof::write_step::needed_bits": "rust/crates/trust/src/rights/write_step.rs",
+    "proof::set::RightSet::of_write": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::grant": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::only": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::with": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::union": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::bits": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::is_empty": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::contains": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::RightSet::is_subset_of": "rust/crates/trust/src/rights/set.rs",
+    "proof::set::Right::ordinal": "rust/crates/trust/src/rights/set.rs",
+    "proof::effect_use::EffectUse::with": "rust/crates/tx/src/model/effect_use.rs",
+    "proof::effect_use::EffectUse::and": "rust/crates/tx/src/model/effect_use.rs",
     "proof::laws::a_write_needs_the_right_of_all_that_it_does": "verification/verus/write_rights/laws.rs",
     "proof::laws::no_effect_goes_without_a_right": "verification/verus/write_rights/laws.rs",
     "proof::laws::the_paths_agree_on_an_ordinary_write": "verification/verus/write_rights/laws.rs",
     "proof::laws::only_a_session_asks_write_of_an_erase_alone": "verification/verus/write_rights/laws.rs",
     "proof::laws::erase_is_asked_only_of_an_erase": "verification/verus/write_rights/laws.rs",
-    "proof::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
     "proof::laws::an_admitted_request_holds_each_right": "verification/verus/write_rights/laws.rs",
     "proof::laws::a_request_without_a_right_is_refused": "verification/verus/write_rights/laws.rs",
     "proof::laws::a_grant_is_told_as_read_only_to_a_writer_alone": "verification/verus/write_rights/laws.rs",
-    "proof::laws::a_wider_grant_admits_no_less": "verification/verus/write_rights/laws.rs"
+    "proof::laws::a_wider_grant_admits_no_less": "verification/verus/write_rights/laws.rs",
+    "proof::laws::an_open_write_covers_all_but_an_erase": "verification/verus/write_rights/laws.rs",
+    "proof::laws::a_grant_admits_what_the_write_needs": "verification/verus/write_rights/laws.rs",
+    "proof::laws::a_right_alone_admits_its_own_work": "verification/verus/write_rights/laws.rs",
+    "proof::laws::a_grant_grows_by_what_is_named": "verification/verus/write_rights/laws.rs",
+    "proof::laws::a_counted_effect_is_asked": "verification/verus/write_rights/laws.rs"
   },
   "controls": {
+    "a_reader_is_told_as_a_writer": {
+      "defect": "A grant that may only write is told as read-only.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "grant_step::Told { read: Self::only(Right::Read).0, write: Self::only(Right::Write).0 }",
+          "replace": "grant_step::Told { read: Self::only(Right::Write).0, write: Self::only(Right::Read).0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_asks_for_the_write_right": {
+      "defect": "A native erase asks for the right to write in place of the right to erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "erase: Self::only(Right::Erase).0, write:",
+          "replace": "erase: Self::only(Right::Write).0, write:"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "of_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_single_right_is_always_read": {
+      "defect": "The set of a single right holds the right to read instead.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(1u16 << at)\n",
+          "replace": "        Self(1u16)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_forgets_the_other_set": {
+      "defect": "The union of two sets holds only the rights of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(self.0 | other.0)\n",
+          "replace": "        Self(self.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_right_that_is_added_is_lost": {
+      "defect": "Adding a right to a set leaves the set as it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "-> Self { self.union(Self::only(right)) }",
+          "replace": "-> Self { self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_conditional_write_without_read": {
       "defect": "A write that reads stored rows does not need Read, so its answer tells a caller that may only write about them.",
       "mutate": [
@@ -105,6 +211,159 @@
         {
           "file": "rust/crates/trust/src/rights/grant_step.rs",
           "function": "grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_write_reads_unasked": {
+      "defect": "A client that may only write opens a transaction, through which it can read.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/write_step.rs",
+          "find": "Self { erases: false, writes: true, reads: true } }",
+          "replace": "Self { erases: false, writes: true, reads: false } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/write_step.rs",
+          "function": "unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_is_asked_as_a_write_alone": {
+      "defect": "A write that erases does not ask for Erase, so whoever may write may erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/write_step.rs",
+          "find": "let erase = if asked.erase { bits.erase } else { 0 };",
+          "replace": "let erase = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/write_step.rs",
+          "function": "needed_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_right_is_a_write_right": {
+      "defect": "Erase and Write have one bit, so whoever may write may erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "            Self::Erase => 9,\n            Self::Export => 10,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl RightSet",
+          "replace": "            Self::Erase => 1,\n            Self::Export => 10,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl RightSet"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wider_set_is_within_its_ceiling": {
+      "defect": "A grant that asks for more than its ceiling passes as within it.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "{ ceiling.0 & self.0 == self.0 }",
+          "replace": "{ ceiling.0 & self.0 == ceiling.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "is_subset_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rightset_bits_always_0": {
+      "defect": "`bits` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "pub const fn bits(self) -> u16 { self.0 }",
+          "replace": "pub const fn bits(self) -> u16 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rightset_is_empty_inverts_0_0": {
+      "defect": "`is_empty` compares `self.0 == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "pub const fn is_empty(self) -> bool { self.0 == 0 }",
+          "replace": "pub const fn is_empty(self) -> bool { self.0 != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rightset_contains_always_true": {
+      "defect": "`contains` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "pub const fn contains(self, right: Right) -> bool { Self::only(right).is_subset_of(self) }",
+          "replace": "pub const fn contains(self, right: Right) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_forgets_the_writes_before_it": {
+      "defect": "An erase after a put makes the write one that only erases, so whoever may only erase may also put.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effect_use.rs",
+          "find": "Self { erases: true, writes: self.writes }",
+          "replace": "Self { erases: true, writes: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/effect_use.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_in_the_other_branch_is_not_counted": {
+      "defect": "Only the first branch counts, so an erase in the other one asks for no right to erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effect_use.rs",
+          "find": "erases: self.erases || other.erases, writes: self.writes || other.writes",
+          "replace": "erases: self.erases, writes: self.writes || other.writes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/effect_use.rs",
+          "function": "and",
           "category": "postcondition not satisfied"
         }
       ]

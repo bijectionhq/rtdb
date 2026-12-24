@@ -1,0 +1,27 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+
+#[path = "../../../rust/crates/value/src/key_range.rs"]
+pub mod key_range;
+
+#[path = "../../../rust/crates/trust/src/rights/grant_step.rs"]
+mod grant_step;
+#[path = "../../../rust/crates/trust/src/rights/set.rs"]
+mod set;
+#[path = "../../../rust/crates/trust/src/rights/write_step.rs"]
+mod write_step;
+mod rights { pub use crate::set::{Right, RightSet}; }
+
+#[path = "../../../rust/crates/trust/src/capability/narrowing.rs"]
+mod narrowing;
+
+mod laws;
+
+fn main() {}

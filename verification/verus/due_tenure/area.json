@@ -65,6 +65,125 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "new_does_not_wait": {
+      "defect": "A new tenure merges before it waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "phase: Phase::Waiting, repair: Repair::AtOnce, repair_first: false,",
+          "replace": "phase: Phase::Merging, repair: Repair::AtOnce, repair_first: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_scanned_always_true": {
+      "defect": "`scanned` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "self.scanned\n    }",
+          "replace": "true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "scanned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_swept_always_true": {
+      "defect": "`swept` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "self.sweeping\n    }",
+          "replace": "true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "swept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_repair_at_confuses_repair_at_at": {
+      "defect": "`repair_at` answers `None` where it must answer `Some(at)` for `Repair::At(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "Repair::At(at) => Some(at),\n            Repair::Settled | Repair::AtOnce => None,",
+          "replace": "Repair::At(at) => None,\n            Repair::Settled | Repair::AtOnce => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "repair_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_relisting_answers_false": {
+      "defect": "`relisting` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "Self { phase: Phase::Waiting, repair: Repair::AtOnce, repair_first: true, rescan: self.rescan || self.open, ..self }",
+          "replace": "Self { phase: Phase::Waiting, repair: Repair::AtOnce, repair_first: false, rescan: self.rescan || self.open, ..self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "relisting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settling_merges_an_open_shard": {
+      "defect": "`Tenure::settling` merges a shard whose queue is open.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "empty && self.split && !self.open && !self.sweeping;",
+          "replace": "empty && self.split && !self.sweeping;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "settling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settling_merges_a_shard_with_dues": {
+      "defect": "`Tenure::settling` merges a shard that is not empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "let merges = empty && self.split",
+          "replace": "let merges = self.split"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "function": "settling",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

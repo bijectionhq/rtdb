@@ -4,7 +4,7 @@
 //! table it names and every unit of a typed one. The database's own comes from the two writers in this directory, `resolve` and `router`.
 
 use rtdb_typed::{client_write::{Admitted, Cleared, clear_untyped}, model::UNITS};
-use rtdb_value::{error::{Anomaly, Result}, unit_digest::untyped_row_keeps_units};
+use rtdb_value::{error::{Anomaly, Result}, id::EntityId, unit_digest::untyped_row_keeps_units};
 
 use crate::{errors::invalid_record, record_effect::Effect};
 use super::super::{Cell, Effects, Row, RowEffect};
@@ -58,6 +58,10 @@ impl<'a> ClearedArm<'a> {
         for effect in &effects.rows {
             if let RowEffect::Put { rows, .. } = effect && rows.iter().any(names_a_unit) {
                 return Err(untyped_row_keeps_units());
+            }
+            // A byte id is the key of a typed row, and staging stores a row by the kind of its id.
+            if let RowEffect::Put { rows, .. } = effect && rows.iter().any(|row| matches!(row.id, EntityId::Binary(_))) {
+                return Err(Anomaly::invalid_entity_id("An ID must be a string, keyword, signed integer, or UUID"));
             }
         }
         Ok(Self { effects, cleared })

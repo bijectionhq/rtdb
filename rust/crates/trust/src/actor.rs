@@ -8,6 +8,25 @@ use sha2::{Digest, Sha256};
 
 use crate::{capability::LabelCoverage, rights::RightSet};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod layout;
+
+use layout::{Authority, Grant, Labels};
+
+const RECEIPT_OWNER: &[u8] = b"rtdb.auth/receipt-key-owner/v1\0";
+const RECEIPT_CANDIDATE: &[u8] = b"rtdb.authz/receipt-actor/v1\0";
+const TERMINAL_ACTOR: &[u8] = b"rtdb.authz/terminal-actor/v1\0";
+const FENCE_ACTOR: &[u8] = b"rtdb.fence/actor/v1\0";
+const CONFIGURED_GRANT: &[u8] = b"rtdb.authz/configured-grant/v1\0";
+const TERMINAL_AUTHORITY: &[u8] = b"rtdb.authz/terminal-authority/v1\0";
+const _: () = {
+    use rtdb_value::framing::apart;
+    assert!(apart(RECEIPT_OWNER, RECEIPT_CANDIDATE) && apart(RECEIPT_OWNER, TERMINAL_ACTOR) && apart(RECEIPT_OWNER, FENCE_ACTOR));
+    assert!(apart(RECEIPT_CANDIDATE, TERMINAL_ACTOR) && apart(RECEIPT_CANDIDATE, FENCE_ACTOR) && apart(TERMINAL_ACTOR, FENCE_ACTOR));
+    // One Control register holds the revocations of both.
+    assert!(apart(TERMINAL_ACTOR, TERMINAL_AUTHORITY));
+};
+
 /// A durable purpose selects a prefix before the same canonical actor fields.
 pub enum Purpose {
     ReceiptOwner,
@@ -20,36 +39,13 @@ pub enum Purpose {
 /// The caller obtains the selector from authenticated proof, or opens it from
 /// authenticated durable evidence. Encoding a selector supplies no authority.
 pub fn digest(purpose: Purpose, actor: &TenantSelector) -> ActorDigest {
-    let domain: &[u8] = match purpose {
-        Purpose::ReceiptOwner => b"rtdb.auth/receipt-key-owner/v1\0",
-        Purpose::ReceiptCandidate => b"rtdb.authz/receipt-actor/v1\0",
-        Purpose::TerminalRevocation => b"rtdb.authz/terminal-actor/v1\0",
-        Purpose::FenceActor => b"rtdb.fence/actor/v1\0",
+    let domain = match purpose {
+        Purpose::ReceiptOwner => RECEIPT_OWNER,
+        Purpose::ReceiptCandidate => RECEIPT_CANDIDATE,
+        Purpose::TerminalRevocation => TERMINAL_ACTOR,
+        Purpose::FenceActor => FENCE_ACTOR,
     };
-    let mut hash = Sha256::new_with_prefix(domain);
-    actor_fields(&mut hash, actor);
-    hash.finalize().into()
-}
-
-fn actor_fields(hash: &mut Sha256, actor: &TenantSelector) {
-    match actor {
-        TenantSelector::Local { realm, subject, incarnation } => {
-            hash.update([0]);
-            text(hash, realm.as_str());
-            text(hash, subject);
-            hash.update(incarnation.as_bytes());
-        }
-        TenantSelector::Oidc { issuer, subject } => {
-            hash.update([1]);
-            text(hash, issuer);
-            text(hash, subject);
-        }
-        TenantSelector::CapabilityKey { cell, key_digest } => {
-            hash.update([2]);
-            text(hash, cell.as_str());
-            hash.update(key_digest);
-        }
-    }
+    layout::of_actor(domain, &actor.identity())
 }
 
 /// The stable identity of one configured grant entry for a proved account.
@@ -58,44 +54,24 @@ fn actor_fields(hash: &mut Sha256, actor: &TenantSelector) {
 pub fn configured_grant(
     actor: &TenantSelector, database_key: &str, rights: RightSet, labels: &LabelCoverage, control: bool,
 ) -> ActorDigest {
-    let mut hash = Sha256::new_with_prefix(b"rtdb.authz/configured-grant/v1\0");
-    actor_fields(&mut hash, actor);
-    text(&mut hash, database_key);
-    hash.update(rights.bits().to_be_bytes());
-    match labels {
-        LabelCoverage::All => hash.update([0]),
-        LabelCoverage::Only(scope) => {
-            hash.update([1]);
-            for set in [&scope.read, &scope.write] {
-                hash.update((set.len() as u64).to_be_bytes());
-                for label in set {
-                    hash.update((label.len() as u64).to_be_bytes());
-                    hash.update(label);
-                }
-            }
-        }
-    }
-    hash.update([u8::from(control)]);
-    hash.finalize().into()
-}
-
-fn text(hash: &mut Sha256, value: &str) {
-    hash.update((value.len() as u64).to_be_bytes());
-    hash.update(value.as_bytes());
+    layout::of_grant(CONFIGURED_GRANT, &Grant {
+        actor: actor.identity(), database: database_key.as_bytes(), rights: rights.bits(), control,
+        labels: match labels {
+            LabelCoverage::All => Labels::All,
+            LabelCoverage::Only(scope) => Labels::Only {
+                read: scope.read.iter().map(Vec::as_slice).collect(), write: scope.write.iter().map(Vec::as_slice).collect(),
+            },
+        },
+    })
 }
 
 /// A terminal Control key for the credential or grant committed with an event.
 pub fn authority_revocation(cell: &CellName, origin: &PermitOrigin) -> ActorDigest {
-    let (kind, id) = match origin {
-        PermitOrigin::Configured { grant, .. } => (0, grant),
-        PermitOrigin::Capability { member, .. } => (1, member),
-        PermitOrigin::Development { rule, .. } => (2, rule),
-    };
-    let mut hash = Sha256::new_with_prefix(b"rtdb.authz/terminal-authority/v1\0");
-    hash.update([kind]);
-    text(&mut hash, cell.as_str());
-    hash.update(id);
-    hash.finalize().into()
+    layout::of_authority(TERMINAL_AUTHORITY, cell.as_str().as_bytes(), match origin {
+        PermitOrigin::Configured { grant, .. } => Authority::Configured(grant),
+        PermitOrigin::Capability { member, .. } => Authority::Capability(member),
+        PermitOrigin::Development { rule, .. } => Authority::Development(rule),
+    })
 }
 
 /// A lifecycle reservation belongs to the stable assigned member and its authenticated actor.
@@ -121,6 +97,36 @@ mod tests {
     use rtdb_domain::names::CellName;
 
     use super::*;
+
+    #[test]
+    fn every_digest_covers_the_documented_bytes() {
+        use rtdb_value::labels::LabelScope;
+        let realm = CellName::try_from("c1".to_owned()).unwrap();
+        let count = |n: u64| n.to_be_bytes();
+        let hashed = |parts: &[&[u8]]| -> ActorDigest { Sha256::digest(parts.concat()).into() };
+        let local = TenantSelector::Local {
+            realm: realm.clone(), subject: "ann".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([7; 16]),
+        };
+        let ann: Vec<u8> = [&[0][..], &count(2), b"c1", &count(3), b"ann", &[7; 16]].concat();
+        let oidc = TenantSelector::Oidc { issuer: "https://i".into(), subject: "bob".into() };
+        let key = TenantSelector::CapabilityKey { cell: realm.clone(), key_digest: [3; 32] };
+        assert_eq!(digest(Purpose::TerminalRevocation, &local), hashed(&[b"rtdb.authz/terminal-actor/v1\0", &ann]));
+        assert_eq!(digest(Purpose::ReceiptOwner, &oidc),
+            hashed(&[b"rtdb.auth/receipt-key-owner/v1\0", &[1], &count(9), b"https://i", &count(3), b"bob"]));
+        assert_eq!(digest(Purpose::FenceActor, &key), hashed(&[b"rtdb.fence/actor/v1\0", &[2], &count(2), b"c1", &[3; 32]]));
+
+        let rights = RightSet::only(crate::rights::Right::Read);
+        let labels = LabelCoverage::Only(LabelScope { read: [b"a".to_vec(), b"bc".to_vec()].into(), write: Default::default() });
+        assert_eq!(configured_grant(&local, "*", rights, &labels, true), hashed(&[
+            b"rtdb.authz/configured-grant/v1\0", &ann, &count(1), b"*", &rights.bits().to_be_bytes(),
+            &[1], &count(2), &count(1), b"a", &count(2), b"bc", &count(0), &[1],
+        ]));
+        assert_eq!(configured_grant(&local, "*", rights, &LabelCoverage::All, false), hashed(&[
+            b"rtdb.authz/configured-grant/v1\0", &ann, &count(1), b"*", &rights.bits().to_be_bytes(), &[0], &[0],
+        ]));
+        assert_eq!(authority_revocation(&realm, &PermitOrigin::Capability { actor: key, member: [9; 32] }),
+            hashed(&[b"rtdb.authz/terminal-authority/v1\0", &[1], &count(2), b"c1", &[9; 32]]));
+    }
 
     #[test]
     fn a_configured_grant_id_is_stable_and_names_every_coordinate() {

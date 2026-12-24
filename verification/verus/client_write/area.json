@@ -1,5 +1,5 @@
 {
-  "summary": "What a client's write may touch: no client writes the engine's tables, the typed registry, an index table, a bound table or the rows of a binding; a typed caller only puts and removes a hold's copies; an untyped write reaches no typed storage; no client attaches a bound unit or names an entry of a receipt; the units of each row that a typed submission writes are posted, and an untyped write reaches no table that posts units.",
+  "summary": "What a client's write may touch: no client writes the engine's tables, the typed registry, an index table, a bound table or the rows of a binding; a typed caller only puts and removes a hold's copies; an untyped write reaches no typed storage; no client runs the maintenance of the writer; no client attaches a bound unit or names an entry of a receipt; the units of each row that a typed submission writes are posted, and an untyped write reaches no table that posts units.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -12,6 +12,8 @@
   "required_functions": {
     "proof::gate::may_touch": "rust/crates/typed/src/client_write/gate.rs",
     "proof::gate::may_name": "rust/crates/typed/src/client_write/gate.rs",
+    "proof::gate::may_maintain": "rust/crates/typed/src/client_write/gate.rs",
+    "proof::laws::no_client_runs_the_writer_s_maintenance": "verification/verus/client_write/laws.rs",
     "proof::laws::no_client_writes_the_engine_s_tables": "verification/verus/client_write/laws.rs",
     "proof::laws::no_client_writes_the_registry": "verification/verus/client_write/laws.rs",
     "proof::laws::no_client_writes_an_index_table": "verification/verus/client_write/laws.rs",
@@ -211,6 +213,11 @@
       "expect": [
         {
           "file": "verification/verus/client_write/laws.rs",
+          "function": "a_typed_row_has_its_units_posted",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/client_write/laws.rs",
           "function": "a_typed_write_reaches_only_typed_storage",
           "category": "assertion failed"
         },
@@ -268,6 +275,23 @@
         {
           "file": "rust/crates/typed/src/client_write/gate.rs",
           "function": "posts_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_runs_maintenance": {
+      "defect": "A client sweeps rows, reclaims the ledger of a bound or ends an index stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "-> bool { writer && page }",
+          "replace": "-> bool { page }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_maintain",
           "category": "postcondition not satisfied"
         }
       ]

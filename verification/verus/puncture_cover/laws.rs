@@ -9,10 +9,10 @@ use vstd::prelude::*;
 verus! {
 
 /// The subtree of `prefix` at `depth` derives `leaf`.
-pub open spec fn derives(depth: nat, prefix: nat, leaf: nat) -> bool { leaf / width(depth) == prefix }
+pub(crate) open spec fn derives(depth: nat, prefix: nat, leaf: nat) -> bool { leaf / width(depth) == prefix }
 
 /// `leaf` lies in a half that the path to the subtree of `prefix` at `depth` leaves below `above`.
-pub open spec fn kept(prefix: nat, depth: nat, above: nat, leaf: nat) -> bool
+pub(crate) open spec fn kept(prefix: nat, depth: nat, above: nat, leaf: nat) -> bool
     decreases depth - above,
 {
     above < depth && (derives(above + 1, beside((prefix / pow2((depth - above - 1) as nat)) as nat), leaf)
@@ -20,7 +20,7 @@ pub open spec fn kept(prefix: nat, depth: nat, above: nat, leaf: nat) -> bool
 }
 
 /// A subtree is its two halves, which share no leaf.
-pub proof fn two_halves_make_a_subtree(above: nat, taken: nat, leaf: nat)
+pub(crate) proof fn two_halves_make_a_subtree(above: nat, taken: nat, leaf: nat)
     requires above < 32,
     ensures
         derives(above, (taken / 2) as nat, leaf)
@@ -37,7 +37,7 @@ pub proof fn two_halves_make_a_subtree(above: nat, taken: nat, leaf: nat)
 
 /// The leaves of a node above a punctured subtree are the punctured ones and those of the halves that the puncture leaves,
 /// and no leaf is both.
-pub proof fn a_puncture_keeps_every_other_leaf(prefix: nat, depth: nat, above: nat, leaf: nat)
+pub(crate) proof fn a_puncture_keeps_every_other_leaf(prefix: nat, depth: nat, above: nat, leaf: nat)
     requires above <= depth <= 32,
     ensures
         derives(above, (prefix / pow2((depth - above) as nat)) as nat, leaf)
@@ -63,7 +63,7 @@ pub proof fn a_puncture_keeps_every_other_leaf(prefix: nat, depth: nat, above: n
 }
 
 /// The half that a step leaves derives no leaf of the punctured subtree, which lies in the half that it takes.
-pub fn a_step_leaves_no_punctured_leaf(prefix: u64, depth: u8, above: u8, leaf: u64)
+pub(crate) fn a_step_leaves_no_punctured_leaf(prefix: u64, depth: u8, above: u8, leaf: u64)
     requires above < depth <= 32,
 {
     let step = turn(prefix, depth, above);
@@ -77,7 +77,7 @@ pub fn a_step_leaves_no_punctured_leaf(prefix: u64, depth: u8, above: u8, leaf: 
 }
 
 /// A node derives exactly the leaves of its range, which is what the check of a cover compares.
-pub fn a_node_derives_the_leaves_of_its_range(depth: u8, prefix: u64, leaf: u64)
+pub(crate) fn a_node_derives_the_leaves_of_its_range(depth: u8, prefix: u64, leaf: u64)
     requires planted(depth, prefix),
 {
     let (start, end) = leaves(depth, prefix);

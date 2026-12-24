@@ -1,0 +1,44 @@
+set_option autoImplicit false
+
+/-!
+# What a refused write is told
+
+An answer says `NOT_APPLIED` or `MAY_HAVE_APPLIED`. `value/src/ending.rs` takes the word from how far the write came, and
+`adapter-server/src/protocol/status/effect.rs` joins what the error knows of earlier sends with what the reason says of this
+one. Link area `write_told` binds these definitions to the contracts of both. `System.NotTaken` says what the word is worth in
+the log. Lean was not run on this file.
+-/
+
+namespace RTDB.Core.WriteTold
+
+/-- How far a write has come, as the server knows it. -/
+inductive WriteState where
+  | reads
+  /-- No writer holds it, and none will. -/
+  | notSent
+  | maybeHeld
+  | committed
+  deriving Repr, DecidableEq
+
+/-- The answer says `NOT_APPLIED`. -/
+def toldNotApplied : WriteState → Bool
+  | .reads | .notSent => true
+  | .maybeHeld | .committed => false
+
+/-- The answer has to leave the write open. `prior`: the error carries the mark that an earlier send is not settled.
+`current`: the reason leaves this one open. -/
+def leftOpen (prior current : Bool) : Bool := prior || current
+
+/-- Whether the client is told `NOT_APPLIED`. -/
+def told (prior current : Bool) : Bool := toldNotApplied (if leftOpen prior current then .maybeHeld else .notSent)
+
+/-- `NOT_APPLIED` takes both: no mark, and a definite reason. -/
+theorem told_iff (prior current : Bool) : told prior current = true ↔ prior = false ∧ current = false := by
+  cases prior <;> cases current <;> decide
+
+/-- An exit that loses the mark of an open send says `NOT_APPLIED`, and with the mark it does not. -/
+theorem a_lost_mark_is_a_false_answer : told true false = false ∧ told false false = true := by decide
+
+#print axioms told_iff
+
+end RTDB.Core.WriteTold

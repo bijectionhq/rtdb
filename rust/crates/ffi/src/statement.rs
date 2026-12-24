@@ -7,7 +7,7 @@ use rtdb_columnar::{DeclaredBatch, DeclaredSchema};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{
     AdmittedSqlControl, IngestDocuments, PreparedSql, PutDocuments, ResultCursor, StatementOptions, StatementRead,
-    connection::{ControlExecutionOptions, ControlKind, ControlResult}, session::Session,
+    connection::{ControlExecutionOptions, ControlKind, ControlResult}, restart::Snapshot, session::Session,
 };
 use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::LogicalType, id::TableRef};
 use tokio_util::sync::CancellationToken;
@@ -46,17 +46,10 @@ impl SessionHandle {
             _reservation: reservation,
         }))
     }
-    /// Tears down the session, rolling back any active transaction and reporting teardown failures (I09-62).
-    pub(crate) fn close(&self) -> Result<()> {
+    /// Closes the session, by which its client gives an open transaction up.
+    pub(crate) fn close(&self) {
         self.cancellation.cancel();
-        let Some(mut session) = self.state.blocking_lock().take() else { return Ok(()) };
-        let teardown = if session.state().status() != rtdb_session::session::TransactionStatus::Idle {
-            session.state_mut().rollback()
-        } else {
-            Ok(())
-        };
-        session.close();
-        teardown
+        if let Some(session) = self.state.blocking_lock().take() { session.close(); }
     }
     /// The open session, waiting for the call holding it; refused once the handle is closed.
     pub(crate) async fn session(&self) -> Result<tokio::sync::MappedMutexGuard<'_, Session>> {
@@ -208,7 +201,7 @@ impl StatementHandle {
         let result_token = token.child_token();
         let statement = Arc::clone(self);
         let token = result_token.clone();
-        let cursor = self.session.region.run(move || async move {
+        let (cursor, snapshot) = self.session.region.run(move || async move {
             let mut locked = statement.state.lock().await;
             let state = locked.as_mut().ok_or_else(super::closed)?;
             let mut session = statement.session.session().await?;
@@ -240,9 +233,9 @@ impl StatementHandle {
                 }
                 Source::Set(_) => Err(Anomaly::from_code(crate::errors::NOT_A_QUERY, "Statement does not produce rows")),
                 Source::Bulk { .. } => Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_QUERY, "Bulk ingest does not support queries")),
-            } }).await.ok_or_else(super::cancelled)?
+            } }).await.ok_or_else(super::cancelled)?.map(|cursor| (cursor, session.state().snapshot()))
         })?;
-        CursorHandle::new(Arc::clone(&self.session), cursor, result_token)
+        CursorHandle::new(Arc::clone(&self.session), cursor, snapshot, result_token)
     }
     pub(crate) fn update(self: &Arc<Self>, token: &CancellationToken) -> Result<i64> {
         let statement = Arc::clone(self);
@@ -309,29 +302,32 @@ pub(crate) struct CursorHandle {
 /// What an open cursor holds. One that has ended answers the error in its place.
 pub(crate) struct CursorState {
     pub(crate) read: StatementRead,
+    /// Whether an open transaction keeps what the cursor reads from.
+    snapshot: Snapshot,
     positioned: Option<ResultCursor>,
 }
 impl CursorState {
-    pub(crate) fn open(cursor: ResultCursor) -> Arc<CursorCell> {
-        Arc::new(parking_lot::Mutex::new(Ok(Self { read: cursor.statement_read(), positioned: Some(cursor) })))
+    pub(crate) fn open(cursor: ResultCursor, snapshot: Snapshot) -> Arc<CursorCell> {
+        Arc::new(parking_lot::Mutex::new(Ok(Self { read: cursor.statement_read(), snapshot, positioned: Some(cursor) })))
     }
-    /// Ends the cursor of `state` for `reason`, unless it has ended.
+    /// Ends the cursor of `state` for `reason`, unless it has ended. The cursor of a transaction whose snapshot is lost asks
+    /// for a new transaction, as a statement of it does.
     pub(crate) fn end(state: &CursorCell, reason: Anomaly) {
         let mut state = state.lock();
-        if state.is_err() { return; }
+        let reason = match &*state { Ok(open) => open.snapshot.told(reason), Err(_) => return };
         let ended = std::mem::replace(&mut *state, Err(reason));
         drop(state);
         if let Ok(Self { positioned: Some(mut cursor), .. }) = ended { cursor.cancel(); }
     }
 }
 impl CursorHandle {
-    pub(crate) fn new(session: Arc<SessionHandle>, cursor: ResultCursor, token: CancellationToken) -> Result<Arc<Self>> {
+    pub(crate) fn new(session: Arc<SessionHandle>, cursor: ResultCursor, snapshot: Snapshot, token: CancellationToken) -> Result<Arc<Self>> {
         let region = Arc::clone(&session.region);
         let mut bound = 4096;
         for field in cursor.schema().fields() { bound = super::add(bound, super::add(super::mul(field.data_type.retained_bytes()?, 8)?, super::mul(field.name.len(), 4)?)?)?; }
         let reservation = region.memory().reserve(bound)?;
         let schema = DeclaredSchema::with_reservation(crate::arrow::logical_schema(cursor.schema())?, reservation);
-        let state = CursorState::open(cursor);
+        let state = CursorState::open(cursor, snapshot);
         region.held.keep_cursor(&state, token.clone());
         Ok(Arc::new(Self { region, session, token, schema, pull: Default::default(), state }))
     }
@@ -351,7 +347,7 @@ impl CursorHandle {
         let _pull = self.pull.lock();
         // The rows of a failed pull are lost, so the cursor ends with its error. Asked again, it answers that and not the end
         // of the rows.
-        self.pull_next(prepare, accept).inspect_err(|error| CursorState::end(&self.state, error.clone()))
+        self.pull_next(prepare, accept).map_err(|error| { CursorState::end(&self.state, error); self.ended() })
     }
 
     fn pull_next<T, U>(
@@ -410,9 +406,7 @@ impl CursorHandle {
         if self.token.is_cancelled() { return Err(self.ended()); }
         let mut state = self.state.lock();
         grant.check()?;
-        let accepted = accept(state.as_mut().map_err(|ended| ended.clone())?);
-        grant.observe_answer();
-        Ok(accepted)
+        Ok(accept(state.as_mut().map_err(|ended| ended.clone())?))
     }
 
     pub(crate) fn consumer_error(&self) {

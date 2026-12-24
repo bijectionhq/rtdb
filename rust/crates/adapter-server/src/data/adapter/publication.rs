@@ -24,7 +24,7 @@ use crate::protocol::{
     DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
     database::{rebound, to_wire}, lower_publication_part,
     proto::{self, refusal::Reason, submit_reply},
-    status::{RefusalVerbExt as _, effect_for, reason_for_anomaly, status_from_anomaly, status_from_refusal, unappended_write_status, unsettled_write_status, unsupported_status},
+    status::{RefusalVerbExt as _, WriteRefused, reason_for_anomaly, status_from_anomaly, status_from_refusal, unappended_write_status, unsettled_write_status, unsupported_status},
     fields,
 };
 
@@ -80,8 +80,11 @@ fn rebound_publication(verb: Verb, bound: DatabaseId) -> Status {
     status_from_refusal(proto::Refusal::for_verb(verb, rebound(bound), false), message)
 }
 
+/// What `error` of the writer says of the write of `verb`.
+fn writer_effect(verb: Verb, error: &Anomaly) -> RefusalEffect { WriteRefused::of(reason_for_anomaly(error), error).effect(verb) }
+
 fn writer_refusal(verb: Verb, error: Anomaly) -> Status {
-    let effect = effect_for(verb, &reason_for_anomaly(&error), true);
+    let effect = writer_effect(verb, &error);
     status_from_anomaly(error, effect)
 }
 
@@ -271,7 +274,7 @@ impl WriteCall {
                     }
                     return Err(writer_refusal(Verb::Publish, error));
                 }
-                let effect = effect_for(Verb::Publish, &reason_for_anomaly(&error), true);
+                let effect = writer_effect(Verb::Publish, &error);
                 return Err(status_from_anomaly(error, self.settled_effect(&change, &retry_key, effect).await));
             }
         };
@@ -451,7 +454,7 @@ mod tests {
             StageBindingLocation { mutation_ordinal: 1, binding_ref_index: 2 },
         ]);
 
-        let error = rtdb_tx::errors::staged_binding_closed(location);
+        let error = rtdb_tx::errors::staged_binding_closed(location, unit.bytes());
         let status = stage_refusal(error, &bindings);
         assert_eq!(crate::protocol::decode_status_refusal(&status).unwrap().reason,
             Some(Reason::BindingClosed(proto::refusal::BindingClosed {
@@ -459,8 +462,7 @@ mod tests {
                 binding_ref: Some(rtdb_adapter_api::typed::append::binding_ref_to_wire(&closed)),
             })));
 
-        let closure_without_location = Anomaly::from_code(rtdb_tx::errors::BINDING_CLOSURE, "Closure has no Stage reference");
-        for error in [rtdb_tx::errors::binding_replan(), closure_without_location] {
+        for error in [rtdb_tx::errors::binding_replan(), Anomaly::erased(unit.bytes())] {
             let status = stage_refusal(error, &bindings);
             assert!(!matches!(crate::protocol::decode_status_refusal(&status).and_then(|refusal| refusal.reason),
                 Some(Reason::BindingClosed(_))));

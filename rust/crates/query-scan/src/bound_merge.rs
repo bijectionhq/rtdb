@@ -229,6 +229,7 @@ mod tests {
     struct DummyFilter(rtdb_plan::Schema);
     impl crate::PartitionFilter for DummyFilter {
         fn schema(&self) -> &rtdb_plan::Schema { &self.0 }
+        fn text_predicate(&self) -> Option<&crate::TextPredicate> { None }
     }
     #[derive(Clone)]
     struct DummyEval(Arc<MemoryBudget>);
@@ -245,6 +246,7 @@ mod tests {
         async fn select_filter(&self, _: &Self::Filter, _: &ColumnBatch) -> Result<rtdb_columnar::PredicateSelection> {
             unreachable!()
         }
+        fn cancellation(&self) -> Option<[&tokio_util::sync::CancellationToken; 2]> { None }
     }
 
     #[test]

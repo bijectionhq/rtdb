@@ -688,7 +688,7 @@ async fn live_page_descriptors_admit_growth_and_release_on_partition_close() {
     let segments = snapshot.segments(&table);
     assert_eq!(segments.len(), 1);
     assert_eq!(segments[0].trie().leaves().len(), 3);
-    assert!(snapshot.trie_entries(&table).is_empty());
+    assert!(snapshot.trie_entries(&table).unwrap().is_empty());
     assert_descriptor_lifetime(snapshot, table, Arc::new(rtdb_unit_store::memory::units()), None).await;
 }
 
@@ -734,7 +734,7 @@ async fn a_published_trie_is_read_under_its_descriptor_object_names() {
     let units = MemoryUnits::new();
     let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
     let snapshot = state.value().snapshot();
-    let original = snapshot.trie_entries(&table)[0].clone();
+    let original = snapshot.trie_entries(&table).unwrap()[0].clone();
     let data = store.read_object(&original.data_key(), ObjectRead::Whole).await.unwrap();
     let metadata = store.read_object(&original.metadata_key(), ObjectRead::Whole).await.unwrap();
     let published = published_fixture_trie(&original.key, data.len(), 32);
@@ -788,7 +788,7 @@ async fn a_published_trie_is_read_under_its_descriptor_object_names() {
 async fn spatial_arrow_trie_fallback_visits_iids_and_counts_persisted_events() {
     let (state, table, events, store, _) = persisted_page_fixture().await;
     let snapshot = state.value().snapshot();
-    let trie = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
+    let trie = snapshot.trie_entries(&table).unwrap().into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
     let context = execution.context.as_ref();
@@ -917,7 +917,7 @@ async fn cold_sparse_projection_skips_uncacheable_put_children_and_keeps_arrow_l
     let (state, table, mut events) = live_table_with_values(values.clone());
     for event in &mut events {
         let StoredOperation::Put(document) = &mut event.operation else { panic!("Expected a put") };
-        document.insert("unselected".into(), Value::Utf8("x".repeat(128 << 10)));
+        document.insert("unselected".into(), Value::Utf8("x".repeat(192 << 10)));
     }
     let captured = state.value();
     let trie = fixture_l0(captured.live());
@@ -930,7 +930,7 @@ async fn cold_sparse_projection_skips_uncacheable_put_children_and_keeps_arrow_l
     let data = write_file(page.schema().as_ref(), &[page]).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     let file = rtdb_format::ipc::inspect_file(&mut Cursor::new(data.as_slice())).unwrap();
-    assert!(file.page_decoding_bounds[0] > memory.limit_bytes());
+    assert!(file.page_encoded_bytes[0] + file.page_decoding_bounds[0] > memory.limit_bytes());
     let mut addition = published_fixture_trie(&trie, data.len(), 16);
     addition.metadata = Some(statistics);
     let store = rtdb_unit_store::memory::writer();
@@ -1095,7 +1095,7 @@ async fn decision_misses_read_only_sealed_membership_then_reuse_the_complete_rou
     let keys = [ReadKey::Point { table: table.clone(), iid: collision }].into();
     let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
     assert!(set.point(&table, collision).unwrap().is_empty());
-    assert_eq!(page_reads(&inner, &probe, &trie.metadata_key()).await.len(), 4);
+    assert_eq!(page_reads(&inner, &probe, &trie.metadata_key()).await.len(), 3, "the decoded prefix is kept, so only the block is read again");
     assert!(page_reads(&inner, &probe, &trie.data_key()).await.is_empty());
     let keys = (0x41..=0x49).map(|byte| ReadKey::Point { table: table.clone(), iid: Iid([byte; 16]) }).collect();
     let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
@@ -1107,7 +1107,7 @@ async fn decision_misses_read_only_sealed_membership_then_reuse_the_complete_rou
 }
 
 #[tokio::test]
-async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_them_for_gathering() {
+async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_the_prefix_for_gathering() {
     let units = MemoryUnits::new();
     let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
     let snapshot = state.value().snapshot();
@@ -1130,7 +1130,7 @@ async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_them_
         storage: &storage, bounds: window, memory: &memory,
         cancellation: &execution.context.cancellation,
         basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
-    assert_eq!(primary_point_events(&request, slug, record, Some(IidScope::Set(&keys)), 0, false, None,
+    assert_eq!(primary_point_events(&request, slug, record, Some(IidScope::Set(&keys)), 0, false, None, None,
         |_, _| panic!("An over-budget page must not be opened")).await.unwrap(), None);
     let prefix = 0..u64::from(index.prefix_length);
     let block = prefix.end + 16..prefix.end + 32;
@@ -1139,7 +1139,8 @@ async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_them_
     let visibility = rtdb_query_scan::RowVisibility::for_scan(&snapshot, &scan, window, execution.context.visibility());
     let columns = verifier.gather_point_rows(&scan, &rows, &visibility, None).await.unwrap();
     assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
-    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone(), block.clone(), prefix, block]).await);
+    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix, block.clone(), block]).await,
+        "the decoded prefix is kept");
 
     let mut closed = rtdb_fold_core::erasure::LineageErasures::default();
     closed.close_units([rtdb_value::unit_digest::UnitDigest::of(b"closed").0], Timestamp(100));
@@ -1313,7 +1314,7 @@ async fn buffered_primary_points_surface_a_page_fault_only_when_the_visitor_reac
     {
         for (continue_after_first, read_ahead) in [(false, true), (true, true), (true, false)] {
             let mut visited = Vec::new();
-            let result = primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, usize::MAX, read_ahead, None,
+            let result = primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, usize::MAX, read_ahead, None, None,
                 |event, _| { visited.push(event.header.iid); Ok(continue_after_first) }).await;
             assert_eq!(visited, [events[0].iid], "point visitation returned {result:?}");
             if continue_after_first { assert!(result.is_err()); } else { assert_eq!(result.unwrap(), None); }
@@ -1342,7 +1343,7 @@ async fn buffered_primary_points_drain_pending_page_reservations_on_exhaustion()
     let result = tokio::time::timeout(std::time::Duration::from_secs(5),
         visit_buffered_pages([0, 1].into_iter(), read, |_, _| panic!("The first page failed")),
     ).await.unwrap();
-    assert!(result.unwrap_err().is(&Kind::Busy(BusyKind::ResourceExhausted)));
+    assert!(result.unwrap_err().is_memory_exhausted());
     assert!(finished.load(std::sync::atomic::Ordering::Relaxed));
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -1380,7 +1381,8 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
     rtdb_unit_store::memory::put(&store, &metadata_key, &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
     state.replace_live_tries(table.clone(), [addition]).unwrap();
     let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
-    let snapshot = state.snapshot();
+    // `TransactionBuffer::append_to` and `StagedWrite::new` refuse entity keys, so no live row stands beside these.
+    let snapshot = absorbed_fixture_snapshot(&state);
     let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
     let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
         storage: &storage, observation: execution.scan_observation() };
@@ -1392,11 +1394,11 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
     let keys = [events[0].iid].into();
     let scope = Some(IidScope::Set(&keys));
     {
-        assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, 2, false, None, |_, _| {
+        assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, 2, false, None, None, |_, _| {
             panic!("The entire page must fit before it visits any rows")
         }).await.unwrap(), None);
         let mut recorded = Vec::new();
-        assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, usize::MAX, false, None, |event, key| {
+        assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, usize::MAX, false, None, None, |event, key| {
             let crate::point_read::PointRowLocation::Persisted { trie: actual, page, row } = event.location else {
                 panic!("Expected a persisted point location");
             };
@@ -1405,8 +1407,99 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
             Ok(true)
         }).await.unwrap(), Some(3));
         assert_eq!(recorded, [(0, 0, Some(origins[0]), vec![1]), (0, 1, Some(origins[1]), vec![2])]);
-        assert!(crate::point_read::entity_history::table_point_rows(&request, &keys).await.unwrap().is_none());
+        let rows = crate::point_read::entity_history::table_point_rows(&request, &keys).await.unwrap().unwrap();
+        assert_eq!(rows.iter().map(|row| row.version.system_from).collect::<Vec<_>>(), [Timestamp(100)], "the newest version stands");
     }
+}
+
+/// A file with a run index, whose leaves `metadata` holds in the order of `pages`.
+async fn indexed_file(
+    store: &Arc<UnitStore>, key: &TrieKey, first_object: u64, pages: &[arrow_array::RecordBatch], metadata: MetadataBuilder,
+) -> CatalogTrie {
+    let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+    let data = write_file(pages[0].schema().as_ref(), pages).unwrap();
+    let directory = PageDirectory::capture(&mut Cursor::new(data.as_slice()), &MemoryBudget::new(1 << 24)).unwrap();
+    let (meta, run_index) = metadata.write_run_index(&directory, Vec::new()).unwrap();
+    let mut file = published_fixture_trie(key, data.len(), first_object);
+    file.metadata = Some(statistics);
+    file.metadata_file_size = Some(meta.len() as u64);
+    file.run_index = Some(run_index);
+    let meta = rtdb_unit_store::memory::put(store, &file.metadata_key(), &rtdb_layout::FIXED, meta.into()).await.unwrap();
+    let data = rtdb_unit_store::memory::put(store, &file.data_key(), &ARROW_FILE, data.into()).await.unwrap();
+    file.metadata_file.expected = Some(rtdb_blob::ExpectedObject { sha256: meta.sha256, length: Some(meta.length) });
+    file.data.expected = Some(rtdb_blob::ExpectedObject { sha256: data.sha256, length: Some(data.length) });
+    file
+}
+
+#[tokio::test]
+async fn a_point_read_of_128_rows_opens_one_page_of_the_row_with_ten_thousand_versions_and_answers_as_the_scan() {
+    use rtdb_format::batch::build_event_batch_with_recency;
+    use rtdb_value::coord::Version;
+
+    let units = MemoryUnits::new();
+    let (state, table, events) = live_table();
+    let fields = state.value().live().tables()[&table].column_types().clone();
+    let version = |iid: Iid, at: i64, value: i64| StoredEvent {
+        iid, system_from: Timestamp(at), valid_time: Interval::from_micros(at, i64::MAX).unwrap(),
+        operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(value))])),
+        ..events[0].clone()
+    };
+    let hot = Iid([0x80; 16]);
+    let mut metadata = MetadataBuilder::new(true, false, rtdb_keys::memory::stats_seed());
+    let (mut pages, mut leaves) = (Vec::new(), Vec::new());
+    for page in 0..10_i64 {
+        let rows: Vec<_> = (0..1000).rev().map(|n| page * 1000 + n).map(|n| StoredEvent {
+            recency: Some(if n == 9_999 { Timestamp::MAX } else { Timestamp(n - 9_999) }), ..version(hot, n - 10_000, n)
+        }).collect();
+        let batch = build_event_batch_with_recency(&rows, Some(fields.clone()), None, true).unwrap();
+        leaves.push((rows[0].recency.unwrap(), metadata.write_leaf(&batch).unwrap()));
+        pages.push(batch);
+    }
+    metadata.write_recency_branch(leaves).unwrap();
+    let store = Arc::clone(units.writer());
+    let hot_file = indexed_file(&store, &TrieKey::l0(Version(5)).unwrap(), 16, &pages, metadata).await;
+    let mut keys = std::collections::BTreeSet::from([hot]);
+    let cold: Vec<_> = (0..127_u8).map(|n| version(Iid([n; 16]), -20_000, -1 - i64::from(n))).collect();
+    keys.extend(cold.iter().map(|event| event.iid));
+    let mut metadata = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
+    let batch = build_event_batch(&cold, Some(fields), None).unwrap();
+    metadata.write_leaf(&batch).unwrap();
+    let cold_file = indexed_file(&store, &TrieKey::l0(Version(4)).unwrap(), 32, &[batch], metadata).await;
+    let data = [hot_file.data_key(), cold_file.data_key()];
+    state.replace_live_tries(table.clone(), [hot_file, cold_file]).unwrap();
+    let snapshot = absorbed_fixture_snapshot(&state);
+
+    let probe = Probe::new();
+    let storage = Arc::new(BufferPool::new(Arc::new(units.reader(|blob| probe.decorate(blob))), 8 << 20, rtdb_effects::system::monotonic()));
+    let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table.clone(), storage.clone());
+    let gatherer = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
+        storage: &storage, observation: execution.scan_observation() };
+    let now = Interval::at(Timestamp(100)).unwrap();
+    let small = MemoryBudget::new(64 << 10);
+    let read = |memory| crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
+        bounds: TemporalBounds { valid_time: now, system_time: now }, memory,
+        cancellation: &execution.context.cancellation,
+        basis: &gatherer, read: execution.context.catalog.database("xtdb").unwrap() };
+    let rows = crate::point_read::entity_history::table_point_rows(&read(&memory), &keys).await.unwrap().unwrap();
+    assert_eq!(rows.len(), 128);
+    assert_eq!(rows.iter().find(|row| row.version.iid == hot).unwrap().version.system_from, Timestamp(-1));
+    for key in &data { assert_eq!(page_reads(&store, &probe, key).await.len(), 1, "one page of {key:?}"); }
+
+    assert!(crate::point_read::entity_history::table_point_rows(&read(&small), &keys).await.unwrap().is_none(), "the scan answers where memory runs out");
+
+    let visibility = rtdb_query_scan::RowVisibility::for_scan(&snapshot, &scan, read(&memory).bounds, execution.context.visibility());
+    let values = |batch: &rtdb_columnar::ColumnBatch| (0..batch.len).map(|row| batch.columns[0].value(row).unwrap()).collect::<Vec<_>>();
+    let mut points = values(&gatherer.gather_point_rows(&scan, &rows, &visibility, None).await.unwrap());
+    let (mut whole, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
+    let at = Expr::Literal(Value::Timestamp { value: 100, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    (whole.valid_time, whole.system_time) = (TemporalFilter::At(at.clone()), TemporalFilter::At(at));
+    let mut cursor = ScanCursor::open(whole, execution, None).await.unwrap();
+    let mut scanned = Vec::new();
+    while let Some(batch) = cursor.next_batch().await.unwrap() { scanned.extend(values(&batch)); }
+    let integer = |value: &Value| match value { Value::I64(value) => *value, other => panic!("Expected an integer, got {other:?}") };
+    points.sort_by_key(integer);
+    scanned.sort_by_key(integer);
+    assert_eq!(points, scanned);
 }
 
 #[tokio::test]
@@ -1495,7 +1588,7 @@ async fn a_point_read_of_a_fork_ancestors_file_skips_its_assertions_above_the_ca
     let keys = [events[0].iid].into();
     let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(rtdb_catalog::ForkCap { at: 2, position: 1, system_time: Timestamp(150), valid_time: None }));
     let mut visited = Vec::new();
-    primary_point_events(&request, &entry.slug, &capped, Some(IidScope::Set(&keys)), usize::MAX, false, None, |event, _| {
+    primary_point_events(&request, &entry.slug, &capped, Some(IidScope::Set(&keys)), usize::MAX, false, None, None, |event, _| {
         visited.push((event.header.system_from, event.header.op));
         Ok(true)
     }).await.unwrap();
@@ -1507,7 +1600,7 @@ async fn a_point_read_of_a_fork_ancestors_file_skips_its_assertions_above_the_ca
         at: 2, position: 1, system_time: Timestamp(150), valid_time: Some(cut),
     }));
     let mut intervals = Vec::new();
-    primary_point_events(&request, &entry.slug, &bitemporal, Some(IidScope::Set(&keys)), usize::MAX, false, None, |event, _| {
+    primary_point_events(&request, &entry.slug, &bitemporal, Some(IidScope::Set(&keys)), usize::MAX, false, None, None, |event, _| {
         intervals.push((event.header.op, event.header.valid_time));
         Ok(true)
     }).await.unwrap();
@@ -1564,7 +1657,7 @@ async fn a_gap_read_charges_the_page_and_counts_filtered_primary_rows() {
         basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
     let before = memory.used_bytes();
     let mut visited = Vec::new();
-    assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), None, 2, false, None, |event, _| {
+    assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), None, 2, false, None, None, |event, _| {
         assert!(memory.used_bytes() > before);
         if event.header.iid == events[0].iid { visited.push(event.header.iid); }
         Ok(true)
@@ -1574,7 +1667,7 @@ async fn a_gap_read_charges_the_page_and_counts_filtered_primary_rows() {
 }
 
 #[tokio::test]
-async fn gap_nomination_without_entity_history_declines_a_wide_first_page_before_reading_its_body() {
+async fn gap_nomination_without_entity_history_declines_a_wide_first_page_by_the_count_in_its_leaf() {
     let (state, table, events) = live_table_with_values([Value::Utf8("wide".into())]);
     let value = state.value();
     let entry = value.table_catalog().entry(&table).unwrap();
@@ -1590,10 +1683,6 @@ async fn gap_nomination_without_entity_history_declines_a_wide_first_page_before
     metadata.write_leaf(&page).unwrap();
     let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
     let bytes = write_file(page.schema().as_ref(), &[page]).unwrap();
-    let tail = bytes.len() - 10;
-    let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
-    let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
-    let expected = [tail as u64..bytes.len() as u64, footer as u64..tail as u64, decoder.page_metadata_range(0).unwrap()];
     let units = MemoryUnits::new();
     let inner = Arc::clone(units.writer());
     let mut addition = published_fixture_trie(&trie, bytes.len(), 16);
@@ -1615,11 +1704,11 @@ async fn gap_nomination_without_entity_history_declines_a_wide_first_page_before
         cancellation: &execution.context.cancellation,
         basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
 
-    let inspected = primary_point_events(&request, &entry.slug, live_trie, None, 32, false, None, |_, _| {
+    let inspected = primary_point_events(&request, &entry.slug, live_trie, None, 32, false, None, None, |_, _| {
         panic!("An over-limit page must never reach the visitor");
     }).await.unwrap();
     assert_eq!(inspected, None);
-    assert_eq!(page_reads(&inner, &probe, &data).await, sealed_reads(&inner, &data, expected).await);
+    assert!(page_reads(&inner, &probe, &data).await.is_empty());
 }
 
 #[tokio::test]
@@ -2242,7 +2331,7 @@ async fn columnar_literal_unions_fill_the_transport_batch_before_publishing_rows
     let expected = rows.next_batch().await.err().expect("The second row fails before the first batch is published");
     let actual = batches.next_batch().await.err().expect("The second row fails before the first batch is published");
     assert_eq!(actual.code, expected.code);
-    assert!(batches.next_batch().await.unwrap().is_none());
+    assert_eq!(batches.next_batch().await.err().unwrap().code, expected.code, "a failed cursor never reads as a finished one");
 }
 
 #[tokio::test]
@@ -2671,7 +2760,7 @@ async fn scans_succeed_on_pools_sharing_a_cache_smaller_than_their_files() {
 async fn persisted_page_descriptors_admit_growth_before_opening_the_data_file() {
     let (state, table, _, store, metadata) = persisted_page_fixture().await;
     let snapshot = absorbed_fixture_snapshot(&state);
-    assert_eq!(snapshot.trie_entries(&table).len(), 1);
+    assert_eq!(snapshot.trie_entries(&table).unwrap().len(), 1);
     assert!(snapshot.segments(&table).is_empty());
     assert_descriptor_lifetime(snapshot.clone(), table.clone(), Arc::clone(&store), Some(metadata)).await;
     assert_combined_summary_replacement(snapshot, table, store).await;
@@ -2726,7 +2815,7 @@ async fn live_segment_priority_counts_pruned_segments_before_persisted_pages() {
     let mixed = put_overlay(older, 3, 5);
     let segments = mixed.segments(&table);
     assert_eq!(segments.len(), 3);
-    let paths: Vec<_> = segments[2].trie().leaves().into_iter().map(|leaf| leaf.path().as_slice()).collect();
+    let paths: Vec<_> = segments[2].trie().leaves().into_iter().map(|leaf| leaf.path()).collect();
     assert_eq!(paths.as_slice(), &[&[0u8][..], &[2u8][..]]);
 
     let (mut scan, execution, _) = descriptor_scan(mixed, table, Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic())));
@@ -2761,7 +2850,7 @@ async fn assert_combined_summary_replacement(snapshot: Snapshot, table: TableRef
         recency: None,
     }).unwrap();
     let mixed = write.snapshot().unwrap();
-    assert_eq!(mixed.trie_entries(&table).len(), 1);
+    assert_eq!(mixed.trie_entries(&table).unwrap().len(), 1);
     assert_eq!(mixed.segments(&table).len(), 1);
     assert_eq!(mixed.segments(&table)[0].trie().leaves().len(), 1);
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
@@ -2840,7 +2929,7 @@ async fn live_scan_admits_resolved_history_before_projecting_fragments() {
     assert_eq!(segments.len(), 1);
     let leaves = segments[0].trie().leaves();
     assert_eq!(leaves.len(), 1);
-    assert!(leaves[0].path().as_slice().is_empty());
+    assert!(leaves[0].path().is_empty());
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let database = DatabaseSnapshot::from_read(rtdb_fold_persisted::read::over_bare_snapshot(snapshot), storage, crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();

@@ -103,6 +103,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "needs_every_row_answers_false_for_held_nothing": {
+      "defect": "`needs_every_row` answers `false` where it must answer `true` for `Held::Nothing`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_place_step.rs",
+          "find": "Held::Nothing => true,",
+          "replace": "Held::Nothing => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_place_step.rs",
+          "function": "needs_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -19,7 +19,7 @@ PACKAGE = LINK.parent
 ROOT = PACKAGE.parent.parent
 MODULE = Path("RTDB/Link")
 sys.path.insert(0, str(PACKAGE))
-from proof_cache import CaseRecord, clone_tree, compute_key, host_platform_id, lean_closure, seed_lean_build  # noqa: E402
+from proof_cache import CaseRecord, clone_tree, compute_key, host_platform_id, lean_closure, restore_lean_build  # noqa: E402
 sys.path.append(str(LINK))
 from registry import load_specs  # noqa: E402
 
@@ -204,7 +204,7 @@ def prepare_package(package, selftest):
             if (source := PACKAGE / name).is_file():
                 shutil.copyfile(source, package / name)
         # Start from the checkout's build. Lake rebuilds whatever its traces show to be out of date.
-        seed_lean_build(PACKAGE, "rtdb")
+        restore_lean_build(PACKAGE, "rtdb")
         for name in ("build", "packages"):
             clone_tree(PACKAGE / ".lake" / name, package / ".lake" / name)
     else:
@@ -270,6 +270,7 @@ def main():
     parser.add_argument("--selftest", action="store_true")
     parser.add_argument("--area", action="append", help="check this area; repeat the flag for more areas")
     parser.add_argument("--no-cache", action="store_true", help="check every case and record none in the proof cache")
+    parser.add_argument("--keep-going", action="store_true", help="check every area and report all failures at the end")
     parser.add_argument("--emit", action="store_true")
     parser.add_argument("--lake", default=str(Path.home() / ".elan/bin/lake"))
     args = parser.parse_args()
@@ -295,42 +296,52 @@ def main():
             # No local copy holds the pinned commit, so let Lake fetch it.
             module = prepare_package(package, args.selftest)
             dependencies = dependency_sources(specs, package, args.lake, False)
+        failures = []
         for area, files in specs.items():
-            area_specs = {area: files}
-            texts, controls = area_texts(area, files, dependencies, args.selftest)
-            baseline = texts["Generated"]
-            record = None
-            cases = {}
-            if not args.selftest:
-                cases = {control["name"]: control_case(control, dependencies) for control in controls}
-                wanted = {"equivalences", *cases.values()}
-                record = CaseRecord("link-v1", f"rtdb/{area}", area_key(area, texts, host_platform_id())).load(wanted)
-                if all(record.get(case) is not None for case in wanted):
-                    print(f"{area}: equivalences, axiom audit and {len(controls)} controls passed (cached)", flush=True)
-                    continue
-            if module is None:
-                module = prepare_package(package, args.selftest)
-            (module / "Generated.lean").write_text(baseline)
-            proof = module / f"{area}.lean"
-            proof.write_text(texts[area])
-            (module / "Audit.lean").write_text(texts["Audit"])
             try:
-                # A control reads what this build leaves, so it runs even when only a control is new.
-                build(args.lake, package, "RTDB.Link.Audit")
-                if record is not None:
-                    record.pass_case("equivalences", {"passed": True})
-                print(f"{area}: equivalences and axiom audit passed", flush=True)
-                for control in controls:
-                    if record is not None and record.get(cases[control["name"]]) is not None:
-                        print(f"{control['name']}: rejected (cached)", flush=True)
+                area_specs = {area: files}
+                texts, controls = area_texts(area, files, dependencies, args.selftest)
+                baseline = texts["Generated"]
+                record = None
+                cases = {}
+                if not args.selftest:
+                    cases = {control["name"]: control_case(control, dependencies) for control in controls}
+                    wanted = {"equivalences", *cases.values()}
+                    record = CaseRecord("link-v1", f"rtdb/{area}", area_key(area, texts, host_platform_id())).load(wanted)
+                    if all(record.get(case) is not None for case in wanted):
+                        print(f"{area}: equivalences, axiom audit and {len(controls)} controls passed (cached)", flush=True)
                         continue
-                    check_control(args.lake, package, area_specs, proof, baseline, control, dependencies,
-                                  selftest=args.selftest)
+                if module is None:
+                    module = prepare_package(package, args.selftest)
+                (module / "Generated.lean").write_text(baseline)
+                proof = module / f"{area}.lean"
+                proof.write_text(texts[area])
+                (module / "Audit.lean").write_text(texts["Audit"])
+                try:
+                    # A control reads what this build leaves, so it runs even when only a control is new.
+                    build(args.lake, package, "RTDB.Link.Audit")
                     if record is not None:
-                        record.pass_case(cases[control["name"]], {"rejected": control["theorem"]})
-            finally:
-                if record is not None:
-                    record.publish()
+                        record.pass_case("equivalences", {"passed": True})
+                    print(f"{area}: equivalences and axiom audit passed", flush=True)
+                    for control in controls:
+                        if record is not None and record.get(cases[control["name"]]) is not None:
+                            print(f"{control['name']}: rejected (cached)", flush=True)
+                            continue
+                        check_control(args.lake, package, area_specs, proof, baseline, control, dependencies,
+                                      selftest=args.selftest)
+                        if record is not None:
+                            record.pass_case(cases[control["name"]], {"rejected": control["theorem"]})
+                finally:
+                    if record is not None:
+                        record.publish()
+            except (ValueError, OSError, subprocess.CalledProcessError) as error:
+                if not args.keep_going:
+                    raise
+                failures.append((area, str(error)))
+                print(f"FAIL {area}: {error}", flush=True)
+        if failures:
+            summary = "\n".join(f"  - {area}" for area, _ in failures)
+            raise SystemExit(f"{len(failures)}/{len(specs)} link areas failed:\n{summary}")
 
 
 if __name__ == "__main__":

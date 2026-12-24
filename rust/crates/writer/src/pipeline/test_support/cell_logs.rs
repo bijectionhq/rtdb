@@ -7,7 +7,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{
-    CellId, Clock, DbRef, Ending, Feed, Head, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Next, HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
+    CellId, Clock, DbRef, Ending, Feed, Head, HeadVersion, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Next, HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
 };
 use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
@@ -26,6 +26,25 @@ const ENDING_NODE: u8 = 250;
 
 /// How long the cell's keepers wait on a silent writer.
 const QUIET: Duration = Duration::from_millis(100);
+
+/// Seals `log`'s head as `next`, as production does over a writer that stopped: a keeper that heard that writer too recently
+/// names the rest of its quiet interval, and the seal is sent again after it.
+pub(crate) async fn seal_after_quiet(log: &DatabaseLog, version: HeadVersion, next: Next) -> logkeeper_contract::WriteResult<Sealed> {
+    let mut waits = 8;
+    loop {
+        let sealed = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, version, next.clone())).await;
+        match sealed {
+            Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::NotSilent { remaining_ms })) if waits > 0 => {
+                waits -= 1;
+                tokio::time::sleep(Duration::from_millis(remaining_ms + 1)).await;
+            }
+            sealed => return sealed,
+        }
+    }
+}
+
+/// Waits until the keepers may pass a writer that stopped just now.
+pub(crate) async fn past_quiet() { tokio::time::sleep(QUIET * 2).await; }
 
 /// Passive: one cell's databases, their heads and segments on in-process keepers ([`KeeperCell`]) and their objects in
 /// one storage domain, as the cell's nodes act on them. Node `n` writes under the key `[n; 32]`.
@@ -125,7 +144,9 @@ impl CellLogs {
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
+        let claims = self.keepers.claims(log.log_node(), self.storage.parent_roots());
         rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
+            .with_claims(claims)
             .with_own_keepers(self.keepers.own_keepers(OBSERVER))
     }
 
@@ -214,14 +235,16 @@ impl CellLogs {
         rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current.value))
     }
 
-    /// Seals a declared loss from a Hot head using the checkpoint its successor inherited.
+    /// Seals a declared loss from a Hot head using the checkpoint its successor inherited, or none at its empty birth basis.
     pub async fn declare_loss(&self, lost: Uuid, successor: Uuid, at: u64) -> Result<rtdb_log::lost_end::LostEnd> {
         use logkeeper_contract::LossEvidence;
 
         let image = rtdb_fold_persisted::durable_roots::newest_object_through(self.store.as_ref(), lost, Some(Lsn(at))).await?
             .filter(|image| image.through == Lsn(at)).expect("a durable loss point has a root object");
-        let RootBasis::Checkpoint(checkpoint) = image.basis else {
-            panic!("a durable loss point has a checkpoint");
+        let durable = match image.basis {
+            RootBasis::Checkpoint(checkpoint) => Some(*checkpoint),
+            RootBasis::Empty => None,
+            _ => panic!("a durable loss point has a checkpoint or an empty birth basis"),
         };
         let head = self.head(lost).await?;
         let Head::Hot { genesis, .. } = head.value else {
@@ -230,16 +253,20 @@ impl CellLogs {
         let keepers: Vec<_> = genesis.members[..2].iter().map(|member| member.keeper).collect();
         let log = self.observer(lost);
         let now = self.keeper_time(lost).witness().await?.lower().0;
+        // An answer of a keeper that the evidence names refutes it, so the lost ones are silent while the head is sealed. Fresh
+        // ones take their places after it.
         for &keeper in &keepers {
-            self.replace_keeper(keeper, now);
+            assert!(self.keepers.keeper_set().stop(keeper), "a lost keeper ran before");
         }
         tokio::time::sleep(QUIET).await;
         let next = Next::End(Ending::Lost {
-            evidence: LossEvidence { keepers, statement: bytes::Bytes::from_static(b"lost quorum") },
-            durable: Some(*checkpoint),
+            evidence: LossEvidence { keepers: keepers.clone(), statement: bytes::Bytes::from_static(b"lost quorum") },
+            durable,
             successor: Some(rtdb_log::log_address::successor_ref(Self::scope().pool, successor)),
         });
-        let sealed = log.seal(head.version, next).await.map_err(write_anomaly)?.into_head();
+        let sealed = log.seal(head.version, next).await;
+        for &keeper in &keepers { self.replace_keeper(keeper, now); }
+        let sealed = sealed.map_err(write_anomaly)?.into_head();
         rtdb_log::lost_end::LostEnd::checked(lost, &sealed.value)
     }
 
@@ -247,8 +274,9 @@ impl CellLogs {
     pub async fn free_loss(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<()> {
         use rtdb_reclaim_ledger::collection::{CollectionRecords, LossHoldDecision, LossNamed};
         let records = CollectionRecords::new(self.store.as_ref());
-        records.open_loss_holds(lost, 0).await?;
-        let decided = records.decide_loss_holds(LossNamed::of(lost)?, LossHoldDecision::NoInstallation, 0).await?;
+        let line = rtdb_history::frame_header::FrameCoordinates::default();
+        records.open_loss_holds(lost, line, 0).await?;
+        let decided = records.decide_loss_holds(LossNamed::of(lost, line)?, LossHoldDecision::NoInstallation, 0).await?;
         assert!(decided.is_some_and(|decided| decided.is_ok_and(|holds| holds.settled())));
         Ok(())
     }
@@ -320,7 +348,7 @@ impl CellLogs {
         checked_head(&log, &current.value)?;
         let mut won = match current.value.clone() {
             Head::Cold(..) => {
-                let sealed = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
+                let sealed = seal_after_quiet(&log, current.version, Next::Hot { checkpoint: None, last_allowed: None }).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 let root = ColdImage::of_cold_head(&current.value).ok_or_else(no_writer)?;
                 Won { log, writer, version: head.version, root, tail: Vec::new() }
@@ -331,7 +359,7 @@ impl CellLogs {
                 }
                 let checkpoint = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.store.as_ref(), db_id, segment).await?
                     .map(|published| published.into_checkpoint());
-                let sealed = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint, last_allowed: None })).await.map_err(write_anomaly)?;
+                let sealed = seal_after_quiet(&log, current.version, Next::Hot { checkpoint, last_allowed: None }).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 Won::failover(log, writer, self.store.as_ref(), head).await?
             }

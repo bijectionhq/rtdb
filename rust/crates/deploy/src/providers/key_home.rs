@@ -8,7 +8,7 @@ use logkeeper_net::S3Objects;
 use logkeeper_proto::{Bucket, Versioning};
 use rtdb_host::KeyHomeMedia;
 use rtdb_identity_aws::network::{Aws, AwsService};
-use rtdb_keys::{BucketKeyService, StorageDomain};
+use rtdb_keys::{BucketKeyService, KeyBucket, StorageDomain, keyrings::HomeMedium};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::Bound;
@@ -23,13 +23,14 @@ pub(super) async fn open(bound: &Bound<'_>) -> Result<KeyHomeMedia> {
 }
 
 pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Result<KeyHomeMedia> {
-    let (primary, secondary, kms): (Arc<dyn Bucket>, Arc<dyn Bucket>, Arc<dyn Kms>) = match bound.deployment() {
+    let (primary, secondary, medium, kms): (Arc<dyn Bucket>, Arc<dyn Bucket>, HomeMedium, Arc<dyn Kms>) = match bound.deployment() {
         Deployment::Local(local) => {
             let path = &local.keys.directory;
             let sync = super::keyhome_sync_policy()?;
             let kms = keyhome::FileKms::open(path.join("kms.key"), bound.effects().entropy().clone()).map_err(key_home_error)?;
             (Arc::new(keyhome::FileKeyBucket::with_sync_policy("primary", path.join("primary"), sync)),
              Arc::new(keyhome::FileKeyBucket::with_sync_policy("secondary", path.join("secondary"), sync)),
+             HomeMedium::LocalFiles,
              Arc::new(kms))
         }
         Deployment::Cloud(cloud) => {
@@ -41,13 +42,17 @@ pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Res
             );
             (bucket(aws, &keys.primary_bucket, &keys.kms_key_arn).await?,
              bucket(aws, &keys.replica_bucket, &keys.replica_kms_key_arn).await?,
+             HomeMedium::ObjectStore {
+                 primary: generations(aws, &keys.primary_bucket, &keys.kms_key_arn)?,
+                 replica: generations(aws, &keys.replica_bucket, &keys.replica_kms_key_arn)?,
+             },
              Arc::new(kms))
         }
     };
     if primary.name() == secondary.name() {
         return Err(key_home_error(keyhome::Error::Invalid("the key home needs two distinct buckets".into())));
     }
-    Ok(KeyHomeMedia::new(domain, primary, secondary, kms, bound.effects()))
+    Ok(KeyHomeMedia::new(domain, primary, secondary, medium, kms, bound.effects()))
 }
 
 /// Recovery history uses the replica key home's region, scoped to its own bucket's origins.
@@ -57,16 +62,21 @@ pub(super) fn recovery_history(cloud: &Cloud, aws: &Aws) -> Result<rtdb_log::rec
     Ok(rtdb_log::recovery_history::RecoveryHistory::new(Arc::new(bucket)))
 }
 
-/// The domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
-/// directories under one local path.
+/// One key bucket as the generations are kept in it, which also reads the bucket's settings.
+fn generations(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<Arc<dyn KeyBucket>> {
+    Ok(Arc::new(CompanionBucket::new(s3_client(aws, bucket, key)?, bucket)))
+}
+
 /// One key bucket's generation medium: the bucket in its KMS key's region, under that key.
 pub(super) fn medium(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<rtdb_keys::Medium> {
     Ok(rtdb_keys::Medium {
-        bucket: Arc::new(CompanionBucket::new(s3_client(aws, bucket, key)?, bucket)),
+        bucket: generations(aws, bucket, key)?,
         key: Arc::new(rtdb_s3::key_bucket::KmsDomainKey::new(kms_client(aws, key)?, key.as_str().to_owned())),
     })
 }
 
+/// The domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
+/// directories under one local path.
 pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
     let domain = StorageDomain::new(bound.deployment().domain())?;
     match bound.deployment() {

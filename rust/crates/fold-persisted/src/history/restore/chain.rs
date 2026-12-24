@@ -231,6 +231,62 @@ proof fn advance(
 
 } // verus!
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Which restore a record of a fold names.
+pub(super) type Naming<T> = spec_fn(T) -> Named;
+
+/// The restores of a fold in the order in which they were done, whole and compact alike.
+pub(super) open spec fn kept_line<A, B>(
+    compact: Seq<A>, full: Seq<B>, older: Naming<A>, recent: Naming<B>,
+) -> Seq<Named> {
+    compact.map_values(older) + full.map_values(recent)
+}
+
+} // verus!
+
+/// Adds the restore `next` to those that a fold keeps, and makes the oldest whole one compact once there are more than
+/// [`MAX_RESTORES`]. The line of restores gains exactly `next`. Gives back the record that is no longer kept whole.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(older): Ghost<Naming<A>>, Ghost(recent): Ghost<Naming<B>>
+    requires
+        forall|row: &B| #[trigger] call_requires(evict, (row,)),
+        forall|row: &B, short: A| #[trigger] call_ensures(evict, (row,), short) ==> older(short) == recent(*row),
+    ensures
+        kept_line(final(compact)@, final(full)@, older, recent)
+            == kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)),
+        old(full)@.len() <= 64 ==> final(full)@.len() <= 64,
+        old(full)@.len() <= 64 && (old(compact)@.len() == 0 || old(full)@.len() == 64)
+            ==> final(compact)@.len() == 0 || final(full)@.len() == 64,
+        match out {
+            Some(whole) => whole == old(full)@.push(next)[0],
+            None => final(full)@ == old(full)@.push(next),
+        },
+))]
+pub(super) fn keep<A, B, Evict: Fn(&B) -> A>(compact: &mut Vec<A>, full: &mut Vec<B>, next: B, evict: Evict) -> Option<B> {
+    full.push(next);
+    #[cfg(verus_keep_ghost)]
+    let grown = verus_exec_expr!(Ghost(full@));
+    if full.len() <= MAX_RESTORES {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(kept_line(compact@, full@, older, recent)
+                =~= kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)));
+        }
+        return None;
+    }
+    let whole = full.remove(0);
+    compact.push(evict(&whole));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|j: int| 0 <= j < full@.len() implies #[trigger] full@[j] == grown@[j + 1] by {}
+        assert(kept_line(compact@, full@, older, recent)
+            =~= kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)));
+    }
+    Some(whole)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     with Ghost(preceding): Ghost<Seq<Named>>, Ghost(rows): Ghost<Seq<Named>>
     requires

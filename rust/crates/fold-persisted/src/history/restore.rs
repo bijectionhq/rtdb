@@ -10,11 +10,11 @@
 
 use std::sync::Arc;
 
-use rtdb_history::basis::RestoreLink;
+use rtdb_history::basis::{RestoreLink, UndoneSpan};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{cut_selection::{FloorHeld, floor_held}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
@@ -103,6 +103,8 @@ impl<K> Restore<K> {
 }
 
 impl EvictedRestore {
+    fn of<K>(whole: &Restore<K>) -> Self { Self { link: whole.link(), previous_marker: whole.previous_marker } }
+
     fn named(&self) -> chain::Named { (self.previous_marker, self.link) }
 }
 
@@ -191,7 +193,6 @@ impl IndexHead {
             admitted: _, // keep: schema admission is monotone
             erasure: _, // keep: an erase between the cap and the marker stays applied
             grouped_expiry_carries: _, // keep: payload-free summaries of applied erases
-            total_clearance, // clear: rebuilt from the surviving Total sections
             text_epochs, // rewind
             row_addresses, // rewind: positions in the undone interval answer no feed; the line stays signed from where it was
             staging, // clear the pending publication; keep the release ledger
@@ -219,7 +220,6 @@ impl IndexHead {
         owner_counters.rewind(rtdb_value::coord::Version(position));
         custody_edep.rewind(rtdb_value::coord::Version(position));
         text_epochs.rewind(rtdb_value::coord::Version(position))?;
-        *total_clearance = Default::default();
         row_addresses.rewind(rtdb_value::coord::Version(position));
         *staging = staging.without_pending();
         fence_floors.0.reset_confirmations();
@@ -286,14 +286,9 @@ impl Lineage {
     /// its kept name, and names the fork that keeps its undone head.
     pub(crate) fn record_restore(&mut self, restore: RestoreRecord) {
         let Restore { position, cap, marker_commit, at, through, root, kept, scope_change, previous_marker } = restore;
-        self.restores.push(Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });
-        if self.restores.len() > MAX_RESTORES {
-            let evicted = self.restores.remove(0);
-            self.evicted_restore.push(EvictedRestore { link: evicted.link(), previous_marker: evicted.previous_marker });
-            if let Some(kept) = evicted.kept {
-                self.kept_names.remove(&kept);
-            }
-        }
+        let next = Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker };
+        let evicted = chain::keep(&mut self.evicted_restore, &mut self.restores, next, EvictedRestore::of);
+        if let Some(unpinned) = evicted.and_then(|whole| whole.kept) { self.kept_names.remove(&unpinned); }
         if let Some(KeptFork { child, name }) = kept {
             self.kept_names.insert(child, name);
         }
@@ -322,11 +317,25 @@ impl Lineage {
         lookup::newest(&self.evicted_restore, &self.restores, EvictedRestore::named, Restore::named, asked)
     }
 
+    /// The marker of the newest restore of this database or of the history it was born from.
+    pub(crate) fn last_undo(&self) -> Option<u64> {
+        lookup::last_undo(
+            &self.evicted_restore, &self.restores, EvictedRestore::named, Restore::named, self.inherited_restore,
+        )
+    }
+
     /// Whether a restore that is asked for was done, in this database or in the history it was born from.
     pub(super) fn was_restored(&self, asked: Asked) -> bool {
         lookup::done(
             &self.evicted_restore, &self.restores, EvictedRestore::named, Restore::named, &self.inherited_undone, asked,
         )
+    }
+
+    /// The restore before the birth of this database that undid `position`, where the birth cut reaches its cap
+    /// ([`lookup::before_birth`]). A position whose restore went back to a cap above the birth cut never was one of this database.
+    pub(crate) fn undone_before_birth(&self, position: u64) -> Option<UndoneSpan> {
+        let birth = self.ancestors.first().map_or(u64::MAX, |parent| parent.forked_at);
+        lookup::before_birth(&self.inherited_undone, position, birth)
     }
 
     /// What a change-feed cursor below `floor` missed of the restores: the newest whose record lies at or below
@@ -410,12 +419,42 @@ impl DbHead {
     /// Whether a restore that this head folded, kept or evicted, has its marker above `position`.
     pub fn restored_after(&self, position: u64) -> bool { self.index.lineage.restored_after(position) }
 
+    /// Refuses a position that a restore undid, of this database or of the history it was born from. The birth keeps no time of
+    /// an inherited cap, so only [`crate::persisted::open_basis`] names it.
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
         if let Some(mark) = self.index.lineage.undone_restore(position) {
             let cap_time = mark.cap_time_micros();
             return Err(Anomaly::cut_undone(self.index.cut.basis.database_id(), mark.at, mark.position, cap_time));
         }
+        if let Some(span) = self.index.lineage.undone_before_birth(position) {
+            return Err(Anomaly::cut_undone(self.index.cut.basis.database_id(), span.marker, span.cap, None));
+        }
         Ok(())
+    }
+
+    /// The cap of the restore that undid `position`, if [`Self::check_not_undone`] refuses it.
+    pub(crate) fn undone_cap(&self, position: u64) -> Option<u64> {
+        let lineage = &self.index.lineage;
+        lineage.undone_restore(position).map(|mark| mark.position)
+            .or_else(|| lineage.undone_before_birth(position).map(|span| span.cap))
+    }
+
+    /// The refusal of the newest restore that undid `position`, in this database or in the history it was born from. It also
+    /// names a restore whose cap this database does not hold, so a floor that such a restore undid is never taken as seen.
+    pub fn undone_in_history(&self, position: u64) -> Option<Anomaly> {
+        if let Err(undone) = self.check_not_undone(position) { return Some(undone); }
+        self.index.lineage.inherited_undone.iter().find(|span| span.contains(position))
+            .map(|span| Anomaly::cut_undone(self.index.cut.basis.database_id(), span.marker, span.cap, None))
+    }
+
+    /// The refusal of a read that must see `floor`, where a restore undid it. It names the floor as well as the restore.
+    pub fn undone_floor(&self, floor: u64) -> Option<Anomaly> {
+        self.undone_in_history(floor).map(|undone| undone.with_context("floor", floor.into()))
+    }
+
+    /// What a read at `resolved` answers to a caller that must see `floor`, where this history has applied `head`.
+    pub fn floor_held(&self, head: u64, resolved: u64, floor: u64) -> FloorHeld<Anomaly> {
+        floor_held(self.undone_floor(floor), head, resolved, floor)
     }
 }
 
@@ -483,6 +522,19 @@ mod tests {
             assert_eq!(restored.lineage().feed_restore(after), Some(mark), "a cursor at {after} rebuilds from the cap");
         }
         assert_eq!(restored.lineage().feed_restore(10), None, "a cursor at the record has crossed it");
+        Ok(())
+    }
+
+    #[test]
+    fn a_floor_inside_a_restore_is_refused_with_its_marker_and_cap() -> Result<()> {
+        let restored = at(9, 900).restored(restore(300))?;
+        let judged = |floor| restored.floor_held(20, 20, floor);
+        for floor in 4..10 {
+            let undone = Anomaly::cut_undone([1; 16], 10, 3, Some(300)).with_context("floor", floor.into());
+            assert_eq!(judged(floor), FloorHeld::Undone(undone), "a floor at {floor}");
+        }
+        for floor in [3, 10, 20] { assert_eq!(judged(floor), FloorHeld::Held, "a floor at {floor}"); }
+        assert_eq!(judged(21), FloorHeld::HeadBehind);
         Ok(())
     }
 

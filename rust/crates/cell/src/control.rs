@@ -9,6 +9,7 @@ mod balancer;
 pub(crate) mod administration;
 mod fence_recovery;
 pub use fence_recovery::CensusDrop;
+mod kek_rotation;
 mod partner_node;
 mod pool_kek;
 mod reclamation;
@@ -36,7 +37,7 @@ use act_sends::{ActSends, Next};
 use repeat_ask::{AskNext, Heard, next_ask};
 
 use crate::admin::{Reply, Request};
-use crate::decide::{LossEvidence, check_window};
+use crate::decide::LossEvidence;
 use rtdb_cell_records::extension::unsupported;
 use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell_membership::dispatch::DispatchBudget;
@@ -47,7 +48,7 @@ use crate::lifecycle::placed_step::{Room, goes_on, may_bear};
 use crate::lifecycle::placement::{InstallationCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
 use crate::lifecycle::desk::{
     ActDispatcher, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
-    LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LossDeclaration, PoolRetirement,
+    LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LossDeclaration, OrderRefused, PoolRetirement,
 };
 use rtdb_cell_membership::membership::{ControlQuery, ControlRank, DispatchResolution, Membership, WriterPeer};
 use rtdb_cell_records::name::DatabaseName;
@@ -240,14 +241,20 @@ impl ActDispatcher for ControlDispatcher {
             if budget.expired() { return Err(dispatch_unavailable()); }
             match self.request_target(&target, &request, budget).await {
                 Ok(Answer::Read(answer)) => return Ok(answer),
-                other => match unanswered(other, unexpected_read) {
+                other => match unanswered(other, unexpected_peer_read) {
                     (AskNext::End, error) => return Err(error),
                     (AskNext::Another, error) => failure = Some(error),
                 },
             }
         }
-        Err(failure.filter(|_| !budget.expired()).unwrap_or_else(dispatch_unavailable))
+        Err(none_answered(failure, budget))
     }
+}
+
+/// Why none of the asked nodes answered: what the last one said, unless the time ran out. Then a node may be unasked or cut
+/// off, so its error says nothing of the pool.
+fn none_answered(failure: Option<Anomaly>, budget: &DispatchBudget) -> Anomaly {
+    failure.filter(|_| !budget.expired()).unwrap_or_else(dispatch_unavailable)
 }
 
 /// Reads what a node said instead of the answer that was asked for. `unexpected` is the error of an answer to another
@@ -261,7 +268,7 @@ fn unanswered(reply: Result<Answer>, unexpected: impl FnOnce() -> Anomaly) -> (A
     (next_ask(heard), error)
 }
 
-fn unexpected_read() -> Anomaly {
+fn unexpected_peer_read() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else")
 }
 
@@ -300,15 +307,6 @@ struct PoolWanted<'a> {
     /// The pool that holds the data already, because the database is a range that was forked there. It takes the attach without
     /// headroom: its parent can be closed to writes, and nobody can write the range before the fork serves.
     holds_range: Option<&'a Pool>,
-}
-
-/// Whether `birth` is the signed birth of `child` as a filtered fork.
-fn signs_range(child: Db, birth: &[u8]) -> bool {
-    rtdb_log::sealed_frame::SealedBirth::decode(birth)
-        .and_then(|birth| birth.forked(&rtdb_history::frame_facts::AlignedFacts))
-        .is_ok_and(|fork| fork.is_some_and(|fork| {
-            fork.child().0 == child.0.into_bytes() && fork.branch().is_some_and(|point| point.filter.is_some())
-        }))
 }
 
 /// The refusal where no covered pool can take `db`. It names no pool and no cause.
@@ -385,15 +383,22 @@ impl ControlPlane {
         let records = self.desk.records();
         let forked = records.receipts().read(&records.receipt_key(pool, reservation)?).await?.and_then(|receipt| receipt.value.outcome);
         Ok(match forked {
-            Some(LifecycleOutcome::Forked { child: recorded, birth_bytes, .. }) if recorded == child => signs_range(child, &birth_bytes),
+            Some(LifecycleOutcome::Forked { child: recorded, birth_bytes, .. }) if recorded == child =>
+                rtdb_log::sealed_frame::SealedBirth::births_range(
+                    &birth_bytes, child.0.into_bytes(), &rtdb_history::frame_facts::AlignedFacts,
+                ).unwrap_or(false),
             _ => false,
         })
     }
 
     /// The pool for the attach of `child`, which was prepared in `prepared` and is claimed by no attach yet. The fork stays in
     /// `prepared` where its placement closes before the attach has ended, so the chain has to cover that pool too.
-    async fn choose_attach_pool(&self, prepared: &Pool, child: Db, reservation: &ReceiptKey, cover: &PoolCeiling) -> Result<Pool> {
-        if !covers_pool(cover, prepared) { return Err(no_birth_pool(child)); }
+    async fn choose_attach_pool(
+        &self, prepared: &Pool, child: Db, reservation: &ReceiptKey, cover: &PoolCeiling,
+    ) -> std::result::Result<Pool, OrderRefused> {
+        // No attach has claimed the child yet, so nothing was recorded under the key.
+        let refused = || OrderRefused::unrecorded(no_birth_pool(child));
+        if !covers_pool(cover, prepared) { return Err(refused()); }
         let records = self.desk.records();
         let class = records.pool_class(prepared).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "The fork's preparation pool has no class")
@@ -405,19 +410,19 @@ impl ControlPlane {
         let wanted = PoolWanted {
             class: &class, domain: Some(&domain), cover, exclude: None, holds_range: holds_range.then_some(prepared),
         };
-        self.choose_pool(&wanted, child).await?.ok_or_else(|| no_birth_pool(child))
+        self.choose_pool(&wanted, child).await?.ok_or_else(refused)
     }
 
     async fn create_placed(
         &self, order: ReceiptKey, request: PlacedCreate, proof: &CallerProof, (pool, node): (&Pool, NodeId),
-    ) -> Result<LifecycleOutcome> {
+    ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         self.desk.policy().resolve(request.history_window)?;
         let records = self.desk.records();
         let cell = self.desk.cell();
         let db = request.database;
         if db.0.is_nil() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "A placed database needs a nonzero id"));
+            return Err(Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "A placed database needs a nonzero id").into());
         }
         request.ceilings.require_within(&request.audience)?;
         let placed = PlacedOrder::Create { database: db, feed_key: &request.feed_key, name: &request.name };
@@ -427,20 +432,26 @@ impl ControlPlane {
         let fingerprint = rtdb_value::ordered_hex::hex_bytes(&Sha256::digest(canonical));
         let owner = RetryId::new(&order.principal, order.key.as_bytes());
         self.desk.refuse_ended_unborn(db, &owner, &fingerprint).await?;
-        if records.named(cell, db).await?.is_none() {
+        let unborn = records.named(cell, db).await?.is_none();
+        if unborn {
             let wanted = PoolWanted { class: &request.pool_class, domain: None, cover: &cover, exclude: None, holds_range: None };
             let Some(pool) = self.choose_pool(&wanted, db).await? else {
                 // Disposal keeps the end of a database whose birth record is gone. Its birth did take effect.
                 return Err(match records.ended(cell, db).await? {
-                    Some(_) => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, "The database id belongs to an ended database"),
-                    None => no_birth_pool(db),
+                    Some(_) => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, "The database id belongs to an ended database").into(),
+                    None => OrderRefused::unrecorded(no_birth_pool(db)),
                 });
             };
             let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
                 .map_or(i64::MIN, |record| record.value);
             rtdb_cell_records::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
             // A taken name is refused here, before a birth record. One taken after this read leaves a record that the timer ends.
-            records.require_create_name(cell, &pool, request.name.as_str(), db).await?;
+            if let Err(refused) = records.require_create_name(cell, &pool, request.name.as_str(), db).await {
+                return Err(match records.ended(cell, db).await? {
+                    Some(_) => refused.into(),
+                    None => OrderRefused::unrecorded(refused),
+                });
+            }
             let record = NamedRecord {
                 ordering: request.ordering,
                 class: request.class,
@@ -455,12 +466,15 @@ impl ControlPlane {
             };
             self.desk.reserve_birth(&pool, db, &record).await?;
         }
-        let record = records.named(cell, db).await?;
-        let Some(reserved) = record.and_then(|record| record.value.provisioned)
+        let held = records.named(cell, db).await?.and_then(|record| record.value.provisioned);
+        // An attempt under this key would have reserved the id for this caller.
+        let by_another = held.as_ref().is_some_and(|reserved| !reserved.owned_by(&owner));
+        let Some(reserved) = held
             .filter(|reserved| reserved.owned_by(&owner) && reserved.request == fingerprint
                 && reserved.stale_work_bound_micros == request.stale_work_bound_micros)
         else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth"));
+            let taken = Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth");
+            return Err(if by_another { OrderRefused::unrecorded(taken) } else { taken.into() });
         };
         let pool = reserved.pool.clone();
         let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
@@ -468,22 +482,23 @@ impl ControlPlane {
         rtdb_cell_records::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
         if !records.receipts().read(&records.receipt_key(&pool, &order)?).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
             let route = records.read_route(cell, db).await?;
-            if !goes_on(route.is_some(), covers_pool(&cover, &pool)) { return Err(uncovered()); }
+            if !goes_on(route.is_some(), covers_pool(&cover, &pool)) { return Err(uncovered().into()); }
             // The birth finished under an earlier key and the database has moved since. Its old pool has nothing to finish.
             if let Some(route) = route && route.value.pool != pool {
-                return Err(Anomaly::moved(route.value.pool.as_str(), route.value.generation.0));
+                return Err(Anomaly::moved(route.value.pool.as_str(), route.value.generation.0).into());
             }
             records.require_open_route_pool(cell, &pool).await?;
             records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;
         }
         let caller = CallerScope::Control { principal: order.principal.clone() };
         tracing::info!(node = node.as_str(), database = %db, principal = %order.principal, "A node brought a birth for its caller");
+        // A birth record that stood before can be the work of an earlier attempt, whose receipt can lie under another key.
         self.desk.admit_placed(&caller, &order, now, LifecycleRequest::Create {
             founder: FounderProvision::Reserved(reserved),
             name: request.name, pool, history_window: request.history_window, planned: db,
             class: request.class, statement: request.statement, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
             ceilings: request.ceilings,
-        }, node).await
+        }, node).await.map_err(|refused| if unborn { refused } else { refused.open() })
     }
 
     /// Judges a chain that a node of `pool` relays.
@@ -494,7 +509,7 @@ impl ControlPlane {
         }
     }
 
-    async fn attach_placed(&self, request: PlacedAttach, (origin, node): (&Pool, NodeId)) -> Result<LifecycleOutcome> {
+    async fn attach_placed(&self, request: PlacedAttach, (origin, node): (&Pool, NodeId)) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let budget = &DispatchBudget::standard(self.dialer.monotonic());
         use rtdb_cell_records::records::ForkDisposition;
         let records = self.desk.records();
@@ -502,6 +517,8 @@ impl ControlPlane {
         let (audience, copy, cover) = match request.audience {
             PlacedAttachAudience::Inherited { audience, proof } => {
                 let placed = PlacedOrder::Attach { child: request.child, name: request.name.as_ref() };
+                // A child that the reservation did not fork leaves the effect open, also where the child is unknown. Another effect
+                // would tell that somebody else's child exists.
                 let cover = self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;
                 (audience, None, cover)
             }
@@ -525,7 +542,7 @@ impl ControlPlane {
                 if binding.owner == request.reservation
                     && !goes_on(published, covers_pool(&cover, &binding.placement) && covers_pool(&cover, &pool))
                 {
-                    return Err(uncovered());
+                    return Err(uncovered().into());
                 }
                 binding.placement
             }
@@ -765,7 +782,8 @@ impl ControlPlane {
         Ok(())
     }
 
-    /// Records a terminal revocation at Control and returns its stable register identity.
+    /// Records a terminal revocation at Control and returns its stable register identity. It ends no chain, read or watch: see
+    /// "What a revocation stops" in `dev/architecture/trust.md`.
     pub async fn revoke_principal(&self, principal: [u8; 32]) -> Result<Uuid> {
         let row = self.desk.records().revoke_principal(self.desk.cell(), principal).await?;
         self.carry_terminal_revocations().await?;
@@ -838,7 +856,7 @@ impl ControlPlane {
 
     pub async fn retire_pool(
         &self, permit: &rtdb_trust::operator::Permit, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>,
-    ) -> Result<LifecycleOutcome> {
+    ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         use rtdb_trust::capability::Chain;
         use rtdb_domain::names::PoolName;
 
@@ -846,7 +864,7 @@ impl ControlPlane {
         let pool = rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
         let target_pool = PoolName::try_from(pool.as_str().to_owned())?;
         if permit.operation().target != (rtdb_trust::operator::OperatorTarget::RetirePool { pool: pool.to_string() }) || !permit.writes() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Expected a pool retirement permit"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Expected a pool retirement permit").into());
         }
         let proved_key = permit.actor().proved_key();
         let chain = Chain::decode_base64url(&chain)?;
@@ -857,16 +875,19 @@ impl ControlPlane {
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RETIRE_POOL_KEY, "Pool retirement needs a stamped 16- to 64-byte retry key"))?;
         let principal = rtdb_trust::actor::retirement_principal(permit.actor().revocation_principal());
         let key = ReceiptKey { issued_at_millis, principal, key: rtdb_value::ordered_hex::hex_bytes(&retry_key) };
-        let now = self.admit_pool_retirement(&target_pool, &chain, proved_key).await?;
+        let (now, lists_databases) = self.admit_pool_retirement(&target_pool, &chain, proved_key).await?;
         self.advance_operator(permit).await?;
         self.desk.retire_pool(pool, mode, &key, now.as_millis(), budget).await
+            .map_err(|refused| if lists_databases { refused } else { refused.without_pool_database() })
     }
 
+    /// Admits the chain, and says whether it may also list the databases of the cell. That takes the grant that reads the
+    /// route journal: every pool, the whole cell and Read.
     async fn admit_pool_retirement(
         &self, target_pool: &rtdb_domain::names::PoolName,
         chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
-    ) -> Result<logkeeper_contract::effects::WallTime> {
-        use rtdb_trust::{capability::PoolRoots, trust_roots::TrustRootFreshness};
+    ) -> Result<(logkeeper_contract::effects::WallTime, bool)> {
+        use rtdb_trust::{capability::{AccessTarget, PoolRoots}, rights::Right, trust_roots::TrustRootFreshness};
         use rtdb_domain::names::CellName;
 
         let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
@@ -880,7 +901,9 @@ impl ControlPlane {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "A pool retirement needs its own cell grant"));
         }
         permit.check(self.wall.now())?;
-        Ok(now)
+        let lists_databases = matches!(permit.leaf().pool_ceiling, PoolCeiling::CellWide)
+            && permit.rights_on(AccessTarget::Cell, now)?.contains(Right::Read);
+        Ok((now, lists_databases))
     }
 
     pub async fn authorize_operator(
@@ -953,7 +976,7 @@ impl ControlPlane {
             Request::Create { name, pool, statement, window_secs, stale_work_bound_micros, tenant_grants, explicit_ceilings } => {
                 rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
                 let db_name = DatabaseName::parse(&name)?;
-                asked_window(self.desk.policy(), window_secs)?;
+                self.desk.policy().asked(window_secs.map(Duration::from_secs))?;
                 let (now, key) = self.receipt_key(operator).await?;
                 let audience = operator.audience(tenant_grants)?;
                 explicit_ceilings.require_within(&audience)?;
@@ -994,7 +1017,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::Drop { name, writer_epoch, holds, lost_keepers } => {
+            Request::Drop { name, writer_epoch, holds, holds_read_after_quarantine, lost_keepers } => {
                 let lost = lost_keepers.map(|lost| LossEvidence::from_operator(
                     lost.keepers, Vec::new(), lost.terminated, lost.statement, lost.confirmed,
                 )).transpose()?;
@@ -1005,13 +1028,16 @@ impl ControlPlane {
                 let scope = match self.desk.read_until(caller, LifecycleReadRequest {
                     pool: pool.clone(), read: LifecycleRead::Head { db },
                 }, budget).await {
-                    Ok(LifecycleReadAnswer::Head(Some(view))) => DropScope::observed(view.version, &view.standing),
+                    Ok(LifecycleReadAnswer::Head(Some(view))) => DropScope::ordered(db, &view, holds_read_after_quarantine)?,
                     // An unborn database has nothing to end. The timer of its birth spends the id.
                     Ok(LifecycleReadAnswer::Head(None)) => return Err(rtdb_cell_records::records::under_way(db)),
                     Ok(other) => return Err(unexpected_read(&other)),
                     // A pending restore hides the head from a read, and only an act ends it. No quarantined head carries one,
                     // and the act compares this scope with the head it finds under its turn.
-                    Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => DropScope::Ordinary,
+                    Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => {
+                        if holds_read_after_quarantine.is_some() { return Err(DropScope::no_quarantine(db)); }
+                        DropScope::Ordinary
+                    }
                     Err(error) => return Err(error),
                 };
                 let lo_micros = match self
@@ -1042,7 +1068,7 @@ impl ControlPlane {
             Request::Fork { parent, child, as_of_micros, valid_time_micros: _, window_secs } => {
                 let parent_name = DatabaseName::parse(&parent)?;
                 let child_name = DatabaseName::parse(&child)?;
-                asked_window(self.desk.policy(), window_secs)?;
+                self.desk.policy().asked(window_secs.map(Duration::from_secs))?;
                 let Some((pool, parent_db)) = self.bound(&parent).await? else { return Ok(Reply::Gone) };
                 let cut_position = match as_of_micros {
                     Some(ts) => match self
@@ -1195,7 +1221,7 @@ impl ControlPlane {
             Request::SetHistoryWindow { name, window_secs } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let window = Duration::from_secs(window_secs);
-                check_window(self.desk.policy(), window)?;
+                self.desk.policy().check(window)?;
                 let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 let (now, key) = self.receipt_key(operator).await?;
                 match self
@@ -1241,26 +1267,19 @@ impl ControlPlane {
                 let view = self.desk.read_until(caller, LifecycleReadRequest {
                     pool, read: LifecycleRead::Head { db },
                 }, budget).await?;
-                let (incident, writer_epoch) = match view {
-                    LifecycleReadAnswer::Head(Some(view)) => (match view.standing {
-                        Standing::Live { quarantine: Some(mark), .. } => {
-                            let evidence = records.read_quarantine_evidence(&self.control.cell, db, &mark.evidence_digest).await?;
-                            let status = match mark.verified_through {
-                                Some(through) => QuarantineStatus::Verified(QuarantineBound {
-                                    through,
-                                    seal: evidence.held.clone().ok_or_else(|| rtdb_cell_records::standing::quarantined(db))?,
-                                }),
-                                None => QuarantineStatus::Pending,
-                            };
-                            Some(QuarantineRecord {
-                                genesis: evidence.genesis, held: evidence.held, sent: evidence.sent, status,
-                            })
+                let LifecycleReadAnswer::Head(Some(view)) = view else { return Err(rtdb_cell_records::standing::quarantined(db)) };
+                let (digest, incident) = match view.standing {
+                    Standing::Live { quarantine: Some(mark), .. } => {
+                        let evidence = records.read_quarantine_evidence(&self.control.cell, db, &mark.evidence_digest).await;
+                        let incident = evidence.and_then(|evidence| recorded_incident(db, evidence, mark.verified_through));
+                        if let Err(error) = &incident {
+                            tracing::warn!(target: "rtdb::incident", %db, code = %error.code.name, "The evidence of a quarantine could not be read");
                         }
-                        _ => records.quarantine(&self.control.cell, db).await?,
-                    }, view.writer_epoch),
-                    _ => return Err(rtdb_cell_records::standing::quarantined(db)),
+                        (Some(mark.evidence_digest), incident.ok())
+                    }
+                    _ => (None, records.quarantine(&self.control.cell, db).await?),
                 };
-                Ok(Reply::Quarantine { db, writer_epoch, incident })
+                Ok(Reply::Quarantine { db, writer_epoch: view.writer_epoch, digest, incident })
             }
             Request::ReadLostErases { name } => {
                 DatabaseName::parse(&name)?;
@@ -1300,7 +1319,7 @@ impl ControlPlane {
                 Ok(Reply::MemberPools { cell: self.control.cell.as_str().to_owned(), pools })
             }
             Request::Members { pool: Some(pool) } => Ok(Reply::Members(
-                Membership::population(self.desk.records(), &pool, self.wall.as_ref()).await?,
+                Membership::population(self.desk.records(), &pool, self.wall.as_ref(), self.dialer.monotonic().as_ref()).await?,
             )),
             Request::SettleMember { pool, node, instance, because } => {
                 let pool = rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
@@ -1359,17 +1378,22 @@ impl ControlPlane {
 
 fn require_founder_id(founder: Db) -> Result<()> {
     if founder.0.is_nil() {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "A founder must have a nonzero database ID"));
+        return Err(Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "A founder must have a nonzero database ID"));
     }
     Ok(())
 }
 
-/// Refuses a create's or fork's window past `policy`'s cap, before any route is written.
-fn asked_window(policy: HistoryPolicy, window_secs: Option<u64>) -> Result<()> {
-    match window_secs {
-        Some(secs) => check_window(policy, Duration::from_secs(secs)),
-        None => Ok(()),
-    }
+/// The incident that `evidence` records, with what an operator verified of it so far.
+fn recorded_incident(
+    db: Db, evidence: rtdb_cell_records::records::QuarantineEvidenceRecord, verified_through: Option<u64>,
+) -> Result<QuarantineRecord> {
+    let status = match verified_through {
+        Some(through) => QuarantineStatus::Verified(QuarantineBound {
+            through, seal: evidence.held.clone().ok_or_else(|| rtdb_cell_records::standing::quarantined(db))?,
+        }),
+        None => QuarantineStatus::Pending,
+    };
+    Ok(QuarantineRecord { genesis: evidence.genesis, held: evidence.held, sent: evidence.sent, status })
 }
 
 fn unexpected_outcome(outcome: &LifecycleOutcome) -> Anomaly {
@@ -1450,13 +1474,13 @@ impl ControlHandler {
 
     async fn create_placed(
         &self, peer: Certified, order: ReceiptKey, request: PlacedCreate, proof: CallerProof,
-    ) -> Result<LifecycleOutcome> {
+    ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
         self.plane.create_placed(order, request, &proof, (&pool, NodeId::new(peer.node.to_string()))).await
     }
 
-    async fn attach_placed(&self, peer: Certified, request: PlacedAttach) -> Result<LifecycleOutcome> {
+    async fn attach_placed(&self, peer: Certified, request: PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
         self.plane.attach_placed(request, (&pool, NodeId::new(peer.node.to_string()))).await
@@ -1572,11 +1596,11 @@ impl Handler for ControlHandler {
             }
             peer::Request::CreatePlaced { order, request, proof } => match boxed_send(self.create_placed(peer, order, request, proof)).await {
                 Ok(outcome) => Answer::Acted(outcome),
-                Err(error) => Answer::refused(&error),
+                Err(refused) => Answer::order_refused(refused),
             },
             peer::Request::AttachPlaced(request) => match boxed_send(self.attach_placed(peer, request)).await {
                 Ok(outcome) => Answer::Acted(outcome),
-                Err(error) => Answer::refused(&error),
+                Err(refused) => Answer::order_refused(refused),
             },
             peer::Request::AppendRoutes { pool, request } => match boxed_send(self.append_routes(peer, pool, request)).await {
                 Ok(reply) => Answer::RoutesAppended(reply),
@@ -1607,6 +1631,17 @@ impl Handler for ControlHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_whose_time_ran_out_does_not_blame_the_node_that_was_asked_last() {
+        let clock = rtdb_effects::system::monotonic();
+        let failure = || Some(unexpected_peer_read());
+        let open = DispatchBudget::within(&clock, Duration::from_secs(3_600));
+        assert_eq!(none_answered(failure(), &open).code, unexpected_peer_read().code);
+        assert_eq!(none_answered(None, &open).code, dispatch_unavailable().code);
+        let over = DispatchBudget::within(&clock, Duration::ZERO);
+        assert_eq!(none_answered(failure(), &over).code, dispatch_unavailable().code);
+    }
 
     fn admitted(node: u8, key: u8) -> AdminCall {
         let cell = CellName::try_from("cell-one".to_owned()).unwrap();
@@ -1668,8 +1703,8 @@ mod tests {
     #[test]
     fn default_history_policy_matches_storage() {
         let policy = HistoryPolicy::default();
-        assert_eq!(policy.max_window, rtdb_history::history_pin::MAX_HISTORY_WINDOW);
-        assert_eq!(policy.default_window, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
+        assert_eq!(policy.max_window(), rtdb_history::history_pin::MAX_HISTORY_WINDOW);
+        assert_eq!(policy.resolve(None).unwrap(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
     }
 
     #[test]
@@ -1681,31 +1716,6 @@ mod tests {
         assert_eq!(standard.resolve(None).unwrap(), 7 * day);
         assert_eq!(standard.resolve(Some(35 * day)).unwrap(), 35 * day);
         assert_eq!(one_day.resolve(Some(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
-    }
-
-    #[test]
-    fn window_past_policy_cap_is_refused_at_control() {
-        let day = 86_400;
-        let one_day = HistoryPolicy::new(Duration::from_secs(day), Duration::from_secs(day)).unwrap();
-        let standard = HistoryPolicy::default();
-        assert!(asked_window(one_day, None).is_ok());
-        assert!(asked_window(one_day, Some(day)).is_ok());
-        assert_eq!(asked_window(one_day, Some(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
-        assert!(asked_window(standard, Some(35 * day)).is_ok());
-        assert_eq!(check_window(one_day, Duration::from_secs(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
-        assert!(check_window(standard, Duration::from_secs(35 * day)).is_ok());
-    }
-
-    #[test]
-    fn a_history_window_is_bounded() {
-        use crate::decide::check_history_window;
-        assert!(check_history_window(Duration::from_secs(1)).is_ok());
-        assert!(check_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW).is_ok());
-        assert_eq!(check_history_window(Duration::ZERO).unwrap_err().code.name, "rtdb.multi/history-window");
-        assert_eq!(
-            check_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code.name,
-            "rtdb.multi/history-window"
-        );
     }
 }
 

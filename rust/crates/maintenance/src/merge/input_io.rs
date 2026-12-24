@@ -1,9 +1,9 @@
-use std::{collections::BTreeSet, io::{Cursor, Read, Seek, SeekFrom, Write}, ops::Range, sync::Arc};
+use std::{io::{Cursor, Read, Seek, SeekFrom, Write}, ops::Range, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::{key::ObjectKey, read_reservation::{ReadReservation, RetainedBytes}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_catalog::{ForkCap, RecordedUnits, io::open_event_input};
+use rtdb_catalog::{ForkCap, io::open_event_input};
 use rtdb_format::{
     DataFormat, EventFile, detect_format,
     event::EventPositionLayout,
@@ -17,11 +17,11 @@ use rtdb_format::{
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion};
 use rtdb_store::{ExpectedObject, ObjectRead};
 use rtdb_unit_store::{artefact_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
-use rtdb_value::{error::{BusyKind, Kind, Result}, id::TableRef, unit_digest::UnitDigest};
+use rtdb_value::error::Result;
 use logkeeper_contract::effects::{Monotonic, Task};
 use tokio_util::sync::CancellationToken;
 
-use crate::MissedUnits;
+use crate::HeldUnits;
 
 /// One input as the merge reads it; `cap` is the fork cap of a fork ancestor's file, [`crate::CompactionInput::cap`].
 pub(super) struct InputSegment {
@@ -35,42 +35,6 @@ pub(super) struct InputSegment {
     /// The rows the file records that it holds.
     pub(super) rows: Option<u64>,
     pub(super) units: HeldUnits,
-}
-
-/// The unit evidence of an input, and what the rows read so far carry that it leaves out.
-#[derive(Default)]
-pub(super) struct HeldUnits {
-    recorded: RecordedUnits,
-    rows: u64,
-    closed: BTreeSet<UnitDigest>,
-    open: BTreeSet<UnitDigest>,
-}
-
-impl HeldUnits {
-    pub(super) fn of(recorded: RecordedUnits) -> Self { Self { recorded, ..Self::default() } }
-
-    /// Forgets what an earlier attempt read, which the next one reads again.
-    pub(super) fn restart(&mut self) { *self = Self::of(std::mem::take(&mut self.recorded)); }
-
-    pub(super) fn is_recorded(&self) -> bool { !self.recorded.is_empty() }
-
-    /// Holds the evidence to one row of the file, which carries `units`.
-    pub(super) fn hold_to(&mut self, units: impl IntoIterator<Item = UnitDigest>, closes: impl Fn(&UnitDigest) -> bool) {
-        let mut missed = false;
-        for unit in units.into_iter().filter(|unit| self.recorded.misses(*unit)) {
-            missed = true;
-            if closes(&unit) { self.closed.insert(unit); }
-            else if self.open.len() < MissedUnits::MOST_OPEN { self.open.insert(unit); }
-        }
-        self.rows += u64::from(missed);
-    }
-
-    /// What the evidence of `file` left out, `None` where it named every unit of the rows read.
-    pub(super) fn missed(&self, database: uuid::Uuid, table: &TableRef, file: &ObjectKey) -> Option<MissedUnits> {
-        (self.rows > 0).then(|| MissedUnits {
-            database, table: table.clone(), file: file.to_string(), rows: self.rows, closed: self.closed.clone(), open: self.open.clone(),
-        })
-    }
 }
 
 impl InputSegment {
@@ -119,7 +83,7 @@ pub(crate) const RETAINED_INPUT_METADATA_BYTES: usize = 1024 * 1024;
 pub(super) fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => Ok(None),
+        Err(error) if error.is_memory_exhausted() => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -458,6 +422,14 @@ impl PrimaryData {
     }
 }
 
+/// What `rows` events read in place from a page hold beside the page. They point into its buffers, which stay charged to the
+/// page's own reservation for as long as an event lives.
+pub(super) fn page_events_bound(rows: usize) -> Result<usize> {
+    rows.checked_mul(std::mem::size_of::<rtdb_format::event::PageEvent>() + 256).and_then(|bytes| bytes.checked_add(65_536))
+        .ok_or_else(|| crate::invalid("Page event allocation overflow"))
+}
+
+/// What the rows of `batch` hold when their values are copied out of it.
 pub(super) fn decoded_bound(batch: &arrow_array::RecordBatch) -> Result<usize> {
     let mut bytes = batch.get_array_memory_size().checked_mul(2).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(|| crate::invalid("Decoded event allocation overflow"))?;
     let mut arrays: Vec<_> = batch.columns().iter().map(|array| array.to_data()).collect();

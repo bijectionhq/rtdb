@@ -150,6 +150,18 @@ async fn stringutil_sql_overlay_position_units_and_binary_functions() {
 }
 
 #[tokio::test]
+async fn overlay_and_replace_keep_the_text_that_nothing_names() {
+    assert_eq!(query("SELECT OVERLAY('abcdef' PLACING 'X' FROM 4 FOR 0) AS a, OVERLAY('abcdef' PLACING 'X' FROM 4 FOR -2) AS b, OVERLAY('abc' PLACING 'X' FROM 9) AS c, OVERLAY('abc' PLACING 'X' FROM 1 FOR -5) AS d").await.unwrap(),
+        [vec![text("abcXdef"), text("abcXbcdef"), text("abcX"), text("Xabc")]]);
+    for start in [0, -3] {
+        let error = query(&format!("SELECT OVERLAY('abcdef' PLACING 'X' FROM {start} FOR 1)")).await.unwrap_err();
+        assert_eq!(error.code.name, "rtdb.lang/negative-substring-length", "{start}");
+    }
+    assert_eq!(query("SELECT REPLACE('abc','','x') AS a, REPLACE('','','x') AS b, REPLACE('abc','b','') AS c, REPLACE('abc','',NULL) AS d").await.unwrap(),
+        [vec![text("abc"), text(""), text("ac"), V::Null]]);
+}
+
+#[tokio::test]
 async fn substring_and_overlay_parse_units_without_changing_character_positions() {
     assert_eq!(query("SELECT SUBSTRING('a😀éz' FROM 2 FOR 2 USING OCTETS) AS sub_octets, SUBSTRING('a😀éz' FROM 2 USING Characters) AS sub_chars").await.unwrap(),
         [vec![text("😀é"), text("😀éz")]]);
@@ -278,7 +290,7 @@ async fn string_null_policy_is_preserved_when_system_table_columns_narrow_at_exe
     let source = "SELECT STR(_valid_from),STRING_TO_ARRAY('ab',CAST(_valid_from AS TEXT)),FORMAT('%s',_valid_from) FROM pg_catalog.pg_namespace LIMIT 1";
     let Statement::Query(relation) = prepare(source, &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("query") };
     let mut cursor = PreparedQuery::new(relation).unwrap().execute(context, vec![]).await.unwrap();
-    assert!(cursor.runtime_schema().fields().iter().all(|field| field.data_type != LogicalType::Null));
+    assert!(cursor.runtime_schema().fields().iter().all(|field| field.data_type != LogicalType::Null), "{:?}", cursor.runtime_schema().fields());
     let batch = cursor.next_batch().await.unwrap().unwrap();
     let row = batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [text(""), V::list(vec![text("a"), text("b")]), text("")]);
@@ -383,4 +395,13 @@ async fn struct_literal_keys_named_like_odbc_escapes_stay_struct_keys() {
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+#[tokio::test]
+async fn a_trim_without_characters_strips_spaces_and_no_other_white_space() {
+    let padded = "E' \\t a \\n '";
+    for (call, expected) in [("LTRIM", "\t a \n "), ("RTRIM", " \t a \n"), ("BTRIM", "\t a \n"), ("TRIM", "\t a \n")] {
+        assert_eq!(query(&format!("SELECT {call}({padded})")).await.unwrap(), [vec![text(expected)]], "{call}");
+    }
+    assert_eq!(query("SELECT LTRIM(NULL), RTRIM('  '), BTRIM('xax', 'x')").await.unwrap(), [vec![V::Null, text(""), text("a")]]);
 }

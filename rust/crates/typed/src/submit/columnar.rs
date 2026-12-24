@@ -14,7 +14,7 @@ use arrow_array::{
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
 
 use crate::model::{
-    ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, TableName,
+    ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, TableDef, TableName,
     UNITS, VALID_FROM, VALID_TO, ValidTime, Value,
 };
 use super::{Instant, PutRow, Term};
@@ -157,14 +157,6 @@ impl ColumnarSubmitBatch {
         Some((self.batches.get(batch_idx)?, row))
     }
 
-    /// Zero-copy slice view of `(_id, _place)` for row `index`.
-    pub fn row_id_and_place(&self, index: usize) -> Option<(&[u8], &[u8])> {
-        let (batch, row) = self.locate(index)?;
-        let ids = batch.column(self.sys.id).as_any().downcast_ref::<BinaryArray>()?;
-        let places = batch.column(self.sys.place).as_any().downcast_ref::<BinaryArray>()?;
-        Some((ids.value(row), places.value(row)))
-    }
-
     /// Computes the exact [`Row::charged_bytes`] for row `index` directly over Arrow column arrays,
     /// without allocating a `Row`, `BTreeMap`, or `Value`.
     pub fn row_charged_bytes(&self, index: usize) -> Option<usize> {
@@ -246,58 +238,6 @@ impl ColumnarSubmitBatch {
             expires: expires.map(Instant::At),
             columns,
         })
-    }
-
-    /// Materializes `(Row, valid_from)` for row `index`.
-    pub fn row_image(&self, index: usize) -> Result<(Row, Option<i64>), &'static str> {
-        let (batch, row) = self
-            .locate(index)
-            .ok_or("a put names a missing typed row")?;
-        let ids = batch
-            .column(self.sys.id)
-            .as_any()
-            .downcast_ref::<BinaryArray>()
-            .ok_or("typed rows lack a binary system column")?;
-        let places = batch
-            .column(self.sys.place)
-            .as_any()
-            .downcast_ref::<BinaryArray>()
-            .ok_or("typed rows lack a binary system column")?;
-        let units_arr = batch
-            .column(self.sys.units)
-            .as_any()
-            .downcast_ref::<ListArray>()
-            .ok_or("typed rows lack their units")?;
-        let units = row_units(units_arr, row)?;
-        let valid_from = timestamp_opt(batch, self.sys.valid_from, row);
-        let valid_to = timestamp_opt(batch, self.sys.valid_to, row);
-        let valid = match (valid_from, valid_to) {
-            (None, None) => ValidTime::ALWAYS,
-            (from, to) => ValidTime::new(from.unwrap_or(i64::MIN), to)
-                .ok_or("a typed row's valid time is empty")?,
-        };
-        let expires = timestamp_opt(batch, self.sys.expires, row);
-        let mut columns = BTreeMap::new();
-        for (col_def, &col_idx) in self.layout.columns.iter().zip(&self.declared_indices) {
-            let array = batch.column(col_idx);
-            if !array.is_null(row) {
-                let value = arrow_value_at(&col_def.ty, array.as_ref(), row)?;
-                if !value.is_null() {
-                    columns.insert(col_def.name.clone(), value);
-                }
-            }
-        }
-        Ok((
-            Row {
-                id: ids.value(row).to_vec(),
-                place: places.value(row).to_vec(),
-                units,
-                valid,
-                expires,
-                columns,
-            },
-            valid_from,
-        ))
     }
 }
 

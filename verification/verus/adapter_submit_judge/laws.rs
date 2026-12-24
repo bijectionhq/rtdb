@@ -1,14 +1,15 @@
 // Pass A `adapter_submit_judge`: laws of the passive submission judge's pure steps
 // (`rust/crates/typed/src/judge/judge_step.rs`). `SubmitJudge::{judge, judge_at}`, `selected`,
-// `added_expiry`, `guard_conflict`, `HistoryWindow::{between, judge}` and `table_changes` call these steps, as
+// `added_expiry`, `guard_conflict`, `HistoryWindow::{bounds, between, judge}` and `table_changes` call these steps, as
 // `shells/{row-expiry,adapter-judge-step,adapter-window}.json` bind. `SubmitJudge::judge` takes its
 // time from the caller's assignment (`SubmitJudge::judge_at`'s closure; the writer's witnessed grant over
 // `rtdb_tx::system_time::assign`, and for an erase `rtdb_tx::time_window::erase_stamp`), whose laws are the `system_time` area's.
 use crate::production::{
-    GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowViolation,
+    GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowSide,
     agrees, check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
     retired_basis, valid_between,
 };
+use crate::{timestamp::Timestamp, window::{HistoryWindow, lower, micros}};
 use crate::instants::{held_versions_meet, moved, overlaps, shown, through};
 use std::collections::BTreeMap;
 use vstd::{prelude::*, std_specs::{btree::btree_map_wf, cmp::PartialEqSpec}};
@@ -188,8 +189,8 @@ pub fn a_time_below_not_before_is_early(not_before: i64, before: i64, assigned: 
 {
     let between = judge_within(Some(WindowBounds::Between { not_before, before }), assigned);
     let floor = judge_within(Some(WindowBounds::NotBefore(not_before)), assigned);
-    assert(between == WindowDecision::Outside(WindowViolation::Early));
-    assert(floor == WindowDecision::Outside(WindowViolation::Early));
+    assert(between == WindowDecision::Outside(WindowSide::Early));
+    assert(floor == WindowDecision::Outside(WindowSide::Early));
 }
 
 pub fn a_time_at_or_past_before_is_late(not_before: i64, before: i64, assigned: i64)
@@ -197,8 +198,8 @@ pub fn a_time_at_or_past_before_is_late(not_before: i64, before: i64, assigned: 
 {
     let between = judge_within(Some(WindowBounds::Between { not_before, before }), assigned);
     let ceiling = judge_within(Some(WindowBounds::Before(before)), assigned);
-    assert(between == WindowDecision::Outside(WindowViolation::Late));
-    assert(ceiling == WindowDecision::Outside(WindowViolation::Late));
+    assert(between == WindowDecision::Outside(WindowSide::Late));
+    assert(ceiling == WindowDecision::Outside(WindowSide::Late));
 }
 
 pub fn a_time_inside_the_window_is_admitted(not_before: i64, before: i64, assigned: i64)
@@ -221,6 +222,32 @@ pub fn an_inverted_window_would_admit_no_time(not_before: i64, before: i64, assi
 {
     let decision = judge_within(Some(WindowBounds::Between { not_before, before }), assigned);
     assert(decision is Outside);
+}
+
+// A window that a submission can carry admits its lower bound, so no window refuses every time.
+pub fn a_built_window_admits_a_time(not_before: Timestamp, before: Timestamp) {
+    if let Some(window) = HistoryWindow::between(not_before, before) {
+        let at_start = window.judge(not_before);
+        assert(at_start is Ok);
+        let at_end = window.judge(before);
+        assert(at_end matches Err(WindowSide::Late));
+    }
+}
+
+// The judge reads a submission's window through `bounds`, and a caller through `judge`. They agree.
+pub fn the_judge_and_the_window_agree(window: HistoryWindow, assigned: Timestamp) {
+    let told = window.judge(assigned);
+    let decided = judge_within(Some(window.bounds()), assigned.0);
+    assert((decided == WindowDecision::Admitted) <==> (told is Ok));
+}
+
+// A window read from its two bounds states them again.
+pub fn bounds_come_back(not_before: Option<Timestamp>, before: Option<Timestamp>) {
+    if let Ok(Some(window)) = HistoryWindow::from_bounds(not_before, before) {
+        let end = window.before();
+        assert(micros(end) == micros(before));
+        assert(lower(window) == micros(not_before));
+    }
 }
 
 // The single receipt rule over `(principal, retry_key)`.
@@ -645,6 +672,29 @@ pub(crate) fn account_moves(max: u64, blocks: u64, free: u64, debt: u64, back: u
     }
 }
 
+/// An absent account gives every answer that the deleted one would give, under the maximum `next` that holds at the next use, zero
+/// and a changed one included. `counted` is the quantity of the stored rows that the account was charged, which is what its blocks
+/// spent less what is owed to its owners.
+///
+/// Nothing that belonged to it can come later and find it missing. `counted` is zero, so no row is left with a charge that is not
+/// already balanced, and a later refund starts a credit at the absent account as it would at the kept one. The account and the rows
+/// that it counts are read at one cut, so the same holds after a restore to an earlier cut and in a fork.
+pub(crate) fn a_deleted_account_answers_as_an_absent_one(
+    max: u64, spent: u64, headroom: u64, free: u64, debt: u64, credit: u64, leased: bool, next: u64, counted: Ghost<int>,
+)
+    requires spent + headroom <= u64::MAX, counted@ == spent - credit,
+{
+    if !crate::pool::emptied(max, spent + headroom, headroom, free, debt, credit != 0, leased) { return; }
+    assert(spent == 0 && credit == 0 && counted@ == 0);
+    // Once its headroom is back, the kept account is all free, as an account that was never opened is.
+    let (free, debt) = crate::pool::returned(free, debt, headroom);
+    assert(crate::pool::conserves(max, 0, free, debt));
+    assert(free == max && debt == 0);
+    let (free, debt) = crate::pool::resized(max, free, debt, next);
+    assert(crate::pool::conserves(next, 0, free, debt));
+    assert(free == next && debt == 0);
+}
+
 /// The order in which `spend` compares two crossings: the operation that made it, then the bound's key.
 pub(crate) open spec fn sooner() -> spec_fn((u64, u64), (u64, u64)) -> bool {
     |a: (u64, u64), b: (u64, u64)| a.0 < b.0 || a.0 == b.0 && a.1 < b.1
@@ -906,12 +956,12 @@ pub(crate) fn row_groups<K: Ord>(keys: Vec<K>)
             let history = histories.open();
             active.enter(key, history);
             proof {
-                crate::fit::comparison::<K>();
-                assert(crate::fit::same(k, k));
+                rtdb_value::comparison::comparison::<K>();
+                assert(rtdb_value::comparison::same(k, k));
                 assert forall|j: int| 0 <= j < shares@.len() implies active.opens(all[all.len() - 1 - j], #[trigger] shares@[j] as int) by {
                     let (other, g) = (all[all.len() - 1 - j], shares@[j] as int);
                     assert(before.opens(other, g));
-                    if crate::fit::same(k, other) { assert(crate::fit::same(other, k)); before.respects(other, k, g); }
+                    if rtdb_value::comparison::same(k, other) { assert(rtdb_value::comparison::same(other, k)); before.respects(other, k, g); }
                 }
             }
             history
@@ -919,7 +969,7 @@ pub(crate) fn row_groups<K: Ord>(keys: Vec<K>)
         shares.push(group);
     }
     assert forall|i: int, j: int| 0 <= i < shares@.len() && 0 <= j < shares@.len() implies
-        (#[trigger] shares@[i] == #[trigger] shares@[j]) == crate::fit::same(all[all.len() - 1 - i], all[all.len() - 1 - j]) by {
+        (#[trigger] shares@[i] == #[trigger] shares@[j]) == rtdb_value::comparison::same(all[all.len() - 1 - i], all[all.len() - 1 - j]) by {
         active.one_group(histories.count() as int, all[all.len() - 1 - i], all[all.len() - 1 - j], shares@[i] as int, shares@[j] as int);
     }
 }
@@ -1120,30 +1170,30 @@ pub(crate) fn denied_writes<T: PartialEq + Clone, K: Ord>(
         g += 1;
     }
     assert forall|q: int| 0 <= q < all.len() implies #[trigger] crate::fit::crossed_at(all, crossed@, q)
-        == exists|group: int| 0 <= group < groups@.len() && crate::fit::same(#[trigger] groups@[group], all[q])
+        == exists|group: int| 0 <= group < groups@.len() && rtdb_value::comparison::same(#[trigger] groups@[group], all[q])
             && overrun(ops, group, exposures@[group] as int) by {
         if crate::fit::crossed_at(all, crossed@, q) {
-            let j = choose|j: int| 0 <= j < crossed@.len() && crate::fit::same(*#[trigger] crossed@[j], all[q]);
-            assert(crate::fit::same(groups@[from[j]], all[q]));
+            let j = choose|j: int| 0 <= j < crossed@.len() && rtdb_value::comparison::same(*#[trigger] crossed@[j], all[q]);
+            assert(rtdb_value::comparison::same(groups@[from[j]], all[q]));
         }
-        if exists|group: int| 0 <= group < groups@.len() && crate::fit::same(#[trigger] groups@[group], all[q])
+        if exists|group: int| 0 <= group < groups@.len() && rtdb_value::comparison::same(#[trigger] groups@[group], all[q])
             && overrun(ops, group, exposures@[group] as int) {
-            let group = choose|group: int| 0 <= group < groups@.len() && crate::fit::same(#[trigger] groups@[group], all[q])
+            let group = choose|group: int| 0 <= group < groups@.len() && rtdb_value::comparison::same(#[trigger] groups@[group], all[q])
                 && overrun(ops, group, exposures@[group] as int);
             assert(from.contains(group));
             let j = choose|j: int| 0 <= j < from.len() && from[j] == group;
-            assert(crate::fit::same(*crossed@[j], all[q]));
+            assert(rtdb_value::comparison::same(*crossed@[j], all[q]));
         }
     }
     let Some(selected) = crate::fit::denied(items, &index, crossed.as_slice()) else { return };
     // The receipt is the requested groups the writes overrun, in request order.
     assert(exists|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at)
         && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == exists|group: int| 0 <= group < groups@.len()
-            && crate::fit::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int)) by {
+            && rtdb_value::comparison::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int)) by {
         let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at)
             && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == crate::fit::crossed_at(all, crossed@, q);
         assert forall|q: int| 0 <= q < items@.len() implies #[trigger] at.contains(q) == exists|group: int| 0 <= group < groups@.len()
-            && crate::fit::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int) by {
+            && rtdb_value::comparison::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int) by {
             assert(at.contains(q) == crate::fit::crossed_at(all, crossed@, q));
         }
     }
@@ -1317,6 +1367,7 @@ pub proof fn one_timeline(left: Seq<(int, int)>, right: Seq<(int, int)>)
 
 /// `GroupPlan::timeline` on one range where a write raises the quantity by `rise`: it stands at `before` when the range starts and
 /// moves by `inside` within it. The write is refused exactly when at some instant of the range it would pass the maximum.
+#[verifier::spinoff_prover]
 pub fn timeline_refusal(before: i128, inside: Vec<i128>, rise: i128, max: u64) {
     let ghost changes = inside@.map_values(|change: i128| change as int);
     let mut level = before;

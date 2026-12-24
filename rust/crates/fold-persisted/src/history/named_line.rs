@@ -4,12 +4,15 @@
 //! the same range has to give up.
 
 mod named_step;
+mod unwoken_step;
 
 use rtdb_typed::changes::{LeftOut, LossReason, LostHistory, WriterChangeCursor};
-use rtdb_value::coord::Version;
+use rtdb_value::{coord::Version, id::TableRef};
 
 use super::DbHead;
+use crate::meta::BranchTable;
 use named_step::{Line, Unnamed};
+use unwoken_step::{Defined, Unwoken};
 
 /// Where a line can name every change from, and why it cannot below that.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,6 +38,29 @@ impl DbHead {
     /// those without an ordered raise.
     pub fn series_line(&self) -> NamedLine {
         NamedLine { floor: self.floor_version().max(self.instant_series().retained_floor()), ..self.named_line() }
+    }
+}
+
+impl DbHead {
+    /// The version that a lane of `table` goes on from when a commit at `at` wakes it, where it stood at `after` and owed nothing.
+    /// `None` leaves it at `after`, and its page then says what it can no longer name.
+    ///
+    /// Each change and each erase of a row wakes its lanes in its own commit, so none lies between. A restore wakes nobody, and
+    /// neither does a definition. The lane passes a definition that owes it the same rows as the one before, and stops at any
+    /// other. The oldest definition that the head still holds has no known one before it, so the lane stops there too.
+    pub fn idle_lane_goes_on_from(&self, table: &TableRef, after: Version, at: Version) -> Option<Version> {
+        let through = at.previous()?.min(self.index().cut().basis.version());
+        if through <= after { return None; }
+        let mut before = None::<&BranchTable>;
+        let mut events = Vec::from_iter(self.last_restore_marker().map(|marker| marker.0));
+        for (defined, next) in self.index().definition_history(table) {
+            let state = |table: &BranchTable| Defined { generation: table.generation, dropped: table.dropped };
+            if !before.is_some_and(|before| state(before).owes_alike(state(next), before.visibility == next.visibility)) {
+                events.push(defined.0);
+            }
+            before = Some(next);
+        }
+        Unwoken { events: &events }.lets_on(after.0, through.0).then_some(through)
     }
 }
 
@@ -107,6 +133,49 @@ mod tests {
             };
             assert_eq!(line.left_out(after, Version(through)), stated, "a page states the loss that its firing gives up");
         }
+    }
+
+    #[test]
+    fn a_lane_goes_on_only_over_versions_without_an_event_that_wakes_nobody() {
+        let head = Unwoken { events: &[7, 3] };
+        for (after, through, passes) in [(3, 6, true), (2, 3, false), (2, 2, true), (6, 7, false), (7, 9, true), (4, 9, false)] {
+            assert_eq!(head.lets_on(after, through), passes, "({after}, {through}]");
+        }
+    }
+
+    /// The definitions of versions 2 to 9 follow each other, so each case defines the state that its last version changes.
+    #[test]
+    fn an_idle_lane_passes_the_definitions_that_owe_it_the_same_rows() {
+        use rtdb_value::{coord::{Cut, TimedCut}, labels::Visibility, timestamp::Timestamp};
+
+        let table = TableRef::new("app", "jobs");
+        let cut = |at: u64| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(at as i64 * 10) };
+        let live = BranchTable { generation: 1, ..BranchTable::default() };
+        let labelled = |column: &str| BranchTable { visibility: Some(Visibility { column: column.into() }), ..live.clone() };
+        let head = |definitions: &[(u64, BranchTable)]| {
+            let defined = definitions.iter().fold(DbHead::genesis([1; 16]), |head, (at, definition)| {
+                head.advance(cut(*at)).unwrap().define(table.clone(), definition.clone(), Timestamp::MIN).unwrap()
+            });
+            defined.advance(cut(20)).unwrap()
+        };
+        let goes_on = |head: &DbHead, after, at| head.idle_lane_goes_on_from(&table, Version(after), Version(at)).map(|at| at.0);
+        for (next, passes) in [
+            (BranchTable { ttl_micros: Some(5), ..live.clone() }, true),
+            (BranchTable { generation: 2, ..live.clone() }, false),
+            (BranchTable { dropped: true, ..live.clone() }, false),
+            (labelled("owner"), false),
+        ] {
+            let head = head(&[(2, live.clone()), (9, next.clone())]);
+            assert_eq!(goes_on(&head, 5, 21), passes.then_some(20), "{next:?}");
+            assert_eq!(goes_on(&head, 9, 21), Some(20), "the lane read past the definition: {next:?}");
+        }
+        let head = head(&[(2, labelled("owner")), (9, labelled("owner"))]);
+        assert_eq!(goes_on(&head, 2, 21), Some(20));
+        assert_eq!(goes_on(&head, 1, 21), None, "the head holds no definition from before the oldest one");
+        assert_eq!(goes_on(&head, 2, 12), Some(11), "never past the commit before the waking one");
+        assert_eq!(goes_on(&head, 2, 40), Some(20), "nor past the head before its group");
+        assert_eq!(goes_on(&head, 20, 21), None, "a lane at the head has nowhere to go");
+        assert_eq!(head.idle_lane_goes_on_from(&TableRef::new("app", "other"), Version(0), Version(21)), Some(Version(20)));
     }
 
     #[test]

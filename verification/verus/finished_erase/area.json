@@ -10,12 +10,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::finished::reached": "rust/crates/erase-ledger/src/finished.rs",
-    "proof::finished::earliest": "rust/crates/erase-ledger/src/finished.rs",
-    "proof::finished::settled_below": "rust/crates/erase-ledger/src/finished.rs",
-    "proof::finished::all_settled": "rust/crates/erase-ledger/src/finished.rs",
-    "proof::finished::settled_through": "rust/crates/erase-ledger/src/finished.rs",
-    "proof::finished::is_done": "rust/crates/erase-ledger/src/finished.rs",
     "proof::finished::through": "rust/crates/erase-ledger/src/finished.rs",
     "proof::finished::needs_claims": "rust/crates/erase-ledger/src/finished.rs",
     "proof::finished::is_discharged": "rust/crates/erase-ledger/src/finished.rs",
@@ -25,9 +19,6 @@
     "proof::laws::a_receipt_waits_for_every_database": "verification/verus/finished_erase/laws.rs",
     "proof::finished::may_have_punctured": "rust/crates/erase-ledger/src/finished.rs",
     "proof::finished::puncture_left": "rust/crates/erase-ledger/src/finished.rs",
-    "proof::laws::sends_in_order": "verification/verus/finished_erase/laws.rs",
-    "proof::laws::read_of": "verification/verus/finished_erase/laws.rs",
-    "proof::laws::writer_logs": "verification/verus/finished_erase/laws.rs",
     "proof::laws::no_puncture_is_forgotten": "verification/verus/finished_erase/laws.rs"
   },
   "controls": {

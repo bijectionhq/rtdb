@@ -17,7 +17,6 @@ use rtdb_domain::names::CellName;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
 use rtdb_keys::family_head::recovery::{image::{CertifiedImage, ImageBinding}, replaced::ReplacedRegions};
 use rtdb_lineage::lineage_secrets::inherit_birth;
-use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_store::register::{Cell, Db};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_records::records::Pool;
@@ -122,7 +121,7 @@ impl ReplacementRoot for ImportedRoots {
             None => {
                 if storage.disposal_admitted(*replacement).await? {
                     // This attempt outlived the replacement that another one bore. Its timer takes the birth record back too.
-                    CollectionRecords::new(storage.store().as_ref()).withdraw_late_birth(*replacement).await?;
+                    self.databases.collection().withdraw_late_birth(*replacement).await?;
                     return Err(disposed(*replacement));
                 }
                 let cold = storage.import_image(*replacement, image, binding, &self.realm()?).await?;
@@ -180,7 +179,7 @@ pub(in crate::lifecycle) mod tests {
     };
     use rtdb_keys::family_head::recovery::replaced::ReplacedRegion;
     use rtdb_keys::keyrings::LineageKey;
-    use rtdb_reclaim_ledger::collection::DisposalEnd;
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
     use rtdb_value::timestamp::Timestamp;
     use rtdb_writer::{DatabaseOpener, WriterHandle};
     use rtdb_tx::transact::{Cell, Effects, GuardedWrite, Row, RowEffect, Window};
@@ -197,10 +196,18 @@ pub(in crate::lifecycle) mod tests {
     const OTHER: Uuid = Uuid::from_u128(43);
 
     /// The writer storage domain of the hosted test Cell.
-    struct Databases {
+    pub(in crate::lifecycle) struct Databases {
         opener: DatabaseOpener,
         collection: Arc<crate::erasure_bridge::DomainCollection>,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+    }
+
+    impl Databases {
+        pub(in crate::lifecycle) fn of(cell: &HostedCell) -> Arc<dyn WriterDatabases> {
+            Arc::new(Self {
+                opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()),
+            })
+        }
     }
 
     #[async_trait]
@@ -210,6 +217,7 @@ pub(in crate::lifecycle) mod tests {
         fn opener(&self) -> &DatabaseOpener { &self.opener }
         fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+        fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
     }
 
     /// The source's certified image at its committed head, as a replacement Cell opens it from the shipped objects.
@@ -285,12 +293,10 @@ pub(in crate::lifecycle) mod tests {
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let lineage = LineageKey::new(SOURCE, rtdb_keys::keyrings::Key32::new([6; 32]));
         cell.storage().units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
-        let lost = ReplacedRegion::new("source", Uuid::from_u128(0xe1), "east", image.cut().1.system_time).unwrap();
+        let lost = ReplacedRegion::new("source", Uuid::from_u128(0xe1), "east", image.cut().1.system_time, image.cut().1.system_time).unwrap();
         let regions = ReplacedRegions::default().followed_by(lost.clone()).unwrap();
         let registers = DueStore::in_memory();
-        let roots = ImportedRoots::new(Cell::new("cell"), Arc::new(Databases {
-            opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()),
-        }), cell.logs().observer_pool(), registers.clone(), "node-1".into());
+        let roots = ImportedRoots::new(rtdb_store::register::Cell::new("cell"), Databases::of(&cell), cell.logs().observer_pool(), registers.clone(), "node-1".into());
         roots.inherit(REPLACEMENT, SOURCE, &regions).await.unwrap();
         let pool = Pool::new(cell.logs().observer(REPLACEMENT).db.pool.name.as_str());
         let armed = async |database: Uuid| registers.timers().markers_of(&pool, &Db(database).to_string()).await.unwrap()

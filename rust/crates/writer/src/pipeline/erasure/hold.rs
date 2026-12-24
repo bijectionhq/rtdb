@@ -19,7 +19,7 @@ use rtdb_tx::{
 };
 use rtdb_format::log_record::scope::{FreezeAttempt};
 use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
-use rtdb_lineage::{lineage, lineage::hold_fence, lineage::hold_fence::Closes, lineage::hold_fence::FenceInstance, lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence, lineage::hold_fence::HoldGate, lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState, lineage::hold_fence::HoldMarks, lineage::hold_fence::HoldOpen, lineage::hold_fence::RestoreParty, lineage_secrets::lineage_of};
+use rtdb_lineage::{lineage, lineage::hold_fence, lineage::hold_fence::Closes, lineage::hold_fence::FenceInstance, lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence, lineage::hold_fence::HoldGate, lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState, lineage::hold_fence::HoldMarks, lineage::hold_fence::HoldOpen, lineage::hold_fence::RestoreParty, lineage::hold_fence::SlotRecord, lineage_secrets::lineage_of};
 use rtdb_unit_store::{cache::BufferPool, unit_store::{LineageStore, UnitStore}};
 use rtdb_value::{
     coord::WriterEpoch,
@@ -81,8 +81,8 @@ impl WriterCore {
     }
 
     /// Every ledger of the chain as the decision's closure read it (§2.10-H.17.2(1), H.19 G8).
-    pub(in crate::pipeline) fn family_hold_mask_read(&self) -> rtdb_fold_core::erasure::LedgerMark {
-        self.erasure_reader.mark()
+    pub(in crate::pipeline) fn family_hold_mask_read(&self) -> Result<rtdb_fold_core::erasure::LedgerMark> {
+        Ok(self.erasure_reader.require_reading()?.mark().clone())
     }
 
     /// The family lineage: the founder's id, constant for the family's life, which keys its fence slot and every
@@ -125,6 +125,7 @@ impl WriterCore {
     /// turn, unless the store failed as it did. This runs between turns, over a settled prefix, so what stands then has no owner.
     pub async fn settle_left_family_hold(&mut self) -> Result<()> {
         let epoch = self.settled_prefix()?.authority.epoch.0;
+        HoldFence::overtake(self.store.as_ref(), self.family_lineage()).await?;
         HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
         self.settle_family_hold_below(epoch.saturating_add(1)).await?;
         self.erasure_work().finish_owed_erasure().await
@@ -261,7 +262,16 @@ impl WriterCore {
         // left by a restorer that died; the hold takes the family's party in its stead.
         HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: local_writer.epoch.0, h: 0 };
-        let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures);
+        // A writer that stalls after the timer can outlive it, so the fence opens only over the slot as it was before the timer.
+        let seen = SlotRecord::current(self.store.as_ref(), self.family_lineage()).await?.version;
+        let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures)
+            .timed_over(seen);
+        // An instance that this writer leaves behind gates every fork until the issuer is woken, and no request may ever come
+        // for it. So the timer that wakes it is stored first. A firing waits for this turn, and then finds nothing left.
+        if let Some(dues) = &self.options.due_reporter {
+            let issuer = self.options.database;
+            dues.arm_hold_fence_close(crate::due::HoldFenceClose(issuer), issuer).await?;
+        }
         // H.8: the instance is written before any member's lease is read, and the walk below is the one
         // post-create re-scan of the registry (H.19 G7). Another hold of the family is an ordinary retry (H.19 U6).
         let instance = match fence
@@ -269,7 +279,7 @@ impl WriterCore {
             .await?
         {
             HoldOpen::Opened(instance) => instance,
-            HoldOpen::Wait { .. } | HoldOpen::Busy { .. } => return Err(hold_fence::hold_busy()),
+            HoldOpen::Wait { .. } | HoldOpen::Busy { .. } | HoldOpen::Overtaken => return Err(hold_fence::hold_busy()),
         };
         if retry {
             return Ok((fence, request.clone(), admission));
@@ -342,7 +352,7 @@ impl FamilyCapture {
             }
             pending.extend(children);
             if member == database {
-                let head = with_capture_masks(issuer, &self.erasure_reader.current());
+                let head = with_capture_masks(issuer, self.erasure_reader.require_reading()?.erasures());
                 self.capture_undone_cuts(member, &head, units, admission, &mut captured).await?;
                 self.capture_hold_head(&head, units, admission, &mut captured).await?;
                 continue;
@@ -358,8 +368,7 @@ impl FamilyCapture {
                 self.domain_objects.as_ref(),
                 member,
                 descent,
-            )
-            .await?;
+            );
             let reader = ErasureReader::new(
                 Arc::clone(&self.store),
                 self.domain.clone(),
@@ -367,7 +376,7 @@ impl FamilyCapture {
                 self.masking_marks.clone(),
             );
             let masks = reader
-                .refresh(&chain, AncestorMarks::Fresh)
+                .refresh(chain, AncestorMarks::Fresh)
                 .await?;
             let head = with_capture_masks(head, &masks);
             // H.19 G10: every settled member's undone intervals, over its retained history at its settled cut.
@@ -614,7 +623,7 @@ impl HoldMarks for AncestorLedgers {
     async fn closes(&self, ancestor: Uuid, _mark: Option<u64>) -> Result<Closes> {
         // The ledger read at or past `mark`: a later mark only closes more, which refuses more.
         let reader = ErasureReader::new(Arc::clone(&self.store), self.domain.clone(), ancestor, self.marks.clone());
-        let masks = reader.refresh(&[ancestor], AncestorMarks::Fresh).await?;
+        let masks = reader.refresh(std::future::ready(Ok(vec![ancestor])), AncestorMarks::Fresh).await?;
         Ok(Arc::new(move |unit| masks.closes(unit)))
     }
 

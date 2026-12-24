@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language. Read opened markers in the reverse direction using only unresolved positive caps and strict physical and time bounds. At every full history split, the two slices checked in reverse agree with forward admission plus physical order. Interrupt a restore between its durable record and the head's evidence at any subset of an arbitrary admitted history. Settling before each append publishes every record, and the head then hides exactly the versions some restore of the log undid. Without it the next restore's evidence is always refused. Compose settlement with writer replacement, in-place recovery and recovery from a checkpoint whose older records are gone. Reclamation at any moment compares the observed head with the fold, so an unpublished restore keeps its record. Every schedule ends with a head that reports the same undone versions as an uninterrupted one.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language. Read opened markers in the reverse direction using only unresolved positive caps and strict physical and time bounds. At every full history split, the two slices checked in reverse agree with forward admission plus physical order. Interrupt a restore between its durable record and the head's evidence at any subset of an arbitrary admitted history. Settling before each append publishes every record, and the head then hides exactly the versions some restore of the log undid. Without it the next restore's evidence is always refused. Compose settlement with writer replacement, in-place recovery and recovery from a checkpoint whose older records are gone. Reclamation at any moment compares the observed head with the fold, so an unpublished restore keeps its record. Every schedule ends with a head that reports the same undone versions as an uninterrupted one. `last_undo` is the highest marker of the own and the inherited restores.",
   "flags": [
     "--edition",
     "2024",
@@ -49,8 +49,8 @@
     "proof::evidence::starts": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::evidence::split_birth": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::evidence::recover": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::length_width": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::width_length": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::head_word::value_bytes32": "rust/crates/value/src/big_endian.rs",
+    "proof::head_word::bytes_value32": "rust/crates/value/src/big_endian.rs",
     "proof::evidence::split_length": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::revision::bounds": "rust/crates/log/src/scoped_head/revision.rs",
     "proof::revision::successor": "rust/crates/log/src/scoped_head/revision.rs",
@@ -137,6 +137,7 @@
     "proof::chain::advance": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::visit": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::valid": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::keep": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::install": "verification/verus/restore_spans/proof.rs",
     "proof::cap_round_trip": "verification/verus/restore_spans/proof.rs",
     "proof::impossible_genesis": "verification/verus/restore_spans/proof.rs",
@@ -158,6 +159,7 @@
     "proof::lookup::scan": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::lookup::newest": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::lookup::done": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::lookup::before_birth": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::feed_page::one_more": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
     "proof::feed_page::last_picked": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
     "proof::feed_page::in_order": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
@@ -242,7 +244,9 @@
     "proof::marks::shown": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::same": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::dropped_is_covered": "rust/crates/log/src/scoped_head/marks.rs",
-    "proof::marks::covered_stays": "rust/crates/log/src/scoped_head/marks.rs"
+    "proof::marks::covered_stays": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::lookup::highest": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::lookup::last_undo": "rust/crates/fold-persisted/src/history/restore/lookup.rs"
   },
   "controls": {
     "a_cut_at_the_cap_hides_the_restore": {
@@ -1159,6 +1163,11 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
           "function": "valid",
           "category": "postcondition not satisfied"
         }
@@ -2057,7 +2066,17 @@
         {
           "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
           "function": "page",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "function": "page",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "function": "page",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -2091,6 +2110,356 @@
         {
           "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
           "function": "page",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "function": "page",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "asked_holds_without_span_cap_version": {
+      "defect": "`holds` no longer asks for `span.cap == version`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "Asked::RestoredTo(version) => span.cap == version && version < span.marker,\n            Asked::ReachedBy(cut) => span.reaches(cut),",
+          "replace": "Asked::RestoredTo(version) => version < span.marker,\n            Asked::ReachedBy(cut) => span.reaches(cut),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "starts_always_true": {
+      "defect": "`starts` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "yes\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "starts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_without_a_position_b_position": {
+      "defect": "`same` no longer asks for `a.position == b.position`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "a.position == b.position && a.at == b.at && a.cap.0 == b.cap.0",
+          "replace": "a.at == b.at && a.cap.0 == b.cap.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "room_always_true": {
+      "defect": "`room` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "high != u64::MAX || low <= u64::MAX - needed",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_reads_what_its_parent_undid": {
+      "defect": "A restore before the birth is never named.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "if span.contains(version) && span.reaches(birth) {",
+          "replace": "if false && span.contains(version) && span.reaches(birth) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "before_birth",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_child_names_a_cap_it_never_had": {
+      "defect": "The cap of the named restore lies above the birth cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "span.contains(version) && span.reaches(birth)",
+          "replace": "span.contains(version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "before_birth",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "before_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_evicted_restore_is_forgotten": {
+      "defect": "The oldest restore is dropped and not made compact.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "    compact.push(evict(&whole));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "keep",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_restore_too_many_is_kept_whole": {
+      "defect": "A fold keeps 65 restores whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if full.len() <= MAX_RESTORES {",
+          "replace": "if full.len() <= MAX_RESTORES + 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_undo_forgets_the_inherited_restore": {
+      "defect": "The restores before the birth of a database do not count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "Some(span) => Some(span.marker), None => None };",
+          "replace": "Some(_) => None, None => None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "last_undo",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_undo_takes_the_last_record": {
+      "defect": "The marker of the last record is taken although an earlier one is higher.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "Some(top) => top < marker, None => true };",
+          "replace": "Some(_) => true, None => true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "highest",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "scan_omits_asked_holds_link_span": {
+      "defect": "`scan` omits the check `asked.holds(link.span())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "if asked.holds(link.span()) {",
+          "replace": "if false && asked.holds(link.span()) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "scan",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "split_length_answers_nothing": {
+      "defect": "`split_length` finds no length in a whole field.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "Some((n, &bytes[4..]))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "split_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "append_field_omits_append_length_bytes_n": {
+      "defect": "`append_field` omits `append_length(bytes, n)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "append_length(bytes, n);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "append_field",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "take_evidence_forgets_some_data_tail": {
+      "defect": "`take_evidence` answers `None` in place of `Some((data, tail))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "Some((data, tail))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "take_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "split_epoch_takes_zero": {
+      "defect": "`split_epoch` takes epoch zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "if epoch == 0 { return None; }",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "split_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "header_answers_nothing": {
+      "defect": "`header` writes no header.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "    Some(bytes)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "split_birth_answers_nothing": {
+      "defect": "`split_birth` finds no birth in a whole field.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "Some((held, epoch, tail))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "split_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_swaps_the_words": {
+      "defect": "`read` exchanges the two halves of a revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "    Some((high, low))",
+          "replace": "    Some((low, high))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "successor_asks_checked_sub_for_checked_add": {
+      "defect": "`successor` calls `checked_sub` in place of `checked_add` in `low.checked_add(1)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "if let Some(next) = low.checked_add(1) {",
+          "replace": "if let Some(next) = low.checked_sub(1) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stamp_reports_the_wrong_failure": {
+      "defect": "`stamp` answers that a short buffer is an exhausted revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "if next.len() < END { return Err(Failure::Short); }",
+          "replace": "if next.len() < END { return Err(Failure::Exhausted); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "stamp",
           "category": "postcondition not satisfied"
         }
       ]

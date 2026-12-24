@@ -151,6 +151,14 @@ rule PlanAvailableJob {
     -- When no worker gives a usable reply to a compaction, that is a refusal of the whole rewrite, so it is not built again at every pass.
     -- When no worker gives a usable reply to any other job, the job itself waits an hour, and a new process asks for it at once.
     -- The node raises rtdb_job_unusable_reply_total with the job when it is refused, and at most once a minute while a plan still wants the job.
+    -- A job that is refused for memory leaves its inputs live, and the jobs of its kind and table wait a minute before the next is built.
+    -- The node raises rtdb_job_memory_total with the job at each such refusal, so an operator sees why files pile up before writes are refused.
+    -- Each job takes the end time of its uploads when it starts, not when its pass was planned, so a job that waited behind long ones has the whole time.
+    -- While a job runs its writer gives a later end every 5 minutes for the claims of all its uploads, and the job counts on that end only once every upload has a claim to it and keeper time still left the former end the commit margin.
+    -- No claim is renewed after its margin is gone, under another writer epoch, or once an erase was committed after the job was planned; the build then stops, and its claims end within one writer upload lease of the last renewal.
+    -- A job is published only where each object that its record adds has a claim of the writer's epoch that ends no earlier than the end the job is held to.
+    -- A job whose uploads have less than the commit margin left when the writer would publish it is refused with rtdb.maintenance/job-late, and the jobs of its kind and table wait 15 minutes before the next is built.
+    -- The node raises rtdb_job_late_total with the job at each such refusal.
     -- When every worker of the pool is away or unavailable, nothing is built, the next pass plans the job again, and the node counts it by its kind in rtdb_job_untaken_total.
     -- A graduation of a run with a value that Parquet cannot hold is refused with rtdb.maintenance/stays-warm, and the run stays live in the warm tier.
     -- That run is not offered for graduation again for an hour, and every other job takes it, because its rows are all accounted for.
@@ -162,6 +170,7 @@ rule PlanAvailableJob {
     -- A row outside them does not stop the merge: it raises rtdb_rows_outside_bounds_total with the database, the table, the file, the page and the number of rows, and its output records bounds that hold them.
     -- A merge also holds each row that it reads to the unit filter and the exact unit set of its file, because a search for a unit skips the files whose filter or set leaves the unit out.
     -- A unit that one of them leaves out does not stop the merge, since the data file was held to its own digests and its rows are whole. It raises rtdb_units_missed_total once for the file with the database, the table, the file, the number of rows and the digests of the units, and the output gets a filter and a set from its own rows.
+    -- The patch of an erase holds each page that it opens to the unit filter in the same way, because the catalog entry carries the filter. It does not read the exact set, it raises the same metric, and it keeps the filter.
     -- The mask of the merge judges each row by the units that the row carries, and it holds every erase whose ledger entry stands, settled or not. So the content of a unit that such an erase closed is left out, also where the wrong filter hid it from that erase.
     -- An erase whose ledger entry has retired is in no mask. Its content stays in the output, and the report names the unit, so an operator can erase it again.
     -- A filter that does not decode and a set that cannot be read are held to nothing here: a search refuses the one and does without the other.
@@ -226,6 +235,8 @@ rule ExecuteAndPublishCompaction {
     -- A put masked directly by a closed attachment becomes a payload-free redaction over its original valid-time slice.
     -- The rewrite retains a position or origin the event already carries and persists a content-derived origin when both are absent.
     -- Merge keeps erase markers until all older inputs are rewritten.
+    -- An erase goes only behind a newer erase of its entity, which hides the same versions in the files that the merge did not read.
+    -- A version goes by the horizon only from a merge that takes every live file of its table, so no unread file holds its retraction or a version that it hides.
     -- Historical outputs record run-end encoded IIDs and recency bounds while current outputs stay plain.
     -- The encoder takes known absent cells from the page layout and funds typed null padding before allocating the output.
     when: CompactionCompleted(compactor, job, answers_preserved)
@@ -236,6 +247,7 @@ rule ExecuteAndPublishCompaction {
 }
 
 -- A single-stream database with an explicitly raised floor schedules a horizon rewrite for each live table behind that floor, even when its files have no ordinary merge in common.
+-- The history window alone schedules none, so a version that only the window passed can stay in the files for as long as the table lives.
 -- The pruning publication must replace every live file, and it remains subject to ordinary horizon and erasure admission.
 -- A row still live in memory holds no version it can miss: the horizon is at most the floor of the published root it was planned from, and that root holds every row at or below its cut in files.
 -- The catalog root records the completed horizon by table so takeover can tell what was pruned.
@@ -295,9 +307,14 @@ invariant TaintedInputRequiresErasureRewrite {
 -- Input membership cannot establish the presence or absence of an identity in a replacement.
 -- Historical normalization processes one recency cell's open trie at a time and publishes its boundary in the output metadata.
 -- A carried index entry with no retained writing event follows the newest retained event of its row, or the primary output when none survives.
+-- A page of a flushed or merged file ends at its row limit or at 4 MiB of rows, whichever comes first, and a larger row stands alone.
+-- The 4 MiB are one sixteenth of the smallest budget of a read, 64 MiB, because a read decodes a page whole.
+-- The same bound ends a Row Group of a cold Parquet run.
+-- The versions of one row stay on one page of a level-0 or current file however large they are together.
 -- Level-0 and current (`rc`) compaction outputs stay in Arrow IPC at the warm page size, and historical (`r<date>`) runs within the configured warm window stay in Arrow IPC.
 -- A historical (`r<date>`) run whose newest recency bound ages strictly past the warm window graduates to cold Parquet without keeping a dual Arrow IPC copy.
--- Cold Parquet Row Group sizing targets 16,384 rows for indexed tables and 65,536 rows for append-heavy archive runs, with target cold file sizes in 128 to 256 MiB.
+-- A cold Parquet Row Group ends at 16,384 rows for indexed tables and at 65,536 rows for append-heavy archive runs, or at 4 MiB of rows where that comes first.
+-- Target cold file sizes are 128 to 256 MiB.
 -- Only nonempty Parquet runs whose final normalized events each attach exactly the same one unit qualify for a dedicated data key.
 -- Mixed or unattached rows exclude the whole run even if a fingerprint or Bloom filter suggests a singleton.
 -- Offload checks the descriptor against the immutable name, keyring and uploaded header before carrying ownership into the manifest.

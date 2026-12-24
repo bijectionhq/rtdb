@@ -14,7 +14,7 @@
   },
   "controls": {
     "the_log_is_not_searched": {"defect": "A read of one IID ignores the rows added since the leaf was last merged.", "mutate": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "find": "        if ours { logged.push(row); }\n", "replace": ""}], "expect": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "function": "rows_of_iid", "category": "assertion failed"}]},
-    "the_search_leaves_an_earlier_iid": {"defect": "The search turns the wrong way at an IID other than its own.", "mutate": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "find": "iid, u32::MAX), Ordering::Less)", "replace": "iid, u32::MAX), Ordering::Greater)"}], "expect": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "function": "first_candidate", "category": "assertion failed"}]},
+    "the_search_leaves_an_earlier_iid": {"defect": "The search turns the wrong way at an IID other than its own.", "mutate": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "find": "iid, u32::MAX), Ordering::Less)", "replace": "iid, u32::MAX), Ordering::Greater)"}], "expect": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "function": "first_candidate", "category": "unable to prove post-condition of closure"}]},
     "take_larger_head": {
       "defect": "The merge selects the larger head before the smaller one.",
       "mutate": [{
@@ -204,6 +204,57 @@
         "function": "merge_overflow_rows",
         "category": "precondition not satisfied"
       }]
+    },
+    "row_index_always_0": {
+      "defect": "`row_index` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "key.1\n}",
+          "replace": "0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "row_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_keyed_run_omits_rows_sort_unstable": {
+      "defect": "`order_keyed_run` omits `rows.sort_unstable()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "rows.sort_unstable();",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "order_keyed_run",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sort_rows_by_iid_always_ok_vec_new": {
+      "defect": "`sort_rows_by_iid` always ends with the answer `Ok(Vec::new())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "Ok(project_row_indices(keyed))",
+          "replace": "Ok(Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "sort_rows_by_iid",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

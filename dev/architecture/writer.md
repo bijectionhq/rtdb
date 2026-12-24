@@ -141,7 +141,9 @@ Catalog contents, sketch pages and time floors stay with the chosen histories.
 The writer actor owns the submission queue and the single logged cut.
 `writer/turns.rs` decides what it does next, and `Writer::run` runs that decision on `drive_exclusive`: plan, hear one source, do one turn, plan again.
 The plan reads whether the cut and the unpublished bytes leave room for a submission, and the order of the sources is `Turns::rank`.
-A control has its own channel: a ready submission is heard before it, and the burst of that submission takes no more once the control waits.
+A control has its own channel and is heard before a ready submission, so an endless queue cannot keep a shutdown or a handover from the writer.
+A burst that runs takes no more submissions once a control waits, and its intake is finite in any case.
+`verification/tla/Handover` checks the turns, the burst, the recovery and the next writer together: what a caller was told stays true across the handover, in whatever order the burst hears its events.
 A caller reserves a queue slot before it prepares speculative reads.
 The initial prefetch and its refresh share a child budget limited to half the parent so speculation alone cannot exhaust publication memory.
 The catalog checks actual reservations, including growth during decision and transfer to staged state.
@@ -238,7 +240,7 @@ Each ordinary turn may yield one intake window under current pressure.
 The actor reacquires the prefix after the window, and each section group checks it before reserving consecutive positions.
 File records take one way into the log, `append_files`, which needs `PublishableNow<FileRecords>`: every object they name was stored and its claim still has the commit margin.
 A root record takes `append_root_record`, which needs `Stored<RootPublish>` and asks the claim itself, after the prefix has admitted the root.
-Both open the value for their own database and writer epoch only, and give the claim's deadline to the records as their last admission time.
+Both open the value for their own database and writer epoch only, and give the claim's deadline to the records as their last admission time, which bounds the append at the keepers too.
 The other section appends refuse both.
 `System.Multi.FlushSettlement` projects the selected decisions into that window, including acknowledgement of the decision after the boundary.
 The projection uses the distinguishing first byte of these tickets only and cannot establish general receipt identity.
@@ -354,7 +356,8 @@ Each new single-log ticket has a sequence above the current head, so the restore
 The writer compares a retained receipt before admitting a ticket.
 On a fresh request an earlier ticket returns `rtdb/reservation-restored` (of the `CutUndone` kind, naming the restore marker).
 An earlier deciding conflict receives the same refusal before replaying a grant, and earlier turns contribute neither ordering constraints nor stock.
-A successor database (a fork child or a home-loss successor) refuses a ticket of the database it succeeded with `rtdb/reservation-succeeded`, naming itself and the cut.
+A database refuses a ticket or conflict of a fork ancestor or a lost database that it goes on from with `rtdb/reservation-succeeded`, naming itself and the last shared position.
+The lineage of the applied head names those databases.
 On a single log the writer checks the admitted turn and the candidate's signed changes before consuming the position.
 It stores the end of an appending attempt in the same frame as the transaction and its receipt.
 A deferred Submit waits for progress or lapse outside the writer task, then re-enters ordering.
@@ -663,7 +666,9 @@ A `WallAhead` refusal from a member's own bound makes the writer decide the grou
 Cold park archives the seated segment's Exact evidence through the proposed cut while Logkeeper still serves its committed frames.
 The writer then invalidates the segment lease before requesting the keeper fence and returns a park for sealing only when the recovered end matches that cut.
 Staged rows preserve IID multiset order until flushed by byte or age threshold into L0 tries.
-Assigned commit times are strictly monotonic, at least `witnessed_hi`, and never before any issued census `as_of` read fence.
+Assigned commit times are strictly monotonic, at least `witnessed_hi`, and never before the `as_of` of a census that answered while the database was parked.
+The writer reads that fence once when it opens, after the head names it, and does not open if it cannot be read.
+The census moment of a batch starts at the one of its predecessor and at the lower time bound that the log has witnessed (`DbHead::census_floor`).
 An anchored peer request passes the seated node's placement check before entering its writer's queue.
 The writer checks the forwarded epoch at dequeue and decides under the caller's admitted visibility.
 Anchored receipt status reads the seated writer's fresh cut, and a forwarded erase still settles home's erase ledger before ingress releases its receipt.
@@ -882,6 +887,7 @@ The export cannot instead cut the suffix at a published root: the barrier fixes 
 Each record keeps its keeper position, logical version, committed system time (an untimed frame keeps the time already reached) and opened record bytes, split into suffix objects of at most `SUFFIX_RECORDS` batches.
 It refuses a cut above the committed position (`rtdb.writer/recovery-uncommitted`), a cut below the database's first root of its own (`rtdb.writer/recovery-unrooted`), and a cut whose records are no longer retained or whose recorded time differs (`rtdb.writer/recovery-cut-unreachable`).
 The scan always reaches the record at the cut, even when the root already covers it, and refuses a cut whose record carries another writer epoch than the barrier names (`rtdb.writer/recovery-writer-epoch`), so a certified cut always belongs to the tenure that the certificate's writer key must match.
+The import refuses an image whose records above its root hold an erase that the family head does not hold (`rtdb.writer/recovery-erase-unsealed`), before it writes anything.
 
 ## Runtime selection
 

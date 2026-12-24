@@ -16,13 +16,16 @@
   "anyhow": "*",
   "async-stream": ["query"],
   "async-trait": "*",
+  "proc-macro2": ["codec-derive"],
   "prost-build": ["catalog", "fold-persisted", "format", "history", "tx", "wire"],
   "protoc-bin-vendored": ["catalog", "fold-persisted", "format", "history", "tx", "wire"],
+  "quote": ["codec-derive"],
+  "syn": ["codec-derive"],
   "thiserror": "*",
   "tonic-prost": []
  },
  "L-codec": {
-  "arrow-ipc": ["columnar", "fold-persisted", "format", "query-operators"],
+  "arrow-ipc": ["columnar", "format", "query-operators"],
   "base64": ["auth", "format", "session", "value"],
   "bincode": ["fold-persisted", "index-witness", "tx", "typed"],
   "ciborium": ["erase-ledger", "erasure", "fold-persisted", "query-scan", "session", "writer"],
@@ -57,10 +60,10 @@
   "chrono": [],
   "crc32fast": [],
   "half": ["columnar", "value"],
-  "libm": ["cell-membership", "geometry", "lang", "text"],
-  "num-bigint": ["lang", "pg-codec", "value", "xtql"],
-  "num-rational": ["geometry", "value", "xtql"],
-  "num-traits": ["geometry", "lang", "pg-codec", "value", "xtql"],
+  "libm": ["geometry", "lang", "text"],
+  "num-bigint": ["lang", "pg-codec", "query-operators", "value", "xtql"],
+  "num-rational": ["geometry", "query-operators", "value", "xtql"],
+  "num-traits": ["geometry", "lang", "pg-codec", "query-operators", "value", "xtql"],
   "regex": ["eval", "lang"],
   "regex-syntax": ["lang"],
   "rust-stemmers": ["text"],
@@ -84,7 +87,7 @@
   "event-listener": ["fold-persisted"],
   "futures": ["cell-due", "erasure", "fold-persisted", "maintenance", "query", "query-scan", "reclaim-ledger", "session", "sql-indexes", "tx", "writer"],
   "futures-util": [],
-  "parking_lot": ["catalog", "cell-due", "cow-tree", "delivery", "domain", "eval", "fold-persisted", "query", "query-scan", "session"],
+  "parking_lot": ["catalog", "cell-due", "cow-tree", "delivery", "domain", "eval", "fold-persisted", "query", "query-scan", "session", "typed"],
   "tokio": ["auth", "cell-due", "delivery", "erasure", "fold-persisted", "lineage", "maintenance", "query-operators", "session", "tx", "writer"],
   "tokio-stream": [],
   "tokio-util": ["auth", "catalog", "cell-due", "erasure", "fold-persisted", "maintenance", "query", "query-operators", "query-scan", "resolve", "session", "writer"]
@@ -124,7 +127,7 @@
   "tempfile": []
  },
  "L-observe": {
-  "tracing": ["cell-due", "delivery", "erasure", "fold-persisted", "maintenance", "query", "reclaim-ledger", "session", "writer"]
+  "tracing": ["cell-due", "delivery", "erase-ledger", "erasure", "fold-persisted", "maintenance", "query", "reclaim-ledger", "session", "tx", "writer"]
  },
  "L-fixture": {
   "ts-rs": ["geometry"]

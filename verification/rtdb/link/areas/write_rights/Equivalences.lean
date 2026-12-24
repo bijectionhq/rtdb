@@ -1,0 +1,57 @@
+import RTDB.Link.Generated
+import RTDB.Transaction.WriteRights
+
+/-! The specifications of `rust/crates/trust/src/rights/write_step.rs` and of `rust/crates/tx/src/model/effect_use.rs` are the
+definitions of `RTDB.Transaction.WriteRights`. -/
+
+namespace RTDB.Link.write_rights
+
+/-- The mirror of a generated `WritePath`. -/
+def writePathOf : WritePath → RTDB.Transaction.WriteRights.WritePath
+  | .Native => .native
+  | .Session => .session
+  | .Typed => .typed
+
+/-- The mirror of a generated `WriteUse`. -/
+def writeUseOf : WriteUse → RTDB.Transaction.WriteRights.WriteUse
+  | ⟨erases, writes, reads⟩ => ⟨erases, writes, reads⟩
+
+/-- The mirror of a generated `WriteNeeds`. -/
+def writeNeedsOf : WriteNeeds → RTDB.Transaction.WriteRights.WriteNeeds
+  | ⟨erase, write, read⟩ => ⟨erase, write, read⟩
+
+theorem link_needs (path : WritePath) (used : WriteUse) :
+    writeNeedsOf (needs path used) = RTDB.Transaction.WriteRights.needs (writePathOf path) (writeUseOf used) := by
+  obtain ⟨erases, writes, reads⟩ := used
+  cases path <;> cases erases <;> cases writes <;> cases reads <;>
+    (dsimp only [needs, RTDB.Transaction.WriteRights.needs, writeNeedsOf, writeUseOf, writePathOf];
+     simp [BEq.beq])
+
+/-- The mirror of a generated `Does`. -/
+def doesOf : Does → RTDB.Transaction.WriteRights.Does
+  | .Erases => .erases
+  | .Writes => .writes
+
+/-- The mirror of a generated `EffectUse`. -/
+def effectUseOf : EffectUse → RTDB.Transaction.WriteRights.EffectUse
+  | ⟨erases, writes⟩ => ⟨erases, writes⟩
+
+theorem link_grown (used : EffectUse) (does : Does) :
+    effectUseOf (grown used does) = RTDB.Transaction.WriteRights.grown (effectUseOf used) (doesOf does) := by
+  obtain ⟨erases, writes⟩ := used
+  cases does <;> cases erases <;> cases writes <;>
+    first
+    | rfl
+    | (dsimp only [grown, RTDB.Transaction.WriteRights.grown, effectUseOf, doesOf]; simp [BEq.beq])
+
+theorem link_joined (first second : EffectUse) :
+    effectUseOf (joined first second) = RTDB.Transaction.WriteRights.joined (effectUseOf first) (effectUseOf second) := by
+  obtain ⟨erases, writes⟩ := first
+  obtain ⟨others, more⟩ := second
+  cases erases <;> cases writes <;> cases others <;> cases more <;> rfl
+
+#print axioms link_needs
+#print axioms link_grown
+#print axioms link_joined
+
+end RTDB.Link.write_rights

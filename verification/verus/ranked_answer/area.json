@@ -33,7 +33,7 @@
     "proof::framing::Framing::count": "rust/crates/value/src/framing.rs",
     "proof::framing::Framing::bytes": "rust/crates/value/src/framing.rs",
     "proof::framing::Framing::into_bytes": "rust/crates/value/src/framing.rs",
-    "proof::layout::a_word_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::big_endian::ends": "rust/crates/value/src/big_endian.rs",
     "proof::layout::a_tag_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "proof::layout::items_end": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "proof::layout::an_answer_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
@@ -48,14 +48,14 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "find": "            mode.put(to);\n            statistics.put(to);",
-          "replace": "            mode.put(to);"
+          "find": "    mode.put(to);\n    statistics.put(to);",
+          "replace": "    mode.put(to);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "function": "put_answer",
+          "function": "put_text",
           "category": "assertion failed"
         }
       ]
@@ -65,14 +65,14 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "find": "            omitted.put(to);\n            has_more.put(to);",
-          "replace": "            omitted.put(to);"
+          "find": "    omitted.put(to);\n    has_more.put(to);",
+          "replace": "    omitted.put(to);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "function": "put_answer",
+          "function": "put_pairs",
           "category": "assertion failed"
         }
       ]
@@ -82,14 +82,14 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "find": "            leg_truncated.put(to);\n            leg_served.put(to);",
-          "replace": "            leg_served.put(to);\n            leg_truncated.put(to);"
+          "find": "    legs.put(to);\n    served.put(to);",
+          "replace": "    served.put(to);\n    legs.put(to);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "function": "put_answer",
+          "function": "put_fused",
           "category": "assertion failed"
         }
       ]
@@ -123,8 +123,13 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "function": "an_answer_ends",
+          "function": "put_answer",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "spatial_ends",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -142,6 +147,40 @@
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
           "function": "digest",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_cut_left_out": {
+      "defect": "The digest of a spatial answer does not say that more entries exist.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "fn put_spatial<R: Part>(\n    to: &mut Framing, entries: &Vec<(RankedEntry<R>, F64)>, truncated: &bool,\n) {\n    entries.put(to);\n    truncated.put(to);",
+          "replace": "fn put_spatial<R: Part>(\n    to: &mut Framing, entries: &Vec<(RankedEntry<R>, F64)>, truncated: &bool,\n) {\n    entries.put(to);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "put_spatial",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "vector_counters_left_out": {
+      "defect": "The digest of a vector answer leaves its counters out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "    truncated.put(to);\n    served.put(to);",
+          "replace": "    truncated.put(to);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "put_vector",
+          "category": "assertion failed"
         }
       ]
     }

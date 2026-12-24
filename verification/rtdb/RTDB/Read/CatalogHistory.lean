@@ -23,8 +23,9 @@ say that they do. The law is `Holds`: each row of the files is an event, and an 
   (`PageBuilder.Cuts`, link area `trie_insert`). A merge puts its outputs in the place of its inputs. A fork, and a restore in
   place, cap the files that they inherit. An erase by ledger and a drop of the table hide rows. The horizon rises.
 * `Catalogued.holds` and `Catalogued.described`: its files hold the history, and their records describe it.
-* `held_point_reads`, `held_scan_reads`: a point read of any files that hold the history and whose records describe it shows
-  what the history shows, and so does a scan, of all entities or of some, whose pages `select_step.rs` `select` chose.
+* `held_point_reads`, `held_scan_reads`: a point read of any files that hold the history shows what the history shows, if it
+  opens each file that it needs (`Kept`, the contract of `file_choice.rs` `kept`). So does a scan, of all entities or of some,
+  whose pages `select_step.rs` `select` chose (`Chosen`, its contract), if the records of the files describe the history.
   `catalog_point_reads` and `catalog_scan_reads` say so of a catalog, and `recovered_point_reads` after a recovery.
 * `held_with_tail`, `served_head`, `replayed_head`: a catalog and the pages of the tail that was replayed over it are such files.
 * `prefix_grows`, `flush_window`: along a served history, each flush adds the events of its window.
@@ -237,6 +238,27 @@ theorem Holds.restrict (held : Holds erases floor events rows) (keep : Event →
         start, above⟩
 
 end Holds
+
+/-! ## What a read opens -/
+
+/-- What a point read relies on of the files that it opens: `file_choice.rs` `kept_of` (link `link_kept_of`). -/
+structure Kept {F : Type} (files opened : List F) (needs : F → Prop) : Prop where
+  sub : ∀ f ∈ opened, f ∈ files
+  opens : ∀ f ∈ files, needs f → f ∈ opened
+
+/-- What a scan relies on of the pages that it reads: `select_step.rs` `chosen_of` (link `link_chosen_of`). -/
+structure Chosen {F : Type} (pages opened : List F) (shows mayMatch : F → Prop) (starts newest : F → Int) (erases : F → Prop)
+    (till oldest : Int) (stale : Bool) : Prop where
+  sub : ∀ f ∈ opened, f ∈ pages
+  least : ∀ m ∈ pages, shows m → mayMatch m → oldest ≤ starts m
+  decides : ∀ f ∈ pages, shows f → (mayMatch f ∨ Supersedes (newest f) oldest stale) → f ∈ opened
+  fresh : ¬ stale = true → ∀ f ∈ opened, shows f ∨ till ≤ starts f
+  erasing : opened ≠ [] → ∀ f ∈ pages, erases f → till ≤ newest f → f ∈ opened
+
+/-- The file holds a row that a read of the entity from `floor` on may need: an erase, or a version that is current then. -/
+def Needed (erases : Event → Bool) (top : Int) (events : List Event) (floor : Int) (iid : Nat) (f : File) : Prop :=
+  ∃ e ∈ f.rows, e.iid = iid ∧
+    (erases e = true ∨ ∃ valid cut, floor ≤ valid ∧ floor ≤ cut ∧ cut < top ∧ Current events e valid cut)
 
 /-! ## The catalog -/
 
@@ -570,33 +592,50 @@ theorem Catalogued.records {put : Pages} {horizon : Int} {events : List Event} {
   obtain ⟨c, live, has⟩ := List.mem_flatMap.mp member
   exact run.described c live f has
 
+/-- The date and the ids that a file records pass the tests of each read that needs the file. -/
+theorem needed_passes {events : List Event} {f : File} {floor : Int} {iid : Nat}
+    (record : Described events top f ∧ Unmarked erases f) (need : Needed erases top events floor iid f) :
+    (∃ e ∈ f.rows, e.iid = iid) ∧ PointOpens f floor iid := by
+  obtain ⟨e, has, same, why⟩ := need
+  have bounds := record.1.iids e has
+  rw [same] at bounds
+  refine ⟨⟨e, has, same⟩, ⟨?_, bounds⟩⟩
+  rcases why with marks | ⟨valid, cut, fromValid, fromCut, before, now⟩
+  · cases plain : f.capped with
+    | true => exact Or.inl plain
+    | false =>
+      refine Or.inr fun d dated => ?_
+      have clear := record.2 plain d dated e has
+      rw [marks] at clear
+      cases clear
+  · exact current_passes_date record.1 has now before fromValid fromCut
+
+/-- A read that opens each file whose record passes its tests opens each file that it needs. -/
+theorem kept_by_records {files opened : List File} {events : List Event} {floor : Int} {iid : Nat}
+    (records : ∀ f ∈ files, Described events top f ∧ Unmarked erases f) (sub : ∀ f ∈ opened, f ∈ files)
+    (opens : ∀ f ∈ files, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened) :
+    Kept files opened (Needed erases top events floor iid) where
+  sub := sub
+  opens := fun f fm need => by
+    obtain ⟨has, passes⟩ := needed_passes (records f fm) need
+    exact opens f fm has passes
+
 /-- **A point read of files that hold the history shows what the history shows**, from the horizon on. It opens each file that
-holds a row of the entity and passes the date and IID tests, and it applies the erases that it finds there. -/
+holds a row it needs, and it applies the erases that it finds there. The records of the files play no part here
+(`kept_by_records`). -/
 theorem held_point_reads {files : List File} {horizon : Int} {events : List Event}
-    (held : Holds erases horizon events (rowsOf files))
-    (records : ∀ f ∈ files, Described events top f ∧ Unmarked erases f)
-    {opened : List File} {floor valid cut : Int} {iid : Nat}
-    (sub : ∀ f ∈ opened, f ∈ files)
-    (opens : ∀ f ∈ files, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened)
+    (held : Holds erases horizon events (rowsOf files)) {opened : List File} {floor valid cut : Int} {iid : Nat}
+    (opening : Kept files opened (Needed erases top events floor iid))
     (before : cut < top) (admitted : horizon ≤ cut) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut)
     {e : Event} (asked : e.iid = iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut := by
-  have smaller := rows_sub sub
+  have smaller := rows_sub opening.sub
   have real : ∀ x ∈ rowsOf opened, x ∈ events := fun x member => held.real x (smaller x member)
   -- An erase of the entity is in an open file.
   have marked : ∀ o ∈ rowsOf files, erases o = true → o.iid = iid → o ∈ rowsOf opened := by
     intro o member marks same
     obtain ⟨f, fm, has⟩ := mem_rowsOf.mp member
-    have bounds := (records f fm).1.iids o has
-    rw [same] at bounds
-    refine mem_rowsOf.mpr ⟨f, opens f fm ⟨o, has, same⟩ ⟨?_, bounds⟩, has⟩
-    cases plain : f.capped with
-    | true => exact Or.inl plain
-    | false =>
-      refine Or.inr fun d dated => ?_
-      have clear := (records f fm).2 plain d dated o has
-      rw [marks] at clear
-      cases clear
+    exact mem_rowsOf.mpr ⟨f, opening.opens f fm ⟨o, has, same, Or.inl marks⟩, has⟩
   have erased : ∀ x, x.iid = iid → (Erased erases (rowsOf opened) x ↔ Erased erases events x) := by
     intro x same
     constructor
@@ -608,10 +647,8 @@ theorem held_point_reads {files : List File} {horizon : Int} {events : List Even
     intro t now same
     obtain ⟨shown, live, kept⟩ := standing_shows.mp now
     obtain ⟨f, fm, has⟩ := mem_rowsOf.mp (held.current_is_held admitted now)
-    have bounds := (records f fm).1.iids t has
-    rw [same] at bounds
-    have present := mem_rowsOf.mpr ⟨f, opens f fm ⟨t, has, same⟩
-      ⟨current_passes_date (records f fm).1 has shown before fromValid fromCut, bounds⟩, has⟩
+    have present := mem_rowsOf.mpr
+      ⟨f, opening.opens f fm ⟨t, has, same, Or.inr ⟨valid, cut, fromValid, fromCut, before, shown⟩⟩, has⟩
     exact mem_standing.mpr ⟨present, live, fun gone => kept ((erased t same).mp gone)⟩
   have stands : ∀ x ∈ standing erases (rowsOf opened), x.iid = iid → x ∈ standing erases events := by
     intro x member same
@@ -627,8 +664,7 @@ theorem held_point_reads {files : List File} {horizon : Int} {events : List Even
     exact ⟨reach e now asked, now.2.1, fun o om same => now.2.2 o (stands o om (same.trans asked)) same⟩
 
 /-- **A scan of files that hold the history shows what the history shows**, for each row that its filter `wanted` accepts and
-each entity that it `asks` for. `least`, `decides`, `fresh` and `erasing` are `chosen` of `select_step.rs`, over the files that
-may hold an asked entity (`eligible`). A page that starts too late to show anything is read all the same where it may erase a
+each entity that it `asks` for. The scan chose its pages (`Chosen`) from the files that may hold an asked entity (`eligible`). A page that starts too late to show anything is read all the same where it may erase a
 match. `ordered` says that a version ranks above every event of its entity that starts before it. It says nothing of an erase that
 starts later: one that takes only the commits before a bound ranks below versions that start before it. -/
 theorem held_scan_reads {files : List File} {horizon : Int} {events : List Event}
@@ -638,17 +674,15 @@ theorem held_scan_reads {files : List File} {horizon : Int} {events : List Event
     {stale : Bool}
     (within : ∀ f ∈ eligible, f ∈ files)
     (holds : ∀ f ∈ files, (∃ x ∈ f.rows, asks x.iid) → f ∈ eligible)
-    (sub : ∀ f ∈ opened, f ∈ eligible)
     (sound : ∀ f ∈ eligible, ∀ x ∈ f.rows, wanted x → content f)
-    (least : ∀ m ∈ eligible, Shows m lo hi since till → content m → oldest ≤ m.startFrom)
-    (decides : ∀ f ∈ eligible, Shows f lo hi since till → (content f ∨ Supersedes f.startTo oldest stale) → f ∈ opened)
-    (fresh : ¬ stale = true → ∀ f ∈ opened, Shows f lo hi since till ∨ till ≤ f.startFrom)
-    (erasing : opened ≠ [] → ∀ f ∈ eligible, (∃ o ∈ f.rows, erases o = true) → till ≤ f.startTo → f ∈ opened)
+    (chosen : Chosen eligible opened (fun f => Shows f lo hi since till) content File.startFrom File.startTo
+      (fun f => ∃ o ∈ f.rows, erases o = true) till oldest stale)
     (spans : ∀ o ∈ events, erases o = true → o.lo ≤ lo ∧ hi ≤ o.hi)
     (ordered : ∀ a ∈ events, ∀ b ∈ events, erases b = false → a.iid = b.iid → a.start < b.start → a.order < b.order)
     (before : cut < top) (admitted : horizon ≤ cut) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
     {e : Event} (want : wanted e) (asked : asks e.iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut := by
+  obtain ⟨sub, least, decides, fresh, erasing⟩ := chosen
   have real : ∀ x ∈ rowsOf opened, x ∈ events := fun x member =>
     held.real x (rows_sub (fun f fm => within f (sub f fm)) x member)
   constructor
@@ -719,12 +753,11 @@ theorem held_scan_reads {files : List File} {horizon : Int} {events : List Event
 /-- A point read of the catalog. -/
 theorem catalog_point_reads {put : Pages} {horizon : Int} {events : List Event} {catalog : TableCat}
     (run : Catalogued erases top put horizon events catalog) {opened : List File} {floor valid cut : Int} {iid : Nat}
-    (sub : ∀ f ∈ opened, f ∈ catalog.live.flatMap put)
-    (opens : ∀ f ∈ catalog.live.flatMap put, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened)
+    (opening : Kept (catalog.live.flatMap put) opened (Needed erases top events floor iid))
     (before : cut < top) (admitted : horizon ≤ cut) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut)
     {e : Event} (asked : e.iid = iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut :=
-  held_point_reads run.holds run.records sub opens before admitted fromValid fromCut asked
+  held_point_reads run.holds opening before admitted fromValid fromCut asked
 
 /-- A scan of the catalog. -/
 theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {catalog : TableCat}
@@ -733,19 +766,15 @@ theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {
     {stale : Bool}
     (within : ∀ f ∈ eligible, f ∈ catalog.live.flatMap put)
     (holds : ∀ f ∈ catalog.live.flatMap put, (∃ x ∈ f.rows, asks x.iid) → f ∈ eligible)
-    (sub : ∀ f ∈ opened, f ∈ eligible)
     (sound : ∀ f ∈ eligible, ∀ x ∈ f.rows, wanted x → content f)
-    (least : ∀ m ∈ eligible, Shows m lo hi since till → content m → oldest ≤ m.startFrom)
-    (decides : ∀ f ∈ eligible, Shows f lo hi since till → (content f ∨ Supersedes f.startTo oldest stale) → f ∈ opened)
-    (fresh : ¬ stale = true → ∀ f ∈ opened, Shows f lo hi since till ∨ till ≤ f.startFrom)
-    (erasing : opened ≠ [] → ∀ f ∈ eligible, (∃ o ∈ f.rows, erases o = true) → till ≤ f.startTo → f ∈ opened)
+    (chosen : Chosen eligible opened (fun f => Shows f lo hi since till) content File.startFrom File.startTo
+      (fun f => ∃ o ∈ f.rows, erases o = true) till oldest stale)
     (spans : ∀ o ∈ events, erases o = true → o.lo ≤ lo ∧ hi ≤ o.hi)
     (ordered : ∀ a ∈ events, ∀ b ∈ events, erases b = false → a.iid = b.iid → a.start < b.start → a.order < b.order)
     (before : cut < top) (admitted : horizon ≤ cut) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
     {e : Event} (want : wanted e) (asked : asks e.iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut :=
-  held_scan_reads run.holds run.records within holds sub sound least decides fresh erasing spans ordered before admitted
-    valids cuts want asked
+  held_scan_reads run.holds run.records within holds sound chosen spans ordered before admitted valids cuts want asked
 
 /-! ## The catalog and the tail after it -/
 
@@ -848,6 +877,7 @@ theorem a_bounded_erase_breaks_the_whole_order :
 #print axioms Holds.answers
 #print axioms Catalogued.holds
 #print axioms Catalogued.described
+#print axioms kept_by_records
 #print axioms catalog_point_reads
 #print axioms catalog_scan_reads
 

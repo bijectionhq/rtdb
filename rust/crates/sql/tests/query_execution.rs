@@ -126,7 +126,7 @@ async fn sql_negative_numeric_literals_reach_the_kernels_that_take_literals_and_
     bindings(literal.relation(), &mut filters, &mut calls);
     assert_eq!(filters, [true]);
     calls.sort();
-    assert_eq!(calls, [("nullif".to_owned(), true), ("round".to_owned(), true)]);
+    assert_eq!(calls, [("_sql_round".to_owned(), true), ("nullif".to_owned(), true)]);
     let expected = sql_rows(&context, &computed).await;
     assert_eq!(expected.len(), 3);
     assert_eq!(sql_rows(&context, &literal).await, expected);

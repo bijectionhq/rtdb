@@ -4,7 +4,8 @@
     "file": "rust/crates/tx/src/claim_step.rs",
     "find": "{ start < edge && edge <= end }",
     "replace": "{ start < edge && edge < end }",
-    "theorem": "link_crosses"
+    "theorem": "link_crosses",
+    "also_fails": ["link_boundary"]
   },
   {
     "name": "only_the_beginning_counts",

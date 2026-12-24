@@ -311,6 +311,8 @@ impl ActDispatcher for LocalActs {
         assert_eq!(pool, &self.pool);
         self.acts.read(read).await
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 impl ForkDesk {
@@ -346,7 +348,7 @@ impl ForkDesk {
         self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::Attach {
             child, name: Some(DatabaseName::parse(name)?), pool: self.pool.clone(), placement: self.pool.clone(),
             reservation_receipt, audience: self.audience.clone(), ceilings: Default::default(),
-        }).await
+        }).await.map_err(Into::into)
     }
 }
 
@@ -571,6 +573,13 @@ impl Cell {
                 if created == name && scope.pool == pool && scope.cell.as_str() == CELL && scope.r#ref.database_id == db => Ok(db),
             other => Err(Anomaly::from_code(CREATE, format!("Control did not create {name} in {pool}: {other:?}"))),
         }
+    }
+
+    /// Sends `request` to the Control process as its operator does.
+    pub async fn admin(&self, request: rtdb_cell::admin::Request) -> Result<rtdb_cell::admin::Reply> {
+        let control = self.control.get().expect("a node started");
+        let endpoint = control.process.lifecycle().serving().await?.operator.expect("Control serves operators");
+        control.operator.request_admin(&peer::advertised(&endpoint, None)?, request).await
     }
 
     pub async fn fork_desk(&self, node: &Node) -> Result<ForkDesk> {
@@ -1014,10 +1023,11 @@ impl Cell {
         let key_home = |error: keyhome::Error| Anomaly::from_code(KEY_HOME, error.to_string());
         let root = &self.key_files.0;
         let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key"), rtdb_effects::system::entropy()).map_err(key_home)?);
-        let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open(
+        let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open_on(
             DOMAIN,
             Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary"))),
             Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary"))),
+            &rtdb_keys::keyrings::HomeMedium::LocalFiles,
             keyhome::KeyRuntime::host(),
         ).await.map_err(key_home)?);
         Ok((home, kms))
@@ -1252,7 +1262,7 @@ impl Node {
 
     async fn read_head_evidence(&self, db: Db, epoch: Option<u64>) -> Result<rtdb_cell::head_evidence::ConfirmedHead> {
         let history = rtdb_cell_records::seal_history::SealHistory::new(Arc::clone(self.databases.opener.store()), self.databases.opener.domain_name().into());
-        self.heads.read(&self.pool, db.0, epoch, Some(&history)).await
+        self.heads.read(&self.pool, rtdb_cell::head_access::AdmittedDatabase::unasked(db.0), epoch, Some(&history)).await
     }
 
     /// The pool this node serves.
@@ -1662,6 +1672,7 @@ impl Node {
 
     /// Erases the `docs` entities `ids`, every version of them, as one transaction.
     pub async fn erase(&self, db: Db, ids: &[i64]) -> Result<()> {
+        pass_writes().await;
         self.transact(db, RowEffect::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None },
             uuid::Uuid::new_v4().into_bytes()).await.map(drop)
     }
@@ -1685,6 +1696,7 @@ impl Node {
         let database = self.server.node().catalog().database(&catalog)?;
         let writer = database.serving().placed();
         let bound = writer.adapter_submit_writer().await?;
+        pass_writes().await;
         let (receipt, _) = writer.adapter_submit(bound.epoch, [7; 32], Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
@@ -1772,7 +1784,7 @@ impl Node {
         let index = definition.side_indexes.get(name).expect("the search index is declared");
         let targets = sql::targets(index, definition.generation)?;
         let key = &targets.first().expect("the search index has a signed section").key;
-        Ok(read.snapshot().trie_entries(&table).into_iter()
+        Ok(read.snapshot().trie_entries(&table)?.into_iter()
             .filter(|trie| matches!(file_section(trie, key), FileSection::Advertised(_)))
             .count())
     }
@@ -1900,6 +1912,10 @@ pub fn rfc3339(micros: i64) -> String {
 
 /// The wall clock in microseconds: the clock the databases stamp system time with.
 pub fn now_micros() -> i64 { chrono::Utc::now().timestamp_micros() }
+
+/// Waits until every write sent so far lies in the past for the keepers, whose clocks run with the host's, so that an erase sent
+/// next has its stamp.
+pub async fn pass_writes() { tokio::time::sleep(Duration::from_millis(1_500)).await; }
 
 /// `rows` put into `docs` as one operation.
 fn put_op(rows: &[(i64, &str)]) -> RowEffect {

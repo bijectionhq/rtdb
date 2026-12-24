@@ -15,8 +15,11 @@
 //! (`left`) or wholly after (`right`) the range, in the depth-first order of the tree. A range that covers the whole tree
 //! ships no hash; a single leaf's inclusion is a range of one. Nothing here reads a clock, a key or tenant bytes.
 
+pub(crate) mod stored;
+
 use std::sync::Arc;
 
+use rtdb_value::codec::{CanonicalCodec as _, image};
 use sha2::{Digest as _, Sha256};
 
 /// A 32-byte SHA-256 digest.
@@ -66,12 +69,7 @@ pub fn root(leaves: &[Hash]) -> Hash {
     }
 }
 
-/// A tree's root with the number of leaves under it: what a fold commits to for every tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct TreeRoot {
-    pub root: Hash,
-    pub size: u64,
-}
+pub use stored::TreeRoot;
 
 impl Default for TreeRoot {
     fn default() -> Self { Self::empty() }
@@ -90,20 +88,17 @@ impl TreeRoot {
 
     /// `root ‖ size`, 40 bytes.
     pub fn encode_into(&self, bytes: &mut Vec<u8>) {
-        bytes.extend(self.root);
-        bytes.extend(self.size.to_be_bytes());
+        bytes.extend(image(self));
     }
 
     /// Reads [`Self::encode_into`]'s 40 bytes off the front of `bytes`.
     pub fn take(bytes: &mut &[u8]) -> Option<Self> {
-        let (root, rest) = bytes.split_first_chunk::<32>()?;
-        let (size, rest) = rest.split_first_chunk::<8>()?;
-        let size = u64::from_be_bytes(*size);
-        if size > MAX_LEAVES || (size == 0 && *root != empty_root()) {
+        let (tree, rest) = Self::restore(bytes).ok()?;
+        if tree.size > MAX_LEAVES || (tree.size == 0 && tree.root != empty_root()) {
             return None;
         }
         *bytes = rest;
-        Some(Self { root: *root, size })
+        Some(tree)
     }
 }
 
@@ -404,6 +399,7 @@ mod tests {
         let tree = TreeRoot::of(&leaves(5));
         let mut bytes = Vec::new();
         tree.encode_into(&mut bytes);
+        assert_eq!(bytes, [&tree.root[..], &5u64.to_be_bytes()].concat());
         let mut cursor = bytes.as_slice();
         assert_eq!(TreeRoot::take(&mut cursor), Some(tree));
         assert!(cursor.is_empty());

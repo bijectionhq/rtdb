@@ -42,16 +42,33 @@ async fn a_repeated_grouping_key_groups_once() {
 }
 
 #[tokio::test]
-async fn current_grouping_lookup_collides_on_literal_whitespace() {
-    let rows = query("SELECT concat(v, 'a b') AS k FROM (VALUES ('x')) AS t(v) GROUP BY concat(v, 'a  b')").await.unwrap();
-    assert_eq!(rows, [vec![V::Utf8("xa  b".into())]]);
+async fn a_grouped_expression_is_found_by_its_tokens_and_not_by_its_spacing() {
+    for selected in ["concat(v, 'a  b')", "concat( v,'a  b' )", "concat(v, /* the 'text' */ 'a  b')"] {
+        let rows = query(&format!("SELECT {selected} AS k FROM (VALUES ('x')) AS t(v) GROUP BY concat(v, 'a  b')")).await.unwrap();
+        assert_eq!(rows, [vec![V::Utf8("xa  b".into())]], "{selected}");
+    }
+    for other in ["'a b'", "'ab'", "'a\tb'", "$$a b$$"] {
+        let source = format!("SELECT concat(v, {other}) AS k FROM (VALUES ('x')) AS t(v) GROUP BY concat(v, 'a  b')");
+        let error = query(&source).await.unwrap_err();
+        assert_eq!(error.code.name, "rtdb.sql/sql-error", "{other}");
+        assert_eq!(error.message.as_deref(), Some("Column v must appear in GROUP BY or be used in an aggregate"), "{other}");
+        let start = source.find("v,").unwrap();
+        assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": start + 1}), "{other}");
+    }
+}
 
-    let source = "SELECT concat(v, 'ab') AS k FROM (VALUES ('x')) AS t(v) GROUP BY concat(v, 'a  b')";
-    let error = query(source).await.unwrap_err();
-    assert_eq!(error.code.name, "rtdb.sql/sql-error");
-    assert_eq!(error.message.as_deref(), Some("Column v must appear in GROUP BY or be used in an aggregate"));
-    let start = source.find("v,").unwrap();
-    assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": start + 1}));
+#[tokio::test]
+async fn having_without_an_aggregate_makes_one_group() {
+    for (source, rows) in [
+        ("SELECT 7 AS a FROM (VALUES (1),(2)) AS t(v) HAVING TRUE", 1),
+        ("SELECT 7 AS a FROM (VALUES (1),(2)) AS t(v) WHERE v > 9 HAVING TRUE", 1),
+        ("SELECT 7 AS a FROM (VALUES (1),(2)) AS t(v) HAVING FALSE", 0),
+        ("SELECT 7 AS a FROM (VALUES (1),(2)) AS t(v) HAVING CAST(NULL AS BOOLEAN)", 0),
+    ] {
+        assert_eq!(query(source).await.unwrap(), vec![vec![V::I64(7)]; rows], "{source}");
+    }
+    let rows = query("SELECT v FROM (VALUES (1),(2),(2)) AS t(v) HAVING v > 1").await.unwrap();
+    assert_eq!(rows, [vec![V::I64(2)]]);
 }
 
 #[tokio::test]
@@ -121,10 +138,20 @@ async fn arithmetic_and_parentheses_nested_up_to_the_parser_limit_never_overflow
 }
 
 #[tokio::test]
-async fn an_integer_grouping_element_groups_by_the_constant() {
-    assert_eq!(query("SELECT COUNT(*) FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.unwrap(), [vec![V::I64(2)]]);
+async fn an_integer_grouping_element_groups_by_the_output_column() {
+    let rows = "FROM (VALUES (1, 'a'), (2, 'b'), (3, 'a')) AS t (x, y)";
+    let expected = [vec![V::Utf8("a".into()), V::I64(2)], vec![V::Utf8("b".into()), V::I64(1)]];
+    for sql in [
+        format!("SELECT y, COUNT(*) {rows} GROUP BY 1 ORDER BY 1"),
+        format!("SELECT y AS name, COUNT(*) {rows} GROUP BY 1 ORDER BY name"),
+        format!("SELECT UPPER(y) = 'B' AS b, COUNT(*) {rows} GROUP BY 1 ORDER BY 1"),
+    ] {
+        let answered = query(&sql).await.unwrap();
+        assert_eq!(answered.iter().map(|row| row[1].clone()).collect::<Vec<_>>(), [V::I64(2), V::I64(1)], "{sql}");
+        if !sql.contains("UPPER") { assert_eq!(answered, expected, "{sql}"); }
+    }
     assert_eq!(query("SELECT 1, COUNT(*) FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.unwrap(), [vec![V::I64(1), V::I64(2)]]);
-    assert!(query("SELECT t.y, COUNT(*) FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.is_err());
+    assert!(query("SELECT COUNT(*), t.y FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.is_err());
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

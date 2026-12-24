@@ -236,32 +236,32 @@ impl OperatorService {
         use rtdb_adapter_api::data::v1::{Empty, Refusal, refusal::Reason};
         use rtdb_cell::lifecycle::desk::PoolRetirement;
         use rtdb_cell_records::records::LifecycleOutcome;
-        use crate::protocol::{anomaly_refusal, status::RefusalVerbExt};
+        use crate::protocol::{anomaly_refusal, status::{RefusalVerbExt, Refused}};
         let (metadata, _, body) = request.into_parts();
         let headers = metadata.into_headers();
-        let mut dispatched = false;
-        let result = async {
-            if body.writer_epoch.is_some() { return Err(Reason::InvalidRequest(Empty {})); }
+        let before = Refused::before_order;
+        let result: Result<Outcome, Refused> = async {
+            if body.writer_epoch.is_some() { return Err(before(Reason::InvalidRequest(Default::default()))); }
             let mode = match proto::PoolRetirementMode::try_from(body.mode) {
                 Ok(proto::PoolRetirementMode::RetireIfEmpty) => PoolRetirement::RetireIfEmpty,
                 Ok(proto::PoolRetirementMode::BeginDrain) => PoolRetirement::BeginDrain,
-                Err(_) => return Err(Reason::InvalidRequest(Empty {})),
+                Err(_) => return Err(before(Reason::InvalidRequest(Default::default()))),
             };
-            let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-            if headers.contains_key("authorization") { return Err(Reason::Unauthorized(Default::default())); }
+            let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|_| before(Reason::InvalidRequest(Default::default())))?;
+            if headers.contains_key("authorization") { return Err(before(Reason::Unauthorized(Default::default()))); }
             let chain = rtdb_grpc::login::capability_chain(&headers)
-                .map_err(|_| Reason::Unauthorized(Default::default()))?
-                .ok_or(Reason::Unauthorized(Default::default()))?.to_vec();
-            dispatched = true;
+                .map_err(|status| before(crate::protocol::status::decode_status_refusal(&status)
+                    .and_then(|refusal| refusal.reason).unwrap_or_else(|| Reason::Unauthorized(Default::default()))))?
+                .ok_or_else(|| before(Reason::Unauthorized(Default::default())))?.to_vec();
             let state = self.cell.plane.retire_pool(permit, pool, mode, body.retry_key, chain).await
-                .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})))?;
+                .map_err(|error| Refused::of(anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})), &error))?;
             match state {
                 LifecycleOutcome::PoolRetired { pool, position } => Ok(Outcome::Retired(proto::PoolRetired { pool: pool.to_string(), position: position.0 })),
                 LifecycleOutcome::PoolDraining { pool, position } => Ok(Outcome::Draining(proto::PoolDraining { pool: pool.to_string(), position: position.0 })),
-                _ => Err(Reason::Unavailable(Empty {})),
+                _ => Err(Reason::Unavailable(Empty {}).into()),
             }
         }.await;
-        let outcome = result.unwrap_or_else(|reason| Outcome::Refusal(Refusal::for_verb(Verb::RetirePool, reason, dispatched)));
+        let outcome = result.unwrap_or_else(|refused| Outcome::Refusal(Refusal::for_order(Verb::RetirePool, refused)));
         Ok(proto::RetirePoolReply { outcome: Some(outcome) })
     }
 }

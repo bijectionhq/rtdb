@@ -1,10 +1,11 @@
 {
-  "summary": "The bounds of a file, a branch and a page enclose the ids of their rows. What a file records encloses every row of every page added to it. The ends of a path enclose every id whose digits begin with it, and those of a branch enclose the ends of every path below it. page_placed accepts a page only when each row stands under its file's partition and between the ends of the page's path. So a read that skips a file, a branch or a page by its bounds skips no row it wants. walk reaches every leaf to which the digits of a wanted id lead through the page index of a file, and it ends, since each child comes before its parent, which the decoders check, and leaves_out leaves out no file that holds a wanted row. A page to which two leaves route is asked for every selected id that has a row in either (page_ids). Whether the ids given are those of the page's rows is read off the builder. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
+  "summary": "The bounds of a file, a branch and a page enclose the ids of their rows. What a file records encloses every row of every page added to it. The ends of a path enclose every id whose digits begin with it, and those of a branch enclose the ends of every path below it. page_placed accepts a page only when each row stands under its file's partition and between the ends of the page's path. So a read that skips a file, a branch or a page by its bounds skips no row it wants. walk reaches every leaf to which the digits of a wanted id lead through the page index of a file, and it ends, since each child comes before its parent, which the decoders check, and leaves_out leaves out no file that holds a wanted row. kept keeps every file that holds a version a read needs, by its date, its partition, its last commit and the ids. A page to which two leaves route is asked for every selected id that has a row in either (page_ids). Whether the ids given are those of the page's rows is read off the builder. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
   "caller_sources": [
     "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/metadata/iid_path.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/seek.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -16,8 +17,14 @@
     "page_walk",
     "--verify-module",
     "page_ids",
+    "--verify-module",
+    "file_choice",
     "--rlimit",
-    "40"
+    "40",
+    "--verify-module",
+    "lex",
+    "--verify-module",
+    "iid_native"
   ],
   "required_functions": {
     "proof::iid_bounds::IidPrefixRange::bounds": "rust/crates/format/src/iid_bounds.rs",
@@ -28,7 +35,7 @@
     "proof::iid_bounds::IidPrefixRange::of": "rust/crates/format/src/iid_bounds.rs",
     "proof::iid_bounds::a_branch_encloses": "rust/crates/format/src/iid_bounds.rs",
     "proof::iid_bounds::a_path_encloses": "rust/crates/format/src/iid_bounds.rs",
-    "proof::iid_bounds::chained": "rust/crates/format/src/iid_bounds.rs",
+    "proof::lex::chained": "rust/crates/value/src/lex.rs",
     "proof::iid_bounds::digits_make": "rust/crates/format/src/iid_bounds.rs",
     "proof::iid_bounds::digits_order": "rust/crates/format/src/iid_bounds.rs",
     "proof::iid_bounds::in_lane": "rust/crates/format/src/iid_bounds.rs",
@@ -47,6 +54,7 @@
     "proof::laws::a_recorded_range_hides_no_row": "verification/verus/iid_bounds/laws.rs",
     "proof::page_walk::a_visit_loses_no_leaf": "rust/crates/format/src/page_walk.rs",
     "proof::page_walk::below": "rust/crates/format/src/page_walk.rs",
+    "proof::file_choice::kept": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
     "proof::page_walk::leaves_out": "rust/crates/format/src/page_walk.rs",
     "proof::page_walk::walk": "rust/crates/format/src/page_walk.rs",
     "proof::iid_native::number_order": "rust/crates/format/src/iid_native.rs",
@@ -55,7 +63,8 @@
     "proof::page_ids::may_stand": "rust/crates/format/src/page_ids.rs",
     "proof::page_ids::joined": "rust/crates/format/src/page_ids.rs",
     "proof::page_ids::selected_on": "rust/crates/format/src/page_ids.rs",
-    "proof::laws::a_page_of_two_leaves_hides_no_row": "verification/verus/iid_bounds/laws.rs"
+    "proof::laws::a_page_of_two_leaves_hides_no_row": "verification/verus/iid_bounds/laws.rs",
+    "proof::iid_bounds::IidPrefixRange::from_prefixes": "rust/crates/format/src/iid_bounds.rs"
   },
   "controls": {
     "a_highest_row_is_not_counted": {
@@ -228,6 +237,57 @@
         }
       ]
     },
+    "a_file_is_opened_only_where_it_is_not_needed": {
+      "defect": "A read opens the files that it does not need and leaves out the others.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "find": "        if choice.may_need(file) {\n",
+          "replace": "        if !choice.may_need(file) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "function": "kept",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_file_is_left_out_for_an_earlier_commit": {
+      "defect": "A file is left out although a later commit wrote a version of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "find": "if last <= after { return false; }",
+          "replace": "if after <= last { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "function": "may_need",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_is_left_out_past_the_floor": {
+      "defect": "A file that may hold a version current past the floor is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "find": "if !file.stands_past(floor) { return false; }",
+          "replace": "if file.stands_past(floor) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+          "function": "may_need",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_file_is_left_out_by_its_first_id": {
       "defect": "A file is left out although it may hold a later wanted id.",
       "mutate": [
@@ -275,6 +335,176 @@
         {
           "file": "rust/crates/format/src/page_ids.rs",
           "function": "may_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "in_path_always_true": {
+      "defect": "`in_path` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "matches!(compare_base4_path(id, path), std::cmp::Ordering::Equal)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "in_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "below_always_vec_new": {
+      "defect": "`below` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_walk.rs",
+          "find": "out\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_walk.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_runs_backwards": {
+      "defect": "A stored range whose first prefix is above its last is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "if iid_native::before(&highest, &lowest) { None } else { Some(Self { first, last }) }",
+          "replace": "Some(Self { first, last })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "from_prefixes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "with_bucket_keeps_the_digit": {
+      "defect": "`with_bucket` answers the identifier unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "assert(out@[i / 4] == id@[i / 4]);\n            }\n        }\n    }\n    out\n",
+          "replace": "assert(out@[i / 4] == id@[i / 4]);\n            }\n        }\n    }\n    id\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "with_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "padded_omits_out_0_prefix_0": {
+      "defect": "`padded` omits `out[0] = prefix[0]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "out[0] = prefix[0];",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "padded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefix_of_omits_out_0_id_0": {
+      "defect": "`prefix_of` omits `out[0] = id[0]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "out[0] = id[0];",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "prefix_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selected_on_inverts_iid_native_before_last_0_item": {
+      "defect": "`selected_on` takes `!iid_native::before(&last.0, &item.0)` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "|item: &Iid| -> bool { !iid_native::before(&last.0, &item.0) }",
+          "replace": "|item: &Iid| -> bool { iid_native::before(&last.0, &item.0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "function": "selected_on",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "the_first_digit_is_not_written": {
+      "defect": "The first digit of a byte keeps its old value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "in_lane(out as int, byte as int, 0, bucket as int);\n            }\n            out",
+          "replace": "in_lane(out as int, byte as int, 0, bucket as int);\n            }\n            byte"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "with_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_two_prefixes_change_places": {
+      "defect": "The highest prefix stands where the lowest belongs.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "[u8; IID_PREFIX_BYTES]) { (self.first, self.last) }",
+          "replace": "[u8; IID_PREFIX_BYTES]) { (self.last, self.first) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "prefixes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_may_hold_an_identifier_above_its_range": {
+      "defect": "A file counts as a holder of each identifier above its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "!iid_native::before(&iid.0, &lower.0) && !iid_native::before(&upper.0, &iid.0)",
+          "replace": "!iid_native::before(&iid.0, &lower.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "may_hold",
           "category": "postcondition not satisfied"
         }
       ]

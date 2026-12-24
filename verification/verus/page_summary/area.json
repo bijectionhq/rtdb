@@ -54,6 +54,40 @@
         "function": "join_summary",
         "category": "postcondition not satisfied"
       }]
+    },
+    "join_iid_takes_the_higher_lower_end": {
+      "defect": "`join_iid` answers the higher of two lower ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/summary_step.rs",
+          "find": "fn join_iid(left: Bounds<u128>, right: Bounds<u128>) -> Bounds<u128> {\n    Bounds {\n        lower: if left.lower <= right.lower {",
+          "replace": "fn join_iid(left: Bounds<u128>, right: Bounds<u128>) -> Bounds<u128> {\n    Bounds {\n        lower: if left.lower >= right.lower {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/summary_step.rs",
+          "function": "join_iid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_position_takes_the_higher_lower_end": {
+      "defect": "`join_position` answers the higher of two lower ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/summary_step.rs",
+          "find": "fn join_position(left: Bounds<u64>, right: Bounds<u64>) -> Bounds<u64> {\n    Bounds {\n        lower: if left.lower <= right.lower {",
+          "replace": "fn join_position(left: Bounds<u64>, right: Bounds<u64>) -> Bounds<u64> {\n    Bounds {\n        lower: if left.lower >= right.lower {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/summary_step.rs",
+          "function": "join_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

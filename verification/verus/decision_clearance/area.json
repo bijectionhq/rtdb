@@ -136,6 +136,28 @@
         {
           "file": "rust/crates/typed/src/filter/places.rs",
           "function": "each_pair",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "function": "each_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "takes_answers_false_for_places_every": {
+      "defect": "`takes` answers `false` where it must answer `true` for `Places::Every`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "find": "pub(crate) fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,",
+          "replace": "pub(crate) fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "function": "takes",
           "category": "postcondition not satisfied"
         }
       ]

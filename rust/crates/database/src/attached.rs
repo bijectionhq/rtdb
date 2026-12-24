@@ -1,7 +1,14 @@
 //! The node-local attached database set and its placement identities.
 
 mod driver;
+mod open_limit;
+mod placement;
+mod tenant_access;
+
 pub use driver::{LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit};
+pub use open_limit::placed_opens_for;
+pub use placement::AttachmentGeneration;
+pub use tenant_access::TenantAccess;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -9,28 +16,11 @@ use imbl::OrdMap;
 use parking_lot::RwLock;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget};
 use tokio::sync::Notify;
-use serde::{Deserialize, Serialize};
 
 use crate::DatabaseHandle;
 
 /// The open databases of a set, by name.
 pub type OpenDatabases<A> = OrdMap<String, Arc<A>>;
-
-/// A database's placement on this node: the tenure its writer holds, named by the database and its writer epoch.
-/// The epoch is the version of the seal that began the tenure, so every other head CAS places afresh: a wake, a
-/// failover, a handoff, a move, a restore, an End or a declared loss, and equally this node winning back a database it
-/// released. Only the same writer's roll keeps the epoch, so an attachment reopened over a roll keeps its placement.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AttachmentGeneration {
-    pub database: uuid::Uuid,
-    pub writer_epoch: u64,
-}
-
-impl AttachmentGeneration {
-    /// Whether `self`, a current attachment's placement, continues `earlier`: both lie in one tenure of one database.
-    /// A session or a delivery under a placement the current one does not continue refuses.
-    pub fn continues(&self, earlier: &AttachmentGeneration) -> bool { self == earlier }
-}
 
 /// A named local database with its placement identity and cancellation lifetime.
 pub trait LocalAttachment: Send + Sync + 'static {
@@ -201,7 +191,7 @@ mod placement_tests {
         use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
-        let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1), writer_epoch: 1 };
+        let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1).into(), writer_epoch: 1 };
         let original = Arc::new(placed);
         let replacement = Arc::new(AttachmentGeneration { writer_epoch: 2, ..placed });
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -225,9 +215,9 @@ mod placement_tests {
         use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
-        let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1), writer_epoch: 1 };
+        let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1).into(), writer_epoch: 1 };
         let original = Arc::new(placed);
-        let replacement = Arc::new(AttachmentGeneration { database: uuid::Uuid::from_u128(2), ..placed });
+        let replacement = Arc::new(AttachmentGeneration { database: uuid::Uuid::from_u128(2).into(), ..placed });
         catalog.insert_open(Arc::new(Attachment(Arc::clone(&original)))).unwrap();
         let departed = catalog.reopen("orders");
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -252,7 +242,7 @@ mod placement_tests {
         use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
-        let before = AttachmentGeneration { database: uuid::Uuid::from_u128(1), writer_epoch: 3 };
+        let before = AttachmentGeneration { database: uuid::Uuid::from_u128(1).into(), writer_epoch: 3 };
         catalog.insert_open(Arc::new(Attachment(Arc::new(before)))).unwrap();
         let claim = catalog.reopen("orders");
         catalog.detach("orders").unwrap();
@@ -270,7 +260,7 @@ mod placement_tests {
     #[test]
     fn a_placement_is_continued_exactly_within_its_own_tenure() {
         let placements = [1, 2].map(uuid::Uuid::from_u128).into_iter()
-            .flat_map(|database| (1..=3).map(move |writer_epoch| AttachmentGeneration { database, writer_epoch }))
+            .flat_map(|database| (1..=3).map(move |writer_epoch| AttachmentGeneration { database: database.into(), writer_epoch }))
             .collect::<Vec<_>>();
         for session in &placements {
             for current in &placements {
@@ -285,46 +275,9 @@ mod placement_tests {
 /// A read-only attachment allocates its queue and writer task only on its first ordered write.
 pub const AWAKE_IDLE_FOOTPRINT: u64 = 8 << 20;
 
-// Replay also needs space for decoding and applying a log record.
-const PLACED_OPEN_FOOTPRINT: u64 = 8 * AWAKE_IDLE_FOOTPRINT;
-
-pub fn placed_opens_for(memory_bytes: u64) -> usize {
-    usize::try_from(memory_bytes / PLACED_OPEN_FOOTPRINT).unwrap_or(usize::MAX).max(1)
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
-pub enum TenantAccess {
-    Hidden,
-    Open,
-    Restricted {
-        identities: rtdb_domain::tenant::TenantSelectors,
-        /// The birth's explicit Erase and Export extensions for stable assigned keys of `identities`.
-        #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
-        ceilings: rtdb_domain::tenant::ExplicitCeilings,
-    },
-}
+const _: () = assert!(open_limit::PLACED_OPEN_FOOTPRINT == 8 * AWAKE_IDLE_FOOTPRINT);
 
 impl TenantAccess {
-    /// The audience a birth with this access signs.
-    pub fn audience(&self) -> rtdb_history::lineage::Audience<'_> {
-        use rtdb_history::lineage::Audience;
-        match self {
-            Self::Hidden => Audience::Closed,
-            Self::Open => Audience::Open,
-            Self::Restricted { identities, ceilings } => Audience::Restricted { identities, ceilings },
-        }
-    }
-
-    /// The audience of a birth record, which stores no access when no tenant is served.
-    pub fn stored(access: Option<&Self>) -> rtdb_history::lineage::Audience<'_> {
-        access.map_or(rtdb_history::lineage::Audience::Closed, Self::audience)
-    }
-
-    pub fn restricted(identities: rtdb_domain::tenant::TenantSelectors, ceilings: rtdb_domain::tenant::ExplicitCeilings) -> Self {
-        Self::Restricted { identities, ceilings }
-    }
-
     pub fn for_local(
         realm: rtdb_domain::names::CellName, subject: &str, incarnation: rtdb_domain::tenant::AccountIncarnation,
     ) -> Result<Self> {

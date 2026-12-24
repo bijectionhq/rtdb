@@ -32,6 +32,7 @@
     {"prefix": "rust/crates/cell/src/lifecycle/seats/physical.rs", "tier": "out-of-scope", "reason": "compiled only under a test feature (rust/crates/cell/src/lifecycle/seats.rs, on mod physical)"},
     {"prefix": "rust/crates/crypto/src/simulation.rs", "tier": "out-of-scope", "reason": "compiled only under a test feature (rust/crates/crypto/src/lib.rs:9)"},
     {"prefix": "rust/crates/database/src/feeds/adapter_read/engine_equivalence.rs", "tier": "out-of-scope", "reason": "compiled only under a test feature (rust/crates/database/src/feeds/adapter_read.rs, on mod engine_equivalence)"},
+    {"prefix": "rust/crates/fold-persisted/src/persisted/timeseries_store/catalog.rs", "tier": "out-of-scope", "reason": "compiled only under a test feature (rust/crates/fold-persisted/src/persisted/timeseries_store.rs, on mod catalog)"},
     {"prefix": "rust/crates/host/src/handle/physical.rs", "tier": "out-of-scope", "reason": "compiled only under a test feature (rust/crates/host/src/handle.rs:263)"},
     {"prefix": "rust/crates/host/src/memory.rs", "tier": "out-of-scope", "reason": "compiled only under a test feature (rust/crates/host/src/lib.rs:22)"},
     {"prefix": "rust/crates/host/src/memory/", "tier": "out-of-scope", "reason": "compiled only under a test feature (rust/crates/host/src/lib.rs:22)"},

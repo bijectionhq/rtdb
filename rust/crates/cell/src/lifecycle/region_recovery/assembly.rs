@@ -114,6 +114,7 @@ impl SourceRecoveryPorts {
     ) -> Result<HeldImages> {
         let binding = WitnessCaptureBinding::new(
             self.witness.clone(), self.heads.clone(), tenures, databases.clone(), self.domain.clone(), self.class.clone(),
+            Arc::new(PoolKeeperClock::new(logs.clone())),
         )?;
         let source = WriterImageSource::new(cell.clone(), logs, databases, records, binding);
         let park_prefix = rtdb_keys::family_head::recovery::cell::park_prefix(&self.placement.cell_prefix(&cell));
@@ -136,7 +137,7 @@ pub struct SourceRecovery {
 
 impl SourceRecovery {
     /// Assemble over the node holders it asks to ship, the Cell's database logs in their routed pools, and the node's
-    /// databases and Control records. `own` is the node's own pool log, the keepers' clock its bucket lifecycle runs on
+    /// databases and Control records. `own` is the node's own pool log, the keepers' clock of its buckets and barriers
     /// ([`PoolKeeperClock`]).
     pub fn assemble(
         ports: SourceRecoveryPorts, holders: Arc<dyn ImageHolders>, cell: Cell, logs: CellDatabaseLogs,
@@ -146,16 +147,20 @@ impl SourceRecovery {
             active, witness, authority, custody, heads: _, generations, keeper: _, domain: _, schedule, class: _,
             placement, designated: _, shipper_period, bucket_period,
         } = ports;
+        let clock = Arc::new(PoolKeeperClock::new(own));
         let buckets = RecoveryBuckets::new(
             witness.clone(), cell.clone(), schedule, generations, bucket_period, shipper_period, logs.clone(),
-            databases.clone(), records.clone(), Arc::new(PoolKeeperClock::new(own)),
+            databases.clone(), records.clone(), clock.clone(),
         )?;
-        let barriers = WitnessBarriers::new(witness.clone(), cell.clone(), placement, logs, databases, records, holders.clone())?;
+        let barriers = WitnessBarriers::new(
+            witness.clone(), cell.clone(), placement, logs, databases, records, holders.clone(), clock,
+        )?;
         let shipper = ImageShipper::new(active, cell.as_str().to_owned(), shipper_period, ShipperPorts {
             barriers: Arc::new(barriers),
             journal: witness.clone(),
-            publications: witness,
+            publications: witness.clone(),
             holders,
+            families: witness,
             custody,
             authority,
         })?;

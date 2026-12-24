@@ -16,7 +16,7 @@ use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal, effects::{Monot
 use parking_lot::Mutex;
 use rtdb_keys::family_head::recovery::{RecoveryActivation, cell::{CellCoverageRead, WriterGeneration, WriterJournal, verify_latest_cell_cut}};
 use rtdb_log::{database_scope::RegionCoverage, region_answer::{RegionAnswer, region_answer}};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::passes::{Spaced, run_job};
@@ -108,12 +108,10 @@ pub struct ShippedCuts {
     pub max_uncovered_commits: Option<NonZeroU64>,
 }
 
-/// The versions that one certified cut covers.
+/// The version that one certified cut covers of each database that it can restore, and when the census that certified it had
+/// ended.
 #[derive(Default)]
-struct Covered {
-    versions: HashMap<uuid::Uuid, u64>,
-    census_us: Option<u64>,
-}
+struct Covered(HashMap<uuid::Uuid, (u64, Timestamp)>);
 
 /// Monitor: the newest certified cut of the cell, shared by every database of the node.
 struct ObservedCoverage {
@@ -129,18 +127,15 @@ impl ObservedCoverage {
         Ok(opened)
     }
 
-    /// A cut that cannot be verified, or whose images expired, restores nothing, so it covers nothing. `Err` when the
-    /// witness gave no answer, which leaves the last observation in place.
+    /// A cut that cannot be verified restores nothing, so it covers nothing. A database whose image expired is not covered
+    /// either. `Err` when the witness gave no answer, which leaves the last observation in place.
     async fn observe(&self) -> Result<()> {
         let covered = match self.shipped.cuts.latest(self.cell.as_str()).await? {
             None => Covered::default(),
             Some((certificate, view)) => match verify_latest_cell_cut(&certificate, self.cell.as_str(), &view) {
                 Ok(verified) => {
-                    let manifest = verified.cut().manifest();
-                    Covered {
-                        versions: manifest.databases.iter().map(|cut| (cut.bucket.database, cut.covered_version)).collect(),
-                        census_us: Some(manifest.barrier.get()),
-                    }
+                    let living = verified.cut().living();
+                    Covered(living.map(|(cut, census)| (cut.bucket.database, (cut.covered_version, census))).collect())
                 }
                 Err(error) => {
                     tracing::warn!(code = %error.code.name, "The newest certified cut restores nothing, so a region loss would cost every commit");
@@ -153,10 +148,10 @@ impl ObservedCoverage {
     }
 
     fn of(&self, database: uuid::Uuid) -> RegionCoverage {
-        let observed = self.observed.lock();
+        let observed = self.observed.lock().0.get(&database).copied();
         RegionCoverage {
-            covered: observed.versions.get(&database).copied(),
-            census_us: observed.census_us,
+            covered: observed.map(|(version, _)| version),
+            census_us: observed.map(|(_, census)| census.0),
             limit: self.shipped.max_uncovered_commits,
         }
     }
@@ -188,7 +183,7 @@ impl ObservedGeneration {
         let begun = (monotonic.now(), RelayAnchor::sample(&monotonic));
         let (expected, observed) = match journal.read_generation(cell.as_str()).await? {
             WriterGeneration::Serving { generation, .. } => (generation, Observed { replaced: false, serving: Some(begun) }),
-            WriterGeneration::Retired(fence) => (fence.generation, Observed { replaced: true, serving: None }),
+            WriterGeneration::Retired(grant) => (grant.fence.generation, Observed { replaced: true, serving: None }),
         };
         Ok(Self { journal, cell, expected, monotonic, observed: Mutex::new(observed) })
     }

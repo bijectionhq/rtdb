@@ -67,6 +67,8 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
                 other => panic!("unexpected act {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -170,6 +172,8 @@ impl ActDispatcher for ForkNodes {
             other => panic!("unexpected act {other:?}"),
         }
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 /// A desk with a fork of `db 1` that is prepared in `source`, and the attach of it under a name.
@@ -178,7 +182,7 @@ async fn prepared_fork(ends_fork: bool) -> (LifecycleDesk, ControlRecords, impl 
     let cell = Cell::new("c1");
     let (source, destination) = (Pool::new("source"), Pool::new("destination"));
     let class = rtdb_cell_records::pool_class::PoolClass::parse("data").unwrap();
-    let domain = rtdb_identity::issuer_records::PoolDomainRecord::in_memory("one");
+    let domain = rtdb_identity::issuer_records::StorageBinding::in_memory("one");
     for pool in [&source, &destination] {
         records.bind_pool_domain(pool, &domain).await.unwrap();
         records.bind_pool_class(pool, &class).await.unwrap();
@@ -244,14 +248,74 @@ async fn an_attach_whose_fork_ended_leaves_no_reservation() {
     let (desk, records, attach) = prepared_fork(true).await;
     let (caller, order) = attach_order();
     let child = Db(Uuid::from_u128(2));
-    for _ in 0..2 {
-        assert_eq!(desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err().code,
-            rtdb_cell_records::errors::FORK_DISCARD_SELECTED);
+    for first in [true, false] {
+        let refused = desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err();
+        assert_eq!((refused.code.clone(), refused.is_without_effect()), (rtdb_cell_records::errors::FORK_DISCARD_SELECTED, first),
+            "a repeat cannot know whether the fork was published before it ended");
         assert!(records.birth_pool(desk.cell(), child).await.unwrap().is_none());
     }
     records.reserve_create_name(desk.cell(), &Pool::new("destination"), "fork", Db(Uuid::from_u128(9))).await.unwrap();
 }
 
+
+#[tokio::test]
+async fn an_attach_of_a_fork_that_expired_did_nothing_on_every_repeat() {
+    use rtdb_cell_records::errors::{FORK_DISCARD_SELECTED, FORK_NEVER_ADMITTED};
+
+    let (desk, records, attach) = prepared_fork(false).await;
+    let (caller, order) = attach_order();
+    let (source, child) = (Pool::new("source"), Db(Uuid::from_u128(2)));
+    records.reserve_create_name(desk.cell(), &Pool::new("destination"), "taken", Db(Uuid::from_u128(9))).await.unwrap();
+    desk.admit(&caller, &order, 1_001, attach("taken")).await.unwrap_err();
+    records.put_fork_disposition(&source, child, None, &ForkDisposition::Expired).await.unwrap();
+    for _ in 0..2 {
+        let refused = desk.admit(&caller, &order, 1_002, attach("taken")).await.unwrap_err();
+        assert_eq!((refused.code.clone(), refused.is_without_effect()), (FORK_DISCARD_SELECTED, true));
+    }
+
+    let unknown = ReceiptKey { key: "attach-unknown".into(), ..order };
+    let refused = desk.admit(&caller, &unknown, 1_003, under("unknown", attach("fork"))).await.unwrap_err();
+    assert_eq!(refused.code, FORK_NEVER_ADMITTED, "another reservation hears nothing of the end");
+}
+
+#[tokio::test]
+async fn an_attach_of_a_fork_that_is_not_prepared_waits_for_its_expiry_and_not_for_its_key() {
+    use rtdb_cell_records::errors::{FORK_BIRTH_PENDING, FORK_DISCARD_SELECTED};
+
+    let (desk, records, attach) = prepared_fork(false).await;
+    let (caller, order) = attach_order();
+    let (source, child) = (Pool::new("source"), Db(Uuid::from_u128(2)));
+    let reservation = ReceiptKey { key: "late".into(), ..order.clone() };
+    records.begin_receipt(&source, &reservation, &ReceiptRecord {
+        request_fingerprint: [0; 32], planned: Some(child), fork_expires_at: Some(9_000), drop_plan: None, loss_plan: None,
+        brought_by: None, outcome: None, issued_at_millis: reservation.issued_at_millis,
+    }).await.unwrap().unwrap();
+    let order = ReceiptKey { key: "attach-late".into(), ..order };
+    let ask = async || desk.admit(&caller, &order, 1_001, under("late", attach("fork"))).await.unwrap_err();
+
+    assert_eq!(ask().await.code, FORK_BIRTH_PENDING);
+    assert!(records.fork_disposition(&source, child).await.unwrap().is_none(), "nothing was claimed");
+    records.put_fork_disposition(&source, child, None, &ForkDisposition::Expired).await.unwrap();
+    let refused = ask().await;
+    assert_eq!((refused.code.clone(), refused.is_without_effect()), (FORK_DISCARD_SELECTED, true));
+}
+
+#[tokio::test]
+async fn an_attach_whose_forked_child_was_disposed_of_claims_nothing() {
+    let (desk, records, attach) = prepared_fork(false).await;
+    let (caller, order) = attach_order();
+    let child = Db(Uuid::from_u128(2));
+    records.forget_named(desk.cell(), child).await.unwrap();
+    assert_eq!(desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err().code, rtdb_cell_records::errors::FORK_DISCARD_SELECTED);
+    assert!(records.fork_disposition(&Pool::new("source"), child).await.unwrap().is_none());
+}
+
+/// `request` under the reservation `key`.
+fn under(key: &str, mut request: LifecycleRequest) -> LifecycleRequest {
+    let LifecycleRequest::Attach { reservation_receipt, .. } = &mut request else { panic!("no attach") };
+    reservation_receipt.key = key.into();
+    request
+}
 
 struct CountingDispatcher(AtomicUsize);
 #[async_trait]
@@ -271,6 +335,8 @@ impl ActDispatcher for CountingDispatcher {
             other => panic!("unexpected act {other:?}"),
         }
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 struct FlakyDispatcher(parking_lot::Mutex<Vec<IdClaim>>);
@@ -288,6 +354,8 @@ impl ActDispatcher for FlakyDispatcher {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 #[tokio::test]
@@ -302,7 +370,7 @@ async fn a_lost_dispatch_reply_reopens_the_matching_original_receipt() {
     let fingerprint = [7; 32];
     let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(1) };
 
-    let answer = desk.with_receipt(&pool, &key, 1_000, fingerprint, ReceiptClaim::Ordinary(None), |_, _| async {
+    let answer = desk.with_receipt(&pool, &key, 1_000, fingerprint, ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |_, _| async {
         desk.complete_receipt(&pool, &key, 1_000, fingerprint, expected.clone()).await.unwrap();
         Err(crate::lifecycle::dispatch_unavailable().with_prior_use_unknown())
     }).await.unwrap();
@@ -538,6 +606,7 @@ impl ActDispatcher for FencedPool {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
 }
 
 #[tokio::test]
@@ -565,7 +634,7 @@ async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_af
     let asked = async |principal: &str, key: &str, name: &str| {
         let caller = CallerScope::Pool { principal: principal.into(), pool: Pool::new("p1") };
         let key = ReceiptKey { issued_at_millis: 1_000, principal: principal.into(), key: key.into() };
-        desk.admit(&caller, &key, 1_000, request(name)).await.unwrap_err().code
+        desk.admit(&caller, &key, 1_000, request(name)).await.unwrap_err().code.clone()
     };
 
     assert_eq!(asked("alice", "monday", "orders").await, PLANNED_ENDED, "the pool does not say that the id is fenced");
@@ -596,6 +665,7 @@ impl ActDispatcher for DrainsBeforeTheTimer {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 #[tokio::test]
@@ -629,6 +699,8 @@ impl ActDispatcher for BornElsewhere {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 #[tokio::test]
@@ -757,7 +829,13 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
-    assert_eq!(desk.admit(&caller, &key2, 1_002, bad_window).await.unwrap_err().code.name, "rtdb.multi/history-window");
+    let mut short_window = bad_window.clone();
+    let LifecycleRequest::Create { history_window, .. } = &mut short_window else { unreachable!() };
+    *history_window = Some(Duration::from_secs(3_599));
+    for refused in [bad_window, short_window] {
+        assert_eq!(desk.admit(&caller, &key2, 1_002, refused).await.unwrap_err().code.name, "rtdb.multi/history-window");
+    }
+    assert_eq!(dispatcher.0.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -788,6 +866,8 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
                 other => panic!("unexpected act {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -909,7 +989,7 @@ async fn expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate() 
     let dispatched = AtomicUsize::new(0);
     let fingerprint = [1; 32];
 
-    let error = desk.with_receipt(&pool, &receipt, 4_000, fingerprint, ReceiptClaim::Ordinary(None), |fresh, _| {
+    let error = desk.with_receipt(&pool, &receipt, 4_000, fingerprint, ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |fresh, _| {
         assert!(fresh);
         async {
             dispatched.fetch_add(1, Ordering::SeqCst);
@@ -977,6 +1057,8 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
                 other => panic!("unexpected act {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     for start in [Start::Fresh, Start::Selected, Start::Published] {
@@ -1251,6 +1333,8 @@ impl ActDispatcher for ReadDispatcher {
             effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
         })
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 #[tokio::test]
@@ -1369,6 +1453,8 @@ impl ActDispatcher for LosingPool {
         assert!(matches!(read, LifecycleRead::Basis { .. }));
         Ok(LifecycleReadAnswer::Head(Some(self.head.lock().clone())))
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 fn losing_desk(unanswered: usize) -> (Arc<LosingPool>, LifecycleDesk, DispatchBudget) {
@@ -1572,6 +1658,8 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
                 other => panic!("unexpected dispatch {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -1633,6 +1721,8 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
                 other => panic!("unexpected act {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -1686,6 +1776,8 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
                 other => panic!("unexpected dispatch {other:?}"),
             }
         }
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
     }
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -1712,4 +1804,30 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
     let receipt = records.receipt_key(&source, &key).unwrap();
     assert_eq!(records.receipts().read(&receipt).await.unwrap().unwrap().value.outcome, Some(refused));
     records.retire_route_pool(&cell, &destination).await.unwrap();
+}
+
+#[test]
+fn an_operators_drop_names_the_quarantine_that_stands_and_a_repetition_names_what_it_likes() {
+    use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent, TerminalDecision};
+
+    let db = Db(Uuid::from_u128(61));
+    let view = |standing| HeadView { version: 4, position: 10, time_micros: None, writer_epoch: 2, standing };
+    let marked = Standing::default()
+        .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap();
+    let ended = view(marked.step(StandingEvent::End(TerminalDecision::Dropped { end_position: 10 })).unwrap());
+    let (quarantined, serving) = (view(marked), view(Standing::default()));
+
+    assert_eq!(DropScope::ordered(db, &quarantined, Some([9; 32])).unwrap(), DropScope::Quarantined { version: 4, evidence_digest: [9; 32] });
+    assert_eq!(DropScope::ordered(db, &serving, None).unwrap(), DropScope::Ordinary);
+    for named in [None, Some([8; 32])] {
+        let refused = DropScope::ordered(db, &quarantined, named).unwrap_err();
+        assert_eq!(refused.code, rtdb_cell_records::errors::DROP_QUARANTINE);
+        let told = refused.message.unwrap();
+        assert!(told.contains("read_quarantine") && told.contains("legal holds"), "{told}");
+        assert!(!told.contains(&rtdb_value::ordered_hex::hex_bytes(&[9; 32])), "the operator reads the digest, and the refusal does not hand it over");
+    }
+    assert_eq!(DropScope::ordered(db, &serving, Some([9; 32])).unwrap_err().code, rtdb_cell_records::errors::DROP_QUARANTINE);
+    for named in [None, Some([9; 32])] {
+        assert_eq!(DropScope::ordered(db, &ended, named).unwrap(), DropScope::Ordinary, "the first drop ended it");
+    }
 }

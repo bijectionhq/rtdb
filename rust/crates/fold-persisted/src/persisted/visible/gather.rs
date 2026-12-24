@@ -10,6 +10,8 @@ use rtdb_value::algebra::cut;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::view::View as _;
 
 /// A version by its order among the versions of its key, and the instants it defines.
 #[derive(Clone, Copy)]
@@ -103,6 +105,81 @@ pub(crate) fn page_may_add(last: Option<i64>, newest: Option<i64>) -> bool {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A version of a row and the position of the commit that wrote it.
+pub(super) struct Placed {
+    pub position: u64,
+    pub offer: Offer,
+}
+
+/// Along one history the times rise with the positions (`StampedHistory.monotone`): an earlier commit wrote no newer version.
+pub(super) open spec fn in_step(earlier: Placed, later: Placed) -> bool {
+    earlier.position < later.position ==> !earlier.offer.newer(later.offer)
+}
+
+}
+
+/// Whether a file may hold a version that a history still takes. `last` bounds the positions of the file, and `settled` is
+/// the position of the last version of a settled history. A file or a version that records no position leaves it open, and
+/// then the file is read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        settled is None || last is None ==> out,
+        !out ==> settled is Some && last is Some
+            && forall|kept: Placed, held: Placed| kept.position <= last->Some_0 && held.position == settled->Some_0
+                && #[trigger] in_step(kept, held) ==> !kept.offer.newer(held.offer),
+))]
+pub(crate) fn file_may_add(settled: Option<u64>, last: Option<u64>) -> bool {
+    match (settled, last) {
+        (Some(settled), Some(last)) => settled <= last,
+        _ => true,
+    }
+}
+
+/// Whether a version at `position` tells what stood at the basis `since`. A read without a basis takes every version for
+/// that. A version that records no position may be newer than the basis, so it never does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (since matches Some(basis) ==> position matches Some(at) && at <= basis),
+))]
+pub(super) fn stood_at(since: Option<u64>, position: Option<u64>) -> bool {
+    match (since, position) {
+        (None, _) => true,
+        (Some(basis), Some(at)) => at <= basis,
+        (Some(_), None) => false,
+    }
+}
+
+/// Whether a page that tells of the commits up to `through` leaves a version at `position` out. An erase of the row hides
+/// older versions wherever it lies, and a version that records no position may be the page's.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!erases && (through matches Some(last) && position matches Some(at) && at > last)),
+))]
+pub(super) fn after_the_page(through: Option<u64>, position: Option<u64>, erases: bool) -> bool {
+    match (through, position) {
+        (Some(last), Some(at)) => !erases && at > last,
+        _ => false,
+    }
+}
+
+/// How many of the versions a page takes whose first `settled` ones settle the row, where `put` is the place of the first put.
+/// The page names the row by a put, so it goes on to the first one, and without one it does not end here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires put matches Some(at) ==> at < usize::MAX,
+    ensures match put {
+        Some(at) => out matches Some(count) && count >= settled && count > at && (count == settled || count == at + 1),
+        None => out is None,
+    },
+))]
+pub(super) fn down_to_a_name(settled: usize, put: Option<usize>) -> Option<usize> {
+    match put {
+        Some(at) if at < settled => Some(settled),
+        Some(at) => Some(at + 1),
+        None => None,
+    }
+}
+
 /// Where `offer` goes among the versions held, newest first: after each that is not older.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(view): Ghost<View<E>>
@@ -139,7 +216,7 @@ fn place<E, Project: Fn(&E) -> Offer>(events: &[E], offer: Offer, project: Proje
             && forall|at: int| from <= at < to ==> #[trigger] defined(events@.map_values(view), count as int, at),
         out is None && events@.len() > 0 ==> !covers(events@.map_values(view), from as int, to as int),
 ))]
-fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: i64, project: Project) -> Option<usize> {
+pub(super) fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: i64, project: Project) -> Option<usize> {
     let mut timeline = Timeline::new();
     let mut count: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -186,6 +263,15 @@ fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: i64, projec
             assert(!defined(events@.map_values(view), count as int, at));
         }
     }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if events@.len() > 0 {
+            let held = events@.map_values(view);
+            assert(held.len() == count);
+            let at = choose|at: int| from <= at < to && !#[trigger] defined(held, count as int, at);
+            assert(!defined(held, held.len() as int, at));
+        }
+    }
     None
 }
 
@@ -204,7 +290,8 @@ pub(super) fn gather<E, Project: Fn(&E) -> Offer + Copy>(
     proof_decl! { let ghost held = events@.map_values(view); }
     #[cfg(verus_keep_ghost)]
     proof! { assert(offer == view(event)); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(view)))]
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(view) }
     let at = place(events.as_slice(), offer, project);
     events.insert(at, event);
     #[cfg(verus_keep_ghost)]
@@ -214,7 +301,8 @@ pub(super) fn gather<E, Project: Fn(&E) -> Offer + Copy>(
         assert(whole =~= held.insert(at as int, offer));
         joined(held, at as int, offer, whole);
     }
-    #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(view)))]
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(view) }
     let count = settles(events.as_slice(), from, to, project);
     match count {
         Some(count) => {
@@ -306,6 +394,14 @@ proof fn shortened(held: Seq<Offer>, offer: Offer, whole: Seq<Offer>, count: int
             assert(next.last() == whole[count - 1]);
             assert(!whole[i].newer(whole[count - 1]));
         }
+    }
+    assert(whole.contains(offer));
+    let j = choose|j: int| 0 <= j < whole.len() && whole[j] == offer;
+    if j < count {
+        assert(next[j] == offer);
+    } else {
+        assert(next.last() == whole[count - 1]);
+        assert(!whole[j].newer(whole[count - 1]));
     }
 }
 

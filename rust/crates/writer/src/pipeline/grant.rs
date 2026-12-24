@@ -12,8 +12,8 @@
 
 use logkeeper_contract::DbRef;
 use rtdb_store::{register::Db};
-use rtdb_value::coord::TerminalCut;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::coord::SuspensionFence;
+use rtdb_value::error::{Anomaly, HeldScope, Result};
 use rtdb_tx::request::RequestKind;
 use serde::{Deserialize, Serialize};
 
@@ -37,10 +37,9 @@ fn retired_epoch(named: u64) -> Anomaly {
 
 /// `error` with the scope that is in force, which its caller goes on with.
 fn in_scope(error: Anomaly, database: Db, current_epoch: u64, pool: &str, cell: &str) -> Anomaly {
-    error.with_context("database", database.0.simple().to_string().into())
-        .with_context("writer-epoch", current_epoch.into())
-        .with_context("pool", pool.into())
-        .with_context("cell", cell.into())
+    error.with_held_scope(&HeldScope {
+        database: *database.0.as_bytes(), writer_epoch: current_epoch, pool: pool.to_owned(), cell: cell.to_owned(),
+    })
 }
 
 /// The refusal of a suspension that names a retired epoch while `current_epoch` is in force.
@@ -70,8 +69,9 @@ impl WriterAdmission {
     pub fn require_unsuspended(self, db: &DbRef) -> Result<()> {
         match self {
             Self::Suspended { scope, fence, .. } => Err(Anomaly::suspended(
-                *scope.database_id.0.as_bytes(), scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)),
-            ).with_context("pool", db.pool.name.as_str().into()).with_context("cell", db.cell.as_str().into())),
+                &crate::errors::held_scope(db, *scope.database_id.0.as_bytes(), scope.writer_epoch),
+                fence.map(|fence| (fence.version.0, fence.time_micros)),
+            )),
             Self::Serving { .. } => Ok(()),
         }
     }
@@ -99,6 +99,28 @@ pub struct EquivocationReport {
     pub sent: Vec<u8>,
     /// The recorder made this incident durable. It is never recorded twice: an operator may have resolved it since.
     pub recorded: bool,
+}
+
+/// The equivocation a writer withdrew over, shared with its handle until the acting cell takes it. It never travels in a
+/// reply: a report in the reply of a caller that has gone would be lost with it.
+#[derive(Clone, Default)]
+pub(crate) struct ReportedEquivocation(std::sync::Arc<std::sync::Mutex<Option<EquivocationReport>>>);
+
+impl ReportedEquivocation {
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<EquivocationReport>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn report(&self, report: EquivocationReport) { *self.slot() = Some(report); }
+
+    /// The report, unless the recorder made its incident durable.
+    pub(crate) fn unrecorded(&self) -> Option<EquivocationReport> { self.slot().clone().filter(|report| !report.recorded) }
+
+    pub(crate) fn recorded(&self) {
+        if let Some(report) = self.slot().as_mut() { report.recorded = true; }
+    }
+
+    pub(crate) fn take(&self) -> Option<EquivocationReport> { self.slot().take() }
 }
 
 /// Where a writer makes an equivocation durable before it answers any write of the refused batch.
@@ -142,7 +164,7 @@ mod tests {
     fn seat_grant_preserves_suspended_scope_and_fence_across_admission_conversion() {
         let db = Db(uuid::Uuid::from_u128(7));
         let scope = ScopeRef { database_id: db, writer_epoch: 3 };
-        let fence = Some(TerminalCut { position: 42, time_micros: Some(99) });
+        let fence = Some(SuspensionFence { at: rtdb_value::coord::Lsn(42), version: rtdb_value::coord::Version(142), time_micros: Some(99) });
         let admission = WriterAdmission::Suspended { scope, fence, retired_through: 2 };
         let grant = SeatGrant::from_admission(admission);
         assert_eq!(grant.to_admission(db, 9), admission);

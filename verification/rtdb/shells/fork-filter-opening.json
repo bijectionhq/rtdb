@@ -23,7 +23,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "the root codec serializes the filter digest and ciphertext": "bytes\\.put_slice\\(\\&image\\.filter_digest\\);\\s+let\\s+size\\s+=\\s+u32::try_from\\(image\\.sealed_filter\\.len\\(\\)\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\"a\\s+sealed\\s+fork\\s+filter\\s+is\\s+too\\s+large\"\\)\\)\\?;\\s+bytes\\.put_u32\\(size\\);\\s+bytes\\.put_slice\\(\\&image\\.sealed_filter\\);"
+        "the root codec serializes the filter digest and ciphertext": "filter_digest:\\s+filtered\\.filter_digest,\\s+filter_len:\\s+u32::try_from\\(filtered\\.sealed_filter\\.len\\(\\)\\)\\.map_err\\([\\s\\S]*?if\\s+let\\s+Some\\(filtered\\)\\s+=\\s+\\&fork\\.filtered\\s+\\{\\s+bytes\\.put_slice\\(\\&filtered\\.sealed_filter\\);"
       }
     },
     {
@@ -66,8 +66,8 @@
         "rust/crates/adapter-server/src/cell/heads/route.rs"
       ],
       "require": {
-        "a filter opening revalidates its authorized pool before delivery": "let\\s+pool\\s+=\\s+self\\.fork_filter_pool\\(id\\)\\.await\\?;\\s+let\\s+reader\\s+=\\s+self\\.heads\\.fork_filter_reader\\.as_ref\\(\\)\\.ok_or\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\)\\?;\\s+let\\s+opening\\s+=\\s+self\\.heads\\.access\\.open_fork_filter\\(reader,\\s+\\&pool,\\s+id,\\s+self\\.writer_epoch\\)\\.await;\\s+if\\s+self\\.fork_filter_pool\\(id\\)\\.await\\?\\s+!=\\s+pool\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\);\\s+\\}\\s+let\\s+opening\\s+=\\s+opening\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;\\s+let\\s+opening\\s+=\\s+opening\\.ok_or\\(Reason::CutUnsealable\\(proto::refusal::CutUnsealable\\s+\\{\\s+cut:\\s+None,\\s+inherited_through:\\s+None\\s+\\}\\)\\)\\?;\\s+let release = if self\\.principal\\.is_capability\\(\\) \\{[\\s\\S]+?\\};\\s+Ok\\(\\(proto::ForkFilterOpening\\s+\\{\\s+canonical_filter:\\s+opening\\.filter\\.split_bytes\\(\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?\\.into\\(\\),\\s+salt:\\s+Bytes::copy_from_slice\\(\\&opening\\.salt\\),\\s+\\}, release\\)\\)",
-        "fork filter lookup requires feed or current child read authority": "fn\\s+resolve_database[\\s\\S]*?self\\.access\\.binding\\(db,\\s+principal\\.tenant_member\\(\\),\\s+\\|name\\|\\s+\\{\\s+authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)[\\s\\S]*?if\\s+self\\.principal\\.is_capability\\(\\)\\s+\\{\\s+let\\s+watch\\s+=\\s+self\\.heads\\.pool_watch\\.as_ref\\(\\)\\.ok_or\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\)\\?;\\s+watch\\.confirm_fork_opening\\(&self\\.heads,\\s+&self\\.principal,\\s+id\\)\\.await\\.map_err\\(\\|error\\|\\s+refusal\\(&error\\)\\)\\?;\\s+Ok\\(watch\\.serving_pool\\(\\)\\.to_owned\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+self\\.heads\\.resolve_database\\(&self\\.principal,\\s+id\\)\\.await\\.map_err\\(\\|error\\|\\s+refusal\\(&error\\)\\)\\?\\s+\\.map\\(\\|binding\\|\\s+binding\\.pool\\)\\s+\\}"
+        "a filter opening revalidates its authorized pool before delivery": "let\\s+\\(child,\\s+pool\\)\\s+=\\s+self\\.fork_filter_pool\\(id\\)\\.await\\?;\\s+let\\s+reader\\s+=\\s+self\\.heads\\.fork_filter_reader\\.as_ref\\(\\)\\.ok_or\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\)\\?;\\s+let\\s+opening\\s+=\\s+self\\.heads\\.access\\.open_fork_filter\\(reader,\\s+\\&pool,\\s+child,\\s+self\\.writer_epoch\\)\\.await;\\s+if\\s+self\\.fork_filter_pool\\(id\\)\\.await\\?\\.1\\s+!=\\s+pool\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\);\\s+\\}\\s+let\\s+opening\\s+=\\s+opening\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;\\s+let\\s+opening\\s+=\\s+opening\\.ok_or\\(Reason::CutUnsealable\\(proto::refusal::CutUnsealable\\s+\\{\\s+cut:\\s+None,\\s+inherited_through:\\s+None\\s+\\}\\)\\)\\?;\\s+let release = if self\\.principal\\.is_capability\\(\\) \\{[\\s\\S]+?\\};\\s+Ok\\(\\(proto::ForkFilterOpening\\s+\\{\\s+canonical_filter:\\s+opening\\.filter\\.split_bytes\\(\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?\\.into\\(\\),\\s+salt:\\s+Bytes::copy_from_slice\\(\\&opening\\.salt\\),\\s+\\}, release\\)\\)",
+        "fork filter lookup requires feed or current child read authority": "fn\\s+resolve_database[\\s\\S]*?self\\.access\\.binding\\(db,\\s+principal\\.tenant_member\\(\\),\\s+\\|name\\|\\s+\\{\\s+authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)[\\s\\S]*?if\\s+self\\.principal\\.is_capability\\(\\)\\s+\\{\\s+let\\s+watch\\s+=\\s+self\\.heads\\.pool_watch\\.as_ref\\(\\)\\.ok_or\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\)\\?;\\s+let\\s+child\\s+=\\s+watch\\.confirm_fork_opening\\(&self\\.heads,\\s+&self\\.principal,\\s+id\\)\\.await\\.map_err\\(\\|error\\|\\s+refusal\\(&error\\)\\)\\?;\\s+Ok\\(\\(child,\\s+watch\\.serving_pool\\(\\)\\.to_owned\\(\\)\\)\\)\\s+\\}\\s+else\\s+\\{\\s+self\\.heads\\.resolve_database\\(&self\\.principal,\\s+id\\)\\.await\\.map_err\\(\\|error\\|\\s+refusal\\(&error\\)\\)\\?\\s+\\.map\\(\\|binding\\|\\s+\\(binding\\.database\\.into\\(\\),\\s+binding\\.pool\\)\\)\\s+\\}"
       }
     },
     {
@@ -75,7 +75,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"
       ],
       "require": {
-        "the feed grant must cover the childs birth key and database": "self\\.confirm_database\\(node,\\s*principal,\\s*db,\\s*&LabelCoverage::All\\)\\.await\\s*\\}[\\s\\S]*?fn\\s+confirm_database\\([^)]+\\)\\s*->\\s*Result<FeedInterval>\\s*\\{\\s+let key = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?;\\s+self\\.confirm_key\\(node, principal, db, labels, key\\)\\s+\\}[\\s\\S]*?fn confirm_fork_opening\\([^)]*\\) -> Result<\\(\\)> \\{\\s+let key = node\\.access\\.fork_opening_birth_feed_key\\(db, principal\\.tenant_member\\(\\)\\)\\.await\\?;\\s+self\\.confirm_key\\(node, principal, db, &LabelCoverage::All, key\\)\\.map\\(drop\\)\\s+\\}[\\s\\S]*?let interval = database_interval\\(key\\);\\s+let target = AccessTarget::Database\\s+\\{\\s+id:\\s+\\*db\\.as_bytes\\(\\),\\s+birth_key:\\s+&interval\\.start,\\s+labels,\\s+\\};\\s+Ok\\(capability\\.rights_on\\(target,\\s+self\\.wall\\.now\\(\\)\\)\\?\\.contains\\(Right::Read\\)\\.then_some\\(interval\\)\\)"
+        "the feed grant must cover the childs birth key and database": "self\\.confirm_database\\(node,\\s*principal,\\s*db,\\s*&LabelCoverage::All\\)\\.await\\s*\\}[\\s\\S]*?fn\\s+confirm_database\\([^)]+\\)\\s*->\\s*Result<\\(AdmittedDatabase, FeedInterval\\)>\\s*\\{\\s+let \\(admitted, key\\) = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?\\s+\\.ok_or_else\\(\\|\\| denied\\(\"The capability does not admit this database\"\\)\\)\\?;\\s+Ok\\(\\(admitted, self\\.confirm_key\\(node, principal, db, labels, key\\)\\?\\)\\)\\s+\\}[\\s\\S]*?fn confirm_fork_opening\\([^)]*\\) -> Result<ForkOpening> \\{\\s+let \\(child, key\\) = node\\.access\\.fork_opening_birth_feed_key\\(db, principal\\.tenant_member\\(\\)\\)\\.await\\?\\s+\\.ok_or_else\\(\\|\\| denied\\(\"The capability does not admit this database\"\\)\\)\\?;\\s+self\\.confirm_key\\(node, principal, db, &LabelCoverage::All, key\\)\\.map\\(\\|_\\| child\\)\\s+\\}[\\s\\S]*?let interval = database_interval\\(key\\);\\s+let target = AccessTarget::Database\\s+\\{\\s+id:\\s+\\*db\\.as_bytes\\(\\),\\s+birth_key:\\s+&interval\\.start,\\s+labels,\\s+\\};\\s+Ok\\(capability\\.rights_on\\(target,\\s+self\\.wall\\.now\\(\\)\\)\\?\\.contains\\(Right::Read\\)\\.then_some\\(interval\\)\\)"
       }
     },
     {
@@ -173,7 +173,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {
-        "an erase by unit is refused where inherited rows lack their unit entries": "fn carrying_keys<[\\s\\S]*?\\{\\s*if !ranges\\.is_empty\\(\\) \\{ view\\.meta\\(\\)\\.require_index_rows\\(\\)\\?; \\}[\\s\\S]*?seeks\\(view, &Index::Units\\.of\\(name\\)"
+        "an erase by unit is refused where inherited rows lack their unit entries": "fn carrying_keys<[\\s\\S]*?\\{\\s*if !ranges\\.is_empty\\(\\) \\{ view\\.meta\\(\\)\\.require_index_rows\\(\\)\\?; \\}[\\s\\S]*?let units = Index::Units\\.of\\(name\\);\\s*let entries = all_read\\(ranges\\.iter\\(\\)\\.map\\(\\|\\(lo, hi\\)\\| view\\.reads\\.keys\\(&units, lo, hi\\)\\)\\)\\?;"
       }
     },
     {
@@ -267,7 +267,7 @@
         "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
       ],
       "require": {
-        "public birth evidence only copies the checked opening and seal": "(?s)pub fn fork_birth\\(.*?if birth\\.forked\\(facts\\)\\?\\.is_none\\(\\).*?Ok\\(proto::ForkBirthEvidence \\{\\s*sealed: Some\\(seal_evidence\\(&birth\\.witness\\.genesis, birth\\.witness\\.seal\\.as_ref\\(\\), proto::SealKind::Exact\\)\\),\\s*frame: Some\\(frame_evidence\\(&birth\\.frame\\)\\?\\),"
+        "public birth evidence only copies the checked opening and seal": "(?s)pub fn fork_birth\\(.*?if birth\\.forked\\(facts\\)\\?\\.is_none\\(\\).*?Ok\\(proto::ForkBirthEvidence \\{\\s*sealed: Some\\(exact_evidence\\(&birth\\.witness\\)\\?\\),\\s*frame: Some\\(frame_evidence\\(&birth\\.frame\\)\\?\\),"
       }
     },
     {
@@ -284,6 +284,22 @@
       ],
       "require": {
         "fork admission constructs the filter before returning the decoded order": "(?s)let filter = decode_fork_filter\\(&request\\.filter\\)\\?;.*?let evidence = writer\\.bytes\\(\\).ok_or_else\\(invalid\\)\\?;.*?Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut: TerminalCut \\{[^}]*\\},\\s*filter,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/fork_attachable.rs"
+      ],
+      "require": {
+        "one decision says whether the audience of a fork or of its parent admits a caller": "match \\(fork_audience\\(own, birth\\.fork_reservation_pool\\.is_some\\(\\)\\), &birth\\.fork_source\\) \\{\\s*\\(ForkAudience::Admits, _\\) => Ok\\(true\\),\\s*\\(ForkAudience::AsksParent, Some\\(source\\)\\) => \\{\\s*Ok\\(records\\.binding\\(&self\\.cell, source\\.parent\\)\\.await\\?\\.is_some_and\\(\\|parent\\| parent\\.access\\.admits\\(member\\)\\)\\)\\s*\\}\\s*\\(ForkAudience::AsksParent, None\\) \\| \\(ForkAudience::Refuses, _\\) => Ok\\(false\\),[\\s\\S]*?if !self\\.fork_admits\\(&records, &own, &birth, member\\)\\.await\\? \\{ return Ok\\(ForkAttachable::Unknown\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "a fork filter opens for the audience that decides over the child": "let admitted = self\\.fork_admits\\(&records, &child\\.access, &child\\.birth, member\\)\\.await\\?;\\s*Ok\\(admitted\\.then\\("
       }
     }
   ]

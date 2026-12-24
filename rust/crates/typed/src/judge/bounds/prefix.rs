@@ -37,12 +37,13 @@ verus! {
         &&& forall|j: int| 0 <= j < i ==> !#[trigger] crosses(steps, exposure, j)
     }
 
-    proof fn extend<S>(steps: Seq<Step<S>>, step: Step<S>, n: int)
+    /// One more step at the end changes no earlier balance.
+    pub(super) proof fn balance_prefix<S>(steps: Seq<Step<S>>, step: Step<S>, n: int)
         requires 0 <= n <= steps.len(),
         ensures balance(steps.push(step), n) == balance(steps, n),
         decreases n,
     {
-        if n > 0 { extend(steps, step, n - 1); }
+        if n > 0 { balance_prefix(steps, step, n - 1); }
     }
 }
 
@@ -127,7 +128,7 @@ verus! {
             let len = steps.len() as int;
             let grown = after.candidates@.len() > before.candidates@.len();
             let at = if grown { old_at.push(len) } else { old_at };
-            extend(steps, step, len);
+            balance_prefix(steps, step, len);
             assert(balance(next, len + 1) == balance(next, len) + step.delta);
             assert forall|k: int| 0 <= k < before.candidates@.len() implies #[trigger] before.candidates@[k] == after.candidates@[k] by {
                 if grown { assert(after.candidates@.take(before.candidates@.len() as int)[k] == after.candidates@[k]); }
@@ -135,7 +136,7 @@ verus! {
             assert forall|k: int| 0 <= k < at.len() implies after.entry(next, k, #[trigger] at[k]) by {
                 if k < old_at.len() {
                     assert(before.entry(steps, k, old_at[k]));
-                    extend(steps, step, old_at[k] + 1);
+                    balance_prefix(steps, step, old_at[k] + 1);
                 }
             }
             assert(after.tightens()) by {
@@ -150,7 +151,7 @@ verus! {
                 if next[i].delta > 0 && next[i].refuses {
                     if i < len {
                         assert(before.covered(steps, old_at, i));
-                        extend(steps, step, i + 1);
+                        balance_prefix(steps, step, i + 1);
                         let k = choose|k: int| 0 <= k < old_at.len() && #[trigger] old_at[k] <= i
                             && before.candidates@[k].ceiling <= steps[i].max - balance(steps, i + 1);
                         assert(at[k] <= i);
@@ -186,14 +187,14 @@ verus! {
             let len = steps.len() as int;
             let old_at = choose|at: Seq<int>| #[trigger] before.indexes(steps, at);
             Self::indexed(before, after, steps, step, old_at);
-            extend(steps, step, len);
+            balance_prefix(steps, step, len);
             assert(balance(next, len + 1) == balance(next, len) + step.delta);
             let low = choose|n: int| 0 <= n <= len && before.low == #[trigger] balance(steps, n);
             let high = choose|n: int| 0 <= n <= len && before.high == #[trigger] balance(steps, n);
-            extend(steps, step, low);
-            extend(steps, step, high);
+            balance_prefix(steps, step, low);
+            balance_prefix(steps, step, high);
             assert forall|n: int| 0 <= n <= next.len() implies after.low <= #[trigger] balance(next, n) <= after.high by {
-                if n <= len { extend(steps, step, n); assert(before.low <= balance(steps, n) <= before.high); }
+                if n <= len { balance_prefix(steps, step, n); assert(before.low <= balance(steps, n) <= before.high); }
             }
             assert(after.low == balance(next, if after.delta < before.low { len + 1 } else { low }));
             assert(after.high == balance(next, if after.delta > before.high { len + 1 } else { high }));

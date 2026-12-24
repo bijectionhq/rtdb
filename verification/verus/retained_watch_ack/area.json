@@ -122,6 +122,8 @@
     "proof::staged::BoundRows::as_slice": "rust/crates/tx/src/replay/staged.rs",
     "proof::installed_is_acknowledged": "verification/verus/retained_watch_ack/proof.rs",
     "proof::answered_is_judged": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::reply_cut::named": "rust/crates/typed/src/submit/reply_cut.rs",
+    "proof::the_sent_reply_names_its_own_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::unappended_waits": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failed_append_answers": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failure::AttemptFailureKind::is_definite": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
@@ -273,6 +275,40 @@
     "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs"
   },
   "controls": {
+    "stagedbatch_installable_always_none": {
+      "defect": "`installable` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "pub fn installable(&self) -> Option<&Arc<StagedWrite>> { self.judged.installable() }",
+          "replace": "pub fn installable(&self) -> Option<&Arc<StagedWrite>> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "function": "installable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "judged_stage_answers_false": {
+      "defect": "`stage` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "Ok((record, rows, rest)) => Ok((Self { record, rows, own: true }, rest)),",
+          "replace": "Ok((record, rows, rest)) => Ok((Self { record, rows, own: false }, rest)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "seat_ack_off_the_credential": {
       "defect": "The acknowledgement reads an epoch other than the one the occupant's credential names, so an Ack step is not the seat machine's.",
       "mutate": [{
@@ -2461,6 +2497,10 @@
         "file": "rust/crates/writer/src/speculation/applied.rs",
         "find": "!same_tx_basis(parent, predecessor)",
         "replace": "false"
+      }, {
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "find": "#[cfg_attr(verus_keep_ghost, verifier::rlimit(30))]",
+        "replace": "#[cfg_attr(verus_keep_ghost, verifier::rlimit(3))]"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/applied.rs",
@@ -4384,6 +4424,75 @@
         }
       ]
     },
+    "reply_with_the_cut_of_another_write": {
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reply_cut.rs",
+          "find": "if same(&stated, &record) { Some(record) } else { None }",
+          "replace": "Some(stated)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reply_cut.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_to_an_answer_that_no_record_holds": {
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reply_cut.rs",
+          "find": "Stands::Unrecorded => None,",
+          "replace": "Stands::Unrecorded => Some(record),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reply_cut.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_contract_forgets_the_stated_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reply_cut.rs",
+          "find": "        out matches Some(cut) ==> (stands matches Stands::At(stated) ==> stated == cut),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "the_sent_reply_names_its_own_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_without_its_own_pending_decision": {
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "    if !owner.matches_staged(pending, write, &receipt, namespace) { return None; }\n    let answer",
+          "replace": "    let answer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "the_sent_reply_names_its_own_record",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "the_sent_reply_names_its_own_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "answer_outside_the_group": {
       "mutate": [
         {
@@ -4979,6 +5088,567 @@
         {
           "file": "rust/crates/writer/src/speculation/order.rs",
           "function": "next_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "boundrows_as_slice_always_empty": {
+      "defect": "`as_slice` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/staged.rs",
+          "find": "pub(crate) fn as_slice(&self) -> &[&'a StagedWrite] { self.writes.as_slice() }",
+          "replace": "pub(crate) fn as_slice(&self) -> &[&'a StagedWrite] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/staged.rs",
+          "function": "as_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_offset_always_0": {
+      "defect": "`offset` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "pub(crate) fn offset(&self) -> i64 { self.offset }",
+          "replace": "pub(crate) fn offset(&self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_commit_always_true": {
+      "defect": "`same_commit` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "same\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "same_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rolledevidence_segment_always_0": {
+      "defect": "`segment` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "pub(crate) fn segment(&self) -> u128 { self.segment }",
+          "replace": "pub(crate) fn segment(&self) -> u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "function": "segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seatoccupancy_epoch_confuses_occupied_held": {
+      "defect": "`epoch` answers `None` where it must answer `Some(held.0)` for `Self::Occupied(held)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self::Occupied(held) => Some(held.0),",
+          "replace": "Self::Occupied(held) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seated_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "pub(crate) fn epoch(&self) -> u64 {\n        self.epoch",
+          "replace": "pub(crate) fn epoch(&self) -> u64 {\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "phase_opened_seat_confuses_some_opened": {
+      "defect": "`opened_seat` answers `None` where it must answer `Some(*opened)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "Phase::Vacant { opened, .. } => Some(*opened),",
+          "replace": "Phase::Vacant { opened, .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "function": "opened_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "due_rolled_always_true": {
+      "defect": "`rolled` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "pub(crate) fn rolled(&self) -> bool { self.rolled }",
+          "replace": "pub(crate) fn rolled(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "rolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "due_full_always_true": {
+      "defect": "`full` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "pub(crate) fn full(&self) -> bool { self.full }",
+          "replace": "pub(crate) fn full(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "released_offset_always_0": {
+      "defect": "`offset` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "pub(crate) fn offset(&self) -> i64 { self.group.offset() }",
+          "replace": "pub(crate) fn offset(&self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "acknowledged_frames_always_empty": {
+      "defect": "`frames` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "&self.frames",
+          "replace": "&[]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "frames",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "health_split_ready_forgets_some_prefix": {
+      "defect": "`split_ready` answers `None` in place of `Some(prefix)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "Health::Ready(prefix) => (Some(prefix), Health::Unloaded),",
+          "replace": "Health::Ready(prefix) => (None, Health::Unloaded),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "function": "split_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "phase_take_confuses_some_opened": {
+      "defect": "`take` answers `match self { Phase::HandedOff { .. } => Phase::HandedOff { prefix: Health::Unloaded }, _ => Phase...` where it must answer `Phase::Vacant { prefix: Health::Unloaded, opened }` for `Some(opened)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "Some(opened) => Phase::Vacant { prefix: Health::Unloaded, opened },",
+          "replace": "Some(opened) => match self { Phase::HandedOff { .. } => Phase::HandedOff { prefix: Health::Unloaded }, _ => Phase::Unseated { prefix: Health::Unloaded }, },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "phase_start_omits_admitted": {
+      "defect": "`start` omits the check `!admitted`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "if !admitted {",
+          "replace": "if false && !admitted {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_projected_omits_receipt_basis_basis": {
+      "defect": "`projected` omits `receipt.basis = basis`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "receipt.basis = basis;",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "function": "projected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "on_line_omits_write_at_0_i128_offset": {
+      "defect": "`on_line` omits the check `write.at.0 as i128 + offset as i128 != write.version.0 as i128`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+          "find": "if write.at.0 as i128 + offset as i128 != write.version.0 as i128 {",
+          "replace": "if false && write.at.0 as i128 + offset as i128 != write.version.0 as i128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+          "function": "on_line",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "packets_held_now_checked_loses_the_end": {
+      "defect": "`PacketsHeldNow::checked` answers an end at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/held.rs",
+          "find": "epoch, end }",
+          "replace": "epoch, end: Lsn(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/held.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "canonical_request_as_bytes_answers_no_bytes": {
+      "defect": "`CanonicalRequest::as_bytes` answers no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "find": "impl CanonicalRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &self.0 }",
+          "replace": "impl CanonicalRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_request_as_bytes_answers_no_bytes": {
+      "defect": "`RecordedRequest::as_bytes` answers no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "find": "impl RecordedRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &self.0 }",
+          "replace": "impl RecordedRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "acknowledged_into_parts_loses_the_tail": {
+      "defect": "`Acknowledged::into_parts` answers a zero digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "self.tail)",
+          "replace": "[0; 32])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "into_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_before_answers_the_end": {
+      "defect": "`Settled::before` answers the end of the group.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "    pub(crate) fn before(&self) -> Lsn { self.before }",
+          "replace": "    pub(crate) fn before(&self) -> Lsn { self.through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_through_answers_the_start": {
+      "defect": "`Settled::through` answers the start of the group.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "    pub(crate) fn through(&self) -> Lsn { self.through }",
+          "replace": "    pub(crate) fn through(&self) -> Lsn { self.before }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_epoch_answers_zero": {
+      "defect": "`Settled::epoch` answers epoch zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "    pub(crate) fn epoch(&self) -> WriterEpoch { self.epoch }",
+          "replace": "    pub(crate) fn epoch(&self) -> WriterEpoch { WriterEpoch(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_database_answers_no_database": {
+      "defect": "`Settled::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "    pub(crate) fn database(&self) -> DatabaseId { self.database }",
+          "replace": "    pub(crate) fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packs_owed_span_turns_closed": {
+      "defect": "`PacksOwed::span` answers an open segment for a closed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "    pub(super) fn span(&self) -> PackSpan { self.span }",
+          "replace": "    pub(super) fn span(&self) -> PackSpan { PackSpan { closed: !self.span.closed, ..self.span } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_evidence_span_turns_closed": {
+      "defect": "`FullEvidence::span` answers an open segment for a closed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "    pub(crate) fn span(&self) -> PackSpan { self.span }",
+          "replace": "    pub(crate) fn span(&self) -> PackSpan { PackSpan { closed: !self.span.closed, ..self.span } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_evidence_kept_turns_closed": {
+      "defect": "`FullEvidence::kept` answers an open segment for a closed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "{ span: packs.span }",
+          "replace": "{ span: PackSpan { closed: !packs.span.closed, ..packs.span } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rolled_evidence_database_answers_no_database": {
+      "defect": "`RolledEvidence::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "    pub(crate) fn database(&self) -> DatabaseId { self.database }",
+          "replace": "    pub(crate) fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rolled_evidence_epoch_answers_zero": {
+      "defect": "`RolledEvidence::epoch` answers epoch zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "    pub(crate) fn epoch(&self) -> WriterEpoch { self.epoch }",
+          "replace": "    pub(crate) fn epoch(&self) -> WriterEpoch { WriterEpoch(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seat_epochs_fresh_has_served": {
+      "defect": "`SeatEpochs::fresh` answers a seat that served epoch zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "served: None",
+          "replace": "served: Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "phase_without_ready_forgets_a_parked_seat": {
+      "defect": "`Phase::without_ready` answers no seat for a parked one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "(ready, Phase::Parked { prefix, opened })",
+          "replace": "{ let _ = opened; (ready, Phase::Unseated { prefix }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "function": "without_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending_cut_loses_the_version": {
+      "defect": "`Pending::cut` answers a cut at version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "    pub(super) fn cut(&self) -> TimedCut { self.cut }",
+          "replace": "    pub(super) fn cut(&self) -> TimedCut { let mut other = self.cut; other.basis.version.0 = 0; other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "function": "cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "released_database_answers_no_database": {
+      "defect": "`Released::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "{ self.group.database() }",
+          "replace": "{ rtdb_value::coord::DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "database",
           "category": "postcondition not satisfied"
         }
       ]

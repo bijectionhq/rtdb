@@ -12,7 +12,7 @@ use rtdb_typed::{
 use tonic::Status;
 
 use crate::typed as typed_wire;
-use super::{SealedSectionCursor, invalid, proto, rows as typed_rows};
+use super::{FootprintWitness, SealedSectionCursor, invalid, proto, rows as typed_rows};
 
 /// One answer with its sealed continuations, witness and recorded answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,10 +25,16 @@ pub struct DecodedAnswer {
     pub count_contributors: Option<Page>,
     /// Present when the answered Arrow stream carried `_system_from` (`PrimaryRows.include_system_from`).
     pub row_system_from: Option<Vec<Option<i64>>>,
+    /// The read asked for no witness, so nothing here makes a guard or a watch, a footprint without a token included.
+    pub unwitnessed: bool,
 }
 
 /// Encode an answer with its already sealed continuations and dependencies.
 pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::Answer, Status> {
+    let footprint = |footprint: &ReadFootprint<Bytes>| typed_wire::footprint_to_wire(footprint, match &footprint.derived {
+        None if answer.unwitnessed => FootprintWitness::Unasked,
+        derived => FootprintWitness::sealed(derived.as_deref()),
+    });
     let mut wire = encode_answer(
         def,
         &answer.answer,
@@ -36,8 +42,8 @@ pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::A
         answer.section_footprint.as_ref(),
         answer.recorded_answer.clone().unwrap_or_default(),
         answer.answer_recipe.clone(),
-        |footprint| typed_wire::footprint_to_wire(footprint, footprint.derived.as_deref()),
-        |footprint| typed_wire::footprint_to_wire(footprint, footprint.derived.as_deref()),
+        footprint,
+        footprint,
         |cursor| Ok(cursor.to_wire()),
     )?;
     wire.count_contributors = answer.count_contributors.as_ref().map(contributors_to_wire).transpose()?;
@@ -47,7 +53,7 @@ pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::A
 /// Encode an engine answer using the tokens issued by the database that answered it.
 pub fn sealed_answer_to_wire(
     answer: &TypedAnswer,
-    witness: Option<&[u8]>,
+    witness: FootprintWitness<'_>,
     section_resume: Option<proto::SectionCursor>,
 ) -> Result<proto::Answer, Status> {
     let sealed = section_resume
@@ -62,7 +68,7 @@ pub fn sealed_answer_to_wire(
         Bytes::new(),
         Bytes::new(),
         |footprint| typed_wire::footprint_to_wire(footprint, witness),
-        |footprint| typed_wire::footprint_to_wire(footprint, None),
+        |footprint| typed_wire::footprint_to_wire(footprint, witness.of_component()),
         |cursor| {
             sealed
                 .as_ref()
@@ -80,7 +86,7 @@ pub fn sealed_answer_to_wire(
 pub fn columnar_answer_to_wire(
     answer: &TypedAnswer,
     columnar: &ColumnarRows,
-    witness: Option<&[u8]>,
+    witness: FootprintWitness<'_>,
     section_resume: Option<proto::SectionCursor>,
 ) -> Result<proto::Answer, Status> {
     use proto::answer::{Answer as Wire, Rows, SectionPage, section_page};
@@ -355,6 +361,7 @@ fn ranked_ipc<D>(def: &TableDef, page: &RankedPage<AdapterRow, D>) -> Result<byt
 pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Status> {
     use proto::answer::{Answer as Wire, section_page::Fragment};
 
+    let unwitnessed = is_unwitnessed(wire)?;
     let summary = wire.summary_footprint.as_ref();
     let mut section_footprint = summary.map(footprint_from_wire).transpose()?;
     let mut row_system_from = None;
@@ -572,7 +579,8 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
     };
     if let Answer::EmptyRange { first_occupied } = &answer {
         let witnessed = section_footprint.as_ref().is_some_and(|footprint| footprint.derived.is_some());
-        if first_occupied.is_none() != witnessed || *first_occupied == Some(rtdb_value::coord::Version(0)) {
+        let misstated = if first_occupied.is_some() { witnessed } else { !witnessed && !unwitnessed };
+        if misstated || *first_occupied == Some(rtdb_value::coord::Version(0)) {
             return Err(invalid("An empty-range answer requires its derived witness exactly when it reports absence"));
         }
     }
@@ -599,7 +607,48 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         answer_recipe: wire.answer_recipe.clone(),
         count_contributors,
         row_system_from,
+        unwitnessed,
     })
+}
+
+/// Whether the answer is of a read that asked for no witness. Such an answer says so in each footprint and carries nothing
+/// that could be presented.
+fn is_unwitnessed(wire: &proto::Answer) -> Result<bool, Status> {
+    use proto::answer::{Answer as Wire, section_page::Fragment};
+    use proto::read_footprint::Dependency;
+
+    let mut footprints: Vec<Option<&proto::ReadFootprint>> = vec![wire.summary_footprint.as_ref()];
+    let mut recorded = !wire.recorded_answer.is_empty() || !wire.answer_recipe.is_empty() || wire.count_contributors.is_some();
+    match wire.answer.as_ref() {
+        Some(Wire::Rows(rows) | Wire::Ranked(rows)) => footprints.push(rows.footprint.as_ref()),
+        Some(Wire::Nearest(nearest)) => footprints.push(nearest.footprint.as_ref()),
+        Some(Wire::Fused(fused)) => {
+            footprints.push(fused.footprint.as_ref());
+            for component in &fused.components {
+                footprints.push(component.footprint.as_ref());
+                recorded |= !component.recorded_answer.is_empty() || !component.answer_recipe.is_empty();
+            }
+        }
+        Some(Wire::Joined(joined)) => {
+            footprints.extend(joined.left.iter().chain(&joined.right).map(|side| side.footprint.as_ref()));
+        }
+        Some(Wire::SectionPage(page)) => {
+            if let Some(Fragment::Rows(rows)) = &page.fragment { footprints.push(rows.footprint.as_ref()); }
+        }
+        _ => {}
+    }
+    let (mut unasked, mut stated) = (0_usize, 0_usize);
+    for footprint in footprints.into_iter().flatten() {
+        stated += 1;
+        unasked += usize::from(matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))));
+    }
+    if unasked == 0 {
+        return Ok(false);
+    }
+    if unasked != stated || recorded {
+        return Err(invalid("an unwitnessed answer carries nothing to present, and each of its footprints says so"));
+    }
+    Ok(true)
 }
 
 fn contributors_to_wire(page: &Page) -> Result<proto::CountContributorPage, Status> {
@@ -777,7 +826,7 @@ fn ranked_footprint(
 fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint<Bytes>, Status> {
     use proto::read_footprint::Dependency;
     let derived = match footprint.dependency.as_ref() {
-        Some(Dependency::PlaceWide(_)) => None,
+        Some(Dependency::PlaceWide(_) | Dependency::Unwitnessed(_)) => None,
         Some(Dependency::Derived(sealed)) if !sealed.is_empty() => Some(sealed.clone()),
         _ => return Err(invalid("a read footprint requires a dependency")),
     };
@@ -979,7 +1028,7 @@ mod tests {
             series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
         };
         let Some(proto::answer::Answer::Nearest(wire)) =
-            sealed_answer_to_wire(&answer, None, None).unwrap().answer
+            sealed_answer_to_wire(&answer, FootprintWitness::PlaceWide, None).unwrap().answer
         else {
             panic!("expected nearest answer");
         };
@@ -1099,8 +1148,8 @@ mod tests {
         };
         let columnar = ColumnarRows { batch: batch.clone(), resume: resume.clone() };
 
-        let wire_row = sealed_answer_to_wire(&row_answer, None, None).unwrap();
-        let wire_col = columnar_answer_to_wire(&empty_holder, &columnar, None, None).unwrap();
+        let wire_row = sealed_answer_to_wire(&row_answer, FootprintWitness::PlaceWide, None).unwrap();
+        let wire_col = columnar_answer_to_wire(&empty_holder, &columnar, FootprintWitness::PlaceWide, None).unwrap();
         assert_eq!(wire_col, wire_row, "columnar IPC bytes must match row path byte-for-byte");
 
         let decoded_row = answer(&def, &wire_row).unwrap();
@@ -1117,7 +1166,7 @@ mod tests {
         assert!(answer(&other, &wire_col).is_err());
 
         let vacant = ColumnarRows { batch: RecordBatch::new_empty(arrow_read_schema(&def)), resume: None };
-        let empty = columnar_answer_to_wire(&empty_holder, &vacant, None, None).unwrap();
+        let empty = columnar_answer_to_wire(&empty_holder, &vacant, FootprintWitness::PlaceWide, None).unwrap();
         assert!(answer(&def, &empty).is_ok());
         assert!(answer(&other, &empty).is_err());
 
@@ -1129,11 +1178,11 @@ mod tests {
             row_system_from: Some(vec![Some(123_456)]),
             ..row_answer.clone()
         };
-        let sf_wire_row = sealed_answer_to_wire(&sf_row_answer, None, None).unwrap();
+        let sf_wire_row = sealed_answer_to_wire(&sf_row_answer, FootprintWitness::PlaceWide, None).unwrap();
         let sf_wire_col = columnar_answer_to_wire(
             &empty_holder,
             &ColumnarRows { batch: sf_batch, resume: resume.clone() },
-            None,
+            FootprintWitness::PlaceWide,
             None,
         ).unwrap();
         assert_eq!(sf_wire_col, sf_wire_row, "columnar _system_from IPC must match row path byte-for-byte");
@@ -1142,7 +1191,7 @@ mod tests {
         assert_eq!(answer_to_wire(&def, &sf_decoded).unwrap(), sf_wire_col);
 
         let sf_vacant = ColumnarRows { batch: RecordBatch::new_empty(sf_schema), resume: None };
-        let sf_empty = columnar_answer_to_wire(&empty_holder, &sf_vacant, None, None).unwrap();
+        let sf_empty = columnar_answer_to_wire(&empty_holder, &sf_vacant, FootprintWitness::PlaceWide, None).unwrap();
         assert_eq!(answer(&def, &sf_empty).unwrap().row_system_from, Some(Vec::new()));
     }
 
@@ -1201,7 +1250,7 @@ mod tests {
             recorded_answer: None,
             answer_recipe: Bytes::new(),
             count_contributors: None,
-            row_system_from: None,
+            row_system_from: None, unwitnessed: false,
         };
         let wire_text = answer_to_wire(&def, &text_answer).unwrap();
         let decoded_text = answer(&def, &wire_text).unwrap();
@@ -1237,7 +1286,7 @@ mod tests {
             recorded_answer: None,
             answer_recipe: Bytes::new(),
             count_contributors: None,
-            row_system_from: None,
+            row_system_from: None, unwitnessed: false,
         };
         let wire_nearest = answer_to_wire(&def, &nearest_answer).unwrap();
         let decoded_nearest = answer(&def, &wire_nearest).unwrap();

@@ -23,6 +23,21 @@ pub(crate) struct DisposalRunner {
     deferred: parking_lot::Mutex<HashMap<uuid::Uuid, u32>>,
 }
 
+/// Answers of keeper stores that the operator recorded as destroyed, since this process started.
+static DESTROYED_STORE_ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How often a keeper store answered here although the operator recorded it as destroyed. A loss can have been declared
+/// on that record.
+pub fn destroyed_store_answers() -> u64 {
+    DESTROYED_STORE_ANSWERS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Raises the alarm for `member`, which answered although the operator's `statement` says that its store no longer exists.
+pub(crate) fn destroyed_store_answered(member: &logkeeper_contract::Member, statement: &str) {
+    DESTROYED_STORE_ANSWERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    tracing::error!(?member, statement, "A keeper store that is recorded as destroyed answered");
+}
+
 /// The operator's records of destroyed keeper stores, as the passes and the writers of one cell read them.
 pub(crate) struct RecordedStores {
     records: ControlRecords,
@@ -38,6 +53,10 @@ impl rtdb_log::unread::DestroyedStores for RecordedStores {
         Box::pin(async move {
             Ok(self.records.destroyed_keeper_store(&self.cell, member).await?.map(|record| record.statement))
         })
+    }
+
+    fn answered(&self, member: &logkeeper_contract::Member, statement: &str) {
+        destroyed_store_answered(member, statement);
     }
 }
 
@@ -117,7 +136,7 @@ fn ruling(statement: &HoldStatement) -> Option<HoldRuling> {
 /// What the drop of `dropped` tells its branches. It is judged by the same reading as the disposal of `dropped` itself.
 fn ruled_drop(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOrder) -> Option<RuledDrop> {
     let OrderedHolds::Clear { ruling: Some(ruling), writer_epoch, .. } = ordered_holds(dropped, stored, selected) else { return None };
-    Some(RuledDrop { ruling, writer_epoch, fence: stored?.holds.fence_told().and_then(|told| told.fence) })
+    Some(RuledDrop { ruling, writer_epoch, fence: stored?.holds.fence_told().and_then(|told| told.fence).map(|at| at.0) })
 }
 
 /// The drops of one pool, read from their Ends and their stored orders.
@@ -449,7 +468,7 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     let (dropped, ledger) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(4)));
     let said = |decision| DropHolds::ordered(HoldStatement { dropped, decision }, dropped).unwrap();
     let ordered_holds = |stored: Option<&DropRecord>, selected: &SelectedOrder| self::ordered_holds(dropped, stored, selected);
-    let ordered = drop(said(HoldDecision::Released { statement: [3; 32], fence: Some(40) }));
+    let ordered = drop(said(HoldDecision::Released { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) }));
     let clear = |holds| matches!(holds, OrderedHolds::Clear { .. });
     let named = |record: &DropRecord| SelectedOrder::Record(record.clone());
     assert!(clear(ordered_holds(Some(&ordered), &named(&ordered))));
@@ -460,9 +479,9 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     assert!(!clear(ordered_holds(Some(&unbound), &named(&unbound))), "a drop nobody ordered");
     let outside = drop(said(HoldDecision::NoInstallation));
     assert!(!clear(ordered_holds(Some(&outside), &named(&outside))), "a decision that read no list of holds");
-    let other = drop(said(HoldDecision::NoneStands { database: ledger, position: 9, fence: Some(40) }));
+    let other = drop(said(HoldDecision::NoneStands { database: ledger, position: 9, fence_version: Some(rtdb_value::coord::Version(40)) }));
     assert!(clear(ordered_holds(Some(&other), &named(&other))), "the ledger that was read is not judged");
-    let foreign = drop(DropHolds::Ordered(HoldStatement { dropped: ledger, decision: HoldDecision::Released { statement: [3; 32], fence: Some(40) } }));
+    let foreign = drop(DropHolds::Ordered(HoldStatement { dropped: ledger, decision: HoldDecision::Released { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) } }));
     assert!(!clear(ordered_holds(Some(&foreign), &named(&foreign))), "a decision about another database");
     assert!(!clear(ordered_holds(Some(&ordered), &named(&other))), "another decision than the End selected");
     assert!(matches!(ordered_holds(Some(&other), &named(&other)), OrderedHolds::Clear { ended: None, writer_epoch: None, .. }),
@@ -481,7 +500,7 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     let half = u128::from_be_bytes([3; 16]);
     assert_eq!(told(Some(&ordered), &named(&ordered)),
         Some(RuledDrop { ruling: HoldRuling::Released { high: half, low: half }, writer_epoch: None, fence: Some(40) }));
-    let quarantined = drop(said(HoldDecision::NoneStands { database: ledger, position: 9, fence: None }));
+    let quarantined = drop(said(HoldDecision::NoneStands { database: ledger, position: 9, fence_version: None }));
     assert_eq!(told(Some(&quarantined), &named(&quarantined)), Some(RuledDrop { ruling: none_stands, writer_epoch: None, fence: None }));
     assert_eq!(told(None, &named(&scoped)), None, "a record that is gone");
     assert_eq!(told(Some(&scoped), &named(&other)), None, "another decision than the End selected");
@@ -775,12 +794,12 @@ impl RegisterDisposer<'_> {
                 }
                 self.dispose_name(cell, &bound_pool, db, name).await?;
                 records.end_fork_attach(cell, &bound_pool, db).await?;
-                self.forget_disposed_timers(&bound_pool, db).await?;
+                self.forget_disposed_dues(&bound_pool, db).await?;
                 let reg_key = rtdb_cell_records::records::ControlFamily::NameIndex.key(
                     cell.as_str(),
                     &[&db.to_string(), bound_pool.as_str(), name],
                 )?;
-                records.store().delete(reg_key.as_str()).await?;
+                records.name_indexes().delete(&reg_key).await?;
             }
             if complete { break; }
             after = page.into_iter().last();
@@ -823,7 +842,7 @@ impl RegisterDisposer<'_> {
             }
             records.end_fork_attach(cell, &reserved_pool, db).await?;
         }
-        self.forget_disposed_timers(pool, db).await?;
+        self.forget_disposed_dues(pool, db).await?;
         records.end_fork_attach(cell, pool, db).await?;
         records.forget_named(cell, db).await?;
         self.0.directory().shared().terminals().forget_decision(cell, db).await
@@ -860,14 +879,14 @@ impl RegisterDisposer<'_> {
         }))
     }
 
-    async fn forget_disposed_timers(&self, pool: &Pool, db: Db) -> Result<()> {
+    async fn forget_disposed_dues(&self, pool: &Pool, db: Db) -> Result<()> {
         let timers = self.0.timers();
         for marker in timers.markers_of(pool, &db.to_string()).await? {
             if marker.db() == Some(db) && !marker.kind.outlives_disposal() {
                 timers.clear_disposed(&marker).await?;
             }
         }
-        Ok(())
+        self.0.control_records().forget_due_report(pool, db).await
     }
 
     async fn dispose_name(&self, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {

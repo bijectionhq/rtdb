@@ -155,6 +155,24 @@ pub(crate) fn clip_cell(
     (lower, upper)
 }
 
+/// The part of one cell within the span `query`, with the time that ends it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        bounds@.len() == ceilings@.len() + 1, cell < ceilings@.len(), query.0.0 <= query.1.0,
+        bounds@[cell as int].0 <= bounds@[cell + 1].0, bounds@[cell as int].0 <= query.1.0, query.0.0 <= bounds@[cell + 1].0,
+    ensures
+        out.0.0 <= out.1.0,
+        out.0.0 == if bounds@[cell as int].0 > query.0.0 { bounds@[cell as int].0 } else { query.0.0 },
+        out.1.0 == if bounds@[cell + 1].0 < query.1.0 { bounds@[cell + 1].0 } else { query.1.0 },
+        out.2 == ceilings@[cell as int],
+))]
+pub(crate) fn cell_in(
+    bounds: &[Timestamp], ceilings: &[Timestamp], cell: usize, query: (Timestamp, Timestamp),
+) -> (Timestamp, Timestamp, Timestamp) {
+    let (lower, upper) = clip_cell((bounds[cell], bounds[cell + 1]), query);
+    (lower, upper, ceilings[cell])
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires start <= end <= old(values)@.len(),
     ensures
@@ -280,6 +298,8 @@ pub(crate) fn overwrite(
         }
         return;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(lower.0 < upper.0); }
     let start = split_at(bounds, ceilings, lower);
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost lower_bounds = bounds@; let ghost lower_ceilings = ceilings@; }
@@ -297,13 +317,9 @@ pub(crate) fn overwrite(
     discard_span(ceilings, start + 1, end);
     #[cfg(verus_keep_ghost)]
     proof! {
-        overwrite_preserves(
+        overwritten(
             old(bounds)@, old(ceilings)@, lower_bounds, lower_ceilings,
-            split_bounds, split_ceilings, bounds@, ceilings@, start as int, end as int, system_from,
-        );
-        overwrite_keeps_old_boundaries(
-            old(bounds)@, lower_bounds, split_bounds, bounds@,
-            start as int, end as int, lower.0, upper.0,
+            split_bounds, split_ceilings, bounds@, ceilings@, start as int, end as int, lower.0, upper.0, system_from,
         );
     }
 }
@@ -603,7 +619,7 @@ verus! {
         }
     }
 
-    proof fn point_cell(bounds: Seq<Timestamp>, point: i64, low: int, high: int) -> (cell: int)
+    pub(crate) proof fn point_cell(bounds: Seq<Timestamp>, point: i64, low: int, high: int) -> (cell: int)
         requires 0 <= low < high < bounds.len(), bounds[low].0 <= point < bounds[high].0
         ensures covers(bounds, cell, point)
         decreases high - low
@@ -652,6 +668,55 @@ verus! {
             let mid = choose|i: int| 0 <= i < lower_split.len() && lower_split[i].0 == at;
             assert(has_boundary(original, lower_split[mid].0));
         }
+    }
+
+    /// What `overwrite` promises, from the two cuts and the write between them.
+    proof fn overwritten(
+        original_bounds: Seq<Timestamp>, original_ceilings: Seq<Timestamp>,
+        lower_bounds: Seq<Timestamp>, lower_ceilings: Seq<Timestamp>,
+        split_bounds: Seq<Timestamp>, split_ceilings: Seq<Timestamp>,
+        bounds: Seq<Timestamp>, ceilings: Seq<Timestamp>,
+        start: int, end: int, lower: i64, upper: i64, system_from: Timestamp,
+    )
+        requires
+            lower < upper, split_bounds[start].0 == lower, split_bounds[end].0 == upper,
+            forall|i: int| 0 <= i < split_bounds.len() && (#[trigger] split_bounds[i]).0 != upper
+                ==> has_boundary(lower_bounds, split_bounds[i].0),
+            forall|i: int| 0 <= i < lower_bounds.len() && (#[trigger] lower_bounds[i]).0 != lower
+                ==> has_boundary(original_bounds, lower_bounds[i].0),
+            valid_ceiling(original_bounds, original_ceilings),
+            valid_ceiling(lower_bounds, lower_ceilings),
+            valid_ceiling(split_bounds, split_ceilings),
+            0 <= start < end < split_bounds.len(),
+            bounds.len() == split_bounds.len() - (end - start - 1),
+            ceilings.len() == split_ceilings.len() - (end - start - 1),
+            forall|i: int| 0 <= i < bounds.len() ==> #[trigger] bounds[i]
+                == split_bounds[if i <= start { i } else { i + end - start - 1 }],
+            forall|i: int| 0 <= i < ceilings.len() ==> #[trigger] ceilings[i]
+                == if i == start { system_from }
+                    else { split_ceilings[if i < start { i } else { i + end - start - 1 }] },
+            forall|p: i64, i: int, j: int|
+                #[trigger] covers(original_bounds, i, p) && #[trigger] covers(lower_bounds, j, p)
+                ==> original_ceilings[i] == lower_ceilings[j],
+            forall|p: i64, i: int, j: int|
+                #[trigger] covers(lower_bounds, i, p) && #[trigger] covers(split_bounds, j, p)
+                ==> lower_ceilings[i] == split_ceilings[j],
+        ensures
+            valid_ceiling(bounds, ceilings),
+            forall|i: int| 0 < i < ceilings.len() && (#[trigger] bounds[i]).0 != lower && bounds[i].0 != upper
+                ==> has_boundary(original_bounds, bounds[i].0) && (bounds[i].0 < lower || upper < bounds[i].0),
+            forall|point: i64, j: int| lower <= point < upper && #[trigger] covers(bounds, j, point)
+                ==> ceilings[j] == system_from,
+            forall|point: i64, i: int, j: int|
+                (point < lower || point >= upper)
+                && #[trigger] covers(original_bounds, i, point) && #[trigger] covers(bounds, j, point)
+                ==> original_ceilings[i] == ceilings[j],
+    {
+        overwrite_preserves(
+            original_bounds, original_ceilings, lower_bounds, lower_ceilings,
+            split_bounds, split_ceilings, bounds, ceilings, start, end, system_from,
+        );
+        overwrite_keeps_old_boundaries(original_bounds, lower_bounds, split_bounds, bounds, start, end, lower, upper);
     }
 
     proof fn overwrite_preserves(

@@ -1,5 +1,5 @@
 {
-  "summary": "Bits packed into words: marking one bit changes no other, a bit past the end is never held, and the words are the one form of their bits. A page's IID filter admits every IID that it was built from. It has one stored form, reads back as it was written, and bytes that are refused store no filter.",
+  "summary": "Bits packed into words: marking one bit changes no other, a bit past the end is never held, and the words are the one form of their bits. A page's IID filter admits every IID that it was built from. It has one stored form, reads back as it was written, and bytes that are refused store no filter. A new filter has a size that a reader takes (bits_for).",
   "caller_sources": [
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/timeseries.rs",
@@ -28,6 +28,7 @@
     "proof::filter_step::admits_entry": "rust/crates/format/src/trie/filter_step.rs",
     "proof::laws::a_filter_never_denies_what_it_was_built_from": "verification/verus/packed_bits/laws.rs",
     "proof::packed_bits::bit_of_the_tail": "rust/crates/format/src/packed_bits.rs",
+    "proof::filter_frame::laid_out_length": "rust/crates/format/src/trie/filter_frame.rs",
     "proof::filter_frame::stored_parts": "rust/crates/format/src/trie/filter_frame.rs",
     "proof::filter_frame::same_words": "rust/crates/format/src/trie/filter_frame.rs",
     "proof::filter_frame::one_more_word": "rust/crates/format/src/trie/filter_frame.rs",
@@ -35,7 +36,8 @@
     "proof::filter_frame::write_filter": "rust/crates/format/src/trie/filter_frame.rs",
     "proof::laws::a_stored_filter_reads_back": "verification/verus/packed_bits/laws.rs",
     "proof::laws::a_filter_has_one_stored_form": "verification/verus/packed_bits/laws.rs",
-    "proof::laws::a_refused_input_stores_no_filter": "verification/verus/packed_bits/laws.rs"
+    "proof::laws::a_refused_input_stores_no_filter": "verification/verus/packed_bits/laws.rs",
+    "proof::filter_frame::bits_for": "rust/crates/format/src/trie/filter_frame.rs"
   },
   "controls": {
     "the_tail_is_kept": {
@@ -119,7 +121,7 @@
         {
           "file": "rust/crates/format/src/trie/filter_step.rs",
           "function": "mark_entry",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -187,6 +189,244 @@
         {
           "file": "rust/crates/format/src/trie/filter_frame.rs",
           "function": "read_filter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "words_for_always_0": {
+      "defect": "`words_for` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "if len % 64 == 0 { len / 64 } else { len / 64 + 1 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "words_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedbits_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "pub fn len(&self) -> usize { self.len }",
+          "replace": "pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedbits_is_empty_inverts_len_0": {
+      "defect": "`is_empty` compares `self.len == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "pub fn is_empty(&self) -> bool { self.len == 0 }",
+          "replace": "pub fn is_empty(&self) -> bool { self.len != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedbits_words_always_empty": {
+      "defect": "`words` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "pub fn words(&self) -> &[u64] { self.words.as_slice() }",
+          "replace": "pub fn words(&self) -> &[u64] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedbits_holds_inverts_words_at_64_at_64": {
+      "defect": "`holds` compares `(self.words[at / 64] >> ((at % 64) as u64)) & 1 == 1` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "at < self.len && (self.words[at / 64] >> ((at % 64) as u64)) & 1 == 1",
+          "replace": "at < self.len && (self.words[at / 64] >> ((at % 64) as u64)) & 1 != 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mix_always_0": {
+      "defect": "`mix` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "fn mix(value: u64) -> u64 {\n    #[cfg(verus_keep_ghost)]\n    proof! { reveal(mixed); }\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);\n    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);\n    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);\n    c ^ (c >> 31u64)",
+          "replace": "fn mix(value: u64) -> u64 {\n    #[cfg(verus_keep_ghost)]\n    proof! { reveal(mixed); }\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);\n    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);\n    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);\n    0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "mix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_always_0": {
+      "defect": "`place` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "(hash % (size as u64)) as usize",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "new_sets_a_bit": {
+      "defect": "A new bit set holds a set bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "words.push(0);",
+          "replace": "words.push(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "new",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "packedbits_all_omits_holds_at": {
+      "defect": "`all` omits the check `!self.holds(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "if !self.holds(at) { return false; }",
+          "replace": "if false && !self.holds(at) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "all",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "write_filter_leaves_out_a_word": {
+      "defect": "`write_filter` passes over a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "find": "        field::put_u64(&mut out, words[at]);\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "function": "write_filter",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "admits_entry_omits_marks_holds_at": {
+      "defect": "`admits_entry` omits the check `!marks.holds(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "if !marks.holds(at) {",
+          "replace": "if false && !marks.holds(at) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "admits_entry",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_large_page_gets_a_small_filter": {
+      "defect": "The filter of the largest pages admits nearly everything.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "find": "as usize { return MAX_BITS; }",
+          "replace": "as usize { return LEAST_BITS; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "function": "bits_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_is_sized_without_a_limit": {
+      "defect": "A filter is written with more bits than a reader takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "find": "if entries > (MAX_BITS / 10) as usize { return MAX_BITS; }",
+          "replace": "if entries > MAX_BITS as usize { return MAX_BITS; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "function": "bits_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_mark_fewer_for_an_entry": {
+      "defect": "`mark_entry` leaves the last probe unmarked.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "while i < PROBES {\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = *marks; }",
+          "replace": "while i < PROBES - 1 {\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = *marks; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "mark_entry",
           "category": "postcondition not satisfied"
         }
       ]

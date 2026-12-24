@@ -1,6 +1,6 @@
 //! Simulation only. The caller schedules each interruption and reattaches
 //! through the normal host lifecycle over retained media.
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use super::{Attachment, HostHandle};
 
 impl HostHandle {

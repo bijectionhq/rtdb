@@ -20,6 +20,8 @@ use super::quiet;
 use super::visit::{Replayed, Visited};
 use rtdb_value::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
+use rtdb_value::algebra::join::mark_covers;
+#[cfg(verus_keep_ghost)]
 use super::quiet::moves_to;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -172,9 +174,11 @@ impl Standing {
     /// The finished replay ([`Visited::replayed`]).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
+            out.is_some() == (applied == self.visit().end() && self.visit().cut() <= self.visit().end()
+                && mark_covers(covered, self.visit().winner())),
             out matches Some(r) ==> r.applied() == self.visit().applied() && r.end() == applied
                 && r.cut() == self.visit().cut() && r.origin() == self.visit().origin()
-                && r.owner() == self.visit().owner(),
+                && r.owner() == self.visit().owner() && r.retained() == floor && r.winner() == covered,
     ))]
     pub(super) fn replayed(self, applied: u64, floor: u64, covered: Option<u64>) -> Option<Replayed> {
         self.visited.replayed(applied, floor, covered)
@@ -215,7 +219,7 @@ impl Due {
             visited: next,
             cut,
             #[cfg(verus_keep_ghost)]
-            image_cut: standing.image_cut,
+            image_cut: verus_exec_expr!(Ghost(standing.image_cut@)),
             #[cfg(verus_keep_ghost)]
             taken,
         }

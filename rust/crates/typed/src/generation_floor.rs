@@ -2,12 +2,15 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use rtdb_value::codec::{CanonicalCodec, Committed, read_image};
+use rtdb_value::framing::Framing;
 use rtdb_value::timestamp::Timestamp;
-
 use rtdb_value::unit_digest::{GenerationUnit, PurgedGenerations};
 use serde::{Deserialize, Serialize};
 
 use crate::submit::{Mutation, Refusal};
+
+mod stored;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub enum GenerationFloor {
@@ -160,33 +163,21 @@ impl GenerationLease {
     /// Fixed receipt, exclusive Unix microseconds, then strictly ordered
     /// protection and generation pairs. All integers are big-endian.
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = self.database.to_vec();
-        bytes.extend(self.position.to_be_bytes());
-        bytes.extend(self.before.0.to_be_bytes());
-        for (protection, generation) in self.generations.iter() {
-            bytes.extend(protection);
-            bytes.extend(generation.to_be_bytes());
+        let mut bytes = Framing::new(&[]);
+        stored::LeaseHeader { database: self.database, position: self.position, before: self.before.0 }.commit(&mut bytes);
+        for (&protection, &generation) in self.generations.iter() {
+            GenerationUnit { protection, generation }.commit(&mut bytes);
         }
-        bytes
+        bytes.into_bytes()
     }
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let (header, entries) = bytes.split_first_chunk::<32>()?;
-        let database = header[..16].try_into().ok()?;
-        let position = u64::from_be_bytes(header[16..24].try_into().ok()?);
-        let before = Timestamp(i64::from_be_bytes(header[24..].try_into().ok()?));
+        let (stored::LeaseHeader { database, position, before }, entries) = stored::LeaseHeader::restore(bytes).ok()?;
         let (rows, rest) = entries.as_chunks::<40>();
-        if !rest.is_empty() || !rows.is_sorted_by(|earlier, later| earlier[..32] < later[..32]) {
-            return None;
-        }
-        let units = rows.iter().map(|row| {
-            let (protection, generation) = row.split_at(32);
-            Some(GenerationUnit {
-                protection: protection.try_into().ok()?,
-                generation: u64::from_be_bytes(generation.try_into().ok()?),
-            })
-        }).collect::<Option<Vec<_>>>()?;
-        Self::new(database, position, before, units)
+        if !rest.is_empty() { return None; }
+        let units = rows.iter().map(|row| read_image::<GenerationUnit>(row).ok()).collect::<Option<Vec<_>>>()?;
+        if !units.is_sorted_by(|earlier, later| earlier.protection < later.protection) { return None; }
+        Self::new(database, position, Timestamp(before), units)
     }
 }
 
@@ -221,7 +212,11 @@ mod tests {
         assert!(GenerationLease::new([1; 16], 3, Timestamp(10), [unit, unit]).is_none());
         let lease = GenerationLease::new([1; 16], 3, Timestamp(10), [unit]).unwrap();
         let bytes = lease.encode();
+        assert_eq!(bytes, [
+            &[1; 16][..], &3_u64.to_be_bytes(), &10_i64.to_be_bytes(), &[7; 32], &1_u64.to_be_bytes(),
+        ].concat());
         assert_eq!(GenerationLease::decode(&bytes), Some(lease));
+        assert!(GenerationLease::decode(&[&bytes[..], &bytes[32..]].concat()).is_none(), "a protection stands once");
         assert!(GenerationLease::decode(&bytes[..bytes.len() - 1]).is_none());
         assert!(GenerationLease::decode(&[]).is_none());
     }

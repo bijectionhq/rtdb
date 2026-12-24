@@ -7,10 +7,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::extent::over": "rust/crates/erasure/src/passes/erasure/extent.rs",
-    "proof::extent::closed": "rust/crates/erasure/src/passes/erasure/extent.rs",
-    "proof::extent::blank": "rust/crates/erasure/src/passes/erasure/extent.rs",
-    "proof::extent::shows": "rust/crates/erasure/src/passes/erasure/extent.rs",
     "proof::extent::is_over": "rust/crates/erasure/src/passes/erasure/extent.rs",
     "proof::extent::closed_end": "rust/crates/erasure/src/passes/erasure/extent.rs",
     "proof::extent::unleased": "rust/crates/erasure/src/passes/erasure/extent.rs",

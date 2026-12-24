@@ -262,7 +262,7 @@ impl Seats {
                 let fence = MoveFence {
                     database: db, source: self.pool.clone(), destination: to.clone(), authority,
                     predecessor_head_version: version,
-                    cut: SuspensionCut {
+                    cut: ParkedCut {
                         head_version: version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?,
                         head_position: observed.head.value.recorded().0, time_micros: observed.cut.time_micros,
                         frame_digest: observed.cut.frame_digest,
@@ -355,6 +355,7 @@ pub(super) mod tests {
         fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
         fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+        fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
     }
 
     #[tokio::test]

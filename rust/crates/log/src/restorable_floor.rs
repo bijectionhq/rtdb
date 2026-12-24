@@ -42,7 +42,9 @@ impl RetainedHistory {
 /// A prepared change to the reaction checkpoint directory. Firing state
 /// belongs to the head that wins the comparison and is never replaced here.
 pub struct DeadlineTrim {
-    pub from: Option<logkeeper_contract::Digest32>,
+    /// The head the change was staged over, the only one that takes it. A sweep of the index pages moves the head to end
+    /// what was staged before it.
+    pub over: logkeeper_contract::HeadVersion,
     pub to: Option<logkeeper_contract::Digest32>,
 }
 
@@ -66,7 +68,7 @@ impl DatabaseLog {
             annex.floor_lsn = Some(at);
         }
         if let Some(trim) = trim {
-            if annex.has_pending_row_deadline_append() || annex.row_deadlines.slots != trim.from {
+            if annex.has_pending_row_deadline_append() || head.version != trim.over {
                 return Err(Refusal::HeadMoved { current: Box::new(head) }.into());
             }
             annex.row_deadlines.slots = trim.to;

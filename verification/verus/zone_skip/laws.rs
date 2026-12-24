@@ -31,8 +31,8 @@ pub fn a_skipped_page_has_no_answer<U, L, C: Fn(&UnitTag) -> bool, M: Fn() -> bo
         call_requires(misses, ()),
         forall|tag: &UnitTag, unit: U| #[trigger] call_ensures(closes, (tag,), true) && #[trigger] (names@.tag)(unit) == *tag
             ==> question@.closed.contains(unit),
-        call_ensures(misses, (), true) ==> question@.allowed matches Some(allowed) && forall|i: int, label: L|
-            0 <= i < rows@.len() && (#[trigger] rows@[i]).label == Some(label) ==> !#[trigger] allowed.contains(label),
+        call_ensures(misses, (), true) ==> (question@.allowed matches Some(allowed) && forall|i: int, label: L|
+            0 <= i < rows@.len() && (#[trigger] rows@[i]).label == Some(label) ==> !#[trigger] allowed.contains(label)),
     ensures !(out is MayMatch) ==> forall|i: int| 0 <= i < rows@.len() ==> !answers(#[trigger] rows@[i], question@),
 {
     let out = decide(page, asked, closes, misses);

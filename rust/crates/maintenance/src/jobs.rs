@@ -13,12 +13,17 @@
 //!
 //! Each frame is a big-endian `u32` length and that many bytes of JSON. A connection carries any number of
 //! request/reply pairs, one at a time.
+//!
+//! While a job runs, its writer can send a later end for the claims of its uploads ([`renewal`]). The worker answers it with
+//! `Renewed` once each upload has a claim to that end, and with nothing where it could not. A worker of an older build
+//! answers none, and its job is stopped before the first end.
 
 use rtdb_value::coord::HOME_OWNER;
 use async_trait::async_trait;
 use rtdb_value::schema::Schema;
 use rtdb_catalog::PublishRecord;
 use rtdb_index::section::SectionKey;
+use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -35,11 +40,13 @@ mod domain;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod receipt;
 mod refusals;
+mod renewal;
 mod removal_pace;
 mod untaken;
 pub use dispatch::{JobDispatcher, JobWorkers};
 pub use domain::{DomainJobs, ErasureCoverage, ErasureTime, JobWriter, SectionPlan, SuccessorSource, lineage_chain};
 pub use receipt::ReceiptWork;
+pub use renewal::Renewals;
 pub use untaken::UntakenJobs;
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
@@ -384,6 +391,14 @@ enum WireReply {
     ColdOffloaded(Vec<u8>),
     NotOffered,
     Failed(Anomaly),
+    /// Not the answer to the job: each of its uploads has a claim that ends no earlier than this.
+    Renewed(u64),
+}
+
+/// What a writer sends while its job runs: the end that the claims of the job's uploads get.
+#[derive(Serialize, Deserialize)]
+struct Renewal {
+    uploads_expire: u64,
 }
 
 /// What a worker builds, against the root a request names.
@@ -395,6 +410,12 @@ pub trait JobBuilder: Send + Sync {
     /// Builds `request`, returning any job reply including cold-manifest offloads.
     async fn build_reply(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<JobReply> {
         Ok(self.build(request, cancellation).await?.map_or(JobReply::NotOffered, JobReply::Built))
+    }
+
+    /// [`Self::build_reply`] with every upload claimed under `uploads`, which are renewed meanwhile. A builder that uploads
+    /// nothing has nothing to claim.
+    async fn build_under(&self, request: &JobRequest, _uploads: &UploadLease, cancellation: &CancellationToken) -> Result<JobReply> {
+        self.build_reply(request, cancellation).await
     }
 }
 
@@ -434,24 +455,46 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
             biased;
             () = cancellation.cancelled() => return Ok(()),
             frame = read_frame(&mut stream) => match frame? {
+                // It crossed the reply of the job that it was for.
+                Some(bytes) if serde_json::from_slice::<Renewal>(&bytes).is_ok() => continue,
                 Some(bytes) => serde_json::from_slice::<JobRequest>(&bytes).map_err(malformed)?,
                 None => return Ok(()),
             },
         };
         check_live(&mut **stream.get_mut())?;
         let token = cancellation.child_token();
-        let build = builder.build_reply(&request, &token);
+        let uploads = UploadLease::until(request.root.upload_expires);
+        let build = builder.build_under(&request, &uploads, &token);
         tokio::pin!(build);
-        let result = tokio::select! {
-            biased;
-            result = &mut build => result,
-            peek = stream.fill_buf() => {
-                if !matches!(peek, Ok(bytes) if !bytes.is_empty()) {
+        let result = loop {
+            let sent = tokio::select! {
+                biased;
+                result = &mut build => break result,
+                peek = stream.fill_buf() => matches!(peek, Ok(bytes) if !bytes.is_empty()),
+            };
+            // A frame that has begun is read and answered whole, also where the build ends meanwhile.
+            let renewed = async {
+                let frame = if sent { read_frame(&mut stream).await? } else { None };
+                let frame = frame.ok_or_else(|| lost("The writer closed the connection of its job"))?;
+                let end = serde_json::from_slice::<Renewal>(&frame).map_err(malformed)?.uploads_expire;
+                if !renewal::renew(&uploads, end).await { return Ok(()); }
+                write_frame(&mut stream, &serde_json::to_vec(&WireReply::Renewed(end)).map_err(malformed)?).await
+            };
+            tokio::pin!(renewed);
+            let (built, renewed) = tokio::select! {
+                biased;
+                result = &mut build => (Some(result), renewed.await),
+                renewed = &mut renewed => (None, renewed),
+            };
+            match (built, renewed) {
+                (Some(result), Ok(())) => break result,
+                (None, Ok(())) => {}
+                (Some(_), Err(_)) => return Ok(()),
+                (None, Err(_)) => {
                     token.cancel();
                     let _ = build.await;
                     return Ok(());
                 }
-                build.await
             }
         };
         let reply = match result {
@@ -470,12 +513,31 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
-/// Sends `request` on a worker connection and reads its reply.
-pub async fn request_job<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, request: &JobRequest) -> Result<JobReply> {
+/// Sends `request` on a worker connection and reads its reply. Sends `renewals` as they fall due meanwhile.
+pub async fn request_job<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S, request: &JobRequest, renewals: &mut Renewals<'_>,
+) -> Result<JobReply> {
     write_frame(stream, &serde_json::to_vec(request).map_err(malformed)?).await?;
-    let bytes = read_frame(stream).await.map_err(|error| if error.code == crate::errors::MALFORMED { unusable(error) } else { error })?
-        .ok_or_else(|| lost("The worker closed the connection before replying"))?;
-    let reply = match serde_json::from_slice::<WireReply>(&bytes).map_err(unusable)? {
+    let (mut read, mut write) = tokio::io::split(stream);
+    let answer = loop {
+        let frame = read_frame(&mut read);
+        tokio::pin!(frame);
+        let bytes = loop {
+            let end = tokio::select! {
+                biased;
+                bytes = &mut frame => break bytes,
+                end = renewals.due() => end?,
+            };
+            write_frame(&mut write, &serde_json::to_vec(&Renewal { uploads_expire: end }).map_err(malformed)?).await?;
+        };
+        let bytes = bytes.map_err(|error| if error.code == crate::errors::MALFORMED { unusable(error) } else { error })?
+            .ok_or_else(|| lost("The worker closed the connection before replying"))?;
+        match serde_json::from_slice::<WireReply>(&bytes).map_err(unusable)? {
+            WireReply::Renewed(end) => renewals.confirmed(end).await?,
+            answer => break answer,
+        }
+    };
+    let reply = match answer {
         WireReply::Built(bytes) => {
             let record = rtdb_fold_persisted::sections::CatalogPublish::try_decode(&bytes).map_err(unusable)?.0;
             Ok(JobReply::Built(record))
@@ -486,6 +548,7 @@ pub async fn request_job<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, requ
         }
         WireReply::NotOffered => Ok(JobReply::NotOffered),
         WireReply::Failed(error) => Err(error),
+        WireReply::Renewed(_) => Err(unusable("a renewal answers no job")),
     }?;
     reply.answering(request)
 }
@@ -623,6 +686,43 @@ use std::sync::Mutex;
         assert_eq!(PlanningTurns::default().compaction(root).turn, 0);
     }
 
+    fn unrenewed() -> Renewals<'static> { Renewals::none(rtdb_effects::system::monotonic()) }
+
+    /// Unrun.
+    #[tokio::test]
+    async fn a_worker_confirms_a_later_end_while_it_builds_and_refuses_an_earlier_one_in_silence() {
+        struct Leased(tokio::sync::Notify, std::sync::atomic::AtomicU64);
+        #[async_trait]
+        impl JobBuilder for Leased {
+            async fn build(&self, _: &JobRequest, _: &CancellationToken) -> Result<Option<PublishRecord>> { unreachable!() }
+            async fn build_under(&self, _: &JobRequest, uploads: &UploadLease, _: &CancellationToken) -> Result<JobReply> {
+                self.0.notified().await;
+                self.1.store(uploads.expires(), std::sync::atomic::Ordering::SeqCst);
+                Ok(JobReply::NotOffered)
+            }
+        }
+        let builder = Leased(tokio::sync::Notify::new(), Default::default());
+        let (mut writer, mut worker) = tokio::io::duplex(8192);
+        let cancellation = CancellationToken::new();
+        let client = async {
+            let mut leased = request("long");
+            leased.root = leased.root.with_upload_expires(10);
+            write_frame(&mut writer, &serde_json::to_vec(&leased).unwrap()).await.unwrap();
+            for uploads_expire in [9, 20] {
+                write_frame(&mut writer, &serde_json::to_vec(&Renewal { uploads_expire }).unwrap()).await.unwrap();
+            }
+            let reply = |bytes: Vec<u8>| serde_json::from_slice::<WireReply>(&bytes).unwrap();
+            assert!(matches!(reply(read_frame(&mut writer).await.unwrap().unwrap()), WireReply::Renewed(20)));
+            builder.0.notify_one();
+            assert!(matches!(reply(read_frame(&mut writer).await.unwrap().unwrap()), WireReply::NotOffered));
+            write_frame(&mut writer, &serde_json::to_vec(&Renewal { uploads_expire: 30 }).unwrap()).await.unwrap();
+            drop(writer);
+        };
+        let served = serve_connection(&mut worker, |_| Ok(()), &builder, &cancellation);
+        logkeeper_contract::effects::join2(served, client).await.0.unwrap();
+        assert_eq!(builder.1.load(std::sync::atomic::Ordering::SeqCst), 20, "later uploads get the later end");
+    }
+
     fn request(output: &str) -> JobRequest {
         JobRequest {
             database_id: [1; 16], root: JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1),
@@ -646,10 +746,10 @@ use std::sync::Mutex;
             serve_connection(&mut worker, |_| Ok(()), &builder, &cancellation).await.unwrap();
         };
         let asked = async {
-            let JobReply::Built(built) = request_job(&mut db_writer, &request("a")).await.unwrap() else { panic!("built") };
+            let JobReply::Built(built) = request_job(&mut db_writer, &request("a"), &mut unrenewed()).await.unwrap() else { panic!("built") };
             assert_eq!(built, record);
-            assert!(matches!(request_job(&mut db_writer, &request("b")).await.unwrap(), JobReply::NotOffered));
-            let error = request_job(&mut db_writer, &request("c")).await.unwrap_err();
+            assert!(matches!(request_job(&mut db_writer, &request("b"), &mut unrenewed()).await.unwrap(), JobReply::NotOffered));
+            let error = request_job(&mut db_writer, &request("c"), &mut unrenewed()).await.unwrap_err();
             assert_eq!(error.code, refused);
             assert_eq!(error.message.as_deref(), Some("refused"));
             drop(db_writer);
@@ -674,7 +774,7 @@ use std::sync::Mutex;
                     write_frame(&mut worker, &frame).await.unwrap();
                     serde_json::from_slice::<JobRequest>(&asked).unwrap()
                 };
-                logkeeper_contract::effects::join2(request_job(&mut planner, &rewrite), served).await
+                logkeeper_contract::effects::join2(request_job(&mut planner, &rewrite, &mut unrenewed()), served).await
             }
         };
         for frame in [serde_json::to_vec(&WireReply::Built(vec![1, 2, 3])).unwrap(), b"another build".to_vec()] {
@@ -837,7 +937,7 @@ use std::sync::Mutex;
             serve_connection(&mut worker, |_| Ok(()), &builder, &cancellation).await.unwrap();
         };
         let asked = async {
-            let JobReply::ColdOffloaded(actual) = request_job(&mut db_writer, &cold_req).await.unwrap() else {
+            let JobReply::ColdOffloaded(actual) = request_job(&mut db_writer, &cold_req, &mut unrenewed()).await.unwrap() else {
                 panic!("expected cold-offloaded reply")
             };
             assert_eq!(actual, expected);

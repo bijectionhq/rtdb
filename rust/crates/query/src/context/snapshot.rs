@@ -3,7 +3,7 @@ use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture as PersistedDatabaseCapture, Partition, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::typed_columns::{DefinedColumns, ReadDefinitions, may_define};
-use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
+use rtdb_plan::{Catalog, DroppedTable, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
 use rtdb_value::{error::Anomaly, id::TableRef, logical::LogicalType, ordered::StructFields};
 
 /// Only an unopened catalog can load tables. Its admission already owns the basis.
@@ -81,13 +81,22 @@ impl DatabaseSnapshot {
         Ok(self)
     }
 
+    fn time_cap(&self) -> Option<Timestamp> { self.snapshots().filter_map(Snapshot::system_time_cap).min() }
+
+    /// Whether the typed table `table` is defined for the first time after the statement's cut, so that it is no table there.
+    fn awaits_definition(&self, table: &TableRef) -> bool {
+        let cap = self.time_cap();
+        let mut reached = self.definitions.iter().flat_map(|read| read.iter()).filter_map(|read| read.reaches_definition(table, cap));
+        reached.next().is_some_and(|first| !first && !reached.any(|reached| reached))
+    }
+
     /// The columns of the typed table `table` at this database's cut, lowered to the time that the statement reads at.
     fn defined_columns(&self, table: &TableRef) -> Result<Arc<DefinedColumns>> {
         if !self.snapshots().any(|snapshot| may_define(snapshot, table)) { return Ok(Arc::default()); }
         let read = self.definitions.as_ref().ok_or_else(|| {
             Anomaly::from_code(crate::errors::DEFINITIONS_UNREAD, "A typed table was bound before its definitions were read")
         })?;
-        let cap = self.snapshots().filter_map(Snapshot::system_time_cap).min();
+        let cap = self.time_cap();
         for read in read.iter() {
             let columns = read.of(table, cap)?;
             if !columns.types.is_empty() { return Ok(columns); }
@@ -360,7 +369,7 @@ impl CatalogSnapshot {
     fn table_name_sources<'a>(&'a self, database: &'a str) -> Result<impl Iterator<Item = (&'a str, &'a str)>> {
         let snapshot = self.database(database)?;
         let stored = snapshot.snapshots().flat_map(Snapshot::table_names)
-            .filter(move |name| permits_stored_relation(name) && !self.declared_schema_only(snapshot, name))
+            .filter(move |name| permits_stored_relation(name) && !self.declared_schema_only(snapshot, name) && !snapshot.awaits_definition(name))
             .map(|name| (name.schema.as_str(), name.table.as_str()));
         let system_catalog = SystemCatalog::rtdb();
         let system = system_catalog.entries().iter()
@@ -463,7 +472,7 @@ impl CatalogSnapshot {
             self.require_system_relation(id)?;
             return Ok(Some(SystemCatalog::rtdb().binding(database, id)));
         }
-        if !snapshots.clone().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
+        if !snapshots.clone().any(|snapshot| snapshot.contains_table(table)) || self.database(database)?.awaits_definition(table) { return Ok(None); }
         let mut columns: Option<StructFields<LogicalType>> = None;
         let oid = self.database(database)?.table_oid(table)?;
         let declarations_only = self.declared_schema_only(self.database(database)?, table);
@@ -483,7 +492,8 @@ impl CatalogSnapshot {
         if declarations_only { return Ok(Some(binding)); }
         let defined = self.database(database)?.defined_columns(table)?;
         binding.columns = columns_at(binding.columns, &defined.types);
-        Ok(Some(binding.with_backfills(&defined.backfills)))
+        let dropped = DroppedTable { before: defined.generation, retyped: defined.retyped.clone() };
+        Ok(Some(binding.with_backfills(&defined.backfills).following(dropped)))
     }
 }
 
@@ -501,13 +511,15 @@ impl Catalog for CatalogSnapshot {
 }
 
 /// The columns of a table whose definition at the read's cut gives the types `defined`, where the head has stored `stored`.
+/// A required column is not nullable, also where a later definition let a row leave it out.
 /// A column that only a later definition has is left out, so the answer at a cut stays the same. A name that an earlier
 /// table stored with another type keeps both types. A table without a definition has the columns that were stored.
 fn columns_at(mut stored: StructFields<LogicalType>, defined: &StructFields<LogicalType>) -> StructFields<LogicalType> {
     if defined.is_empty() { return stored; }
     stored.retain(|name, _| defined.contains_key(name) || rtdb_format::SystemColumn::from_name(name).is_some());
     for (name, ty) in defined {
-        let ty = stored.get(name).map_or_else(|| ty.clone(), |held| ty.join(held));
+        let held = stored.get(name).map_or_else(|| ty.clone(), |held| ty.join(held));
+        let ty = if ty.nullable() { held } else { rtdb_lang::types::coalesce_type([held, ty.clone()]) };
         stored.insert(name.clone(), ty);
     }
     stored.sort_unstable_keys();
@@ -528,7 +540,9 @@ fn a_definition_leaves_out_later_columns_and_fixes_the_types_of_its_own() {
     assert_eq!(shown, named(&[("_rtdb_written_basis", &text), ("n", &int), ("soft", &maybe), ("unwritten", &maybe)]));
     assert_eq!(shown.keys().collect::<Vec<_>>(), ["_rtdb_written_basis", "n", "soft", "unwritten"]);
     assert_eq!(columns_at(stored.clone(), &StructFields::new()), stored);
-    assert_eq!(columns_at(named(&[("n", &text)]), &named(&[("n", &int)]))["n"], int.join(&text));
+    let required = named(&[("n", &int)]);
+    assert_eq!(columns_at(named(&[("n", &text)]), &required)["n"], int.join(&text));
+    assert_eq!(columns_at(named(&[("n", &maybe)]), &required)["n"], int, "a later definition relaxed it");
 }
 
 fn permits_stored_relation(table: &TableRef) -> bool {
@@ -571,7 +585,7 @@ impl CatalogSnapshot {
     fn lists_relation(&self, _database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
         match SystemCatalog::rtdb().lookup(table) {
             Some(spec) => self.permits_system_family(spec.family),
-            None => permits_stored_relation(table) && !self.declared_schema_only(snapshot, table)
+            None => permits_stored_relation(table) && !self.declared_schema_only(snapshot, table) && !snapshot.awaits_definition(table)
                 && snapshot.snapshots().any(|partition| partition.contains_table(table)),
         }
     }

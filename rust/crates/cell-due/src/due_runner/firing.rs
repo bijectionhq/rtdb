@@ -215,7 +215,7 @@ impl DueRunner {
         let failed = matches!(&outcome, FireOutcome::Failed { .. } | FireOutcome::NotHandedOver { .. });
         let outcome = if gives_back(self.claims.closed(), failed) { FireOutcome::GivenBack } else { outcome };
         let told = match &outcome {
-            FireOutcome::NotHandedOver { .. } => Some(crate::due_queue::Told::NOT_HANDED_OVER),
+            FireOutcome::NotHandedOver { .. } => Some(crate::due_kind::Told::not_handed_over()),
             _ => work.marker.kind.told(),
         };
         let (fired, again_at, error) = match outcome {

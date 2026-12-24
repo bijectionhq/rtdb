@@ -47,8 +47,8 @@
     "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
-    "proof::record_frame::number_word": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::word_number": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::big_endian::value_bytes32": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value32": "rust/crates/value/src/big_endian.rs",
     "proof::record_frame::length": "rust/crates/log/src/segment_log/record_frame.rs",
     "proof::record_frame::split_length": "rust/crates/log/src/segment_log/record_frame.rs",
     "proof::record_frame::keep_prefix": "rust/crates/log/src/segment_log/record_frame.rs",
@@ -1447,6 +1447,23 @@
           "file": "rust/crates/history/src/lineage/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stored_takes_a_short_frame": {
+      "defect": "`stored` reads the length of a frame that is too short.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "if bytes.len() < 12 || !bytes.starts_with(RECORD) {",
+          "replace": "if bytes.len() < 12 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "stored",
+          "category": "assertion failed"
         }
       ]
     }

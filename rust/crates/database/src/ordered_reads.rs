@@ -1,16 +1,19 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
-use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance}};
+use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
-use rtdb_index::section::SectionKey;
+use rtdb_index::section::{SectionKey, front::{RangeFront, Reading}};
 use rtdb_typed::{changes::{ErasedEdit, surviving_slices}, model::ValidTime};
-use rtdb_value::index_key::KeyRange;
+use rtdb_value::index_key::{KeyRange, KeyRanges};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, labels::RowAccess, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, labels::RowAccess, time::NewestEvent, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
 };
+
+mod erase_line;
+pub use erase_line::EraseLine;
 
 use super::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
 
@@ -146,12 +149,22 @@ impl<'a> OrderedRanges<'a> {
 
     /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.
     pub async fn index_sections(
-        &self, key: &SectionKey, range: &KeyRange, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
+        &self, key: &SectionKey, ranges: &KeyRanges, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
     ) -> Result<IndexSections> {
         let memory = Arc::clone(budget.0.reservation_mut().budget());
         let repair = Repair { memory: &memory, derivation };
         let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
-        repaired_sections_at(snapshot, self.storage.engine_files(), key, range, self.cut.basis.position(), repair).await
+        repaired_sections_at(snapshot, self.storage.engine_files(), key, ranges.clone(), self.cut.basis.position(), repair).await
+    }
+
+    /// The front of each of `ranges` at the captured cut, for a page in key order.
+    pub async fn index_fronts(
+        &self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
+    ) -> Result<Vec<RangeFront<IndexSections>>> {
+        let memory = Arc::clone(budget.0.reservation_mut().budget());
+        let repair = Repair { memory: &memory, derivation };
+        let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
+        ordered_fronts_at(snapshot, self.storage.engine_files(), key, ranges, self.cut.basis.position(), reading, repair).await
     }
 
     /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.
@@ -173,16 +186,6 @@ pub(crate) fn text_statistics(
     )
 }
 
-/// Whose log recorded an erase that this history reflects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum EraseLine {
-    /// This history's: its batch at that position names the labels that the erase took from readers.
-    Own,
-    /// Another's: the record that reflects it here names no label of it, and a fork keeps the labels of a batch it shares
-    /// only for the rows that it still holds.
-    Inherited,
-}
-
 /// Lineage erase observations for one table on the held head.
 pub struct RangeErasures<'a> {
     order: &'a rtdb_fold_persisted::history::DbHead,
@@ -196,13 +199,13 @@ impl<'a> RangeErasures<'a> {
     }
 
     fn line(&self, boundary: &rtdb_fold_core::erasure::LedgerBoundary) -> EraseLine {
-        if boundary.issuer == self.order.head().basis.database_id() { EraseLine::Own } else { EraseLine::Inherited }
+        EraseLine::of_issuer(boundary.issuer, self.order.head().basis.database_id())
     }
 
     /// Whose log recorded the erase event that a row holds at `at`. A fork that filters its parent keeps the events of the
     /// shared history, and their batches name labels only for the rows that it still holds.
     pub fn line_at(&self, at: u64) -> EraseLine {
-        if self.order.ancestors().first().is_some_and(|parent| at <= parent.forked_at) { EraseLine::Inherited } else { EraseLine::Own }
+        EraseLine::of_position(at, self.order.ancestors().first().map(|parent| parent.forked_at))
     }
 
     /// Each erased row with the receiving version.
@@ -212,6 +215,11 @@ impl<'a> RangeErasures<'a> {
                 self.order.erase_on_history(boundary.issuer, boundary.version.0).map(|at| (iid, at.0, self.line(boundary)))
             })
         })
+    }
+
+    /// The closings that may reach the table ([`rtdb_fold_persisted::history::DbHead::closings_reaching`]).
+    pub fn closings(&self, asked: impl Fn(u64) -> bool) -> impl Iterator<Item = u64> {
+        self.order.closings_reaching(&self.masks, self.table, asked)
     }
 
     /// The receiving version and whether a surviving image must follow the erase notification.
@@ -246,7 +254,7 @@ impl<'a> RangeErasures<'a> {
 
 /// The newest erase encountered in one key's history.
 #[derive(Default)]
-pub struct SeenRangeErase(Option<(Timestamp, (u128, u64))>);
+pub struct SeenRangeErase(NewestEvent);
 
 impl SeenRangeErase {
     fn of(events: &[StoredEvent]) -> Self {
@@ -269,11 +277,11 @@ impl SeenRangeErase {
     }
 
     pub fn observe(&mut self, event: &StoredEvent) {
-        self.0 = self.0.max(Some(event.header().precedence()));
+        self.0 = self.0.shown(event.header().precedence());
     }
 
     pub fn covers(&self, event: &StoredEvent) -> bool {
-        self.0.is_some_and(|mark| event.header().precedence() <= mark)
+        self.0.covers(event.header().precedence())
     }
 }
 

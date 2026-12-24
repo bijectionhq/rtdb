@@ -1,0 +1,221 @@
+//! The rights of a grant, as one set of bits.
+//!
+//! What a set holds is stated by right, never by bit, so a caller relies on no number. `verification/verus/write_rights`
+//! mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+use super::{grant_step::{self, Grant}, write_step::{self, WritePath, WriteUse}};
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Ord, PartialOrd, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(rename_all = "kebab-case"))]
+#[repr(u8)]
+pub enum Right {
+    Read = 0,
+    Write = 1,
+    HandoffWriter = 2,
+    ReadFootprint = 3,
+    ReadProtected = 4,
+    Span = 5,
+    RetirePool = 6,
+    // Ordinals 7 and 8 are reserved.
+    Erase = 9,
+    Export = 10,
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl Right {
+    pub const ALL: [Self; 9] = [
+        Self::Read,
+        Self::Write,
+        Self::HandoffWriter,
+        Self::ReadFootprint,
+        Self::ReadProtected,
+        Self::Span,
+        Self::RetirePool,
+        Self::Erase,
+        Self::Export,
+    ];
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, Hash))]
+pub struct RightSet(u16);
+
+#[cfg(not(verus_keep_ghost))]
+impl RightSet {
+    pub const NONE: Self = Self(0);
+    pub const ALL: Self = Self(0x7f);
+    const KNOWN_BITS: Self = Self::ALL.with(Right::Erase).with(Right::Export);
+    pub const DATABASE_ALL: Self = Self::only(Right::Read)
+        .with(Right::Write)
+        .with(Right::ReadFootprint)
+        .with(Right::ReadProtected);
+
+    pub const fn from_bits(bits: u16) -> Option<Self> {
+        if Self(bits).is_subset_of(Self::KNOWN_BITS) { Some(Self(bits)) } else { None }
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl Right {
+    pub open spec fn place(self) -> u16 {
+        match self {
+            Self::Read => 0,
+            Self::Write => 1,
+            Self::HandoffWriter => 2,
+            Self::ReadFootprint => 3,
+            Self::ReadProtected => 4,
+            Self::Span => 5,
+            Self::RetirePool => 6,
+            Self::Erase => 9,
+            Self::Export => 10,
+        }
+    }
+}
+
+impl RightSet {
+    pub closed spec fn mask(self) -> u16 { self.0 }
+
+    pub closed spec fn holds(self, right: Right) -> bool {
+        self.0 & (1u16 << right.place()) == 1u16 << right.place()
+    }
+
+    /// It holds all that `needed` holds.
+    pub closed spec fn covers(self, needed: Self) -> bool { self.0 & needed.0 == needed.0 }
+}
+
+impl RightSet {
+    /// A set that covers another holds each right of it.
+    pub(crate) proof fn covered_holds(self, needed: Self, right: Right)
+        requires self.covers(needed), needed.holds(right),
+        ensures self.holds(right),
+    {
+        let (held, wanted, at) = (self.0, needed.0, right.place());
+        assert(held & (1u16 << at) == 1u16 << at) by (bit_vector)
+            requires held & wanted == wanted, wanted & (1u16 << at) == 1u16 << at, at < 16u16;
+    }
+}
+
+proof fn joined(held: u16, more: u16, at: u16)
+    requires at < 16,
+    ensures
+        (held | more) & (1u16 << at) == 1u16 << at
+            <==> held & (1u16 << at) == 1u16 << at || more & (1u16 << at) == 1u16 << at,
+{
+    assert((held | more) & (1u16 << at) == 1u16 << at
+        <==> held & (1u16 << at) == 1u16 << at || more & (1u16 << at) == 1u16 << at) by (bit_vector)
+        requires at < 16u16;
+}
+
+proof fn single(one: u16, at: u16)
+    requires one < 16, at < 16,
+    ensures
+        (1u16 << one) & (1u16 << at) == 1u16 << at <==> one == at,
+        1u16 << one != 0,
+{
+    assert(((1u16 << one) & (1u16 << at) == 1u16 << at <==> one == at) && 1u16 << one != 0) by (bit_vector)
+        requires one < 16u16, at < 16u16;
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Right {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.place(), out < 16))]
+    const fn ordinal(self) -> u16 {
+        match self {
+            Self::Read => 0,
+            Self::Write => 1,
+            Self::HandoffWriter => 2,
+            Self::ReadFootprint => 3,
+            Self::ReadProtected => 4,
+            Self::Span => 5,
+            Self::RetirePool => 6,
+            Self::Erase => 9,
+            Self::Export => 10,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RightSet {
+    /// Every right that a write needs on its path. Native Transact, a session and typed Submit all ask here.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            forall|held: Self| #[trigger] held.covers(out) <==> {
+                &&& used.erases ==> held.holds(Right::Erase)
+                &&& used.writes || path is Session ==> held.holds(Right::Write)
+                &&& used.reads || (path is Native && !used.erases && !used.writes) ==> held.holds(Right::Read)
+            },
+    ))]
+    pub fn of_write(path: WritePath, used: WriteUse) -> Self {
+        let bits = write_step::WriteBits {
+            erase: Self::only(Right::Erase).0, write: Self::only(Right::Write).0, read: Self::only(Right::Read).0,
+        };
+        Self(write_step::needed_bits(path, used, bits))
+    }
+
+    /// What a configured grant of these rights answers to a request that needs all of `needed`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Whole ==> self.covers(needed),
+            self.covers(needed) && needed.mask() != 0 ==> out is Whole,
+            out is ReadOnly ==> self.holds(Right::Read) && !self.holds(Right::Write) && needed.holds(Right::Write),
+    ))]
+    pub fn grant(self, needed: Self) -> Grant {
+        let told = grant_step::Told { read: Self::only(Right::Read).0, write: Self::only(Right::Write).0 };
+        grant_step::grant(self.0, needed.0, told)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.mask() == 1u16 << right.place(),
+            forall|other: Right| #[trigger] out.holds(other) <==> other == right,
+    ))]
+    pub const fn only(right: Right) -> Self {
+        let at = right.ordinal();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|other: Right| (1u16 << at) & (1u16 << #[trigger] other.place()) == 1u16 << other.place()
+                <==> other == right by { single(at, other.place()); }
+        }
+        Self(1u16 << at)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures forall|other: Right| #[trigger] out.holds(other) <==> self.holds(other) || other == right,
+    ))]
+    pub const fn with(self, right: Right) -> Self { self.union(Self::only(right)) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures forall|right: Right| #[trigger] out.holds(right) <==> self.holds(right) || other.holds(right),
+    ))]
+    pub const fn union(self, other: Self) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|right: Right| (self.0 | other.0) & (1u16 << #[trigger] right.place()) == 1u16 << right.place()
+                <==> self.holds(right) || other.holds(right) by { joined(self.0, other.0, right.place()); }
+        }
+        Self(self.0 | other.0)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.mask()))]
+    pub const fn bits(self) -> u16 { self.0 }
+
+    /// Whether it holds no right.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.mask() == 0)))]
+    pub const fn is_empty(self) -> bool { self.0 == 0 }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holds(right)))]
+    pub const fn contains(self, right: Right) -> bool { Self::only(right).is_subset_of(self) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ceiling.covers(self)))]
+    pub const fn is_subset_of(self, ceiling: Self) -> bool { ceiling.0 & self.0 == self.0 }
+}

@@ -54,7 +54,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "a typed guard predicate is cleared before its rows are read": "\\.map_err\\(\\|_\\| match predicate\\.mistyped_operand\\(def\\) \\{[^;]*?None => Refusal::InvalidMutation \\{ mutation: index \\},\\s*\\}\\)\\?;\\s*view\\.clear\\(predicate, written\\)\\?;\\s*\\}",
+        "a typed guard predicate is cleared before its rows are read": "\\.map_err\\(\\|_\\| match predicate\\.mistyped_operand\\(def\\) \\{[^;]*?None => Refusal::InvalidMutation \\{ mutation: index \\},\\s*\\}\\)\\?;\\s*view\\.clear\\(predicate, written\\)\\?;\\s*guard_def = Some",
         "a typed guard discloses only readable places or authorized written keys": "&& closed\\.zip\\(predicate\\.pinned_ids\\(\\)\\)\\.is_some_and\\(\\|\\(places, ids\\)\\| written\\.covers\\(&predicate\\.table, places, &ids\\)\\);\\s*let support = match \\(basis\\(writes, column == Some\\(crate::model::PLACE\\), closed\\.is_some\\(\\)\\), closed\\) \\{\\s*\\(Basis::Written, _\\) => DecisionSupport::Written,\\s*\\(Basis::Labels, Some\\(places\\)\\) => DecisionSupport::Labels\\(places\\),\\s*\\(Basis::Labels \\| Basis::Open, _\\) => DecisionSupport::Open,\\s*\\};\\s*self\\.visibility\\.clear\\(column\\.is_some\\(\\), support\\)"
       }
     },
@@ -64,7 +64,7 @@
       ],
       "require": {
         "a SQL read recorded in an OCC claim uses decision visibility": "if basis\\.capture\\.as_ref\\(\\)\\.and_then\\(QueryCapture::claim_reads\\)\\.is_some\\(\\) \\{\\s*let settings = basis\\.read_settings\\(principal\\.decision_visibility\\(database\\), guard\\);",
-        "SQL write admission uses the same decision visibility for open and submit": "async fn submit\\(&self, database:[\\s\\S]*?admit_write\\(database, needed, principal, placement, cancellation\\)\\.await\\.map_err\\(\\|error\\| key\\.unasked\\(error\\)\\)\\?;\\s*let visibility = principal\\.decision_visibility\\(database\\);[\\s\\S]*?submit_placed_write\\(&database, operations, options, open, visibility,[\\s\\S]*?async fn open_write\\(&self, database:[\\s\\S]*?let needed = session_rights\\(RowUse \\{ erases: false, writes: true, reads: true \\}\\);\\s*self\\.admit_write\\(database, needed, principal, placement, cancellation\\)\\.await\\?;\\s*let visibility = principal\\.decision_visibility\\(database\\);[\\s\\S]*?open_placed_write\\(&database, options, visibility,"
+        "SQL write admission uses the same decision visibility for open and submit": "async fn submit\\(&self, database:[\\s\\S]*?admit_write\\(database, needed, principal, placement, cancellation\\)\\.await\\.map_err\\(\\|error\\| key\\.unasked\\(error\\)\\)\\?;\\s*let visibility = principal\\.decision_visibility\\(database\\);[\\s\\S]*?submit_placed_write\\(&database, operations, options, open, visibility,[\\s\\S]*?async fn open_write\\(&self, database:[\\s\\S]*?self\\.admit_write\\(database, open_session_rights\\(\\), principal, placement, cancellation\\)\\.await\\?;\\s*let visibility = principal\\.decision_visibility\\(database\\);[\\s\\S]*?open_placed_write\\(&database, options, visibility,"
       }
     },
     {

@@ -17,3 +17,14 @@ verus! {
 pub fn system_cell_closed(lower: i64, upper: i64, system_to: i64, horizon: i64) -> bool {
     lower >= upper || (system_to < i64::MAX && system_to <= horizon)
 }
+
+/// The horizon that a merge of `taken` files of a table with `live` files may leave versions out under. A merge that leaves
+/// a file unread has none: that file can hold the retraction of a version left out, or a version that a retraction left out
+/// still hides.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some ==> horizon is Some && out->0 == horizon->0 && taken == live,
+    taken == live ==> out == horizon,
+))]
+pub fn horizon_of_whole<H>(horizon: Option<H>, taken: usize, live: usize) -> Option<H> {
+    if taken == live { horizon } else { None }
+}

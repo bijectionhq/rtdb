@@ -2420,6 +2420,402 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "diagnostics_prior_use_unknown_always_true": {
+      "defect": "`prior_use_unknown` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "self.prior_use_unknown\n    }",
+          "replace": "true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "function": "prior_use_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "holds_without_tenure_epoch": {
+      "defect": "`holds` no longer asks for `tenure == epoch`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "tenure == epoch && fenced <= head\n}",
+          "replace": "fenced <= head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_parked_always_true": {
+      "defect": "`parked` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn parked(&self) -> bool { self.parked }",
+          "replace": "pub(crate) fn parked(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "parked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "claim_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "self.round.head()\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn head(&self) -> u64 { self.claim.head() }",
+          "replace": "pub(crate) fn head(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn epoch(&self) -> u64 { self.claim.round.epoch() }",
+          "replace": "pub(crate) fn epoch(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_segment_always_0": {
+      "defect": "`segment` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn segment(&self) -> u128 { self.claim.round.segment() }",
+          "replace": "pub(crate) fn segment(&self) -> u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_fenced_always_0": {
+      "defect": "`fenced` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn fenced(&self) -> u64 { self.claim.fenced }",
+          "replace": "pub(crate) fn fenced(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_acknowledged_always_0": {
+      "defect": "`acknowledged` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn acknowledged(&self) -> u64 { self.acknowledged }",
+          "replace": "pub(crate) fn acknowledged(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "acknowledged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_captures_inverts_prefix_head_claim_round_head": {
+      "defect": "`captures` compares `prefix_head == self.claim.round.head()` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn captures(&self, prefix_head: u64) -> bool { prefix_head == self.claim.round.head() }",
+          "replace": "pub(crate) fn captures(&self, prefix_head: u64) -> bool { prefix_head != self.claim.round.head() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "captures",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forward_moves_the_bound_of_durable_next": {
+      "defect": "`forward` compares `durable <= next` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/durable.rs",
+          "find": "durable <= next\n}",
+          "replace": "durable < next\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/durable.rs",
+          "function": "forward",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batchorder_previous_always_none": {
+      "defect": "`previous` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "pub(super) fn previous(self) -> Option<TransactionKey> { self.previous }",
+          "replace": "pub(super) fn previous(self) -> Option<TransactionKey> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "previous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batchclock_flushed_always_none": {
+      "defect": "`flushed` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "pub(super) fn flushed(self) -> Option<TransactionKey> { self.flushed }",
+          "replace": "pub(super) fn flushed(self) -> Option<TransactionKey> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "flushed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batchclock_latest_always_none": {
+      "defect": "`latest` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "pub(super) fn latest(self) -> Option<TransactionKey> { self.latest }",
+          "replace": "pub(super) fn latest(self) -> Option<TransactionKey> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basishead_lookup_omits_version_0_at_0": {
+      "defect": "`lookup` omits the check `version.0 == at.0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "if let Self::Recorded { version, time } = self {\n            if version.0 == at.0 { return Some(time); }",
+          "replace": "if let Self::Recorded { version, time } = self {\n            if false && version.0 == at.0 { return Some(time); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_omits_deciding": {
+      "defect": "`answer` never takes the branch of `deciding`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
+          "find": "if deciding { pending() } else { read(summary, principal, query) }",
+          "replace": "if false && deciding { pending() } else { read(summary, principal, query) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
+          "function": "answer",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_settled_always_none": {
+      "defect": "`settled` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn settled(&self) -> Option<SettledEnd> { self.installed }",
+          "replace": "pub(crate) fn settled(&self) -> Option<SettledEnd> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "segment_start_turns_the_continuation": {
+      "defect": "`segment_start` answers the opposite continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "{ base, continues }",
+          "replace": "{ base, continues: !continues }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "segment_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_database_answers_no_database": {
+      "defect": "`Serving::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "{ self.claim.round.database() }",
+          "replace": "{ DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_order_key_answers_the_previous": {
+      "defect": "`BatchOrder::key` answers the previous key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "{ self.key }",
+          "replace": "{ match self.previous { Some(key) => key, None => self.key } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_head_version_answers_zero": {
+      "defect": "`BasisHead::version` answers version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "=> version,",
+          "replace": "=> { let _ = version; Version(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "applied_basis_at_row_applies_the_last_version": {
+      "defect": "`AppliedBasis::at_row` answers a basis past its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "        Self { row, basis: BasisHead::Applied(row)",
+          "replace": "        Self { row, basis: BasisHead::Applied(Version(u64::MAX))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "at_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "applied_basis_row_cut_answers_zero": {
+      "defect": "`AppliedBasis::row_cut` answers version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "    pub(crate) fn row_cut(self) -> Version { self.row }",
+          "replace": "    pub(crate) fn row_cut(self) -> Version { Version(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "row_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

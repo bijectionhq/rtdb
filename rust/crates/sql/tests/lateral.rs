@@ -293,7 +293,7 @@ async fn a_correlated_subquery_computes_nothing_over_the_rows_that_its_filters_e
 }
 
 #[tokio::test]
-async fn captured_unnest_reads_a_staged_column_and_preserves_external_parameter_ids() {
+async fn captured_unnest_holds_its_list_and_preserves_external_parameter_ids() {
     let sql = "SELECT v, n FROM (VALUES (?)) AS t(k), UNNEST(ARRAY[k, k+?]) WITH ORDINALITY AS u(v,n)";
     let context = context();
     let value_type = Value::I64(0).logical_type();
@@ -306,12 +306,9 @@ async fn captured_unnest_reads_a_staged_column_and_preserves_external_parameter_
         if matches!(relation.node(), RelationNode::Unnest { .. }) { return Some(relation.node()); }
         relation.children().into_iter().find_map(|child| unnest(child))
     }
-    let Some(RelationNode::Unnest { input, expr, .. }) = unnest(&relation) else { panic!("Expected staged UNNEST") };
-    let RelationNode::Extend { expressions, .. } = input.node() else { panic!("Expected column extension") };
-    assert_eq!(expressions.len(), 1);
-    assert_eq!(expr, &expressions[0].field.expression());
-    assert_eq!(expressions[0].expr.parameter_count(), 2);
-    assert_eq!(expressions[0].expr.referenced_columns().len(), 1);
+    let Some(RelationNode::Unnest { expr, .. }) = unnest(&relation) else { panic!("Expected UNNEST") };
+    assert_eq!(expr.parameter_count(), 2);
+    assert_eq!(expr.referenced_columns().len(), 1);
     assert_eq!(query(sql, vec![Value::I64(2), Value::I64(10)]).await.unwrap(), [vec![Value::I64(2),Value::I32(1)],vec![Value::I64(12),Value::I32(2)]]);
 }
 

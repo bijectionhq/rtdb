@@ -11,7 +11,6 @@ use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_director
 use rtdb_format::trie::proto::TemporalMetadata;
 use rtdb_catalog::{PublishRecord, SegmentUnits, account::Written, proto::publication, recorded_rows};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
@@ -20,14 +19,12 @@ use rtdb_index::section::SectionKey;
 use rtdb_index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::persisted::batch_time_event;
-use rtdb_blob::key::ObjectKey;
 use rtdb_scratch::{ScratchRegion, ScratchWriter};
 use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
-use rtdb_format::trie::{MemoryHashTrie, StoredNode, Summary, TrieConfig, summarize_derived};
+use rtdb_format::trie::{Cut, Leaf, MemoryHashTrie, PageLimit, StoredNode, Summary, TrieConfig, cut_pages, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{StatsSeed, TableRef}, coord::{DatabaseId, Version}, value::Value},
-    rtdb_value::object::ObjectName,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -329,12 +326,60 @@ pub(crate) async fn write_sections(
     Ok(written)
 }
 
-/// The store key a published name resolves to, which is where its producer wrote it.
-pub fn object_key(name: ObjectName) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(published_object_key(name)?)?)
+/// A node that is written: its place in the metadata, and the summary of the rows below it.
+type WrittenNode = (usize, Option<Summary>);
+
+/// Writes a branch above those of `written` that `children` names.
+fn write_branch(metadata: &mut MetadataBuilder, children: [Option<usize>; 4], written: &[WrittenNode]) -> Result<WrittenNode> {
+    let mut offsets = [None; 4];
+    let mut covered = None;
+    for (offset, child) in offsets.iter_mut().zip(children) {
+        let Some(place) = child else { continue };
+        let &(index, summary) = written.get(place)
+            .ok_or_else(|| invalid("A trie branch is stored before one of its children"))?;
+        *offset = Some(index);
+        covered = summarize_derived(covered.into_iter().chain(summary));
+    }
+    Ok((metadata.write_iid_branch(offsets)?, covered))
 }
 
-/// Writes a page for each leaf and the tree above them. Gives the summary of all rows.
+/// Writes the rows of `leaf` as one page, or where they are too large for one, as several with the tree above them.
+async fn write_leaf(
+    leaf: &Leaf,
+    pages: &BlockPages<'_>,
+    memory: &Arc<MemoryBudget>,
+    write: &mut (impl FnMut(&arrow_array::RecordBatch) -> Result<()> + Send),
+    metadata: &mut MetadataBuilder,
+    retained: &mut Vec<Arc<MemoryReservation>>,
+) -> Result<WrittenNode> {
+    let rows = leaf.sorted_rows(pages.live_table())?;
+    let limit = PageLimit::of_rows(pages.live_table().trie().config().page_limit());
+    let cuts = if rows.is_empty() { vec![Cut::Page(0, 0)] } else {
+        let _scratch = memory.reserve(rows.len().saturating_mul(64).saturating_add(1024))?;
+        let (ids, bytes) = pages.weighed(&rows)?;
+        cut_pages(&ids, &bytes, limit, leaf.path().len()).ok_or_else(|| invalid("A leaf's rows are not in the order of their ids"))?
+    };
+    let mut written = Vec::with_capacity(cuts.len());
+    for cut in cuts {
+        let entry = match cut {
+            Cut::Branch(children) => write_branch(metadata, children, &written)?,
+            Cut::Page(from, to) => {
+                let rows = rows.get(from..to).ok_or_else(|| invalid("A page is cut outside its leaf"))?;
+                let batch = pages.copy(rows)?;
+                write(batch.as_record_batch())?;
+                let (index, charge, summary) =
+                    metadata.write_leaf_with_summary_reserved(batch.as_record_batch(), memory)?;
+                retained.push(charge);
+                tokio::task::yield_now().await;
+                (index, summary)
+            }
+        };
+        written.push(entry);
+    }
+    written.pop().ok_or_else(|| invalid("A stored leaf has no page"))
+}
+
+/// Writes the pages of each leaf and the tree above them. Gives the summary of all rows.
 async fn write_nodes(
     trie: &MemoryHashTrie,
     pages: &BlockPages<'_>,
@@ -344,32 +389,12 @@ async fn write_nodes(
     retained: &mut Vec<Arc<MemoryReservation>>,
     cancellation: &CancellationToken,
 ) -> Result<Option<Summary>> {
-    let mut written: Vec<(usize, Option<Summary>)> = Vec::new();
+    let mut written: Vec<WrittenNode> = Vec::new();
     for node in trie.stored_order() {
         check_cancelled(cancellation)?;
         let entry = match node {
-            StoredNode::Branch(children) => {
-                let mut offsets = [None; 4];
-                let mut covered = None;
-                for (offset, child) in offsets.iter_mut().zip(children) {
-                    let Some(place) = child else { continue };
-                    let &(index, summary) = written.get(place)
-                        .ok_or_else(|| invalid("A trie branch is stored before one of its children"))?;
-                    *offset = Some(index);
-                    covered = summarize_derived(covered.into_iter().chain(summary));
-                }
-                (metadata.write_iid_branch(offsets)?, covered)
-            }
-            StoredNode::Leaf(leaf) => {
-                let rows = leaf.sorted_rows(pages.live_table())?;
-                let batch = pages.copy(&rows)?;
-                write(batch.as_record_batch())?;
-                let (index, charge, summary) =
-                    metadata.write_leaf_with_summary_reserved(batch.as_record_batch(), memory)?;
-                retained.push(charge);
-                tokio::task::yield_now().await;
-                (index, summary)
-            }
+            StoredNode::Branch(children) => write_branch(metadata, children, &written)?,
+            StoredNode::Leaf(leaf) => write_leaf(leaf, pages, memory, write, metadata, retained).await?,
         };
         written.push(entry);
     }
@@ -427,8 +452,14 @@ mod tests {
     use rtdb_value::{ordered::StructFields, position::TxId, time::Interval};
     use rtdb_store::ObjectRead;
     use rtdb_unit_store::unit_name::UnitName;
-    use rtdb_value::object::{ObjectRef, PhysicalObjectName};
+    use rtdb_blob::key::ObjectKey;
+    use rtdb_value::object::{ObjectName, ObjectRef, PhysicalObjectName, published_object_key};
     use super::*;
+
+    /// The store key a published name resolves to, which is where its producer wrote it.
+    fn object_key(name: ObjectName) -> Result<ObjectKey> {
+        Ok(ObjectKey::new(published_object_key(name)?)?)
+    }
 
     #[test]
     fn a_cut_is_due_at_the_byte_threshold_or_the_age_limit() {
@@ -450,7 +481,7 @@ mod tests {
         use rtdb_catalog::TableCatalog;
         use {rtdb_value::{timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
 
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer_for(uuid::Uuid::from_bytes([1; 16]));
         let catalog = BoundedCatalog::empty(
             SpaceId([3; 32]),
             TableCatalog::default().with_system_tables().unwrap(),
@@ -594,7 +625,7 @@ mod tests {
         use rtdb_fold_persisted::history::DbHead;
         use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
 
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer_for(uuid::Uuid::from_bytes([1; 16]));
         let memory = MemoryBudget::new(1 << 24);
         let head = HeadState::empty(
             SpaceId([3; 32]),

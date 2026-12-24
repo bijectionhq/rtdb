@@ -22,7 +22,7 @@ use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_value::coord::{TerminalCut, Version};
 use super::drop_park_step::{AfterFailedPark, after_failed_park};
 use super::ledger_loss::LedgerReads;
-use super::pool_heads::{PoolHeads, RetireOutcome};
+use super::pool_heads::{PoolHeads, ResumeWrite, RetireOutcome};
 use super::seats::{KeptLook, Reopening, Rolled, Seats};
 use super::tenure::Permit;
 use crate::PoolLogs;
@@ -95,6 +95,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.give_up_lost_restore(db, evidence).await
     }
 
+    async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool> {
+        self.seats.give_up_refused_restore(db, retry_digest).await
+    }
+
     async fn base_under_lost_restore(&self, db: Db, lost: Option<&crate::decide::LossEvidence>) -> Result<Option<(u64, u64, Standing)>> {
         let ledgers = LedgerReads::of(self.seats.opener());
         Ok(self.heads.under_lost_restore(db, ledgers, lost).await?
@@ -109,24 +113,30 @@ impl HeadAuthority for NodeHeads {
         self.seats.locate(db).await
     }
 
+    fn woken(&self, db: Db, refused: Option<&Anomaly>) {
+        match refused {
+            Some(refused) => self.seats.report_refused_open(db, refused),
+            None => self.seats.opened(db),
+        }
+    }
+
     async fn apply_seal_again(&self, db: Db, op: SealOp, kept: &mut KeptLook) -> Result<SealOutcome> {
         let SealOp::Seat { expected_version, permit, writer_epoch, next_standing } = op else { return self.apply_seal(db, op).await };
         let seated = self.seats.seat(db, expected_version, permit, writer_epoch, &next_standing, kept).await;
-        match &seated {
-            Ok(_) => self.seats.opened(db),
-            Err(refused) => self.seats.report_refused_open(db, refused),
-        }
-        seated
+        seated.inspect_err(|refused| self.woken(db, Some(refused)))
     }
 
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         match op {
             SealOp::RecordQuarantine { mark } => self.heads.record_quarantine(db, mark).await,
             SealOp::BeginResume { expected_version, next_standing } => {
-                self.heads.resume_control(db, expected_version, &next_standing, false).await
+                self.heads.resume_control(db, expected_version, &next_standing, ResumeWrite::Select).await
             }
             SealOp::FinishResume { expected_version, next_standing } => {
-                self.heads.resume_control(db, expected_version, &next_standing, true).await
+                self.heads.resume_control(db, expected_version, &next_standing, ResumeWrite::Complete).await
+            }
+            SealOp::WithdrawResume { expected_version, next_standing } => {
+                self.heads.resume_control(db, expected_version, &next_standing, ResumeWrite::Withdraw).await
             }
             SealOp::CommitStanding { expected_version, next_standing } => {
                 self.heads.commit_standing(db, expected_version, &next_standing).await
@@ -232,7 +242,7 @@ impl HeadAuthority for NodeHeads {
             }
             SealOp::DeclareLost { expected_version, order, .. } => {
                 self.seats.declare_lost(db, expected_version, order).await
-                    .inspect_err(|refused| self.seats.report_refused_open(db, refused))
+                    .inspect_err(|refused| self.seats.report_refused_loss(db, refused))
             }
         }
     }
@@ -241,7 +251,7 @@ impl HeadAuthority for NodeHeads {
         self.heads.selected_drop(db, version).await
     }
 
-    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<&[u8]>) -> Result<super::acts::ResumeCut> {
+    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<super::acts::ResumeCut> {
         // Only its seat finishes a Resume that has begun, so it does not begin over a ledger that no writer opens on.
         if let Some(committed) = self.heads.read(db).await?
             && let Ok(Some(lost)) = LedgerReads::of(self.seats.opener()).lost_entry(db, &committed.head.value).await
@@ -268,7 +278,7 @@ impl HeadAuthority for NodeHeads {
     ) -> Result<Born> {
         let born = self.seats.birth(db, &plan, terms, admission).await;
         if let (BirthPlan::LossSuccessor { lost, .. }, Err(refused)) = (&plan, &born) {
-            self.seats.report_refused_open(lost.db(), refused);
+            self.seats.report_refused_loss(lost.db(), refused);
         }
         born
     }
@@ -303,6 +313,8 @@ impl HeadAuthority for NodeHeads {
     async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool> {
         self.seats.forks_no_more(parent, child).await
     }
+
+    async fn names_fork(&self, parent: Db, child: Db) -> Result<bool> { self.seats.names_fork(parent, child).await }
 
     async fn require_unused_media(&self, db: Db) -> Result<()> {
         self.seats.require_unused_media(db).await
@@ -426,7 +438,7 @@ impl HeadAuthority for NodeHeads {
         Ok(version)
     }
 
-    async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> {
+    async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> {
         self.seats.terminal_cut_seal(db, evidence).await
     }
 

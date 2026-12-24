@@ -32,6 +32,8 @@ value RowVersion {
 -- A ranged read starts at the last restart whose key is strictly below the range start and stops at the first key at or past its end.
 -- A ranged read checks the directory's order and bounds and every entry it visits; it relies on the sealed object digest for bytes it does not visit.
 -- An unranged read validates every entry and requires the directory to name exactly the restarts the rule above places.
+-- A ranged read may fetch only the parts of a run that hold its ranges, and finds them by the keys of single restarts.
+-- It checks the directory and the entries that it reads, and damage in them counts as a damaged run.
 -- The serving reader admits omitted bytes before reconstruction and never treats admission failure as missing coverage.
 -- Reconstruction preserves every signed entry at every cut, including opaque payload bytes and duplicate keys.
 -- Time orders ending in Int64 and Timestamp retain up to six other numeric Int64 or Float64 fields by name.
@@ -127,6 +129,7 @@ value PurgeLine {
 -- A manifest's summary records the keys every one of its runs advertises or predates, so coverage is decided from summaries without loading a manifest, and a read loads only the manifests it opens.
 -- A served seek of an ordered index finds each row that is visible at its cut and that the filter selects, and otherwise the read refuses (Lean `RTDB.Read.OrderedPostings.a_seek_loses_no_row`, Link area `ordered_postings`).
 -- So it finds each committed row that a read at the cut shows and the filter selects, through any writes, restores, purges, merges, backfills and forks, and it finds no other (Lean `RTDB.System.CommittedPostings`).
+-- An erase that patched only some of the files changes none of this, because a read uses no patch of an erase that its masks miss (erasure.allium `MasksHoldEveryPatchRead`).
 -- S2 No return: no operation moves a run from cold to hot; an index added after offload is answered from cold sections, and nothing is rehydrated.
 -- S3 Successor manifest: section maintenance derives a key's section of each run of a manifest that owes it, from the run as every reader views it and its rows' retained history, and publishes the manifest's successor, which records each outcome on its run's descriptor and changes nothing else.
 -- The successor applies iff the archive holds the predecessor's exact summary, no restore follows its planning frontier, it was planned after the table's latest erase and the predecessor's erasure settlement reaches that erase; it is already applied iff the archive holds the successor.
@@ -205,8 +208,10 @@ rule ReadAtCut {
     -- A version qualifies when its valid fragments overlap the valid-time window at the later of its assertion time
     -- and the lower system bound, provided that instant is before the upper system bound and at or below the cut.
     -- Every index key leads with its ordered place, so a window enclosing two sought ranges encloses every place and prefix between them.
-    -- Only a reader that sees every row of the table holds sections over such an enclosing window.
-    -- A scoped ranked, ordered row, spatial or seek read holds one window per selected place it admits, enclosing only that place's sought ranges.
+    -- Only a reader that sees every row of the table holds sections over such an enclosing window, and no text, exact vector or spatial search does.
+    -- Such a search holds exactly the ranges it sought at each selected place it admits: the list of rows, the postings of its words and the words that its patterns can match, or the vectors or cells of its query.
+    -- An entry within those ranges whose key, version, valid time or expiry cannot be read refuses the search, and an entry outside them is neither held nor checked by it.
+    -- A scoped ordered row or seek read holds one window per selected place it admits, enclosing only that place's sought ranges.
     -- A scoped aggregate, minimum or total read holds one window per sought range, each pinning admitted labels.
     -- A place or label prefix outside those windows is never opened, charged or merged, so it changes neither the read's admission nor its work.
     -- Each immutable section derives signed summary blocks lazily from its own ordered entries.
@@ -312,8 +317,9 @@ rule ReadTotal {
 -- Its next write at a place seeds the checkpoint from that place's rows.
 -- Where the counts of these rows alone fit no log record, the author refuses the write as `rtdb/log-record-too-large` and names the table and the index.
 -- So a definition or a stage that begins a text projection over rows whose counts would not fit is refused the same way, and nothing is recorded.
--- That judgement counts the rows of the predecessor at every place that the record leaves without a checkpoint, for each maintained text projection of the table, and leaves 1 MiB of the record for the write that comes first.
--- The places that the record itself writes have a checkpoint by then, and their counts are in the record.
+-- That judgement counts the rows of the predecessor and leaves 1 MiB of the record for the write that comes first.
+-- For a SQL text projection that the definition begins it takes every place. For every other maintained text projection of the table it takes the places that the record leaves without a checkpoint.
+-- The record of a SQL definition counts the rows that stand at its commit, and after a fork or a restore one write counts them all again, with those that have begun by then.
 -- A row that begins at a later valid time counts as if it had begun, because the first write can come after that time.
 -- No row is added to a place without a checkpoint before the write that counts it, so a definition that passes stays countable.
 -- The end of a text projection reads no row and needs no counts, so an index can always be dropped.
@@ -393,7 +399,11 @@ rule ReadTotal {
 -- The SQL exact fallback remains for aggregate-only checkpoints.
 -- A current SQL read uses its statement valid clock to check those boundaries and the pinned system cut to select visibility.
 -- A read uses exact admitted statistics while an admitted expiry has passed at the cut and its sweep is pending.
--- A write to a SQL place whose counts passed a valid-time boundary counts again exactly the rows it writes and the rows whose own held counts passed one, and reads no other row.
+-- A row waits while its own held counts at a SQL place have passed a valid-time boundary.
+-- A write there counts again the rows it writes, and waiting rows in the room that its record leaves: up to 1 MiB of counts, or one larger row. It moves the counts of no other row.
+-- An erase counts no waiting row, and neither does a write whose record is too full. So waiting rows refuse no write and no erase.
+-- A row that still waits keeps the boundary that passed, so a read there takes exact statistics, and a later write counts it.
+-- A row that begins at a later valid time is refused where it is written if its own counts then would leave less than 1 MiB of a record.
 -- It reads every row only where no counts of this build's name are held, or they do not name their rows.
 -- A row-expiry sweep folds the signed retractions into the live corpus and advances publication under the ordinary drift and denominator rules.
 -- A place with no published image at the requested cut uses that same exact corpus.
@@ -411,6 +421,7 @@ rule ReadTotal {
 -- No build gives a kept or expiry-folded total another identity: its counts of rows that are gone are held under it, and nothing can count those rows again.
 -- Definition admission refuses ErasedAggregateField before staging a kept total that reads any field covered by a unit.
 -- Group and partition fields are inputs to the retained key and must also lie outside erasable unit coverage.
+-- No ordered column, group, filter or partition field of an index is a decimal (ColumnType::ordered), because the stored field of a decimal is only its coefficient; whoever admits one must put the scale into the key.
 -- The place and the group of a total that keeps erased or expired rows outlive the erase of these rows by design, in clear and without a deadline. So neither may name a person: the application that declares such a total answers for that, and admission cannot see it.
 -- Whole-row unit coverage therefore permits only an ungrouped count per logical place.
 -- Define can name the existing application fields that lie outside unit coverage for grouped carries.
@@ -633,6 +644,8 @@ rule CarrySectionsThroughFlushAndMerge {
     -- with it; a filtered fork's birth file carries the sections derived from its rows alone.
     -- Stage 5: a merge carries its inputs' sections, merged and netted at or below its horizon, split by output: each
     -- entry goes with the output holding the event that wrote it, so a file's section holds exactly its own rows' entries.
+    -- A merge and a backfill store a run of a file's section as soon as the entries they hold pass a limit, so a section can have several runs.
+    -- What they hold does not grow with the file, and every reader takes all runs, so where they are cut changes no answer.
     -- A surviving total slice asserted by a later commit follows the event that split it.
     -- A replacement retracts every intersecting assertion under its original version and exact interval.
     -- Only the nonempty left and right edges of that run survive, under the same version and expiry.
@@ -832,7 +845,20 @@ rule DescribeStages {
 -- Training uses the place prefix of each numeric flat entry as its router scope.
 -- Calibration at the activation cut reads the same place and table incarnation named by the committed generation.
 -- The model records the erasure units of the sampled SQL versions.
--- Open: an erase of a SQL row by its id closes no unit, so it neither taints nor erases a model that the row trained. Each split of a model stores the difference of two normalized training vectors, so a reader of the model who has one of the two can compute the other. The normalized vector of the erased row can thus be computed after the erase is purged. An erase by unit of a row that carries the unit does take the model (rtdb.allium LogicalErasure).
+-- A model names no row that trained it, and each of its splits stores the difference of two normalized training vectors. A reader of the model who has one of the two can compute the other.
+-- So an erase of a row by its id takes every model of the table at the places where the row stood, in the same record: it taints the generation and erases the versions of the model, as an erase by unit does for a unit of a sample.
+-- A model of an earlier definition of the table goes whatever its place. A row with no readable version may have stood anywhere.
+-- The ledger entry of the erase names the models, so its receipt waits for their removal and for the retirement of the generations (SettleRouterPurge), and not for a new training.
+-- An erase in an ancestor names no model that a fork trained itself. Before the fork records that it knows the erase, it erases each model that it stores for a table of native rows which the erase names, by records of its own. Each takes up to 32 models and keeps the earliest deadline of the ancestor erases that wait for it.
+-- The receipt of the ancestor's erase waits for those records (reclamation.allium EraseImageRetirement). A fork that stores no such model writes nothing for it beyond the mask that every fork records.
+-- A suspended fork is woken for its mask, as for every erase in an ancestor, so its models go then and not at the resume.
+-- A delete, an expiry and the drop of a table erase nothing. But a model does not outlast the bytes of such a row: once the history floor has passed the stage of a model whose table was written since or is gone, maintenance erases the model by the same kind of record. That floor is the one that a raise set or the one that follows the window with each published root, whichever is later. The model then leaves storage as an erased row does.
+-- An expired row counts from the record of its sweep, as its bytes do. A row of a table with a TTL has no sweep (transaction.allium), so its bytes stay and its end is no change of the table.
+-- A maintenance pass erases every such model before it trains, activates or calibrates anything. It finds them in the lifecycle rows and loads only the models of the record that it writes, so no number of models and no failing place keeps one.
+-- Each step after that loads the model of one generation or the vectors of one place, and a place that fails is logged and holds up no other place.
+-- After an erase took the model of a place, maintenance trains the place again once 15 minutes of the database's time have passed, and from standing rows only. A run of erases costs one training. Until then a search reads the flat section, as at a place without a model, so a typed approximate search over more candidates than the flat bound is refused (RankFlatVectorsAtCut).
+-- A stage is decided at the exact head at which its samples were read, so no erase lies between the samples and the model.
+-- Whether a table changed is known for the table and not for a place. So a table that is always written has each of its places trained again once per history window.
 
 -- A SQL spatial declaration derives signed covering entries from tagged WKB using the geometry cover recipe.
 -- Its place prefix precedes the declared partition values and the cover key.
@@ -875,7 +901,7 @@ rule UnstageOmittedIndexes {
 }
 
 rule SettleRouterPurge {
-    -- I3 and I8 require a retirement from the issuing database for every model named by the unit erase.
+    -- I3 and I8 require a retirement from the issuing database for every model named by the erase.
     -- The erase adds the model version to the ordinary erase subjects and taints the generation in the same commit.
     -- The model leaves the data pages and log under the ordinary erase audit and punctures.
     -- Every learned section of a tainted generation, including entries of surviving row versions, is removed by the page patch and masked from reads and new files.

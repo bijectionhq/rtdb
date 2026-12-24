@@ -18,6 +18,7 @@
 -- A disposed leaf therefore keeps an object its sibling still reads through the parent's birth catalogs, and the last member to release it collects it.
 -- It also covers two-phase leaf birth-reference release and exact census quantities and first moments.
 -- Only a Gone disposal verdict over an observed disposal tombstone and complete sweep yields the CondemnedSeries required to destroy a database's generation series.
+-- Every kind of collection record is swept by a disposal, deleted by a step with its own condition, or kept for a stated reason.
 -- A process that cannot destroy that series refuses to dispose of the database and leaves its tombstone.
 -- A pending ending has no series grant, even when its owned prefixes are already empty.
 -- A retry reads the terminal, unborn, or declared-loss ending from its durable admission record.
@@ -268,6 +269,7 @@ entity ReclamationState {
 -- A loss must have a final-retirement marker before collection, and a checked loss can establish that marker only through its release guards.
 -- Subsequent collection sweeps the predecessor after its last child and fork edge leave.
 -- What only the records of a lost log above the start of its successor name stays, whether one segment was lost or two. It stays until the owner of the legal holds has decided about exactly this lost database, successor and end. No decision, for whatever reason, keeps it. RTDB does not know the holds.
+-- The end is told and named by its version, because an imported database counts versions and log positions apart. A reading of the successor counts only at a version above it.
 -- The decision is written once. An exact repeat gets the first answer and another decision is refused. A decision that rests on having read to the end counts only where a fence of the lost segment itself chose that end.
 -- The wait also ends when every keeper store of the segment holds nothing or is recorded as destroyed, and no such object is left. After 24 hours it is told to the operator.
 -- A loss whose record does not say where its successor starts opens no wait and is not released. Each pass that meets it tells the operator the lost database and the cause.
@@ -484,6 +486,7 @@ entity SegmentRetirement {
 -- A reader whose claim has ended may race a retirement; object keys name their content, so its next read finds the object missing and refuses, never another object's bytes.
 -- A collector re-reads the protections just before deleting and restarts on the newest root when a read root has gone.
 -- A read that finds a file gone starts again on the newest root at most three times, and one that finds a file whose key an erase destroyed, or a damaged one, once, as long as none of its answer was delivered.
+-- A read of an open transaction that keeps its snapshot does not start again and asks for a new transaction (transaction.allium).
 -- After part of the answer was delivered, a read that loses a file fails. It tells the caller to start again where the file is gone or where the newest root no longer reads it.
 -- Where the newest root still reads the file, or cannot be asked, the read tells the loss itself, because a new read would meet it as well.
 -- Progress (C10-3): a leased claim whose holder died ends only when a keeper witness passes its deadline, so ReclamationProgress needs keeper witnesses to keep advancing (WitnessedInstant.EventuallyAdvances, rtdb.allium Premise ledger X-20).
@@ -716,11 +719,19 @@ rule EraseImageRetirement {
     -- The review reads the member's catalog pages, its upload claims, its roots and its retirement records, in the order an object moves through them.
     -- Every root the member keeps must reflect the erase: its registered roots, its fork-edge pins, and its newest or inherited birth root.
     -- A root of a history that does not share an erase by unit with its issuer reflects it only past both the first recorded mask and a resolution, the member's own or one an ancestor made at or before the fork, since the mask says nothing of the rows of the own line (erasure frame_bound ordered).
+    -- A learned vector model holds values of the rows that trained it, and an earlier erase of the lineage can have taken it: one of a fork that trained it before it knew of this erase, or one that took it for another row or for expired history. The later erase then finds no model to name.
+    -- So the review also waits for each earlier erase of the member's own ledger or an ancestor's that names a model, until the frames and images of the member hold it no more (ImagesHeld::Model, which names the database that issued it and its position in the log line and in the late alert).
+    -- A fork takes such models before it records its mask, and writes the ledger entry of that erase first. A root counts only past the mask, so where the review looks for these erases it finds each one. A root from before the mask proves nothing, however late it was audited.
+    -- A fork that trained no model has no such entry, so past its mask nothing is waited for: it writes no record to say so.
+    -- Earlier means: a lower version of the member's record that first reflected the erase, then the nearer issuer, then the lower position. That order is strict, so no two erases wait for each other (frame_bound takes_before, RTDB.Erase.FrameBound).
+    -- A fork below the one that trained the model stores what it inherited. Its records reflect the erases of a nearer ancestor no later than those of a farther one.
+    -- A member that was disposed, or lost and released, keeps no root, and nothing of it is waited for here.
     -- A newest root born owing family erases reflects none of them until a writer resolves the debt and cuts a root.
     -- A retirement record at or below the oldest kept root may name objects from before the erase, so none may be pending.
     -- A writer's upload claim names the version its content was projected at and carries a keeper-witnessed upload lease (`WRITER_UPLOAD_LEASE`); an unrooted upload is clean at or past the version that orders the erase, and an abandoned live-epoch upload whose lease lapses reconciles against reachability and unrooted log-tail records without ending the writer epoch.
     -- Every writer upload that can hold a row carries that lease: flush and job files, catalog pages, a parked or boundary root's image, and staged parts. A writer that cannot reach keeper time refuses the upload, because a claim without an end would hold the erase for as long as the writer lives. Objects that hold no row (evidence packs, receipts, ledger entries, root objects) may be claimed until the writer epoch ends.
     -- Writers enforce an `UPLOAD_COMMIT_MARGIN` fence before committing `Publish` or `RootPublish` naming leased uploads, and before handing off a leased census snapshot upload to a log-tail claim, so a slow or paused upload cannot commit or mutate claims after collection could reclaim it.
+    -- The claims of a running job are renewed by a second claim with a later end and the same projection and keyring; the former claim stays until it lapses, and each renewal raises the admission revision of its object, so a close that read the claims before it is refused.
     -- Orphan collection samples its keeper lower bound strictly before listing upload claims so any upload lease judged lapsed had already expired before the listing began and no concurrent `Publish` or log-tail handoff can be missed.
     -- An unprojected log-tail or rewrite claim alone proves nothing, because a fenced writer can have stored an object for a position another record took.
     -- A census snapshot hands off from its temporary tracked writer-epoch claim to a log-tail claim carrying its publication keyring, and once its log record commits (lineage mask, census register edit, or restore) promotes that log-tail claim to record its committed projection version (`LogTail { position, projected }`) so post-erase reviews pass while collection reclaims superseded snapshots once a root covers `position`.
@@ -743,14 +754,17 @@ rule EraseImageRetirement {
     -- Ordered removal independently reviews the prefix and stops at the first held candidate.
     -- When removal is disabled collection skips the retirement scan.
     -- Removal requires current recovery and image evidence after the terminal archive bars new swap admission.
-    -- When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim; a missing sealed upload on a still-live keyring keeps its claim; and every puncture or keyring retirement records a keeper-witnessed L_KEY deadline (`RetiredKeyLeases`) both before the first destructive puncture/delete and monotonically after the final tombstone (`F13-Q13`), holding `ImagesHeld::KeyLease` until past (X08-3).
+    -- When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim; a missing sealed upload on a still-live keyring keeps its claim until that keyring opens the upload no more; and every puncture or keyring retirement records a keeper-witnessed L_KEY deadline (`RetiredKeyLeases`) both before the first destructive puncture/delete and monotonically after the final tombstone (`F13-Q13`), holding `ImagesHeld::KeyLease` until past (X08-3).
     -- Each database batch records every affected scope before its first destructive use and refreshes the union after regional settlement, before destructive claim release.
     -- A claim release names its database, and removes none of the claims where one of them is another database's.
     -- If a stored header is the replay evidence, its puncture also requires a fresh witnessed deadline after regional follow before the header is removed.
     -- A failed sample, arm, CAS or regional follow leaves the claim or retirement record available for replay.
     -- Multiple roots and retrying passes merge deadlines by maximum per scope, with overflow covered by the unbounded maximum.
     -- An absent upload ring with another outstanding claim stays creatable.
-    -- Missing uploads require a nonempty set of tagged rings and positive two-region retirement of every tagged ring before their claims leave.
+    -- Missing uploads require a nonempty set of tagged rings, and that none of them opens the object any more in either region, before their claims leave.
+    -- A keyring opens an object no more once it is retired, once the object is punctured under it, or, for an object that it does not name, once every ordinal without a name is punctured.
+    -- Ordinals without a name are punctured only when no other claim names the keyring, so no undecided upload loses its key.
+    -- A claim that names another keyring than the stored object's seal belongs to an upload that lost the name or was never answered. It outlives the release by a root and leaves only once its keyring opens the object no more.
     -- An untouched live ring alone adds no lease, and after the last refresh only witnessed expiry ends the hold.
     -- A clean upload of a live writer is neither a hold nor deleted, and the review deletes nothing.
     -- A stored catalog page that no root, claim or retirement record names is a hold (`Unregistered`), except a sealed ciphertext page whose publication keyring is confirmed `KeyringRegions::Retired` in both regions (already bound by `RetiredKeyLeases`, and swept by collection).
@@ -758,7 +772,11 @@ rule EraseImageRetirement {
     -- Release a disposing-child marker only on the exact child's settled disposal.
     -- A parent visit attempts completion for every listed child and retries markers left after interruption.
     -- Missing preparation, remaining tombstones, final retirement, registered or listed roots and pending segments prevent fresh completion.
-    -- A birth attempt that outlived the sweep can write the birth record and the birth root again. A holder of the last head can write a copy of a damaged birth root as late. Once completion is prepared and no tombstone is left, completion removes all of them, so they hold neither the receipt nor an erase of the family.
+    -- A birth attempt that outlived the sweep can write the birth record and the birth root again. A holder of the last head can write a copy of a damaged birth root as late. A root that a dead writer sent can land as late. Once completion is prepared and no tombstone is left, completion removes every root object that is listed, so they hold neither the receipt nor an erase of the family.
+    -- Completion closes the name of the birth root even where none is stored, so an attempt that is later still stores none. The two root objects go through the provider's retirement like every other, on the completion read after the probe of each name.
+    -- A create without an answer holds no such name. A late root whose name is written again while it closes holds the receipt until the next pass.
+    -- A root that lands after the receipt stays, because nothing lists a settled database again. No reader takes it. It shows ids, log positions, times and digests in the clear, and no row, name or range.
+    -- A disposing child whose receipt fails stops neither the collection nor the disposal of its parent. The parent's disposal is told as the end only after every such child has its receipt.
     -- Every attempt that writes one of the two arms a timer first and ends before it fires. A fork's edge timer, a create's unbound timer and an import's late-birth timer each take both back for a disposed id. The late-birth timer waits while the disposal is under way and ends no database.
     -- A disposal that clears an unbound timer arms a late-birth timer first, for the attempt that may still run.
     -- An attempt measures its end by a clock that stands still while its machine is suspended. After such a pause it can write past its timer.
@@ -781,6 +799,7 @@ rule EraseImageRetirement {
     -- A settled disposal past its own lease deadline independently discharges the disposed member.
     -- The follow-up of EraseFrameDestruction runs this review too, and ends only once both facts are recorded.
     -- State still held inside the margin raises rtdb_erasure_images_held_late_total with the hold (unaudited, unpublished, root, retired, upload, unregistered or key lease).
+    -- An object that no current root of the family names waits while the last complete recovery point of a member names it (storage). Its retirement record or its claim stays open, so the review of an erase sees it, and no receipt passes over it.
     -- A database whose recovery history holds no complete point raises rtdb_erasure_recovery_point_lost_total in each collection pass (storage).
     -- Object versions and backups kept by the storage provider remain outside this evidence.
     when: EraseImageReview(erase, member, oldest_root, reflected_at)
@@ -866,8 +885,15 @@ rule CollectUnreachableObjects {
     -- Internally, the answers for every length of a run of admissions and every length of a run of replies distinguish all reachable local open counter pairs.
     -- This observation requires exactly 127 fixed bits for the pair, excluding the recovery target and lifecycle tag.
     -- An unknown or interrupted send remains outstanding across process loss, including after another upload observes matching content.
-    -- Without terminal provider evidence such a debt can block physical retirement indefinitely.
-    -- Collection observes the revision before refreshing claims and reach, then conditionally closes that revision only with no outstanding sends.
+    -- Such a debt holds the name of a unit of the erase ledger or of an erase's progress in a live database, until terminal provider evidence.
+    -- It holds no name of a data object, a catalog page, an erasure patch or adapter evidence, whose uploads each have a claim that names their keyring, and no name of a disposed database.
+    -- It holds no name of a root object either. A late root opens without a key, so every reader of a listed root asks the register of the name after it read the object, and takes no root whose name is closed. That register is not the root register of the database, so the answer stands where the root register is lost.
+    -- A late root takes part in no ranking, is no birth, no recovery point and no base of a replay. The next collection deletes it, and the files that it names wait for that.
+    -- A writer publishes a root only after its answer, so a slow sender that is refused loses no acknowledged record: the log still holds them.
+    -- Collection observes the revision before refreshing claims and reach, then conditionally closes that revision.
+    -- A sender whose name closed before its answer is refused, so its upload has no receipt and no publication names it.
+    -- A sender that was answered before the close is refused when it publishes its keyring, which is retired or has the ordinal punctured by then.
+    -- That no root names the object rests on the claims and the reach of every current root, read after the observed revision, and never on the count of sends.
     -- A conflicting revision requires a new probe, including when a prior pass already reserved the record locally.
     -- A close takes the evidence that nobody needs this object, which names the database, the object and the earliest of its readings, and which no second deletion can use.
     -- Equal comparison tags on the same permanent key must identify equal record bytes.
@@ -879,7 +905,7 @@ rule CollectUnreachableObjects {
     -- A failed or unanswered transfer leaves the same destination in the open and closed register.
     -- Each unsealed root create, including a fork-staged publication, reserves a send on the transfer gate before provider work.
     -- A strict create sends once and compares occupied bytes without replaying an unknown attempt.
-    -- Interrupted or unknown sends block close through reopen and independent retries.
+    -- Interrupted or unknown sends of a ledger or progress unit block its close through reopen and independent retries.
     -- Rank, orphan, final and disposed sweeps sample the gate before rechecking protections.
     -- A stale close defers removal. Deletion never takes a replacement sample after those reads.
     -- A root is withdrawn while its object is listed, or an upload of it can still land, and the register neither holds nor supersedes it. No file of a live database that a withdrawn root names is deleted.
@@ -893,6 +919,7 @@ rule CollectUnreachableObjects {
     -- A damaged file that a live root reaches still refuses the walk, because the files that replaced it are live and only its keyring names them.
     -- Where the object of the newest published root is damaged, nothing is collected against it, and an erase waits. A parked database is woken: its head holds the root and its checkpoint, so the wake stores the object again under its own epoch, and the park after it cuts the next root. The writer of an awake database is told which root it is, wherever it runs, and cuts one new root in its place with no write to wait for. It reads no root object for that: only the collection that met the damage did.
     -- The birth object of a database that has published no root can be damaged too. The head of a parked database holds that root, so its collection, or its wake, stores a copy of it under a name of its own, since no stored name is written over. A database that is awake cuts its first root. A pass over a relative that reads this root stops and arms the collection of the damaged member, so neither an erase nor a deletion in the family waits for a visit that never comes.
+    -- A disposal that fails on damaged bytes tells an operator which object it is, or the code where the error names none. It is tried again with a growing pause, and only restored bytes let it go on.
     -- A damaged birth object does not hold the deletion of its own database: a disposal reads it by name, and the birth reference says where the history of a fork begins.
     -- Three cases still wait for a person. A writer that stops after a wake and before its first root, when the birth object was damaged after the wake, cannot be recovered, and neither can one whose parked root was damaged after its wake, before a later root. A fork with a projected catalog of its own, dropped in that same state, keeps an uncertified range.
     -- From one margin before the deadline of the erase on, the alerts of what is still held name every root object of the database that does not open.
@@ -970,6 +997,7 @@ rule CollectBelowARaisedFloor {
     -- Among independent holds, prefer the registration, fork edge, birth reference, pin and upload claim in that order.
     -- Only the key paired with a Delete verdict passes to the later retirement checks.
     -- Reconcile directory entries and permanent admission names once per key before ranking.
+    -- A pass reads the admission of every name that the listing does not show as settled, whatever its place in the order.
     -- Projection from entries to a set of deletion keys preserves every permission exactly when occurrences of a key agree on deletion.
     -- Rank listed roots by physical through position, epoch and object key.
     -- Return one verdict for each key in that order, using the same failover window, restore anchor and claim evidence throughout.
@@ -1128,6 +1156,7 @@ rule DestroyDisposedGenerationSeries {
     -- A dropped successor of a declared loss keeps its erase ledger and its lineage link while a fork taken before the loss lives and the ledger holds an entry above its retirement frontier. Such a fork is no child of the successor.
     -- While such an instance stands, nothing of the database is recorded, retired or swept.
     -- The other members of the fork family are read from its permanent register after the staging scan. A register that cannot be read, or that does not list the database, means that they are unknown. The founder of a family imported from a lost region was never born here, and its register lists each import instead. Two imports of one family are relatives, and the last of them to end takes the adopted lineage key with it.
+    -- That last one waits with the key until the recovery images of the family have ended for certain, by a keeper round. Until then another database of the family can still be imported, and it needs the key: a destroyed key is never adopted again.
     -- If a relative lives, every uncertified position is opened now or proven unreadable for good. An opened position may owe no unpublished erase.
     -- Without one, only the positions of the last segment are asked about. In both cases a last segment that opens keeps the database for the next pass, so an outage never becomes a recorded loss.
     -- A range is unreadable for good only if its segment's key is tombstoned, or every store that the genesis named signs itself that it stores nothing of it. A store that replaced it under the same keeper is silence of the named one. A quorum, a silent member, a trim, a lapsed lease or an outage proves nothing.
@@ -1136,6 +1165,9 @@ rule DestroyDisposedGenerationSeries {
     -- Each living relative is flagged with the range, the proofs, the statements and the last published erase. The alert is raised before the flags, and the incident is stored after the flags and before anything is destroyed. It keeps apart what is uncertified, what is proven lost and what nobody tried to read.
     -- A keeper that returns after the admission serves nothing: the log has ended, and the terminal key sweep lists the keys of the log and not its keepers, so it also tombstones the key of a segment nobody described.
     -- A disposal that waits raises rtdb_erasure_disposal_waits_total and says what it waits for: the segment, each silent keeper with its store, and the record that would end the wait. It says so when nothing can: a lost mark, also where only a standing fence instance keeps the database.
+    -- Uploads that are not settled are such a wait too. It normally ends within about 15 minutes of the drop, once the lease of the upload and the leases of its keys have ended.
+    -- A dropped database that lost its birth record waits the same way after its mark closed, because its family, its fence instances and its lineage key are unknown. A disposal that was admitted goes on.
+    -- So does a fork that ended before its first record, if its register says that it was born. The birth record is written before the register names the parent.
     -- Each closed attempt still holding a native allocation or attachment contributes a writer even if the recovered root owes no inherited erases.
     -- After reading the storage fence, check every staging attempt of this domain and child before sampling lineage, coverage, roots or inventory for destruction.
     -- A settlement belongs to the domain, child and attempt of the conditional update and to the exact upload in that row.
@@ -1169,7 +1201,7 @@ rule DestroyDisposedGenerationSeries {
     -- A byte, file or scratch upload that finds a deterministic winner authenticates its contents and registers its name at its original seal ordinal before returning a receipt.
     -- PublicationKeys.adopt checks the original lineage and the intact object subtree on every conditional update, including retries after another writer changed the keyring.
     -- A retired ring or punctured page refuses adoption even during a live cached lease.
-    -- The losing ordinal stays withdrawn through cancellation and repeated assignment.
+    -- The losing ordinal stays withdrawn through cancellation and repeated assignment until its keyring is published, which punctures it. A later upload under that name takes a new ordinal.
     -- Only a primary inventory taken after local punctures can authorize collection, with all remaining claims excluded and every recorded name freshly observed missing.
     -- An empty inventory alone never authorizes an unconditional tombstone.
     -- Collection conditionally replaces that exact revision with a seed-free retirement marker, or creates the marker only at an absent ring with no recorded seal.
@@ -1210,6 +1242,27 @@ rule UpdateCensusAtCommitTime {
         state.census_register.ungrouped_quantity = state.census_register.ungrouped_quantity + delta_qty
         state.census_register.ungrouped_moment_mod_u128 = state.census_register.ungrouped_moment_mod_u128 + delta_qty * census_moment_micros
         state.census_as_of_micros = census_moment_micros
+}
+
+rule AnswerLogicalCensus {
+    -- LogicalCensus answers totals at a cut together with the moment as_of. No batch after the cut has a census moment or a commit time below as_of.
+    -- Law: after a batch with the census moment t no batch of the database has a census moment below t.
+    -- UpdateCensusAtCommitTime, RestoreCensusUsesTheMarkerMoment and EditCensusRegister each refuse a lower one, so replay refuses it as well. A grant starts its commit time at the census moment.
+    -- An awake database is read on a copy at the durable end of its log, which a fresh quorum round names. No writer waits for the read.
+    -- Its as_of is the moment of the last batch in the totals. The clock proves nothing there, since a batch that was granted earlier can still land.
+    -- A quiet database is asked for a Beacon where that moment lies before the one that the caller needs. The writer orders it with nothing in flight and grants no later batch a moment below it.
+    -- Where a successor has fenced the segment, the totals can end before an acknowledged batch, and as_of ends with them.
+    -- A parked or suspended database has nothing in flight. Its as_of is the keeper time of the read, which a durable fence holds against the next writer.
+    -- The fence is durable first, and then the head must be found again at the parked version. A writer moves the head first and then reads the fence, so it reads the fence of every census that answered.
+    -- The caller names a head only for a park or a suspension that it holds. Without one a moving head does not end the read.
+    -- The answer is not final, and it has no totals, while as_of lies below the moment that the caller asks for.
+    -- Totals leave only under the masks of every committed erase.
+    when: LogicalCensusRead(state, as_of_micros, final_at_micros)
+    requires: not state.quarantined
+        and as_of_micros >= final_at_micros
+
+    ensures:
+        state.census_as_of_micros = max(state.census_as_of_micros, as_of_micros)
 }
 
 rule RestoreCensusUsesTheMarkerMoment {

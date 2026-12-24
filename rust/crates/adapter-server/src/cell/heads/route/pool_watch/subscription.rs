@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 
 use prost::Message;
 use crate::protocol::decode::cell::DecodedWatchPosition;
+use crate::protocol::{errors::unusable_cursor, renewed::RENEWAL_PATIENCE};
 use crate::protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
 use rtdb_pool_feed::{ADVANCE_WAIT, FeedPosition, HEAD_READ_PERIOD, HeadReads};
 use rtdb_log::feed_key::MAX_FEED_KEY;
@@ -61,53 +62,56 @@ impl PoolWatch {
 
     pub(in crate::cell::heads::route) async fn confirm_interval(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
-    ) -> Result<FeedInterval> {
+    ) -> Result<(AdmittedDatabase, FeedInterval)> {
         self.confirm_database(node, principal, db, &LabelCoverage::All).await
     }
 
     pub(in crate::cell::heads::route) async fn confirm_database(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage,
-    ) -> Result<FeedInterval> {
-        let key = self.member_birth_key(node, principal, db).await?;
-        self.confirm_key(node, principal, db, labels, key)
+    ) -> Result<(AdmittedDatabase, FeedInterval)> {
+        let (admitted, key) = self.member_birth_key(node, principal, db).await?
+            .ok_or_else(|| denied("The capability does not admit this database"))?;
+        Ok((admitted, self.confirm_key(node, principal, db, labels, key)?))
     }
 
     /// The birth key of `db`, read only for the caller's proved tenant member.
-    pub(super) async fn member_birth_key(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<Vec<u8>>> {
+    pub(super) async fn member_birth_key(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<(AdmittedDatabase, Vec<u8>)>> {
         node.access.admitted_birth_feed_key(db, principal.tenant_member()).await
     }
 
     pub(in crate::cell::heads::route) async fn confirm_fork_opening(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
-    ) -> Result<()> {
-        let key = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?;
-        self.confirm_key(node, principal, db, &LabelCoverage::All, key).map(drop)
+    ) -> Result<ForkOpening> {
+        let (child, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?
+            .ok_or_else(|| denied("The capability does not admit this database"))?;
+        self.confirm_key(node, principal, db, &LabelCoverage::All, key).map(|_| child)
     }
 
     /// Mints the release of one sealed page of `db` from the caller's chain, admitted for Read on the database's birth
-    /// in this pool at the current root observation.
+    /// in this pool at the current root observation. `patience` is how long the page waits for the provider of the account.
     pub(in crate::cell::heads::route) async fn release_sealed_page(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, patience: Duration,
     ) -> Result<rtdb_auth::AnswerRelease> {
         let forbidden = || denied("The capability does not admit this database");
-        let key = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;
-        self.release_birth(node, principal, db, key)
+        let (_, key) = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;
+        let renewed = Renewed::within(principal, patience, self.monotonic.as_ref(), self.wall.as_ref()).await?;
+        self.release_birth(node, renewed, db, key)
     }
 
     /// Mints the release of the filter of the child `db`, for whom its audience admits, or its parent's before it is attached.
     pub(in crate::cell::heads::route) async fn release_fork_page(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<AnswerRelease> {
-        let key = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?
+        let (_, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?
             .ok_or_else(|| denied("The capability does not admit this database"))?;
-        self.release_birth(node, principal, db, key)
+        self.release_birth(node, Renewed::once(principal, self.wall.now()).await?, db, key)
     }
 
     fn release_birth(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, key: Vec<u8>,
+        &self, node: &NodeHeads, renewed: Renewed<'_>, db: uuid::Uuid, key: Vec<u8>,
     ) -> Result<AnswerRelease> {
         let forbidden = || denied("The capability does not admit this database");
-        let capability = principal.capability().ok_or_else(forbidden)?;
+        let capability = renewed.capability().ok_or_else(forbidden)?;
         if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
             return Err(forbidden());
         }
@@ -121,21 +125,21 @@ impl PoolWatch {
     /// capability holds Read on its birth in this pool. The head answers, a database subscription and a database that a
     /// pool feed follows by id all take this one decision. It does not say whether the database serves in this pool.
     pub(super) async fn covered_birth(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<Vec<u8>>> {
-        let key = self.member_birth_key(node, principal, db).await?;
+        let Some((_, key)) = self.member_birth_key(node, principal, db).await? else { return Ok(None) };
         Ok(self.covered_key(node, principal, db, &LabelCoverage::All, key)?.map(|interval| interval.start))
     }
 
     fn confirm_key(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Option<Vec<u8>>,
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Vec<u8>,
     ) -> Result<FeedInterval> {
         self.covered_key(node, principal, db, labels, key)?
             .ok_or_else(|| denied("The capability does not admit this database"))
     }
 
     fn covered_key(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Option<Vec<u8>>,
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Vec<u8>,
     ) -> Result<Option<FeedInterval>> {
-        let (Some(capability), Some(key)) = (principal.capability(), key) else { return Ok(None) };
+        let Some(capability) = principal.capability() else { return Ok(None) };
         if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
             return Ok(None);
         }
@@ -155,16 +159,16 @@ impl PoolWatch {
             .map_err(|_| invalid("Invalid subscription database id"))?;
         let from = request.from.as_ref().map(|cut| cut.position)
             .ok_or_else(|| invalid("Missing subscription starting cut"))?;
-        let interval = self.confirm_interval(&node, &principal, id).await?;
+        let (_, interval) = self.confirm_interval(&node, &principal, id).await?;
         node.access.pool_feed(&self.pool)
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
-        let resume = Resume::decode(request.resume_cursor).map_err(|_| invalid("Invalid subscription cursor"))?;
+        let resume = Resume::decode(request.resume_cursor).map_err(|_| unusable_cursor("Invalid subscription cursor"))?;
         let prior = resume.position.as_ref().map(|position| DecodedWatchPosition::decode(&self.pool, position))
-            .transpose().map_err(|_| invalid("Invalid subscription pool position"))?;
+            .transpose().map_err(|_| unusable_cursor("Invalid subscription pool position"))?;
         if resume.database.as_ref().is_some_and(|cursor| cursor.database_id != request.database_id
             || cursor.committed.as_ref().is_some_and(|committed| committed.position > from))
         {
-            return Err(invalid("The subscription cursor does not match the starting cut"));
+            return Err(unusable_cursor("The subscription cursor does not match the starting cut"));
         }
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
         let subscriber = Subscriber {
@@ -212,7 +216,7 @@ impl Subscriber {
                 return Err(Reason::Forbidden(Empty {}));
             }
             if let Some(event) = self.pending.pop_front() {
-                let release = watch.release_sealed_page(&node, &self.principal, self.database).await
+                let release = watch.release_sealed_page(&node, &self.principal, self.database, RENEWAL_PATIENCE).await
                     .map_err(|error| watch_subscription_refusal(&error))?;
                 return Ok(Some((event, release)));
             }
@@ -299,7 +303,7 @@ impl Subscriber {
         if let Some(committed) = self.resume.database.as_ref().and_then(|cursor| cursor.committed.as_ref())
             && self.version(committed.position)? > self.reported.position()
         {
-            return Err(watch_subscription_refusal(&invalid("The subscription cursor does not match the starting cut")));
+            return Err(watch_subscription_refusal(&unusable_cursor("The subscription cursor does not match the starting cut")));
         }
         Ok(())
     }
@@ -427,7 +431,7 @@ impl Subscriber {
     fn rescan(&mut self, reason: Reason) {
         self.ended = true;
         self.emit(Event::Rescan(proto::SubscriptionRescan {
-            refusal: Some(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied)),
+            refusal: Some(proto::Refusal::for_verb(Verb::PoolWatch, reason, true)),
         }));
     }
 

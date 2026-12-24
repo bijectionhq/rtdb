@@ -118,8 +118,7 @@ impl Turn<'_> {
     fn yield_due(&self, database: &WriterCore) -> bool {
         match self {
             Self::BeforePublication => false,
-            Self::Foreground(Some(CutTask::Files { task, .. })) => task.is_finished(),
-            Self::Foreground(Some(CutTask::Checkpoint { task, .. })) => task.is_finished(),
+            Self::Foreground(Some(cut)) => cut.is_finished(),
             Self::Foreground(None) => {
                 // This hint can only stop intake. The writer reacquires settlement after the burst.
                 let Some(state) = database.seat.phase.prefix() else { return true };
@@ -2197,9 +2196,9 @@ mod tests {
         let mut intake = Turn::Foreground(None).intake(8, 3);
         assert_eq!(intake.limit(0), 8);
         assert_eq!(intake.limit(8), 0);
-        intake.published = 2;
+        intake.publish(2);
         assert_eq!(intake.limit(8), 2);
-        intake.published = 18;
+        intake.publish(16);
         assert_eq!(intake.limit(23), 1);
         assert_eq!(intake.limit(24), 0);
     }
@@ -2208,7 +2207,7 @@ mod tests {
     fn maintenance_turn_never_recycles_and_one_slot_cannot_split() {
         let mut intake = Turn::BeforePublication.intake(5, 2);
         assert_eq!(intake.limit(0), 5);
-        intake.published = 3;
+        intake.publish(3);
         assert_eq!(intake.limit(3), 2);
         assert_eq!(intake.limit(5), 0);
         assert_eq!(Turn::Foreground(None).intake(1, 16).limit(0), 1);
@@ -2322,9 +2321,10 @@ mod tests {
         for (i, mut reply) in replies.into_iter().enumerate() {
             let receipt = reply.try_recv().unwrap().unwrap().0;
             match receipt.adapter {
-                Some(Evidence::Applied { .. }) => {
+                Some(Evidence::Applied { head, .. }) => {
                     assert_eq!(i, accepted.len());
-                    accepted.push(receipt.basis);
+                    assert_eq!((head.cut.through, head.time), (receipt.basis.version(), Some(receipt.system_time)));
+                    accepted.push((receipt.basis, receipt.system_time));
                 }
                 Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. })) if guarded => {}
                 Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 })) if !guarded => {}
@@ -2334,9 +2334,9 @@ mod tests {
         assert_eq!(accepted.len(), if guarded { 1 } else { balance as usize });
         let view = writer.write_view();
         let mut seal = None;
-        for (i, cut) in accepted.iter().copied().enumerate() {
-            assert_eq!(cut.position(), accepted[0].position() + i as u64);
-            let frame = view.original_home_frame(cut, view.cut_lsn(cut.version()).unwrap(), HomeFrameLookup::Acknowledged, None)
+        for (i, (cut, time)) in accepted.iter().copied().enumerate() {
+            assert_eq!(cut.position(), accepted[0].0.position() + i as u64, "a reply names its own write, not its group");
+            let frame = view.original_home_frame(cut, view.cut_lsn(cut.version()).unwrap(), HomeFrameLookup::Acknowledged, Some(time))
                 .await.unwrap().unwrap();
             assert_eq!(seal.get_or_insert_with(|| frame.witness.clone()), &frame.witness);
         }
@@ -2353,18 +2353,19 @@ mod tests {
     async fn burst_groups_arrivals_during_decision_up_to_the_first_barrier() {
         use std::sync::Mutex;
 
+        /// Hands in the queued submissions at the first reading of the clock, which the decision of the first write takes.
         struct Arrivals {
+            wall: Arc<dyn logkeeper_contract::effects::WallClock>,
             input: mpsc::Sender<Submission>,
             queued: Mutex<Vec<Submission>>,
         }
 
-        #[async_trait::async_trait]
-        impl crate::CensusFenceReader for Arrivals {
-            async fn read(&self, _: &rtdb_store::register::Cell, _: Db) -> Result<Option<i64>> {
+        impl logkeeper_contract::effects::WallClock for Arrivals {
+            fn now(&self) -> logkeeper_contract::effects::WallTime {
                 for submission in self.queued.lock().unwrap().drain(..) {
                     self.input.try_send(submission).unwrap();
                 }
-                Ok(None)
+                self.wall.now()
             }
         }
 
@@ -2380,14 +2381,15 @@ mod tests {
         let (third, mut third_reply) = work(put(3, 3, "third"), epoch, basis);
         let (input, mut receive) = mpsc::channel(3);
         let (_control, mut controls) = mpsc::channel(1);
-        writer.options.census_fence_reader = Some(Arc::new(Arrivals {
+        let arrivals = Arc::new(Arrivals {
+            wall: writer.wall(),
             input,
             queued: Mutex::new(vec![
                 Submission::Write(second),
                 Submission::Flush(oneshot::channel().0),
                 Submission::Write(third),
             ]),
-        }));
+        });
         let status = Observations {
             status: watch::channel(WriterStatus::of(&writer)).0,
             fresh: Arc::new(Mutex::new(None)),
@@ -2396,6 +2398,7 @@ mod tests {
         };
         let mut revocations = RevocationPoll::new(writer.monotonic().now());
         let mut barrier = None;
+        writer.options.wall = arrivals;
         burst(&mut writer, &status, &mut receive, &mut barrier, &mut controls, &mut None, &mut revocations, first, Turn::Foreground(None)).await;
 
         assert!(matches!(barrier, Some(Submission::Flush(_))));
@@ -2824,35 +2827,12 @@ mod tests {
 
     #[tokio::test]
     async fn pipelined_preparation_commits_groups_in_order_and_handles_retry_with_preparing_batch() {
-        use std::sync::atomic::{AtomicBool, Ordering};
         use std::time::Duration;
-
-        struct GatedFence {
-            armed: AtomicBool,
-            entered: tokio::sync::Notify,
-            release: tokio::sync::Notify,
-        }
-
-        #[async_trait::async_trait]
-        impl crate::CensusFenceReader for GatedFence {
-            async fn read(&self, _: &rtdb_store::register::Cell, _: Db) -> Result<Option<i64>> {
-                if self.armed.swap(false, Ordering::SeqCst) {
-                    self.entered.notify_one();
-                    self.release.notified().await;
-                }
-                Ok(None)
-            }
-        }
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let mut database = cell.writer(DATABASE, 1).await;
-        let fence = Arc::new(GatedFence {
-            armed: AtomicBool::new(false),
-            entered: tokio::sync::Notify::new(),
-            release: tokio::sync::Notify::new(),
-        });
-        database.options.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>);
+        let database = cell.writer(DATABASE, 1).await;
+        let preparations = Arc::clone(&database.write_state.preparations);
         let writer = WriterHandle::new(database);
 
         let (r1_tx, r1_rx) = oneshot::channel();
@@ -2861,11 +2841,10 @@ mod tests {
         writer.enqueue_ready_writes([(put(1, 1, "first"), Origin::Local(r1_tx))]).await;
         let first = tokio::time::timeout(Duration::from_secs(5), r1_rx).await.unwrap().unwrap().unwrap();
 
-        fence.armed.store(true, Ordering::SeqCst);
-        let release = Arc::clone(&fence);
+        preparations.arm();
         let releaser = tokio::spawn(async move {
-            release.entered.notified().await;
-            release.release.notify_one();
+            preparations.started.subscribe().wait_for(|started| *started >= 1).await.unwrap();
+            preparations.release();
         });
         writer.enqueue_ready_writes([
             (put(2, 2, "second"), Origin::Local(r2_tx)),
@@ -2884,35 +2863,16 @@ mod tests {
     /// preparation ends, so neither write is prepared again before that.
     #[tokio::test]
     async fn a_refused_group_is_decided_again_only_after_the_group_in_preparation_ended() {
-        use std::{num::NonZeroUsize, sync::atomic::{AtomicBool, Ordering}, time::Duration};
+        use std::{num::NonZeroUsize, time::Duration};
         use crate::pipeline::test_support::gated::Gate;
-
-        struct HeldFence {
-            armed: AtomicBool,
-            reads: watch::Sender<usize>,
-            release: tokio::sync::Notify,
-        }
-
-        #[async_trait::async_trait]
-        impl crate::CensusFenceReader for HeldFence {
-            async fn read(&self, _: &rtdb_store::register::Cell, _: Db) -> Result<Option<i64>> {
-                if self.armed.load(Ordering::SeqCst) {
-                    let mut held = false;
-                    self.reads.send_modify(|reads| { held = *reads == 0; *reads += 1; });
-                    if held { self.release.notified().await; }
-                }
-                Ok(None)
-            }
-        }
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let gate = Gate::new();
         let mut sent = gate.sent.subscribe();
-        let mut database = cell.logs.gated_writer(DATABASE, 1, NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
-        let fence = Arc::new(HeldFence { armed: AtomicBool::new(false), reads: watch::channel(0).0, release: tokio::sync::Notify::new() });
-        let mut reads = fence.reads.subscribe();
-        database.options.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>);
+        let database = cell.logs.gated_writer(DATABASE, 1, NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
+        let preparations = Arc::clone(&database.write_state.preparations);
+        let mut started = preparations.started.subscribe();
         let seat = database.db_log.seat().unwrap().clone();
         let writer = WriterHandle::new(database);
         cell.at(1_000);
@@ -2924,17 +2884,17 @@ mod tests {
         let (second, second_reply) = oneshot::channel();
         writer.enqueue_ready_writes([(put(1, 1, "first"), Origin::Local(first))]).await;
         tokio::time::timeout(Duration::from_secs(5), sent.wait_for(|groups| *groups >= 1)).await.unwrap().unwrap();
-        fence.armed.store(true, Ordering::SeqCst);
+        preparations.arm();
         writer.enqueue_ready_writes([(put(2, 2, "second"), Origin::Local(second))]).await;
-        tokio::time::timeout(Duration::from_secs(5), reads.wait_for(|reads| *reads >= 1)).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), started.wait_for(|started| *started >= 1)).await.unwrap().unwrap();
 
         gate.open();
-        assert!(tokio::time::timeout(Duration::from_millis(100), reads.wait_for(|reads| *reads >= 2)).await.is_err(),
+        assert!(tokio::time::timeout(Duration::from_millis(100), started.wait_for(|started| *started >= 2)).await.is_err(),
             "nothing is prepared again while the second group is");
-        fence.release.notify_one();
+        preparations.release();
         let first = tokio::time::timeout(Duration::from_secs(5), first_reply).await.unwrap().unwrap().unwrap();
         let second = tokio::time::timeout(Duration::from_secs(5), second_reply).await.unwrap().unwrap().unwrap();
-        assert!(*reads.borrow() >= 2);
+        assert!(*started.borrow() >= 2);
         assert!(first.system_time >= rtdb_value::timestamp::Timestamp(500_000), "the first group was refused and decided again");
         assert!(second.basis.position() > first.basis.position());
     }
@@ -3638,11 +3598,14 @@ mod tests {
         tokio::time::timeout(
             Duration::from_secs(30),
             async {
-                logkeeper_contract::effects::join2(
-                    burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
-                        heavy, Turn::Foreground(None)),
-                    driver,
-                ).await;
+                let mut burst = Box::pin(burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending,
+                    &mut revocations, heavy, Turn::Foreground(None)));
+                tokio::select! {
+                    biased;
+                    () = driver => {}
+                    () = &mut burst => panic!("the burst ended before its writes were sent"),
+                }
+                burst.await;
             },
         ).await.expect("byte-budget burst must complete without deadlock");
 
@@ -3664,7 +3627,7 @@ mod tests {
         assert_eq!(fg.limit(128), 128);
         // Once all 256 resident slots are occupied, intake pauses until publication frees slots.
         assert_eq!(fg.limit(capacity), 0);
-        fg.published = 128;
+        fg.publish(128);
         assert_eq!(fg.limit(capacity), 128);
 
         let before_pub = Turn::BeforePublication.intake(capacity, 2);

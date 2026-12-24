@@ -7,11 +7,13 @@ use rtdb_columnar::BatchWork;
 mod batch;
 mod equality;
 mod member_hash;
+mod purpose;
 mod selection;
 
 pub(crate) use batch::partition_hashes;
 
 pub use equality::KeyHash;
+pub use purpose::KeyPurpose;
 pub use selection::compact_group_key_columns;
 
 pub use batch::{

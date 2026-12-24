@@ -25,7 +25,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
-          "function": "ReadCaps::admits",
+          "function": "admits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -42,7 +42,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
-          "function": "ReadCaps::lowered",
+          "function": "lowered",
           "category": "postcondition not satisfied"
         }
       ]

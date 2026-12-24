@@ -95,14 +95,18 @@ fn a_receipt_waits_for_every_database(
 ) -> (out: bool)
     requires shows(members@, units > 0 && resolves == 0, files, staged),
     ensures
-        out ==> forall|i: int| 0 <= i < members@.len() ==> files(i) && #[trigger] staged(i),
+        out ==> forall|i: int| 0 <= i < members@.len() ==> #[trigger] files(i),
+        out ==> forall|i: int| 0 <= i < members@.len() ==> #[trigger] staged(i),
         members@.len() == 0 ==> !out,
 {
     let claims = needs_claims(units, resolves);
     let out = is_discharged(claims, members);
     proof {
         if out {
-            assert forall|i: int| 0 <= i < members@.len() implies files(i) && #[trigger] staged(i) by {
+            assert forall|i: int| 0 <= i < members@.len() implies #[trigger] files(i) by {
+                assert(crate::finished::is_done(claims, members@[i]));
+            }
+            assert forall|i: int| 0 <= i < members@.len() implies #[trigger] staged(i) by {
                 assert(crate::finished::is_done(claims, members@[i]));
             }
         }

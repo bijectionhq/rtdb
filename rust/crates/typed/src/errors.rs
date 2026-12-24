@@ -26,18 +26,33 @@ pub const FENCE_CENSUS_UNSETTLED: Code = Code::new("rtdb/fence-census-unsettled"
 pub const FENCE_REBUILD_UNKNOWN: Code = Code::new("rtdb/fence-rebuild-unknown", Kind::NotFound(rtdb_value::error::NotFoundKind::FenceRebuildUnknown));
 pub const FENCE_REBUILD_CONFLICT: Code = Code::new("rtdb/fence-rebuild-conflict", Kind::Conflict(ConflictKind::FenceRebuildConflict));
 
-pub const GLOBAL_CHANGED: Code = Code::new("rtdb/global-changed", Kind::Conflict(ConflictKind::GlobalChanged));
 pub const READ_PAGE_BYTES: Code = Code::new(
     "rtdb.typed/read-page-bytes",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)),
 );
 
 /// Disclosure-safe refusal when a single indivisible hit or page metadata exceeds the
-/// caller's requested `max_page_bytes` ceiling. Reports only the caller's own ceiling.
+/// caller's requested `max_page_bytes` ceiling. Reports only the caller's own ceiling; [`first_row_exceeds_page`] also names the size of a row page's first row.
 pub fn read_page_bytes_exceeded(limit: u64) -> Anomaly {
     Anomaly::from_code(
         READ_PAGE_BYTES,
         "The read page exceeds the caller's max_page_bytes ceiling",
     )
-    .with_context("max-page-bytes", limit.into())
+    .with_context(MAX_PAGE_BYTES, limit.into())
 }
+
+/// The refusal of a page whose first row alone exceeds the caller's ceiling. The reader may see the row, so the refusal
+/// says how many bytes the page needs to hold it, and the caller can raise the ceiling once.
+pub fn first_row_exceeds_page(limit: u64, needed: u64) -> Anomaly {
+    Anomaly::from_code(
+        READ_PAGE_BYTES,
+        format!("The first row of the page needs {needed} bytes, and the caller's max_page_bytes is {limit}"),
+    )
+    .with_context(MAX_PAGE_BYTES, limit.into())
+    .with_context("needed-page-bytes", needed.into())
+}
+
+const MAX_PAGE_BYTES: &str = "max-page-bytes";
+
+/// The ceiling that [`read_page_bytes_exceeded`] reports.
+pub fn max_page_bytes(refusal: &Anomaly) -> Option<u64> { refusal.context.get(MAX_PAGE_BYTES)?.as_u64() }

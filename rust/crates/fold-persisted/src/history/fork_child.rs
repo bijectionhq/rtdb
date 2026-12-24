@@ -101,7 +101,6 @@ impl DbHead {
             admitted: _, // kept
             erasure: _, // kept: which erases the rows already reflect, and the counts of what they removed
             grouped_expiry_carries: _, // kept: summaries of rows that are gone
-            total_clearance: _, // kept: derived from the sections above
             text_epochs: _, // kept: the corpus is the same
             row_addresses, // kept: versions go on in the source's line, and each record names the database that signed it
             staging, // dropped: it names pages no image ships
@@ -245,7 +244,6 @@ impl DbHead {
             staging: _, // (2): pending publications belong to the parent
             erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
             grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
-            total_clearance: _, // (2): the child's admitted sections supply its own group summaries
             catalog: _, // (2): the child's catalog folds its own records
             owner_counters: _, // The parent owns its counters and their delivery.
             global_generations, // (1): the definitions of named globals at the selected cut
@@ -548,6 +546,13 @@ mod tests {
         let child = DbHead::fork_child_at_root(&restored, PARENT, CHILD, Lsn(14), root, None, None, lineage(14), HeadLimits::default())?;
         assert!(child.restores().is_empty(), "the parent's restores are no restores of the child");
         assert_eq!(undone(&child), expected);
+        for (history, database) in [(&restored, PARENT), (&child, CHILD)] {
+            let floors = (1..=14).filter(|floor| history.undone_floor(*floor).is_some()).collect::<Vec<_>>();
+            assert_eq!(floors, expected, "the floors of every restore");
+            let named = history.undone_floor(7).unwrap();
+            let told = |key| named.context.get(key).and_then(|value| value.as_u64());
+            assert_eq!((told("restored-marker"), told("cap-position")), (Some(13), Some(3)), "the newest restore of {database:?}");
+        }
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         assert_eq!(child.inherited_file_cap(&receipts, Version(9)), None, "an inherited restore still caps no receipt file");
         assert!(child.inherited_cap(Version(9)).is_some());

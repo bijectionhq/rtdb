@@ -19,7 +19,7 @@
     "proof::key_bound::ByteBounds::with": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::a_key_in_range_keeps_its_page": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::a_page_encloses_its_keys": "rust/crates/format/src/key_bound.rs",
-    "proof::key_bound::between": "rust/crates/format/src/key_bound.rs",
+    "proof::lex::chained": "rust/crates/value/src/lex.rs",
     "proof::key_bound::byte_bound_prefix": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::an_accepted_value_keeps_its_page": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::byte_bounds_admit": "rust/crates/format/src/key_bound.rs",
@@ -50,15 +50,18 @@
     "proof::key_walk::window_end": "rust/crates/typed/src/key_walk.rs",
     "proof::laws::a_comparison_is_its_key_range": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_drained_seek_reports_its_range": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_key_that_shows_nothing_ends_a_page": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_later_slice_is_in_an_owed_key": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_page_of_a_named_row_is_read_unopened": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_page_without_a_continuation_is_the_last": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_point_misses_nothing": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_point_range_holds_its_key_alone": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_settled_candidate_leads": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_settled_key_precedes_both_layers": "verification/verus/primary_walk/laws.rs",
-    "proof::laws::a_shared_front_keeps_order": "verification/verus/primary_walk/laws.rs",
+    "proof::lex::shifted": "rust/crates/value/src/lex.rs",
     "proof::laws::a_step_keeps_every_key": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_stopped_seek_reports_its_prefix": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_walk_that_gives_keys_up_is_sound_before_them": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_walk_misses_nothing": "verification/verus/primary_walk/laws.rs",
     "proof::laws::every_step_keeps_every_key": "verification/verus/primary_walk/laws.rs",
     "proof::bound::below_successor": "rust/crates/value/src/index_key/bound.rs",
@@ -71,11 +74,11 @@
     "proof::laws::neighbours_apart_are_all_apart": "verification/verus/primary_walk/laws.rs",
     "proof::laws::no_two_pages_deliver_a_slice": "verification/verus/primary_walk/laws.rs",
     "proof::laws::only_the_first_moves": "verification/verus/primary_walk/laws.rs",
-    "proof::laws::past": "verification/verus/primary_walk/laws.rs",
+    "proof::lex::leads": "rust/crates/value/src/lex.rs",
     "proof::laws::ranges_apart_order_their_keys": "verification/verus/primary_walk/laws.rs",
     "proof::laws::slices_transitive": "verification/verus/primary_walk/laws.rs",
     "proof::laws::some_page_delivers_each_slice": "verification/verus/primary_walk/laws.rs",
-    "proof::laws::under": "verification/verus/primary_walk/laws.rs",
+    "proof::lex::trails": "rust/crates/value/src/lex.rs",
     "proof::lex::compare": "rust/crates/value/src/lex.rs",
     "proof::lex::compare_at": "rust/crates/value/src/lex.rs",
     "proof::lex::first_difference": "rust/crates/value/src/lex.rs",
@@ -515,6 +518,176 @@
         {
           "file": "verification/verus/primary_walk/laws.rs",
           "function": "no_two_windows_report_an_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "byte_bound_prefix_always_empty": {
+      "defect": "`byte_bound_prefix` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "prefix\n}",
+          "replace": "&[]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "byte_bound_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copied_always_vec_new": {
+      "defect": "`copied` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "out\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "byte_bounds_contain_without_matches_lex_native_compare_prefix_bounds": {
+      "defect": "`byte_bounds_contain` no longer asks for `!matches!(lex_native::compare(prefix, bounds.0), Ordering::Less)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "!matches!(lex_native::compare(prefix, bounds.0), Ordering::Less) && !matches!(lex_native::compare(bounds.1, prefix), Ordering::Less)",
+          "replace": "!matches!(lex_native::compare(bounds.1, prefix), Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "byte_bounds_contain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "precedes_always_true": {
+      "defect": "`precedes` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "fn precedes(a: &[u8], b: &[u8]) -> bool { matches!(lex_native::compare(a, b), Ordering::Less) }",
+          "replace": "fn precedes(a: &[u8], b: &[u8]) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_inverts_end_len_0": {
+      "defect": "`open` compares `end.len() == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "end.len() == 0 || precedes(start, end)",
+          "replace": "end.len() != 0 || precedes(start, end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unit_entry_always_vec_new": {
+      "defect": "`unit_entry` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "entry\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "unit_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_two_bounds_change_places": {
+      "defect": "The greatest key stands where the least belongs.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "(self.min.as_slice(), self.max.as_slice())",
+          "replace": "(self.max.as_slice(), self.min.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_two_owned_bounds_change_places": {
+      "defect": "The greatest key stands where the least belongs.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "(Vec<u8>, Vec<u8>) { (self.min, self.max) }",
+          "replace": "(Vec<u8>, Vec<u8>) { (self.max, self.min) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "into_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_gives_up_a_key_before_its_end": {
+      "defect": "A walk that gives keys up claims the keys before its end without holding them.",
+      "mutate": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "find": "leads(reverse, key, end) ==> after.waiting.contains(key),",
+          "replace": "leads(reverse, key, end) ==> before.waiting.contains(key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "function": "a_walk_that_gives_keys_up_is_sound_before_them",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_ends_at_a_key_behind_a_waiting_one": {
+      "defect": "A page ends at a key that shows nothing while a waiting key may come before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "find": "==> leads(reverse, end, waits),",
+          "replace": "==> waits == waits,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "function": "a_key_that_shows_nothing_ends_a_page",
           "category": "postcondition not satisfied"
         }
       ]

@@ -5,6 +5,8 @@
 
 use super::record_frame;
 #[cfg(verus_keep_ghost)]
+use rtdb_value::big_endian;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -27,7 +29,7 @@ pub fn retained_charge(payload_len: usize) -> u64 {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == (stored <= u32::MAX),
-    out matches Some(prefix) ==> prefix@ == OPENED@ + record_frame::word(stored as u32),
+    out matches Some(prefix) ==> prefix@ == OPENED@ + big_endian::bytes32(stored as u32),
 ))]
 pub(super) fn prefix(stored: usize) -> Option<[u8; 16]> {
     if stored > u32::MAX as usize { return None; }
@@ -35,7 +37,7 @@ pub(super) fn prefix(stored: usize) -> Option<[u8; 16]> {
     bytes[..12].copy_from_slice(OPENED);
     bytes[12..].copy_from_slice(&record_frame::length(stored as u32));
     #[cfg(verus_keep_ghost)]
-    proof! { assert(bytes@ =~= OPENED@ + record_frame::word(stored as u32)); }
+    proof! { assert(bytes@ =~= OPENED@ + big_endian::bytes32(stored as u32)); }
     Some(bytes)
 }
 
@@ -44,11 +46,11 @@ pub(super) fn prefix(stored: usize) -> Option<[u8; 16]> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == (bytes@.len() >= 16 && bytes@.take(12) == OPENED@),
     out matches Some((charge, tail)) ==> {
-        let n = record_frame::number(bytes@.subrange(12, 16));
+        let n = big_endian::value32(bytes@.subrange(12, 16));
         &&& charge > 0
         &&& charge == if n == 0 { 1 } else { n as u64 }
         &&& tail@ == bytes@.skip(16)
-        &&& bytes@ == OPENED@ + record_frame::word(n) + tail@
+        &&& bytes@ == OPENED@ + big_endian::bytes32(n) + tail@
     },
 ))]
 pub(super) fn opened(bytes: &[u8]) -> Option<(u64, &[u8])> {
@@ -58,10 +60,10 @@ pub(super) fn opened(bytes: &[u8]) -> Option<(u64, &[u8])> {
     proof! {
         assert(bytes@.take(12) =~= OPENED@);
         assert(bytes@.skip(12).take(4) =~= bytes@.subrange(12, 16));
-        record_frame::word_number(bytes@.skip(12));
-        record_frame::number_word(n);
+        big_endian::bytes_value32(bytes@.skip(12));
+        big_endian::value_bytes32(n);
         assert(tail@ =~= bytes@.skip(16));
-        assert(bytes@ =~= OPENED@ + record_frame::word(n) + tail@);
+        assert(bytes@ =~= OPENED@ + big_endian::bytes32(n) + tail@);
     }
     Some((retained_charge(n as usize), tail))
 }
@@ -76,7 +78,7 @@ pub(super) const RECORD: &[u8; 12] = &[b'R', b'T', b'D', b'B', b'-', b'R', b'E',
         mark@.len() + 4 + opening@.len() <= overhead_limit &&
         mark@.len() + 4 + opening@.len() + payload@.len() <= isize::MAX),
     out matches Some(bytes) ==> bytes@ == mark@ +
-        record_frame::word(opening@.len() as u32) + opening@ + payload@,
+        big_endian::bytes32(opening@.len() as u32) + opening@ + payload@,
 ))]
 pub(super) fn pack(
     mark: &[u8], opening: &[u8], payload: &[u8], overhead_limit: usize,
@@ -97,12 +99,12 @@ pub(super) fn pack(
 #[cfg(verus_keep_ghost)]
 verus! {
     pub(super) open spec fn well_framed(rest: Seq<u8>) -> bool {
-        rest.len() >= 4 && 4 + record_frame::number(rest) <= rest.len()
+        rest.len() >= 4 && 4 + big_endian::value32(rest) <= rest.len()
     }
 
     pub(super) open spec fn parts(rest: Seq<u8>, opening: Seq<u8>, payload: Seq<u8>) -> bool {
-        &&& opening.len() == record_frame::number(rest)
-        &&& rest == record_frame::word(opening.len() as u32) + opening + payload
+        &&& opening.len() == big_endian::value32(rest)
+        &&& rest == big_endian::bytes32(opening.len() as u32) + opening + payload
     }
 }
 
@@ -119,7 +121,7 @@ fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(rest@ =~= opening@ + payload@);
-        assert(bytes@ =~= record_frame::word(length) + opening@ + payload@);
+        assert(bytes@ =~= big_endian::bytes32(length) + opening@ + payload@);
     }
     Some((opening, payload))
 }
@@ -138,7 +140,7 @@ pub(super) fn stored(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == (bytes@.len() >= 16 && bytes@.take(12) == OPENED@ && well_framed(bytes@.skip(16))),
     out matches Some((held, opening, payload)) ==> {
-        let n = record_frame::number(bytes@.subrange(12, 16));
+        let n = big_endian::value32(bytes@.subrange(12, 16));
         &&& held == if n == 0 { 1 } else { n as u64 }
         &&& held > 0
         &&& parts(bytes@.skip(16), opening@, payload@)
@@ -160,9 +162,9 @@ pub(super) fn accepted(bytes: &[u8]) -> Option<(u64, &[u8], &[u8])> {
         20 + opening@.len() + plain@.len() <= isize::MAX
     ),
     out matches Some((stored, opened)) ==> {
-        let fields = record_frame::word(opening@.len() as u32) + opening@;
+        let fields = big_endian::bytes32(opening@.len() as u32) + opening@;
         &&& stored@ == RECORD@ + fields + sealed@
-        &&& opened@ == OPENED@ + record_frame::word(stored@.len() as u32) + fields + plain@
+        &&& opened@ == OPENED@ + big_endian::bytes32(stored@.len() as u32) + fields + plain@
     },
 ))]
 pub(super) fn pair(
@@ -175,9 +177,9 @@ pub(super) fn pair(
     let stored = pack(RECORD, opening, sealed, overhead_limit)?;
     #[cfg(verus_keep_ghost)]
     proof! {
-        let fields = record_frame::word(opening@.len() as u32) + opening@;
+        let fields = big_endian::bytes32(opening@.len() as u32) + opening@;
         assert(stored@ =~= RECORD@ + fields + sealed@);
-        assert(opened@ =~= OPENED@ + record_frame::word(stored@.len() as u32) + fields + plain@);
+        assert(opened@ =~= OPENED@ + big_endian::bytes32(stored@.len() as u32) + fields + plain@);
     };
     Some((stored, opened))
 }
@@ -189,7 +191,7 @@ verus! {
         &&& record.len() >= 12
         &&& record.take(12) == RECORD@
         &&& well_framed(rest)
-        &&& opening == rest.subrange(4, 4 + record_frame::number(rest) as int)
+        &&& opening == rest.subrange(4, 4 + big_endian::value32(rest) as int)
     }
 }
 
@@ -199,8 +201,8 @@ verus! {
     (out is Some) == (retains(record@, opening@) && record@.len() <= u32::MAX &&
         20 + opening@.len() <= budget && 20 + opening@.len() + plain@.len() <= isize::MAX),
     out matches Some(delivery) ==> delivery@ ==
-        OPENED@ + record_frame::word(record@.len() as u32) +
-        record_frame::word(opening@.len() as u32) + opening@ + plain@,
+        OPENED@ + big_endian::bytes32(record@.len() as u32) +
+        big_endian::bytes32(opening@.len() as u32) + opening@ + plain@,
 ))]
 pub(super) fn reopen(
     record: &[u8], opening: &[u8], plain: &[u8], budget: usize,
@@ -209,7 +211,7 @@ pub(super) fn reopen(
     #[cfg(verus_keep_ghost)]
     proof! {
         let rest = record@.skip(12);
-        assert(saved@ =~= rest.subrange(4, 4 + record_frame::number(rest) as int));
+        assert(saved@ =~= rest.subrange(4, 4 + big_endian::value32(rest) as int));
     }
     if saved != opening { return None; }
     #[cfg(verus_keep_ghost)]

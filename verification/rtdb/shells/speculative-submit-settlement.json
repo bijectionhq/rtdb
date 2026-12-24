@@ -20,6 +20,41 @@
     },
     {
       "paths": [
+        "rust/crates/value/src/epochs.rs"
+      ],
+      "require": {
+        "an expectation holds only where each epoch that it names holds": "let catalog = Self::held\\(expected\\.catalog, self\\.catalog\\)\\?;\\s*let erasure = Self::held\\(expected\\.erasure, self\\.erasure\\)\\?;\\s*let domains = all_hold\\(&expected\\.domains, \\|entry\\| self\\.coordinate\\(entry\\)\\.map\\(\\|\\(_, held\\)\\| held\\)\\)\\?;\\s*Ok\\(catalog && erasure && domains\\)[\\s\\S]*?Ok\\(\\(Some\\(epoch\\), Self::held\\(entry\\.epoch, epoch\\)\\?\\)\\)",
+        "requiring and checking epochs give one verdict": "pub fn require\\([^)]*\\) -> Result<\\(\\), EpochRefusal> \\{\\s*if self\\.holds\\(expected, complete_erasure\\)\\? \\{ Ok\\(\\(\\)\\) \\} else \\{ self\\.check\\(expected, complete_erasure\\)\\.map\\(drop\\) \\}\\s*\\}[\\s\\S]*?let holds = self\\.holds\\(expected, complete_erasure\\)\\?;[\\s\\S]*?if holds \\{ return Ok\\(observed\\); \\}[\\s\\S]*?Err\\(EpochRefusal::Mismatch\\(EpochMismatch \\{ observed, changed \\}\\)\\)",
+        "a restore and a birth advance the catalog, the erasure epoch and every domain that is held": "pub fn all_of\\(epochs: &StructuralEpochs\\) -> Self \\{\\s*Self \\{\\s*catalog: true,\\s*erasure: true,\\s*domains: epochs\\.domains\\.iter\\(\\)\\.map\\(\\|\\(name, epoch\\)\\| \\(name\\.clone\\(\\), DomainAdvance::all\\(epoch\\.shape\\(\\)\\)\\)\\)\\.collect\\(\\),\\s*\\}\\s*\\}",
+        "each epoch that a change names goes up by the one step": "\\(Self::Whole\\(epoch\\), _\\) => \\*epoch = next_epoch\\(\\*epoch, true\\),[\\s\\S]*?DomainAdvance::Whole\\) => advance_buckets\\(buckets, u64::MAX\\),[\\s\\S]*?self\\.catalog = next_epoch\\(self\\.catalog, mask\\.catalog\\);\\s*self\\.erasure = next_epoch\\(self\\.erasure, mask\\.erasure\\);\\s*for \\(name, advance\\) in &mask\\.domains \\{\\s*self\\.domains\\.entry\\(name\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\| DomainEpoch::zero\\(advance\\.shape\\(\\)\\)\\)\\.advance\\(\\*advance\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/structural_epochs.rs"
+      ],
+      "require": {
+        "a restore of the persisted fold advances every epoch that its head holds": "pub\\(crate\\) fn advance_all\\(&mut self, version: Version\\) \\{\\s*let mask = StructuralMask::all_of\\(self\\.head\\(\\)\\);\\s*self\\.advance\\(version, mask\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a branch is born with every epoch of its parent's head advanced": "structural_epochs: super::StructuralEpochHistory::inherited\\(structural_epochs\\.head\\(\\)\\.advanced_all\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed-memory/src/memory.rs"
+      ],
+      "require": {
+        "a branch and a restore of the embedded engine advance every epoch of its head": "Arc::make_mut\\(&mut state\\)\\.epochs = Arc::new\\(self\\.state\\.epochs\\.advanced_all\\(\\)\\);[\\s\\S]*?state\\.epochs = Arc::new\\(self\\.state\\.epochs\\.advanced_all\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
@@ -48,7 +83,7 @@
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
-        "the Submit wire effect for an ended basis does not depend on handoff": "fn effect_for\\([^)]*\\) -> RefusalEffect \\{\\s*let ended_submit = verb == Verb::Submit && matches!\\(reason, Reason::GenerationEnded\\(_\\)\\);"
+        "the Submit wire effect for an ended basis does not depend on handoff": "fn effect_behind\\([^)]*\\) -> RefusalEffect \\{\\s*let ended_submit = verb == Verb::Submit && matches!\\(reason, Reason::GenerationEnded\\(_\\)\\);"
       }
     },
     {

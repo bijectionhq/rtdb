@@ -195,7 +195,7 @@ impl FounderDecision {
             FounderOutcome::RevisionConflict if !expected => Err(Anomaly::from_code(Kind::Conflict(ConflictKind::OptimisticConflict).code(),
                 "The founder entry no longer has the expected revision")),
             FounderOutcome::BoundLowered if expected => Err(Anomaly::from_code(crate::errors::STALE_WORK_BOUND_LOWERED,
-                "A founder's declared stale-work bound cannot be lowered")),
+                "A founder's declared stale-work bound cannot be lowered").with_remedy(rtdb_value::error::Remedy::BoundLowered)),
             _ => Err(integrity("The founder decision disagrees with its observed revision")),
         }
     }
@@ -570,7 +570,7 @@ fn integrity(message: &'static str) -> Anomaly {
 }
 
 fn register_error(error: Anomaly) -> Anomaly {
-    if error.code == rtdb_store::errors::CODEC || error.code == rtdb_store::errors::FORMAT_UNSUPPORTED {
+    if error.code.is_one_of(&[rtdb_store::errors::CODEC, rtdb_store::errors::FORMAT_UNSUPPORTED]) {
         return integrity("The committed founder register format is invalid");
     }
     error
@@ -863,7 +863,7 @@ mod tests {
             let cell = Cell::new("c1");
             let pool = Pool::new("partner");
             let domain = rtdb_unit_store::memory::units();
-            let region = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", rtdb_value::timestamp::Timestamp(17)).unwrap();
+            let region = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", rtdb_value::timestamp::Timestamp(17), rtdb_value::timestamp::Timestamp(17)).unwrap();
             let region = lineage_secrets::ReplacedRegions::default().followed_by(region).unwrap();
             lineage_secrets::inherit_birth(&domain, replacement.0, founder.0, &region).await.unwrap();
             let mut birth = crate::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
@@ -1010,7 +1010,9 @@ mod tests {
             };
             let initial = raise("declare", NonZeroU64::MIN, 20).await.unwrap();
             let refuse = || raise("lower", initial.entry_revision(), 10);
-            assert_eq!(refuse().await.unwrap_err().code, crate::errors::STALE_WORK_BOUND_LOWERED);
+            let lowered = refuse().await.unwrap_err();
+            assert_eq!((lowered.code.clone(), lowered.remedy()),
+                (crate::errors::STALE_WORK_BOUND_LOWERED, Some(rtdb_value::error::Remedy::BoundLowered)));
             assert_eq!(records.founder_authority(&cell, founder).await.unwrap(), initial);
 
             let latest = raise("higher", initial.entry_revision(), 30).await.unwrap();

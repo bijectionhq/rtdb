@@ -1,7 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
-// The mounted source names the crate that owns the number codec.
+// The mounted source names the crate that owns the number codec and the bits of a word.
 extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/word_bits.rs"]
+pub mod word_bits;
 
 #[path = "../../../rust/crates/format/src/series_pack/page_codes.rs"]
 mod page_codes;
@@ -14,6 +17,9 @@ mod code_frame;
 
 #[path = "../../../rust/crates/format/src/series_pack/float_frame.rs"]
 mod float_frame;
+
+#[path = "../../../rust/crates/format/src/series_pack/stream.rs"]
+mod stream;
 
 #[path = "../../../rust/crates/format/src/field.rs"]
 mod field;

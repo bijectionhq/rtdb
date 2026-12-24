@@ -2,6 +2,7 @@ pub(crate) mod cases;
 pub(crate) mod cell;
 pub(crate) mod cell_logs;
 pub(crate) mod gated;
+pub(crate) mod typed_docs;
 
 pub use cell::{CHILD, Cell, DATABASE, Marks, OTHER, SIBLING, collect_all, open_leaf};
 

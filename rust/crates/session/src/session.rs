@@ -1,8 +1,12 @@
 //! One client session, owned by one frontend task (Pass N §3.1, §4): its settings and transaction ([`SessionState`]) and
 //! the placement of its database that serves them, with the vocabulary of its transaction settings and outcomes.
 
+mod commit_result;
+mod option_update;
 mod state;
-pub use state::{FailedTxn, QueryBasis, ReadTxn, SessionState, TxnState, WriteTxn};
+pub use commit_result::CommitResult;
+pub use option_update::OptionUpdate;
+pub use state::{FailedBy, FailedTxn, QueryBasis, ReadTxn, SessionState, TxnState, WriteTxn};
 
 use std::sync::Arc;
 
@@ -13,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use crate::QueryCapture;
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::transaction_api::submission::UserMetadata;
-use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
+use rtdb_tx::transaction_result::SubmittedTx;
 use rtdb_value::timestamp::Timestamp;
 use crate::connection::SessionPlacement;
 
@@ -63,12 +67,14 @@ impl Session {
     }
 
     pub async fn query_context(&mut self) -> Result<Arc<QueryContext>> {
+        let cancellation = self.state.cancellation().clone();
         let basis = self.state.read_basis().await?;
-        self.state.service.query_context(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await
+        self.state.query_admission(None, &basis, None, &cancellation).await?.open(Default::default())
     }
 
     pub async fn query_sql(&mut self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         rtdb_columnar::validate_client_parameters(&arguments)?;
+        let cancellation = self.state.cancellation().clone();
         let mut basis = self.state.read_basis().await?;
         let parsed = crate::statement::one_statement(sql, self.state.service.memory())?;
         let selector = parsed.snapshot_selector()?;
@@ -90,7 +96,7 @@ impl Session {
             }
         }
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-        let admission = self.state.service.query_admission(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
+        let admission = self.state.query_admission(None, &basis, None, &cancellation).await?;
         let binding = admission.binding();
         let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: binding.timezone.to_owned(), generate_series_end_exclusive: binding.generate_series_end_exclusive, ..Default::default() };
         let (prepared, context) = crate::statement::prepare_query_at_snapshot(parsed, admission, &options, &arguments, basis.resume_token.as_deref())?;
@@ -100,9 +106,10 @@ impl Session {
         prepared.execute_column_rows(context, arguments).await
     }
     pub async fn query_xtql(&mut self, source: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
+        let cancellation = self.state.cancellation().clone();
         let basis = self.state.read_basis().await?;
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-        let admission = self.state.service.query_admission(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
+        let admission = self.state.query_admission(None, &basis, None, &cancellation).await?;
         let binding = admission.binding();
         binding.check_cancelled()?;
         let options = rtdb_xtql::CompileOptions { parameter_types: arguments.iter().map(|value| rtdb_columnar::execution_type(&value.logical_type())).collect(), default_timezone: binding.timezone.to_owned(), ..Default::default() };
@@ -114,15 +121,6 @@ impl Session {
         }
         query.execute_column_rows(context, arguments).await
     }
-}
-
-#[derive(Clone, Debug, Default)]
-pub enum OptionUpdate<T> { #[default] Unchanged, Clear, Set(T) }
-impl<T: Clone> OptionUpdate<T> {
-    pub fn apply(&self, old: &Option<T>) -> Option<T> {
-        match self { Self::Unchanged => old.clone(), Self::Clear => None, Self::Set(value) => Some(value.clone()) }
-    }
-    pub fn is_unchanged(&self) -> bool { matches!(self, Self::Unchanged) }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -159,16 +157,7 @@ pub enum CommitMode { Sync, Async }
 /// pinned yet.
 pub enum TransactionStatus { Idle, Pending, Reading, Writing, Failed }
 
-#[derive(Clone, Debug)]
-pub enum CommitResult { NoTransaction, Submitted(SubmittedTx), Executed(TransactionResult) }
 impl CommitResult {
-    /// Whether the writer committed a transaction.
-    pub fn committed(&self) -> bool {
-        match self {
-            Self::NoTransaction => false,
-            Self::Executed(tx) | Self::Submitted(SubmittedTx { result: tx, .. }) => tx.committed(),
-        }
-    }
     /// The result of a commit that was not aborted. An aborted one is an error, also where no reason was kept, and also
     /// where the caller did not ask to wait for the outcome.
     pub fn applied(self) -> Result<Self> {

@@ -1,11 +1,13 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, UnavailableKind};
+use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, UnavailableKind};
 
 pub const ALLOCATION_EXHAUSTED: Code = Code::new("rtdb.storage/allocation-exhausted", Kind::Fault(FaultKind::Internal));
 pub const ALLOCATION_FILE_LENGTH: Code =
     Code::new("rtdb.storage/allocation-file-length", Kind::Fault(FaultKind::Internal));
 pub const CLAIM_RANDOMNESS: Code = Code::new("rtdb/claim-randomness", Kind::Fault(FaultKind::Internal));
+/// The end asked for a job's upload claims is not later than the one they have, or they have none.
+pub const LEASE_NOT_LATER: Code = Code::new("rtdb.storage/lease-not-later", Kind::Conflict(ConflictKind::Conflict));
 /// A maintenance scope ended under the work it ran: the work was cancelled by its owner.
 pub const MAINTENANCE_CLOSED: Code =
     Code::new("rtdb.maintenance/closed", Kind::Interrupted(InterruptedKind::Cancelled));

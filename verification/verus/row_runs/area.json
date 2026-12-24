@@ -1,0 +1,139 @@
+{
+  "summary": "The runs of rows that a view of a page keeps: a row is placed in the one run that holds it, at its place there, and a run that is added moves no row that was there.",
+  "caller_sources": [
+    "rust/crates/columnar/src/batch.rs",
+    "rust/crates/columnar/src/spans.rs",
+    "rust/crates/columnar/src/apply.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_runs::RowRuns::new": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::count": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::rows": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::start": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::end": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::length": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::item": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::reaches": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::offset": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::part": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::at": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::place": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::push": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::lengthen": "rust/crates/columnar/src/row_runs.rs",
+    "proof::laws::one_run_holds_a_row": "verification/verus/row_runs/laws.rs",
+    "proof::laws::an_added_row_is_found_where_it_was_added": "verification/verus/row_runs/laws.rs",
+    "proof::laws::an_added_run_moves_no_row": "verification/verus/row_runs/laws.rs"
+  },
+  "controls": {
+    "a_row_is_placed_by_its_run_alone": {
+      "defect": "A row is read at its place in the page and not at its place in the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "(run, row - self.start(run))",
+          "replace": "(run, row)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_reaches_past_its_end": {
+      "defect": "A view lends rows past the end of the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "run < self.runs.len() && end <= self.runs[run].end",
+          "replace": "run < self.runs.len() && self.runs[run].end <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_first_run_starts_late": {
+      "defect": "The second run starts where it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "if run == 0 { 0 } else { self.runs[run - 1].end }",
+          "replace": "if run == 0 { 0 } else { self.runs[run].end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "start",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_run_counts_the_rows_before_it": {
+      "defect": "A run is as long as all rows up to its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "        self.runs[run].end - start\n",
+          "replace": "        self.runs[run].end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_starts_at_its_row_in_the_page": {
+      "defect": "The part of a run is named by its rows in the page and not by their places in the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "(offset(start, first, length), offset(end, first, length))",
+          "replace": "(start, offset(end, first, length))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_reaches_past_its_run": {
+      "defect": "A window that ends after a run takes rows of the next one as rows of the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "    if before <= length { before } else { length }\n",
+          "replace": "    before\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

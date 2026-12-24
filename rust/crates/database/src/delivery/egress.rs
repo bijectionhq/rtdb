@@ -79,13 +79,11 @@ impl StreamEgress {
             return Err(transport(expired()));
         }
         let Some(cutoff) = relay.or_else(|| grant.transport_deadline()) else {
-            grant.observe_answer();
             return Ok(());
         };
         let mut state = self.state();
         state.install(cutoff).map_err(transport)?;
         grant.check()?;
-        grant.observe_answer();
         state.grants.push(grant);
         drop(state);
         self.body.wake();

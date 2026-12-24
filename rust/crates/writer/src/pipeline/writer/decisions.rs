@@ -8,13 +8,24 @@ use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
 mod member_step;
+pub(in crate::pipeline) use member_step::fewer_rows;
 use member_step::{
-    WindowCheck, append_ceiling, append_may_witness, brings_forward, evidence_charge, fewer_rows, holds_to_horizon, smaller_part,
+    WindowCheck, append_ceiling, append_may_witness, brings_forward, ceiling_before, evidence_charge, holds_to_horizon, smaller_part,
     window_check,
 };
 
+/// The bound that the keepers judge for a record whose objects a collector may take from `end` on.
+pub(super) fn claim_ceiling(end: Timestamp, bounds: rtdb_value::lapse::ClockBounds) -> i64 {
+    ceiling_before(end.0, i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX))
+}
+
 /// A record names this much of any row or copy, so a part that is refused below it is refused for another reason.
-const LEAST_PART_BYTES: u64 = 64 << 10;
+const LEAST_PART_BYTES: u64 = FamilyResolution::LEAST_BUDGET;
+
+/// How long an erase waits for the memory that another erase of the node holds beyond the budget, and how often it asks.
+/// The writer decides nothing else meanwhile.
+const RESERVE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+const RESERVE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// `PinFenceSettlement`: a fresh attempt under a key a history pin is armed on is ordered only if its window ends by the
 /// earliest fence armed on it, so no grant orders it once the folded keeper-witnessed lower bound reaches that fence
@@ -29,6 +40,13 @@ fn require_within_arm_fence(
         ).with_context("fence", armed.fence.0.into())),
         _ => Ok(()),
     }
+}
+
+/// Whether a decision failed because an erase of an ancestor outran the successors or the ledgers this writer holds. It
+/// follows them anew and decides again.
+fn lags_an_erase(error: &Anomaly) -> bool {
+    error.code == rtdb_fold_core::errors::ERASED_SINCE_BASIS
+        || error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost))
 }
 
 fn needs_erasure_admit(request: &GuardedWrite) -> bool {
@@ -158,7 +176,7 @@ impl GroupTime {
         };
         let census_moment = match sample.as_ref() {
             Some(time) => time.census_moment.max(witnessed.upper()),
-            None => database.census_moment_at(witnessed.upper()).await?,
+            None => database.census_moment_at(witnessed.upper())?,
         };
         if database.authority()?.epoch != epoch { return Err(no_writer()); }
         database.require_live_seat()?;
@@ -206,18 +224,16 @@ impl MemberClock {
     }
 }
 
-/// Shared witness and census-fence cache scoped to one closed `decide_group` pass.
+/// Shared witness scoped to one closed `decide_group` pass.
 #[derive(Default)]
 struct GroupClock {
     time: Option<GroupTime>,
-    census_fence: Option<(WriterEpoch, Timestamp)>,
 }
 
 impl GroupClock {
     /// Invalidates provisional group clock evidence so a missed member cannot mask a later member's witness.
     fn invalidate(&mut self) {
         self.time = None;
-        self.census_fence = None;
     }
 
     async fn acquire_for_member(
@@ -247,17 +263,8 @@ impl GroupClock {
                 seat.writer.propose_witness_ceiling(local).saturating_add(append_max_behind),
             );
             let lower = database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
-            let fence = match self.census_fence {
-                Some((cached_epoch, fence)) if cached_epoch == epoch => fence,
-                _ => {
-                    let fence = database.read_census_fence().await?;
-                    if database.authority()?.epoch != epoch { return Err(no_writer()); }
-                    self.census_fence = Some((epoch, fence));
-                    fence
-                }
-            };
             let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
-            let census_moment = proposed.max(lower).max(fence).max(writer.pipeline.meta().census_fold().moment_time());
+            let census_moment = proposed.max(lower).max(writer.census_floor());
             let window = rtdb_tx::time_window::TimeWindow::of(request);
             let fits_before = match window_check(window.not_before.is_some(), window.before.is_some()) {
                 WindowCheck::Open => true,
@@ -348,23 +355,25 @@ impl WriteView<'_> {
     /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
     /// before it publishes its files.
     ///
-    /// It is charged to the node's memory and never waits for room under the unpublished limit. A flush resolves before it
-    /// publishes, and only a flush makes that room, so a resolution that needed some could leave a full database unable to
-    /// do either. The rows it stages count as unpublished once they apply, and every later write waits for them.
+    /// It is counted in the node's memory, may go beyond it as `MemoryBudget::overdraft` says, and never waits for room under
+    /// the unpublished limit. A flush resolves before it publishes, and only a flush makes that room, so a resolution that
+    /// needed some could leave a full database unable to do either. The rows it stages count as unpublished once they apply, and every later write waits for them.
     pub(super) fn admit_resolution(&self) -> Result<Admission> {
         self.database.require_admitted(RequestKind::Erasure)?;
         if self.database.seat.phase.prefix().is_none() {
             return Err(no_writer());
         }
-        Admission::read(&self.database.options.memory)
+        Admission::read(&self.database.options.memory.overdraft())
     }
 
     pub(super) fn reserve_unpublished<'a>(&self, tables: impl Iterator<Item = &'a TableRef>, bytes: u64, throttle: Throttle) -> Result<Admission> {
         let head = self.database.durable_transactions()?.head();
-        let max_l0 = tables.map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
         match throttle {
-            Throttle::Always => self.database.write_state.unpublished.admit(bytes, max_l0),
-            Throttle::Never => self.database.write_state.unpublished.admit_erasing(bytes, max_l0),
+            Throttle::Always => {
+                let max_l0 = tables.map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
+                self.database.write_state.unpublished.admit(bytes, max_l0)
+            }
+            Throttle::Never => self.database.write_state.unpublished.admit_erasing(bytes, &self.database.options.memory),
         }
     }
 
@@ -387,9 +396,17 @@ impl Writes<'_> {
     pub(in crate::pipeline) async fn apply_resolution(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
         let read = self.database.missed_prefix();
         let mut part = resolution.clone();
+        let started = self.database.monotonic().now();
         let applied = loop {
             let refused = match Box::pin(self.apply_resolution_once(&part)).await {
                 Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE => refused,
+                Err(refused) if refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT
+                    && self.database.waits_for_reserve(started).await => continue,
+                // The least part reads one row at a time.
+                Err(refused) if refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG && part.budget > LEAST_PART_BYTES => {
+                    part.budget = LEAST_PART_BYTES;
+                    continue;
+                }
                 applied => break applied,
             };
             // The budget counts neither the bounds nor the expiries a part settles. A smaller part leaves more to the next.
@@ -418,9 +435,13 @@ impl Writes<'_> {
     pub(in crate::pipeline) async fn apply_held_copies(&mut self, mut record: HeldCopies) -> Result<(Receipt, Vec<rtdb_typed::model::Row>)> {
         let read = self.database.missed_prefix();
         let mut left = Vec::new();
+        let started = self.database.monotonic().now();
         let applied = loop {
             let refused = match Box::pin(self.apply_own_order(Request::HeldCopies(record.clone()), record.retry().0)).await {
-                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE => refused,
+                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE
+                    || refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG => refused,
+                Err(refused) if refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT
+                    && self.database.waits_for_reserve(started).await => continue,
                 applied => break applied,
             };
             match &mut record.work {
@@ -455,9 +476,9 @@ impl Writes<'_> {
         self.database.erasure().require_predecessor_told().await?;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
-        let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
+        let census_moment = self.database.census_moment_at(witnessed.upper())?;
         let stream = self.database.require_prefix()?.stream;
-        let family_mask_read = self.database.family_hold_mask_read();
+        let family_mask_read = self.database.family_hold_mask_read()?;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
@@ -522,6 +543,7 @@ impl Writes<'_> {
             self.database.require_keyed_turn(turn)?;
         }
         if request.uses_erasure() {
+            self.database.erasure_work().mask_own_erase().await?;
             Box::pin(self.database.erasure_work().finish_owed_erasure()).await?;
         }
         // The copies this request keeps are not final yet, and it is the one decision that may find them.
@@ -578,14 +600,14 @@ impl Writes<'_> {
         let writer_epoch = self.database.authority()?;
         let census_moment = if let Some(cutoff) = request.publication_live_until() {
             Box::pin(async {
-                let at = self.database.publication_decision_time(witnessed.upper()).await?;
+                let at = self.database.publication_decision_time(witnessed.upper())?;
                 self.database.require_live_publication_time(at, cutoff).await?;
                 Ok::<_, Anomaly>(at)
             }).await?
         } else if request.has_generation_lease() {
-            Box::pin(self.database.publication_decision_time(witnessed.upper())).await?
+            self.database.publication_decision_time(witnessed.upper())?
         } else {
-            self.database.census_moment_at(witnessed.upper()).await?
+            self.database.census_moment_at(witnessed.upper())?
         };
         let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
@@ -599,7 +621,7 @@ impl Writes<'_> {
         }
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
         let stream = self.database.require_prefix()?.stream;
-        let family_mask_read = self.database.family_hold_mask_read();
+        let family_mask_read = self.database.family_hold_mask_read()?;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
@@ -711,16 +733,18 @@ impl Writes<'_> {
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
-        let closure = self.database.erasure_work().hold_family_closure().await;
-        let family_mask_read = self.database.family_hold_mask_read();
+        let closure = match self.database.erasure_work().hold_family_closure().await {
+            Ok(()) => self.database.family_hold_mask_read(),
+            Err(error) => Err(error),
+        };
         let mut clock = GroupClock::default();
         let mut deferred_drops: Vec<Prefetched> = Vec::new();
         let mut remaining = requests.into_iter();
         while !remaining.as_slice().is_empty() {
-            if !missed && closure.is_ok() && remaining.len() >= 4 {
+            if !missed && let Ok(family_mask_read) = &closure && remaining.len() >= 4 {
                 let installed = Box::pin(self.try_parallel_adapter_wave(
                     remaining.as_mut_slice(), &mut decisions, &mut deferred_drops, &mut clock,
-                    features, &family_mask_read,
+                    features, family_mask_read,
                 )).await;
                 if installed > 0 {
                     remaining.nth(installed - 1);
@@ -749,7 +773,7 @@ impl Writes<'_> {
                 if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
                     return Ok(Some(Planned::Answer(Unsent::Current(receipt))));
                 }
-                closure.as_ref().map_err(Clone::clone)?;
+                let family_mask_read = closure.as_ref().map_err(Clone::clone)?;
                 let authority = order.authority();
                 let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
                 let (mut admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref(), 0)?;
@@ -1226,10 +1250,7 @@ fn first_reads(
         return Ok(ReadRound::missing(head, keys));
     }
     let touched = reads.touched(mark.position, &written);
-    admission.charge(reads.bytes() as u64)?;
-    if reads.cut() == cut {
-        admission.charge(snapshot_admission.charged())?;
-    }
+    admission.charge(evidence_charge(reads.bytes() as u64, snapshot_admission.charged(), reads.cut() == cut))?;
     drop(durable);
     drop(snapshot_admission);
     let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;
@@ -1286,7 +1307,7 @@ async fn resolve_reads(
                 Ok((complete, admission))
             })).await?;
         }
-        match pipeline.decide_kernel(kernel, &reads, context, resident, admission.staging_room())? {
+        match pipeline.decide_kernel(kernel, &reads, context, resident, admission.room_to_stage())? {
             SpeculationDecision::NeedReads(more) => {
                 replay = answer_replays.cloned();
                 missing = more;
@@ -1362,17 +1383,15 @@ impl WriterCore {
     pub(in crate::pipeline) async fn apply_serial_transaction(
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
-        let mut attempts = 0usize;
+        let started = self.monotonic().now();
         let mut resolved = loop {
             match Box::pin(self.resolve_serial_transaction(request, order, premises)).await {
                 Ok(resolved) => break resolved,
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),
                 Err(error) => {
                     Box::pin(self.writes().recover_after_failure()).await;
-                    if error.is(&Kind::Conflict(ConflictKind::ReadFenceAdvanced)) && attempts < 3 {
-                        attempts += 1;
-                        continue;
-                    }
+                    if error.code == rtdb_budget::errors::ERASE_RESERVE_LENT && self.waits_for_reserve(started).await { continue; }
+                    if let Some(refused) = self.erase_over_memory(&error) { return Err(refused); }
                     return Err(error);
                 }
             }
@@ -1386,6 +1405,33 @@ impl WriterCore {
             self.require_live_seat().map_err(interrupted)?;
         }
         Ok(resolved)
+    }
+
+    /// Waits a moment for the erase that holds the node's memory beyond the budget. False ends the wait that began at `started`.
+    async fn waits_for_reserve(&self, started: logkeeper_contract::effects::Tick) -> bool {
+        let clock = self.monotonic();
+        let now = clock.now();
+        if now.saturating_duration_since(started) >= RESERVE_WAIT { return false; }
+        clock.sleep_until(now.saturating_add(RESERVE_POLL)).await;
+        true
+    }
+
+    /// The answer to an erase that reads more than one erase may, told to the operator too. Nothing was decided.
+    fn erase_over_memory(&self, cause: &Anomaly) -> Option<Anomaly> {
+        let (code, metric, why) = if cause.code == rtdb_budget::errors::ERASE_READS_TOO_LONG {
+            (crate::errors::ERASE_HISTORY_TOO_LONG, crate::incidents::ERASE_HISTORY_TOO_LONG_TOTAL,
+                "The history of what it names is too long to be read at once")
+        } else if cause.code == rtdb_budget::errors::ERASE_PAGE_TOO_LARGE {
+            (crate::errors::ERASE_PAGE_TOO_LARGE, crate::incidents::ERASE_PAGE_TOO_LARGE_TOTAL,
+                "A page of a file that it has to go through is too large to be read")
+        } else {
+            return None;
+        };
+        let refused = Anomaly::from_code(code, format!(
+            "This attempt erased nothing, the request is not at fault, and a repeat changes nothing. {why}: {cause}"));
+        self.options.incidents.record(rtdb_observe::Incident::new(metric, refused.code.name, refused.to_string())
+            .with_database(self.options.database.to_string()));
+        Some(if cause.prior_use_unknown() { refused.with_prior_use_unknown() } else { refused })
     }
 
     /// A granted transaction's scope: the grant's writer epoch, and, unless the transaction is a granted erasure
@@ -1443,7 +1489,18 @@ impl WriterCore {
     ///
     /// Under a held head lease the evidence costs no round. A guard-only request records nothing, so no earlier send of it
     /// can have been applied.
+    ///
+    /// A write that alone holds more than the limit of unpublished bytes is refused for good here, and not inside the decision,
+    /// where work may still do with less. No receipt records it.
     pub(super) async fn answer_decided(&self, request: &GuardedWrite, decided: Result<Planned>) -> Result<Planned> {
+        let decided = decided.map_err(|refused| {
+            let ended = rtdb_budget::memory::end_of_write(refused.clone());
+            if ended.code != refused.code {
+                tracing::warn!(database = %self.options.database, sizes = ?refused.context,
+                    "A write alone needs more than the limit of unpublished bytes");
+            }
+            ended
+        });
         if request.validates_only() {
             return decided.map(|planned| match planned {
                 Planned::Answer(Unsent::Judged(receipt)) => Planned::Answer(Unsent::Waiting(receipt)),
@@ -1483,6 +1540,10 @@ impl WriterCore {
             }
             order => (order, false),
         };
+        // A writer without this port is in no cell, so no roots admitted the write.
+        if let (Some(admission), Some(authority)) = (&request.write_admission, &self.options.firing_authority) {
+            authority.require_current(admission).map_err(Anomaly::with_prior_use_unknown)?;
+        }
         if let TransactionOrder::Granted { epoch, expiry, erases } = order {
             Box::pin(self.require_granted_scope(request, epoch, erases)).await.map_err(Anomaly::with_prior_use_unknown)?;
             self.require_grant_unexpired(expiry).map_err(Anomaly::with_prior_use_unknown)?;
@@ -1551,9 +1612,12 @@ impl WriterCore {
             };
             if result.is_err() {
                 self.writes().recover_writer().await.map_err(interrupted)?;
+                // An erase that landed and could not be applied leaves no prefix and no writer. Its own failure is the answer.
+                // The instance stays, because the erase may stand without its mark, and the stored timer settles both.
+                let Some(prefix) = self.seat.phase.prefix() else { return result };
                 // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
                 // mark before anything publishes it. One that did not land is removed below.
-                if let Some(position) = self.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) {
+                if let Some(position) = prefix.transactions.owed_notice().map(|owed| owed.at().0) {
                     fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, position).await
                         .map_err(interrupted)?;
                 }
@@ -1601,7 +1665,7 @@ impl WriterCore {
         let labels = order.authority().and_then(|authority| authority.labels);
         let claims = verify_claims_in(self.options.database, self.tokens.as_ref(), request.claims(), labels).await;
         let judged = match self.writes().decide_fresh_gated(request, order, &claims, None, premises, None).await {
-            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
+            Err(error) if lags_an_erase(&error) => {
                 self.erasure_work().follow_successors().await?;
                 self.erasure_work().refresh_ledgers_now().await?;
                 self.writes().decide_fresh_gated(request, order, &claims, None, premises, None).await
@@ -1633,7 +1697,7 @@ impl WriterCore {
         )
         .await;
         let decided = match self.writes().decide_fresh_gated(request, order, &claims, None, premises, firing).await {
-            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
+            Err(error) if lags_an_erase(&error) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
@@ -1781,6 +1845,13 @@ pub(super) mod tests {
                 covered: *self.covered.lock().unwrap(), census_us: None, limit: std::num::NonZeroU64::new(self.limit),
             })
         }
+    }
+
+    #[test]
+    fn reads_prepared_at_the_cut_of_the_decision_count_once() {
+        assert_eq!(evidence_charge(60, 70, true), 70, "the snapshot's charge holds the reads");
+        assert_eq!(evidence_charge(60, 0, true), 60);
+        assert_eq!(evidence_charge(60, 70, false), 60, "a later cut gave the snapshot's charge back");
     }
 
     #[tokio::test]
@@ -2119,7 +2190,7 @@ pub(super) mod tests {
             let request = put(1, 1, "original");
             let original = database.apply_transaction(&request).await.unwrap();
             script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
-            let unknown = database.apply_transaction(&crate::pipeline::tests::erase(2, 1)).await.unwrap_err();
+            let unknown = cell.erase(&mut database, &crate::pipeline::tests::erase(2, 1)).await.unwrap_err();
             assert_eq!(unknown.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
             assert!(database.seat.phase.recovering());
 
@@ -2184,7 +2255,7 @@ pub(super) mod tests {
         assert!(reader.db_log.seat().is_some());
         let applied = reader.state().head;
 
-        writer.apply_transaction(&crate::pipeline::tests::erase(2, 1)).await.unwrap();
+        cell.erase(&mut writer, &crate::pipeline::tests::erase(2, 1)).await.unwrap();
         assert!(reader.db_log.seat().unwrap().writer.owes_no_row_above(applied).is_none());
         assert!(reader.current_receipts().await.unwrap_err().prior_use_unknown());
         reader.refresh().await.unwrap();
@@ -2301,7 +2372,7 @@ pub(super) mod tests {
             write.materialize_entry().unwrap();
             assert_eq!(write.at, Lsn(next.0 + offset));
             if offset == 1 {
-                let Some(EntryBatch::Application(tx)) = EntryBatch::read(
+                let Some(rtdb_tx::transact::EntryBatch::Application(tx)) = rtdb_tx::transact::EntryBatch::read(
                     &write.entry.sections,
                 ).unwrap() else { panic!("expected a transaction") };
                 assert_eq!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Otherwise { failed: vec![0] });
@@ -2400,24 +2471,7 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
-    async fn decide_group_hoists_census_fence_and_rebinds_multi_row_batches_identically_to_fresh_dispatch() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        struct CountingFence {
-            reads: Arc<AtomicUsize>,
-            value: i64,
-        }
-
-        #[async_trait::async_trait]
-        impl crate::opener::CensusFenceReader for CountingFence {
-            async fn read(
-                &self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db,
-            ) -> Result<Option<i64>> {
-                self.reads.fetch_add(1, Ordering::SeqCst);
-                Ok(Some(self.value))
-            }
-        }
-
+    async fn decide_group_rebinds_multi_row_batches_identically_to_fresh_dispatch() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut database = cell.writer(DATABASE, 1).await;
@@ -2425,10 +2479,7 @@ pub(super) mod tests {
         // Seed the table so column types exist before pre-resolution.
         let seed = put(1, 1, "seed");
         database.apply_transaction(&seed).await.unwrap();
-        let fence_reads = Arc::new(AtomicUsize::new(0));
-        database.options.census_fence_reader = Some(Arc::new(CountingFence {
-            reads: Arc::clone(&fence_reads), value: 15_000,
-        }));
+        database.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
         let claims = VerifiedClaims::default();
 
         // Build 16 disjoint requests mixing 1-row and 8-row SQL-style puts, all prefetched at the same snapshot.
@@ -2468,7 +2519,6 @@ pub(super) mod tests {
             claims: &claims,
         }).collect();
         let decisions = database.writes().decide_group(inputs).await;
-        assert_eq!(fence_reads.load(Ordering::SeqCst), 1, "census fence must be read once per group");
         assert_eq!(decisions.len(), 16);
         let mut fast_entries = Vec::new();
         for (offset, decision) in decisions.into_iter().enumerate() {
@@ -2488,9 +2538,7 @@ pub(super) mod tests {
         let mut fresh_db = fresh_cell.writer(DATABASE, 1).await;
         fresh_cell.at(10_000);
         fresh_db.apply_transaction(&seed).await.unwrap();
-        fresh_db.options.census_fence_reader = Some(Arc::new(CountingFence {
-            reads: Arc::new(AtomicUsize::new(0)), value: 15_000,
-        }));
+        fresh_db.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
         fresh_cell.at(20_000);
         let mut slow_none: Vec<Option<Prefetched>> = (0..16).map(|_| None).collect();
         let slow_inputs = batch_requests.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {
@@ -2570,22 +2618,8 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn decide_group_rebinds_typed_adapter_submits_identically_to_fresh_dispatch() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use rtdb_index::total::Overflow;
         use rtdb_typed::submit::{BoundedAdd, HistoryWindow, Mutation};
-
-        struct CountingFence {
-            reads: Arc<AtomicUsize>,
-            value: i64,
-        }
-
-        #[async_trait::async_trait]
-        impl crate::opener::CensusFenceReader for CountingFence {
-            async fn read(&self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db) -> Result<Option<i64>> {
-                self.reads.fetch_add(1, Ordering::SeqCst);
-                Ok(Some(self.value))
-            }
-        }
 
         async fn seed_db(cell: &Cell) -> (WriterCore, u64) {
             cell.create(DATABASE).await;
@@ -2612,10 +2646,7 @@ pub(super) mod tests {
         let cell = Cell::new();
         let (mut database, epoch) = seed_db(&cell).await;
         let db_id = database.database_id();
-        let fence_reads = Arc::new(AtomicUsize::new(0));
-        database.options.census_fence_reader = Some(Arc::new(CountingFence {
-            reads: Arc::clone(&fence_reads), value: 15_000,
-        }));
+        database.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
         let claims = VerifiedClaims::default();
         let vis = DecisionVisibility::unrestricted();
 
@@ -2690,7 +2721,6 @@ pub(super) mod tests {
             claims: &claims,
         }).collect();
         let decisions = database.writes().decide_group(inputs).await;
-        assert_eq!(fence_reads.load(Ordering::SeqCst), 1, "census fence must be read once per group");
         assert_eq!(decisions.len(), 12);
         let mut fast_entries = Vec::new();
         for (offset, decision) in decisions.into_iter().enumerate() {
@@ -2707,9 +2737,7 @@ pub(super) mod tests {
         // Compare bit-for-bit against fresh non-preresolved dispatch on an identical database state.
         let fresh_cell = Cell::new();
         let (mut fresh_db, _) = seed_db(&fresh_cell).await;
-        fresh_db.options.census_fence_reader = Some(Arc::new(CountingFence {
-            reads: Arc::new(AtomicUsize::new(0)), value: 15_000,
-        }));
+        fresh_db.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
         fresh_cell.at(20_000);
         let mut slow_none: Vec<Option<Prefetched>> = (0..12).map(|_| None).collect();
         let slow_inputs = batch_requests.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {

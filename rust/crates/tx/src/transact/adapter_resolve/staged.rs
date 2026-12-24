@@ -30,7 +30,7 @@ impl TransactState {
                 let adapter::Guard::Unchanged { predicate, since } = guard else { continue; };
                 let Some(def) = definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def)) else { continue; };
                 if *since > through || predicate.check(&def.def).is_err() { continue; }
-                if let Ok(changes) = place_changes(view, def, predicate, Version(*since))?
+                if let Ok(changes) = place_changes(view, def, predicate, Version(*since), view.cut.system_time)?
                     && changes.wholesale.is_none()
                     && changes.expiring.is_empty()
                     && changes.images.iter().all(|(at, row)| {
@@ -60,12 +60,16 @@ impl TransactState {
 
     /// Uses the same folded closures as a typed row decision, at this Stage's held head under `family`, the erases of the
     /// lineage chain. The held head alone does not name an ancestor's erase this member has not resolved.
+    /// A closed unit that a binding reference names is refused at that reference, the first in part order.
     pub fn require_staging_units_open(
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, units: &crate::publication::StageUnits,
         family: &std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     ) -> Result<Lookup<()>> {
         let head = self.head().with_lineage_erasures(std::sync::Arc::clone(family));
         crate::transact::receipts::lookup_view(reads, &head, |view| {
+            for (location, unit) in units.bound() {
+                if erased_unit(view, unit)? { return Err(crate::errors::staged_binding_closed(location, unit.clone())); }
+            }
             for unit in units.units() {
                 if erased_unit(view, unit)? { return Err(Anomaly::erased(unit.clone())); }
             }

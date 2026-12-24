@@ -204,6 +204,91 @@
           "category": "invariant not satisfied before loop"
         }
       ]
+    },
+    "is_space_inverts_byte_b": {
+      "defect": "`is_space` compares `byte == b' '` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "byte == b' ' || byte == b'\\t' || byte == b'\\n' || byte == b'\\r' || byte == 11 || byte == 12",
+          "replace": "byte != b' ' || byte == b'\\t' || byte == b'\\n' || byte == b'\\r' || byte == 11 || byte == 12"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "is_space",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_word_byte_without_byte_b_a": {
+      "defect": "`is_word_byte` no longer asks for `byte >= b'a'`.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "(byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_'",
+          "replace": "(byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "is_word_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_spaces_skips_text": {
+      "defect": "`skip_spaces` passes over a byte that is no space.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "while at < text.len() && is_space(text[at]) {",
+          "replace": "while at < text.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "skip_spaces",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "trim_end_trims_text": {
+      "defect": "`trim_end` cuts off a byte that is no space.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "while at > from && is_space(text[at - 1]) {",
+          "replace": "while at > from {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "trim_end",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "fold_keeps_the_case": {
+      "defect": "`fold` keeps the case of a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "out.push(lower_byte(raw[i]));",
+          "replace": "out.push(raw[i]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "fold",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

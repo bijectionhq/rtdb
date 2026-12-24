@@ -30,6 +30,8 @@ mod place;
 pub use place::Place;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod placed;
+mod placement_class;
+pub use placement_class::PlacementClass;
 mod placing;
 pub use placing::{Addressed, Keyed, Locality, PlacedBy, addressed, keyed, locality};
 
@@ -45,20 +47,6 @@ pub const PLACEMENT_INVALID: &str = "rtdb.place/invalid";
 /// The column of a typed row that holds the place its key carries (SHARD-v2): the column a typed table is placed by.
 pub const KEY_PLACE_COLUMN: &str = "_place";
 
-/// A table's placement class (SHARD-v1 §7), fixed when the table is declared.
-/// `Home` is the class of every table that declares none, whose rows keep the 16-byte iid at `Home`.
-/// `PlaceBy` places each row at `HMAC(K_place, locality value)[..4]`; `Group` places it the same way under the group's
-/// name, so the rows of the group's tables with one locality value share one place.
-/// The locality value is part of a placed row's identity: two rows with one `_id` and two locality values are two
-/// entities, so a placed table's writes always carry it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum PlacementClass {
-    #[default]
-    Home,
-    PlaceBy { column: String },
-    Group { name: String, column: String },
-}
-
 /// Derives places and row keys for one table without exposing its key material.
 pub trait RowKeying: Send + Sync {
     fn class(&self) -> &PlacementClass;
@@ -71,24 +59,6 @@ pub trait RowKeying: Send + Sync {
 }
 
 impl PlacementClass {
-    pub fn is_home(&self) -> bool { matches!(self, Self::Home) }
-
-    /// The column whose value places a row, `None` at `Home`.
-    pub fn column(&self) -> Option<&str> {
-        match self {
-            Self::Home => None,
-            Self::PlaceBy { column } | Self::Group { column, .. } => Some(column),
-        }
-    }
-
-    /// The name the place digest is taken under: a group's name, or the empty name of an ungrouped `PlaceBy`.
-    pub fn group(&self) -> &str {
-        match self {
-            Self::Group { name, .. } => name,
-            Self::Home | Self::PlaceBy { .. } => "",
-        }
-    }
-
     pub fn placed_by(&self) -> PlacedBy {
         match self.column() {
             None => PlacedBy::Home,
@@ -462,12 +432,7 @@ pub trait LineageKeying: Any + Send + Sync {
     fn same_iid_key(&self, other: &dyn LineageKeying) -> bool;
 
     fn place_of(&self, class: &PlacementClass, locality: &EntityId) -> Place {
-        match class {
-            PlacementClass::Home => Place::Home,
-            PlacementClass::PlaceBy { .. } | PlacementClass::Group { .. } => {
-                Place::At(self.place_prefix(class.group(), locality))
-            }
-        }
+        class.place(|group| self.place_prefix(group, locality))
     }
 }
 

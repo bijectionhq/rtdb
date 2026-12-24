@@ -248,6 +248,7 @@ pub struct UnitStore {
     local_io: Arc<rtdb_blob::IoRegion>,
     damaged: Arc<crate::damaged::DamagedObjects>,
     sent: Arc<crate::recovery_point::SentCopies>,
+    rows: Arc<crate::remembered_rows::RememberedRows>,
 }
 
 impl UnitStore {
@@ -289,6 +290,7 @@ impl UnitStore {
                 read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
                 damaged: Arc::default(),
                 sent: Arc::default(),
+                rows: Arc::default(),
             })
         })
     }
@@ -380,12 +382,23 @@ impl UnitStore {
         self.copy_is_recorded(history.as_ref(), key, recorded).await
     }
 
-    /// Whether a copy of `key` stands in the recovery history, whole or damaged.
-    pub async fn holds_recovery_copy(&self, key: &ObjectKey) -> Result<bool> {
+    /// Announces that the root object `root` may be sent from now on. The sender reads afterwards whether the root is still
+    /// the newest, so whoever replaces it and then asks [`Self::recovery_point_may_stand`] learns of the shipment.
+    pub async fn announce_recovery_point(&self, root: &ObjectKey) -> Result<()> {
+        if KeyFamily::of(root)? != KeyFamily::RootOfPositions { return Err(Error::InvalidKey(root.to_string())); }
+        match &self.recovery_history {
+            Some(history) => self.register_transfer(root, history.bucket_name()).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the recovery history holds a copy of the root object `root`, whole or damaged, or may still get one. An
+    /// announced shipment can arrive at any time, until the copy is withdrawn.
+    pub async fn recovery_point_may_stand(&self, root: &ObjectKey) -> Result<bool> {
         let Some(history) = &self.recovery_history else { return Ok(false) };
-        if !self.transfer_registered(key, history.bucket_name()).await? { return Ok(false); }
-        match history.read(key).await {
-            Ok(copy) => Ok(copy.is_some()),
+        if !self.transfer_registered(root, history.bucket_name()).await? { return Ok(false); }
+        match history.read(root).await {
+            Ok(_) => Ok(true),
             Err(Error::ErasedUnderView) => Ok(false),
             Err(error) => Err(error),
         }
@@ -753,6 +766,20 @@ impl UnitStore {
         match PageView::parse(key)? {
             Some(view) => self.header_of_source(UnitSource::View(&view)).await,
             None => self.header_of_source(UnitSource::Unit(key)).await,
+        }
+    }
+
+    /// Whether storing a unit at `key` failed with `error` because the name holds one that says something else or does not
+    /// open. A missing key can also be this writer's own, so the name must hold an object.
+    pub async fn holds_another_unit(&self, key: &ObjectKey, error: &Error) -> Result<bool> {
+        match error {
+            Error::ConflictingObject(_) | Error::CorruptUnit { .. } => Ok(true),
+            Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => match self.header_of(key).await {
+                Ok(_) | Err(Error::CorruptUnit { .. }) => Ok(true),
+                Err(Error::MissingObject(_)) => Ok(false),
+                Err(error) => Err(error),
+            },
+            _ => Ok(false),
         }
     }
 
@@ -1239,6 +1266,14 @@ impl UnitStore {
         let ctx = self.read_ctx.current();
         self.inner.get_tagged(key, &ctx).await
     }
+
+    /// Remembers `bytes` as the row `key` under the `tag` that [`Self::get_tagged`] gave with them. The caller has decoded
+    /// them and will not look at the row again while it keeps that tag.
+    pub fn remember_row(&self, key: ObjectKey, tag: Tag, bytes: Bytes) { self.rows.add(key, tag, bytes); }
+
+    /// The bytes that this process read of the row `key` under `tag`, which the caller took from a listing. `None` says
+    /// nothing about the row: the caller reads it.
+    pub fn remembered_row(&self, key: &ObjectKey, tag: &Tag) -> Option<Bytes> { self.rows.under(key, tag) }
 
     /// Creates the plaintext-family object `key` holding `bytes` iff it is absent.
     pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
@@ -1890,6 +1925,8 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
     async fn completed(&self, _token: &rtdb_blob::UploadToken) -> Result<Option<rtdb_blob::BlobMeta>> {
         Err(Error::Unsupported("read-tiers adapter is read-only".into()))
     }
+    /// It answers no tagged read.
+    fn certifies_tagged_absence(&self) -> bool { false }
 }
 
 #[cfg(test)]
@@ -2100,6 +2137,34 @@ mod tests {
         assert_eq!(claims[0].ring, Some(stored.sealed.unwrap().seal.ring()));
     }
 
+    /// Unrun.
+    #[tokio::test]
+    async fn a_renewed_job_claims_its_earlier_uploads_again_and_its_later_ones_once() {
+        use crate::{collection_kind::CollectionKind, publication::{claims::{ClaimName, Claimant}, lease::UploadLease}};
+        use rtdb_value::coord::{Version, WriterEpoch};
+
+        let (_, store, _, _) = provider_store().await;
+        let database = uuid::Uuid::from_u128(17);
+        let lease = UploadLease::until(10);
+        let tag = UploadTag::writer_leased(Arc::new(store.clone()), database, WriterEpoch(1), 10).projected_at(Version(3)).under(&lease);
+        let (_, writer) = store.clone().confined_to(LINEAGE).publication(tag);
+        let page = |at: &str| ObjectKey::new(format!("catalog/{}/{at}", database.simple())).unwrap();
+        writer.put_unit(&name(&page("first")), &rtdb_layout::FIXED, Bytes::from_static(b"first")).await.unwrap();
+        assert!(lease.renew(10).await.is_err(), "an end is never repeated or moved back");
+        lease.renew(20).await.unwrap();
+        writer.put_unit(&name(&page("second")), &rtdb_layout::FIXED, Bytes::from_static(b"second")).await.unwrap();
+
+        let prefix = CollectionKind::Claim.of(database).unwrap().into_key();
+        let claims: Vec<_> = store.listing(&prefix).await.unwrap().iter().map(|listed| ClaimName::parse(&listed.key).unwrap()).collect();
+        let ends = |object: ObjectKey| claims.iter().filter(|claim| claim.object == object).map(|claim| match claim.claimant {
+            Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(3), expires } => expires,
+            other => panic!("{other:?}"),
+        }).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(ends(page("first")), [10, 20].into());
+        assert_eq!(ends(page("second")), [20].into());
+        assert!(claims.iter().all(|claim| claim.ring == claims[0].ring && claim.ring.is_some()));
+    }
+
     #[tokio::test]
     async fn the_first_admission_installs_a_positive_revision_in_its_own_mount() {
         use crate::retirement::RetirementProbe;
@@ -2119,10 +2184,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_lost_create_reply_cannot_be_discharged_by_another_send() {
+    async fn a_lost_reply_cannot_be_discharged_by_another_send() {
         use crate::retirement::RetirementProbe;
         let (_, store, _, _) = provider_store().await;
-        let key = ObjectKey::new("~objects/db/pending").unwrap();
+        let key = ObjectKey::new("data/d/erase-ledger/a/9").unwrap();
         let old = RetirementProbe::begin(&store, &key).await.unwrap();
         let unknown = store.begin_create(&key).await.unwrap();
         assert!(!old.close(&store).await.unwrap());
@@ -2336,14 +2401,15 @@ mod tests {
         assert!(reopened.create(&key, body.clone()).await.is_err());
         assert!(matches!(reopened.head_fresh(&key).await, Err(Error::MissingObject(_))));
 
-        // A provider contradicting the permanent fence cannot turn replay into authority.
+        // A provider that stores a late create cannot turn it into authority, and the next retirement deletes it.
         reopened.inner.immutable.create(&key, body.clone()).await.unwrap();
-        assert_eq!(retirement.retire(&reopened, &key).await.unwrap_err().code, crate::retirement::OBJECT_HELD);
-        assert_eq!(reopened.read_fresh(&key).await.unwrap(), body);
+        assert!(reopened.name_is_closed(&key).await.unwrap());
+        retirement.retire(&reopened, &key).await.unwrap();
+        assert!(matches!(reopened.head_fresh(&key).await, Err(Error::MissingObject(_))));
     }
 
     #[tokio::test]
-    async fn an_unanswered_root_create_survives_an_identical_retry() {
+    async fn an_unanswered_root_create_holds_no_name_and_its_late_object_goes_again() {
         use crate::retirement::ObjectRetirement;
         let (_, store, _, handle) = provider_store().await;
         let key = ObjectKey::new("db/d/roots/3").unwrap();
@@ -2352,10 +2418,15 @@ mod tests {
         store.inner.immutable.create(&key, body.clone()).await.unwrap();
         let lost = Error::Remote { key: key.to_string(), message: "lost reply".into() };
         pending.answer(Some(&lost)).await.unwrap();
-        store.put(&key, body).await.unwrap();
-        assert!(!crate::retirement::RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
-        assert!(ObjectRetirement::new(Arc::new(handle)).retire(&store, &key).await.is_err());
-        assert!(store.head_fresh(&key).await.is_ok());
+        store.put(&key, body.clone()).await.unwrap();
+        assert!(!store.name_is_closed(&key).await.unwrap());
+        let retirement = ObjectRetirement::new(Arc::new(handle));
+        assert!(crate::retirement::RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
+        retirement.retire(&store, &key).await.unwrap();
+        store.inner.immutable.create(&key, body).await.unwrap();
+        assert!(store.name_is_closed(&key).await.unwrap(), "no reader takes the late object");
+        retirement.retire(&store, &key).await.unwrap();
+        assert!(matches!(store.head_fresh(&key).await, Err(Error::MissingObject(_))));
     }
 
     #[tokio::test]
@@ -2374,6 +2445,26 @@ mod tests {
         assert!(store.ship_recovery_object(&root).await.is_err());
         retirement.retire(&store, &key).await.unwrap();
         assert!(history.get(&key).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_announced_root_may_stand_until_it_is_withdrawn_and_its_late_shipment_is_refused() {
+        let (_, local, _, _) = provider_store().await;
+        let history = RecoveryBucket::default();
+        let store = local.with_recovery_history(history.clone());
+        let key = ObjectKey::new("db/d/roots/1").unwrap();
+        store.put(&key, Bytes::from_static(b"root")).await.unwrap();
+        assert!(!store.recovery_point_may_stand(&key).await.unwrap(), "nobody announced a shipment");
+        store.announce_recovery_point(&key).await.unwrap();
+        assert!(history.copies.lock().is_empty());
+        assert!(store.recovery_point_may_stand(&key).await.unwrap());
+
+        store.withdraw_recovery_point(&key).await.unwrap();
+        assert!(!store.recovery_point_may_stand(&key).await.unwrap());
+        let root = Reached { key: key.clone(), recorded: Recorded::Stored(sha256(b"root")) };
+        assert!(matches!(store.ship_recovery_object(&root).await, Err(Error::ErasedUnderView)));
+        assert!(history.get(&key).is_empty());
+        assert!(matches!(store.announce_recovery_point(&ObjectKey::new("catalog/a").unwrap()).await, Err(Error::InvalidKey(_))));
     }
 
     #[tokio::test]

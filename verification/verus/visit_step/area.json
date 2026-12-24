@@ -14,7 +14,8 @@
     "proof::visit_step::next_visit": "rust/crates/cell/src/residency/visit_step.rs",
     "proof::laws::a_seat_in_use_is_never_due_to_park": "verification/verus/visit_step/laws.rs",
     "proof::laws::a_head_is_read_within_the_longest_pause": "verification/verus/visit_step/laws.rs",
-    "proof::laws::an_unfinished_chore_does_not_spin": "verification/verus/visit_step/laws.rs"
+    "proof::laws::an_unfinished_chore_does_not_spin": "verification/verus/visit_step/laws.rs",
+    "proof::visit_step::crowded_pause": "rust/crates/cell/src/residency/visit_step.rs"
   },
   "controls": {
     "a_seat_in_use_parks": {
@@ -81,6 +82,91 @@
         {
           "file": "rust/crates/cell/src/residency/visit_step.rs",
           "function": "next_visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_omits_a_b": {
+      "defect": "`earlier` never takes the branch of `a <= b`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "fn earlier(a: i64, b: i64) -> i64 { if a <= b { a } else { b } }",
+          "replace": "fn earlier(a: i64, b: i64) -> i64 { if false && a <= b { a } else { b } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_omits_a_b": {
+      "defect": "`later` never takes the branch of `a <= b`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "fn later(a: i64, b: i64) -> i64 { if a <= b { b } else { a } }",
+          "replace": "fn later(a: i64, b: i64) -> i64 { if false && a <= b { b } else { a } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_crowded_node_keeps_seats_too_short": {
+      "defect": "An idle seat parks sooner than the shortest pause and is opened again and again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "    let pause = if shared > least { shared } else { least };",
+          "replace": "    let pause = shared;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "crowded_pause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_roomy_node_shortens_the_stay": {
+      "defect": "A node with places left parks idle seats early.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "    if most > 0 && 4 * (open as u64) <= 3 * (most as u64) { return None; }",
+          "replace": "    if most > 0 && 4 * (open as u64) <= 2 * (most as u64) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "crowded_pause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "after_drops_the_pause": {
+      "defect": "`after` answers the start of a pause that ends in range.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "        i64::MAX\n    } else {\n        at + pause\n    }",
+          "replace": "        i64::MAX\n    } else {\n        at\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "after",
           "category": "postcondition not satisfied"
         }
       ]

@@ -19,6 +19,10 @@ pub(crate) struct PageStart {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PageStart {
+    /// Where a cursor stands: at the end of its commit, or inside it at a receipt.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.after == after, out.inside == (receipt is Some)))]
+    pub(super) fn of(after: u64, receipt: Option<[u8; 32]>) -> Self { Self { after, inside: receipt.is_some() } }
+
     /// The first version that the page can hold an event of.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         self.inside || self.after < u64::MAX ==> forall|at: u64, through: u64|

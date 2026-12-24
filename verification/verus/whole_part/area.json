@@ -10,7 +10,7 @@
   ],
   "required_functions": {
     "proof::whole_part::whole_part": "rust/crates/value/src/whole_part.rs",
-    "proof::whole_part::tens_rise": "rust/crates/value/src/whole_part.rs",
+    "proof::tens::tens_rise": "rust/crates/value/src/tens.rs",
     "proof::whole_part::a_fraction_alone": "rust/crates/value/src/whole_part.rs",
     "proof::whole_part::past_the_integers": "rust/crates/value/src/whole_part.rs",
     "proof::whole_part::nearest_whole": "rust/crates/value/src/whole_part.rs",
@@ -82,6 +82,23 @@
         {
           "file": "rust/crates/value/src/whole_part.rs",
           "function": "times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nearest_whole_answers_nothing": {
+      "defect": "`nearest_whole` finds no whole number for a fraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_part.rs",
+          "find": "Some(rounded_over(coefficient, scale as u32))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_part.rs",
+          "function": "nearest_whole",
           "category": "postcondition not satisfied"
         }
       ]

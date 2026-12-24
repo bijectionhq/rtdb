@@ -11,15 +11,14 @@ use sha2::{Digest as _, Sha256};
 
 use rtdb_index::{derive::signed, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, TokenPayload}, section::{SectionKey, Sign, WideSummary}, total};
 use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence, witness_encoding};
-use crate::filter::{NamedPlaces, ValidSelect, WitnessSelection};
+use crate::filter::{Column, Compare, Filter, NamedPlaces, ValidSelect, WitnessSelection};
 use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
-    model::{Defined, F64, IndexKind, Row, TableDef, TableName},
-    query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe, effective_limit},
-    ordered_merge::{order_slices, ordered_position, page},
-    read::{Admission, KeyIndex, ReadSections, SECTION_PAGE_WORK, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, row_answer_with_staged, rows_with_staged},
-    seek::{self, OrderedPage},
+    model::{Defined, F64, IndexKind, Row, TableDef, TableName, Value},
+    query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe},
+    read::{Admission, KeyIndex, RankedPageSource, ReadSections, RowUnits, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
+    seek,
     total_basis::TotalBasis,
     total_rule::Carry,
     workspace::Workspace,
@@ -78,6 +77,18 @@ impl RecordedBody {
     }
 }
 
+/// What a row page or a covered count read, for a recorded answer over it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RowEvidence {
+    pub erasure: AnswerErasure,
+    /// The page left keys that it did not look at, so it answers only up to the key that its cursor names.
+    pub ended_early: bool,
+}
+
+impl From<AnswerErasure> for RowEvidence {
+    fn from(erasure: AnswerErasure) -> Self { Self { erasure, ended_early: false } }
+}
+
 /// Payload-free subjects of the admitted data and registry inputs of an observation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerErasure {
@@ -127,9 +138,9 @@ impl AnswerErasure {
         Ok(())
     }
 
-    pub(crate) fn add_version(&mut self, table: &TableRef, version: VersionId, row: &Row, budget: &mut impl Admission) -> Result<()> {
+    pub(crate) fn add_version(&mut self, table: &TableRef, version: VersionId, units: &BTreeSet<Vec<u8>>, budget: &mut impl Admission) -> Result<()> {
         self.add_version_id(table, version, budget)?;
-        self.add_units(row, budget)
+        self.add_unit_refs(units, budget)
     }
 
     /// Record a signed version when its table has no attached units.
@@ -158,8 +169,8 @@ const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x04";
 const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x04";
 const LIVE_AGGREGATE_ENCODING: &[u8] = b"rtdb.held-answer.live-aggregate\x01";
 const HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-attachments\x01";
-const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x02";
-const LIVE_AGGREGATE_RECIPE: &[u8] = b"rtdb.answer-recipe.live-aggregate\x01";
+const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x03";
+const LIVE_AGGREGATE_RECIPE: &[u8] = b"rtdb.answer-recipe.live-aggregate\x02";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RecordedKind {
@@ -322,7 +333,7 @@ impl RecordedAnswer {
         recorded.erasure = if matches!(query.shape, Shape::Count | Shape::CompleteCount)
             && query.predicate.closed_places().is_some() && !query.predicate.table.is_legal_hold()
             && query.staged.is_empty() && query.section_after.is_none()
-            && let Some(erasure) = &answer.row_erasure
+            && let Some(RowEvidence { erasure, .. }) = &answer.row_erasure
         {
             // The returned answer retains its copy beside the recorded observation.
             for versions in erasure.versions.values() {
@@ -335,6 +346,12 @@ impl RecordedAnswer {
         Ok(Some(recorded))
     }
 
+    /// The observation of `answer` alone, without the rows whose erase ends it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn observed(
+        cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
+    ) -> Result<Option<Self>> { Self::capture(cut, incarnation, scope, query, answer) }
+
     pub(crate) fn capture(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> {
@@ -342,6 +359,17 @@ impl RecordedAnswer {
         if matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }) {
             return Ok(None);
         }
+        // An early page is recorded as the whole answer over the keys up to its cursor.
+        let bounded;
+        let (query, early) = if answer.row_erasure.as_ref().is_some_and(|evidence| evidence.ended_early) {
+            // The bound is one term more, which the largest filter has no room for.
+            let through = through_cursor(query, &answer.answer).filter(|query| query.check(&answer.def).is_ok());
+            let Some(through) = through else { return Ok(None); };
+            bounded = through;
+            (&bounded, true)
+        } else {
+            (query, false)
+        };
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
         if matches!(query.shape, Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } | Shape::Fuse { .. })
@@ -355,6 +383,9 @@ impl RecordedAnswer {
         if aggregate_page && (!Self::admits_aggregate_page(query, indexed) || footprint.is_place_selection()) { return Ok(None); }
         let digest = if matches!(query.shape, Shape::InstantSeries { .. }) {
             answer.series_digest.ok_or_else(AnswerReadToken::invalid)?
+        } else if early {
+            let Answer::Rows { rows, .. } = &answer.answer else { return Ok(None); };
+            value_digest(&AnswerValue::Rows { rows: rows.iter().map(|(row, _)| ProjectedRow::new(row)).collect(), resume: &None })?
         } else {
             let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
             digest
@@ -374,8 +405,8 @@ impl RecordedAnswer {
             for component in components { component.predicate = query.predicate.clone(); }
         }
         let erasure = if matches!(query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
-            let Some(erasure) = answer.row_erasure.clone() else { return Ok(None); };
-            erasure
+            let Some(evidence) = answer.row_erasure.clone() else { return Ok(None); };
+            evidence.erasure
         } else {
             AnswerErasure::default()
         };
@@ -399,20 +430,21 @@ impl RecordedAnswer {
         let access = scope.for_table(visibility.is_some());
         if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
             let defined = definitions.get(&predicate.table).ok_or_else(AnswerReadToken::invalid)?;
-            let rows = self.admitted_data_rows(source, defined, budget).await?;
-            for (version, (row, _)) in rows.into_iter().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
-                if let Shape::LiveMin { column, .. } = &self.query.shape {
-                    let Some((_, SummaryWitness::Minimum(minimum))) = &self.live_summary else { return Err(AnswerReadToken::invalid()); };
-                    if !row.live_at(cut.system_time.0) || !predicate.matches(&row)
-                        || !access.admits(visibility.and_then(|column| row.visibility_label(column)))
-                        || !minimum.contributes(row.columns.get(column))
+            if let Shape::LiveMin { column, .. } = &self.query.shape {
+                let Some((_, SummaryWitness::Minimum(minimum))) = &self.live_summary else { return Err(AnswerReadToken::invalid()); };
+                let rows = self.admitted_data_rows(source, defined, budget).await?;
+                for (version, (row, _)) in rows {
+                    if predicate.valid.admits(&row.valid) && row.live_at(cut.system_time.0) && predicate.matches(&row)
+                        && access.admits(visibility.and_then(|column| row.visibility_label(column)))
+                        && minimum.contributes(row.columns.get(column))
                     {
-                        continue;
+                        erasure.add_version(&table, version, &row.units, budget)?;
                     }
                 }
-                erasure.add_version(&table, version, &row, budget)?;
-                if predicate.table.is_legal_hold() && matches!(self.query.shape, Shape::Count | Shape::CompleteCount) {
-                    erasure.add_unit_refs(&row.units, budget)?;
+            } else {
+                let rows = self.data_row_units(source, defined, budget).await?;
+                for row in rows {
+                    if predicate.valid.admits(&row.valid) { erasure.add_version(&table, row.version, &row.units, budget)?; }
                 }
             }
             for row in self.staged_dependencies(access, visibility) {
@@ -424,17 +456,17 @@ impl RecordedAnswer {
             if scope.for_table(source.visibility_column(table).is_some()) == RowAccess::Hidden { continue; }
             let typed = TableName::new(&table.schema, &table.table).ok_or_else(AnswerReadToken::invalid)?;
             let defined = definitions.get(&typed).ok_or_else(AnswerReadToken::invalid)?;
-            let sections = source.sections(&membership.section, &membership.range, &[], budget).await?;
+            let sections = source.sections(&membership.section, &rtdb_value::index_key::KeyRanges::from(&membership.range), &[], budget).await?;
             let read = sections.read();
             let mut keys = BTreeSet::new();
             for key in membership.registry_keys_at(&read, cut.system_time) {
                 budget.charge((key.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
                 keys.insert(key);
             }
-            let rows = source.rows(defined, keys.iter().map(|key| seek::row_point(key)).collect(), None, budget).await?;
-            for (version, (row, _)) in rows.into_iter().flatten() {
+            let rows = source.row_units(defined, keys.iter().map(|key| seek::row_point(key)).collect(), budget).await?;
+            for row in rows {
                 if membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from)) {
-                    erasure.add_version(table, version, &row, budget)?;
+                    erasure.add_version(table, row.version, &row.units, budget)?;
                 }
             }
         }
@@ -463,6 +495,26 @@ impl RecordedAnswer {
         }).collect::<Result<BTreeSet<_>>>()?;
         let rows = source.rows(defined, keys.iter().map(|key| seek::row_point(key)).collect(), None, budget).await?;
         Ok(rows.into_iter().flatten().collect())
+    }
+
+    /// The rows whose erase ends this answer, without their columns: an answer stays as large as what it returns, however
+    /// large the rows of its places are. A held copy belongs to the unit in its columns, so a unit of them reads whole rows.
+    async fn data_row_units<S: SectionSource>(
+        &self, source: &S, defined: &Defined, budget: &mut S::Budget,
+    ) -> Result<Vec<RowUnits>> {
+        let predicate = &self.query.predicate;
+        let Some(unit) = crate::read::query_unit(&self.query) else {
+            let places = self.selected_places(source, budget).await?;
+            return source.row_units(defined, places.iter().map(|place| seek::place_rows(place)).collect(), budget).await;
+        };
+        if predicate.table.is_legal_hold() {
+            return Ok(self.admitted_data_rows(source, defined, budget).await?.into_iter()
+                .map(|(version, (row, _))| RowUnits { version, valid: row.valid, units: row.units }).collect());
+        }
+        let destinations = self.witness.footprint().membership_destinations();
+        let mut rows = crate::read::unit_row_units(source, defined, predicate, &unit, destinations.as_ref(), budget).await?;
+        rows.retain(|row| row.units.contains(&unit));
+        Ok(rows)
     }
 
     pub(crate) async fn admitted_data_rows<S: SectionSource>(
@@ -579,65 +631,42 @@ impl RecordedAnswer {
         if matches!(self.query.shape, Shape::Spatial { .. }) {
             return self.agrees_spatial(def, rows, time, access, visibility);
         }
-        if self.requires_local_signed_replay() { return Err(AnswerReadToken::invalid()); }
-        if let Some(plan) = self.ordered_rows(def, access, visibility) {
-            return Ok(self.replay_ordered_rows(def, &plan, rows)? == self.digest);
-        }
+        if self.replays_sections(def, access, visibility) { return Err(AnswerReadToken::invalid()); }
         if self.query.section_after.is_some() { return Ok(false); }
         let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
         let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places, &mut Workspace::unlimited())?;
         Ok(digest(&answer)? == Some(self.digest))
     }
 
-    fn ordered_rows(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> Option<OrderedPage> {
-        let Shape::Rows { order, after, .. } = &self.query.shape else { return None; };
-        if self.query.reads_expiry() || !self.query.staged.is_empty() || !crate::read::ordered_rows_admitted(&self.query.predicate, visibility, access) {
-            return None;
-        }
-        ordered_row_plan(def, &self.query, order, after.as_ref())
+    /// Whether the answer is a page of rows in the order of an index.
+    pub fn is_ordered_page(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+        let Shape::Rows { order, after, .. } = &self.query.shape else { return false; };
+        !self.query.reads_expiry() && self.query.staged.is_empty()
+            && crate::read::ordered_rows_admitted(&self.query.predicate, visibility, access)
+            && ordered_row_plan(def, &self.query, order, after.as_ref()).is_some()
+    }
+
+    /// Whether a comparison reads the answer again from index sections ([`Self::replays`]) and not from every selected row.
+    pub fn replays_sections(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+        self.requires_local_signed_replay() || self.is_ordered_page(def, access, visibility)
+    }
+
+    /// Whether the sections of `source` give this answer at `cut`. An ordered page is read by the code that serves one, so
+    /// it costs what the page cost, and not what the places hold.
+    pub async fn replays<S: RankedPageSource>(
+        &self, source: &S, cut: TimedCut, defined: &Defined, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess<'_>,
+    ) -> Result<bool> {
+        let answer = match self.query.shape {
+            Shape::Rows { .. } => replay_ordered(source, cut, defined, &self.query, self.spans_places, places, budget, access).await?,
+            _ => replay_ranked(source, cut, defined, &self.query, places, budget, access).await?,
+        };
+        self.agrees_signed_answer(&answer)
     }
 
     /// Ordered section pages and spatial region pages count candidates before the residual predicate.
     pub fn reads_ordered_candidates(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
-        self.ordered_rows(def, access, visibility).is_some()
+        self.is_ordered_page(def, access, visibility)
             || matches!(self.query.shape, Shape::Spatial { area: SpatialArea::Within { .. } | SpatialArea::Intersects { .. }, .. })
-    }
-
-    fn replay_ordered_rows<'a>(
-        &self, def: &TableDef, plan: &OrderedPage, rows: impl Iterator<Item = &'a Row>,
-    ) -> Result<Digest> {
-        let Shape::Rows { project, order, limit, after } = &self.query.shape else { return Err(AnswerReadToken::invalid()) };
-        let mut candidates: Vec<_> = rows.filter(|row| self.query.predicate.valid.admits(&row.valid))
-            .filter_map(|row| plan.candidate_suffix(row).map(|suffix| (suffix, row))).collect();
-        // The held rows arrive in no index order, so replay sorts them by the merge's comparator.
-        candidates.sort_unstable_by(|(left, a), (right, b)| ordered_position(plan.reverse, left, &a.place, right, &b.place));
-        let mut page = Vec::new();
-        let limit = effective_limit(*limit);
-        let mut resume = None;
-        let mut previous = None;
-        for (examined, group) in candidates.chunk_by_mut(|(a, left), (b, right)| a == b && left.place == right.place).enumerate() {
-            // The group in hand is the candidate still pending when serving stops here.
-            if page::stops_short(examined, SECTION_PAGE_WORK, 1) {
-                let (suffix, place) = previous.ok_or_else(AnswerReadToken::invalid)?;
-                let position = SectionPosition::Rows { suffix, place };
-                let rows = page.iter().map(ProjectedRow::new).collect();
-                return value_digest(&AnswerValue::SectionRows { rows, position: &position });
-            }
-            order_slices(group, |(_, row)| row.valid.from);
-            for (_, row) in group.iter() {
-                if plan.matches_candidate(&self.query.predicate, order, after.as_ref(), row) {
-                    if page.len() == limit {
-                        let rows = page.iter().map(ProjectedRow::new).collect();
-                        return value_digest(&AnswerValue::Rows { rows, resume: &resume });
-                    }
-                    resume = Some(Keyset::of_page(order, row, self.spans_places, def.valid_time()));
-                    page.push(project.apply(Row::clone(row)));
-                }
-            }
-            previous = group.first().map(|(suffix, row)| (suffix.clone(), row.place.clone()));
-        }
-        let rows = page.iter().map(ProjectedRow::new).collect();
-        value_digest(&AnswerValue::Rows { rows, resume: &None })
     }
 
     fn agrees_spatial<'a>(
@@ -809,6 +838,9 @@ impl RecordedAnswer {
         if let Some((section, summary)) = self.live_summary {
             self.witness.footprint_mut().restore_live_summary(section, summary)?;
         }
+        let cut = self.witness.cut().system_time;
+        let instant = self.query.predicate.expiry_instant(cut);
+        if instant > cut { self.witness.footprint_mut().set_live_at(instant); }
         Ok((self.witness, self.query.predicate.filter))
     }
 
@@ -895,6 +927,31 @@ fn section_position(cursor: &crate::query::SectionCursor) -> &SectionPosition {
     position
 }
 
+/// `query` over the keys that an early page looked at: those up to its cursor, in the page's direction. `None` where the
+/// cursor lies inside a row's timeline, or where the query names several places and no filter on ids can say how far it got.
+fn through_cursor<R>(query: &Query, answer: &Answer<R>) -> Option<Query> {
+    let Answer::Rows { resume: Some(cursor), .. } = answer else { return None; };
+    let (key, start) = primary_position(cursor)?;
+    if start.is_some_and(|start| start != i64::MAX) { return None; }
+    let (place, id) = rtdb_value::place::split_key(key)?;
+    let places = query.predicate.closed_places()?;
+    if places.len() != 1 || !places.contains(place) { return None; }
+    let descending = matches!(&query.shape, Shape::Rows { order, .. } if order.first().is_some_and(|key| key.descending));
+    let through = Filter::Compare {
+        column: Column::Id, op: if descending { Compare::Ge } else { Compare::Le }, value: Value::Id(id.to_vec()),
+    };
+    let mut query = query.clone();
+    query.predicate.filter = Some(match query.predicate.filter.take() {
+        None => through,
+        Some(Filter::And(mut terms)) => {
+            terms.push(through);
+            Filter::And(terms)
+        }
+        Some(filter) => Filter::And(vec![filter, through]),
+    });
+    Some(query)
+}
+
 fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
     let value = match answer {
         Answer::Rows { rows, resume } => AnswerValue::Rows {
@@ -954,6 +1011,7 @@ fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{filter::{OrderKey, Predicate}, query::Projection};
     use rtdb_value::coord::Cut;
 
     #[test]
@@ -1111,6 +1169,40 @@ mod tests {
     }
 
     #[test]
+    fn an_early_page_is_recorded_up_to_its_cursor_only_where_ids_can_say_how_far() {
+        let predicate = Predicate {
+            table: TableName::new("app", "orders").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
+            valid: ValidSelect::All, filter: None,
+        };
+        let rows = |descending| Shape::Rows {
+            project: Projection::All, order: vec![OrderKey { column: Column::Id, descending }], limit: 2, after: None,
+        };
+        let query = |predicate: &Predicate, shape| Query {
+            predicate: predicate.clone(), shape, staged: Default::default(), section_after: None,
+        };
+        let position = |start: Option<i64>| Answer::<()>::Rows {
+            rows: Vec::new(),
+            resume: Some(Keyset([Value::Binary(rtdb_value::place::row_key(b"p", b"k"))].into_iter()
+                .chain(start.map(Value::Timestamp)).collect())),
+        };
+        let bound = |op| Filter::Compare { column: Column::Id, op, value: Value::Id(b"k".to_vec()) };
+        let filter = |query: &Query, start| through_cursor(query, &position(start)).map(|query| query.predicate.filter.unwrap());
+
+        assert_eq!(filter(&query(&predicate, rows(false)), None), Some(bound(Compare::Le)));
+        assert_eq!(filter(&query(&predicate, rows(true)), Some(i64::MAX)), Some(bound(Compare::Ge)));
+        assert_eq!(filter(&query(&predicate, rows(false)), Some(7)), None, "the cursor lies inside a row's timeline");
+
+        let paid = Filter::IsNull(Column::Field("due".into()));
+        let one = Predicate { filter: Some(paid.clone()), ..predicate.clone() };
+        assert_eq!(filter(&query(&one, rows(false)), None), Some(Filter::And(vec![paid.clone(), bound(Compare::Le)])));
+        let many = Predicate { filter: Some(Filter::And(vec![paid.clone()])), ..predicate.clone() };
+        assert_eq!(filter(&query(&many, rows(false)), None), Some(Filter::And(vec![paid, bound(Compare::Le)])));
+
+        let two = Predicate { places: [b"p".to_vec(), b"q".to_vec()].into(), ..predicate };
+        assert_eq!(filter(&query(&two, rows(false)), None), None);
+    }
+
+    #[test]
     fn primary_rows_with_system_from_does_not_record_answer_witness() {
         use std::sync::Arc;
         use crate::{
@@ -1141,7 +1233,6 @@ mod tests {
                 project: Projection::All,
                 limit: 16,
                 after: None,
-                resume_empty_window: false,
                 include_system_from: true,
             },
             staged: Default::default(),
@@ -1154,7 +1245,7 @@ mod tests {
             answer: Answer::Rows { rows: Vec::new(), resume: None },
             section_footprint: None,
             series_digest: None,
-            row_erasure: Some(AnswerErasure::default()),
+            row_erasure: Some(RowEvidence::default()),
             count_contributors: None,
             row_system_from: Some(Vec::new()),
         };

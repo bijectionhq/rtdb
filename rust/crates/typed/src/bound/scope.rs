@@ -4,6 +4,8 @@
 use crate::model::{F64, Value};
 use rtdb_value::float_bits;
 #[cfg(verus_keep_ghost)]
+use rtdb_value::big_endian;
+#[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
 /// A scope column's value. A total groups only by these types.
@@ -136,22 +138,11 @@ verus! {
                 (a >> 56u64) as u8 == (b >> 56u64) as u8;
     }
 
-    /// Equal streams with heads of one length split alike.
-    proof fn split(a: Seq<u8>, x: Seq<u8>, b: Seq<u8>, y: Seq<u8>)
-        requires a + x == b + y, a.len() == b.len(),
-        ensures a == b, x == y,
-    {
-        assert(a =~= (a + x).take(a.len() as int));
-        assert(b =~= (b + y).take(b.len() as int));
-        assert(x =~= (a + x).skip(a.len() as int));
-        assert(y =~= (b + y).skip(b.len() as int));
-    }
-
     proof fn word_split(a: u64, x: Seq<u8>, b: u64, y: Seq<u8>)
         requires word(a) + x == word(b) + y,
         ensures a == b, x == y,
     {
-        split(word(a), x, word(b), y);
+        big_endian::heads(word(a), word(b), x, y);
         word_injects(a, b);
     }
 
@@ -162,7 +153,7 @@ verus! {
         assert(sized(a) + x =~= word(a.len() as u64) + (a + x));
         assert(sized(b) + y =~= word(b.len() as u64) + (b + y));
         word_split(a.len() as u64, a + x, b.len() as u64, b + y);
-        split(a, x, b, y);
+        big_endian::heads(a, b, x, y);
     }
 
     spec fn rank(part: Scalar) -> u8 {
@@ -188,12 +179,12 @@ verus! {
     {
         assert(part_bytes(a) + x =~= tag(rank(a)) + (payload(a) + x));
         assert(part_bytes(b) + y =~= tag(rank(b)) + (payload(b) + y));
-        split(tag(rank(a)), payload(a) + x, tag(rank(b)), payload(b) + y);
+        big_endian::heads(tag(rank(a)), tag(rank(b)), payload(a) + x, payload(b) + y);
         assert(tag(rank(a))[0] == tag(rank(b))[0]);
         match (a, b) {
-            (Scalar::Null, Scalar::Null) => { split(payload(a), x, payload(b), y); }
+            (Scalar::Null, Scalar::Null) => { big_endian::heads(payload(a), payload(b), x, y); }
             (Scalar::Bool(_), Scalar::Bool(_)) => {
-                split(payload(a), x, payload(b), y);
+                big_endian::heads(payload(a), payload(b), x, y);
                 assert(payload(a)[0] == payload(b)[0]);
             }
             (Scalar::Int64(p), Scalar::Int64(q)) | (Scalar::Timestamp(p), Scalar::Timestamp(q)) => {

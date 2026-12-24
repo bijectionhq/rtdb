@@ -27,6 +27,11 @@
         {
           "file": "rust/crates/format/src/timeseries/int_step.rs",
           "function": "follow",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/format/src/timeseries/int_step.rs",
+          "function": "follow",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,4 +1,6 @@
-//! Eight-byte, big-endian address words used by retry horizons and cell ranges.
+//! Big-endian words of eight and of four bytes, and where one ends in front of other bytes.
+//!
+//! No statement here has a quantifier, so none has a trigger: a proof names the lemma where it needs it.
 
 #![allow(unexpected_cfgs)]
 
@@ -58,6 +60,62 @@ pub proof fn bytes_value(data: Seq<u8>)
         | ((b as u64) << 48u64) | ((c as u64) << 40u64) | ((d as u64) << 32u64)
         | ((e as u64) << 24u64) | ((f as u64) << 16u64) | ((g as u64) << 8u64) | h as u64);
     assert(bytes(n) =~= data.take(8));
+}
+
+/// Four bytes, the most significant first.
+pub open spec fn bytes32(n: u32) -> Seq<u8> {
+    seq![(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]
+}
+
+/// The number that the first four bytes give.
+pub open spec fn value32(data: Seq<u8>) -> u32 {
+    ((data[0] as u32) << 24u32) | ((data[1] as u32) << 16u32) | ((data[2] as u32) << 8u32) | data[3] as u32
+}
+
+pub proof fn value_bytes32(n: u32)
+    ensures value32(bytes32(n)) == n,
+{
+    assert(((((n >> 24u32) as u8 as u32) << 24u32)
+        | (((n >> 16u32) as u8 as u32) << 16u32)
+        | (((n >> 8u32) as u8 as u32) << 8u32)
+        | (n as u8 as u32)) == n) by (bit_vector);
+}
+
+pub proof fn bytes_value32(data: Seq<u8>)
+    requires data.len() >= 4,
+    ensures bytes32(value32(data)) == data.take(4),
+{
+    let a = data[0];
+    let b = data[1];
+    let c = data[2];
+    let d = data[3];
+    let n = value32(data);
+    assert((n >> 24u32) as u8 == a && (n >> 16u32) as u8 == b
+        && (n >> 8u32) as u8 == c && n as u8 == d)
+        by (bit_vector) requires n == (((a as u32) << 24u32)
+            | ((b as u32) << 16u32) | ((c as u32) << 8u32) | d as u32);
+    assert(bytes32(n) =~= data.take(4));
+}
+
+/// Equal strings whose heads have one length have one head and one rest.
+pub proof fn heads(a: Seq<u8>, b: Seq<u8>, x: Seq<u8>, y: Seq<u8>)
+    requires a + x == b + y, a.len() == b.len(),
+    ensures a == b, x == y,
+{
+    assert(a =~= (a + x).take(a.len() as int));
+    assert(b =~= (b + y).take(b.len() as int));
+    assert(x =~= (a + x).skip(a.len() as int));
+    assert(y =~= (b + y).skip(b.len() as int));
+}
+
+/// Whatever follows a word, its end is known.
+pub proof fn ends(a: u64, b: u64, x: Seq<u8>, y: Seq<u8>)
+    requires bytes(a) + x == bytes(b) + y,
+    ensures a == b, x == y,
+{
+    heads(bytes(a), bytes(b), x, y);
+    value_bytes(a);
+    value_bytes(b);
 }
 
 } // verus!

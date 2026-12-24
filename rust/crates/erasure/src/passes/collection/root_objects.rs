@@ -9,6 +9,8 @@
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
 //!   An explicit raise can replace the old recovery and restore bases once the pruned root is the checked recovery
 //!   basis, the floor's seal is archived, and the old roots have no remaining references.
+//! - An object under a closed name is no root and is never ranked ([`durable_roots::read_open_root`]). It goes at the start of
+//!   the pass.
 //! - Which roots are published is what the registry records as published, and below the oldest of those, the root
 //!   objects that have lost their upload tag. A root object written for an `RootPublish` that never landed keeps its tag,
 //!   is never retired here, and leaves through that tag once its writer epoch has ended.
@@ -30,16 +32,19 @@ use super::*;
 use super::history_floor::{root_identity, root_serves_pruned_floor};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 
+/// How many closed names one pass pays for at once.
+const RESUMED_AT_ONCE: usize = 16;
+
 /// Each irreversible close authorizes only its own continuation. Keep the
 /// first error for the caller without blocking unrelated closed names.
+/// It asks for no reader. Only a deletion with evidence closes a name, and a closed name never opens or takes an object again.
 pub(super) async fn resume_closed(
     store: &UnitStore, retirement: &rtdb_unit_store::retirement::ObjectRetirement, names: &[ObjectKey],
 ) -> Result<()> {
     let mut first = None;
-    for key in names {
-        if let Err(error) = retirement.resume_if_owed(store, key).await {
-            first.get_or_insert(error);
-        }
+    for names in names.chunks(RESUMED_AT_ONCE) {
+        let paid = futures::future::join_all(names.iter().map(|key| retirement.resume_if_owed(store, key))).await;
+        for error in paid.into_iter().filter_map(|paid| paid.err()) { first.get_or_insert(error); }
     }
     first.map_or(Ok(()), Err)
 }
@@ -157,6 +162,8 @@ pub(super) async fn retire_root_objects(
         let register_kept = current.map(|current| current.as_ref() == Some(&registry));
         let Some(unneeded) = superseded.unneeded(&claimed, &register_kept, &lineage) else { continue };
         if !probe.close_after(store.as_ref(), unneeded).await? { continue; }
+        // This withdraws the recovery copy first. The files of the root wait until both are gone (`withdrawn_roots`), so
+        // neither region keeps a root that names a deleted file.
         retirement.retire(store.as_ref(), &key).await?;
         deleted += 1;
     }

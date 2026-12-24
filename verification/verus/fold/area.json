@@ -2307,6 +2307,11 @@
           "file": "rust/crates/history/src/frame_header/version_line.rs",
           "find": "through < publication && (through + offset",
           "replace": "through <= publication && (through + offset"
+        },
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "find": "        out == names_earlier(publication, through, frontier, offset),\n",
+          "replace": ""
         }
       ],
       "expect": [
@@ -3505,6 +3510,465 @@
         {
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
           "function": "first_replayed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "following_always_none": {
+      "defect": "`following` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "head.checked_add(1)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "framechain_through_always_0": {
+      "defect": "`through` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "pub fn through(&self) -> u64 { self.through }",
+          "replace": "pub fn through(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charges_bytes_always_0": {
+      "defect": "`bytes` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "self.held\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charges_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "pub(super) fn len(&self) -> usize { self.rows.len() }",
+          "replace": "pub(super) fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shown_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "pub(super) fn head(&self) -> u64 { self.standing.visited.head() }",
+          "replace": "pub(super) fn head(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shown_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "pub(super) fn epoch(&self) -> u64 { self.standing.visited.epoch() }",
+          "replace": "pub(super) fn epoch(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "visited_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub(super) fn head(&self) -> u64 { self.head }",
+          "replace": "pub(super) fn head(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "visited_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub(super) fn epoch(&self) -> u64 { self.epoch }",
+          "replace": "pub(super) fn epoch(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_start_always_0": {
+      "defect": "`start` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn start(&self) -> u64 { self.start }",
+          "replace": "pub fn start(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_image_always_0": {
+      "defect": "`image` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn image(&self) -> u64 { self.image }",
+          "replace": "pub fn image(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "self.head\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn epoch(&self) -> u64 { self.epoch }",
+          "replace": "pub fn epoch(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_floor_always_0": {
+      "defect": "`floor` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn floor(&self) -> u64 { self.floor }",
+          "replace": "pub fn floor(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_opened_forgets_some_visited_cut": {
+      "defect": "`opened` answers `None` in place of `Some(Self { visited, cut, #[cfg(verus_keep_ghost)] image_cut, #[cfg(verus_keep_ghost)] taken, })`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "Some(Self {\n            visited,\n            cut,\n            #[cfg(verus_keep_ghost)]\n            image_cut,\n            #[cfg(verus_keep_ghost)]\n            taken,\n        })",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_replayed_always_none": {
+      "defect": "`replayed` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "self.visited.replayed(applied, floor, covered)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "replayed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_covered_always_none": {
+      "defect": "`covered` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "self.covered\n    }",
+          "replace": "None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reading_from_always_0": {
+      "defect": "`from` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "self.from\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reading_stopped_omits_replay_order_following_last_some_at": {
+      "defect": "`stopped` omits the check `replay_order::following(self.last) != Some(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "if replay_order::following(self.last) != Some(at) { return None; }\n        Some((self.floor, self.frames))",
+          "replace": "if false && replay_order::following(self.last) != Some(at) { return None; }\n        Some((self.floor, self.frames))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leading_removes_nothing": {
+      "defect": "`Charges::leading` finds no row to free.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "total\n",
+          "replace": "0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "leading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pivot_stays_at_the_start": {
+      "defect": "`Index::pivot` answers the start of its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "let at = cut::partition_within(self.runs.as_slice(), from, runs, test);\n        at\n",
+          "replace": "let _ = cut::partition_within(self.runs.as_slice(), from, runs, test);\n        from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "pivot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reading_of_loses_the_target": {
+      "defect": "`Reading::of` answers a read of target zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "Self { target, ",
+          "replace": "Self { target: 0, "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reading_span_always_probes": {
+      "defect": "`Reading::span` answers a probe for every pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "replay_order::retained_span(self.pass, self.from, newest)",
+          "replace": "Span::Probe"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_chain_anchored_loses_the_position": {
+      "defect": "`FrameChain::anchored` answers a chain at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "{ digest, through }",
+          "replace": "{ digest, through: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "function": "anchored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_charges_holds_a_byte": {
+      "defect": "`empty` answers charges that hold a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "held: 0",
+          "replace": "held: 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_index_holds_a_run": {
+      "defect": "`empty` answers an index with a run of no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "Index { runs: Vec::new() }",
+          "replace": "let mut runs = Vec::new();\n    runs.push(Run { base: 0, bytes: Vec::new() });\n    Index { runs }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_covering_forgets_the_root": {
+      "defect": "`Standing::covering` answers a visit that covers no new root.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "self.visited.covering(root)",
+          "replace": "self.visited"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "covering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_database_answers_no_database": {
+      "defect": "`Replayed::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "    pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "database",
           "category": "postcondition not satisfied"
         }
       ]

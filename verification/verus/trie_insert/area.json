@@ -107,6 +107,11 @@
         {
           "file": "rust/crates/format/src/trie/walk_step.rs",
           "function": "list_node",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "list_node",
           "category": "precondition not satisfied"
         }
       ]
@@ -125,6 +130,57 @@
           "file": "rust/crates/format/src/trie/walk_step.rs",
           "function": "list_node",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "single_always_vec_new": {
+      "defect": "`single` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "rows\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nodes_of_always_vec_new": {
+      "defect": "`nodes_of` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "listed\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "nodes_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "list_child_confuses_some_node": {
+      "defect": "`list_child` answers `{ #[cfg(verus_keep_ghost)] proof! { assert(runs_listed(listed@) + Seq::<StoredRun>::empty() =~= r...` where it must answer `{ #[cfg(verus_keep_ghost)] proof_with! { Ghost(iid_at) } let place = list_node(node, listed); Som...` for `Some(node)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "Some(node) => {\n            #[cfg(verus_keep_ghost)]\n            proof_with! { Ghost(iid_at) }\n            let place = list_node(node, listed);\n            Some(place)\n        }",
+          "replace": "Some(node) => { #[cfg(verus_keep_ghost)] proof! { assert(runs_listed(listed@) + Seq::<StoredRun>::empty() =~= runs_listed(listed@)); } None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "list_child",
+          "category": "postcondition not satisfied"
         }
       ]
     }

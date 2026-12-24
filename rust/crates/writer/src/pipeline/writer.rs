@@ -1,9 +1,11 @@
 mod beacon_step;
 mod park_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod publication_turn;
 mod confirmed;
 mod cut_action;
 mod cut_attempt;
+mod cut_slot;
 mod decisions;
 mod erase_hold;
 mod inquiry;
@@ -22,8 +24,10 @@ mod witness_time;
 
 use beacon_step::{HorizonStep, asks_owner_time, horizon_step, moves_witness, reaches_horizon};
 use cut_action::{CutAction, CutEvent, CutPhase, CutSubmissionKind};
-use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake, closes_intake};
+use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake};
+use cut_slot::cut_phase;
 use decisions::resolve_prefetched;
+pub(in crate::pipeline) use decisions::fewer_rows;
 use maintenance_authority::MaintenancePermit;
 use stages::{AppliedGroup, LoggedGroup};
 pub(in crate::pipeline) use stages::Unsent;
@@ -39,6 +43,7 @@ use submission::{JoinedRetries, Staged, stage_batch};
 pub mod row_deadlines;
 pub mod firing_gate;
 mod firing_sources;
+mod member_start;
 
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_log::no_writer;
@@ -53,13 +58,12 @@ use logkeeper_contract::effects::Tick;
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
 use rtdb_log::SegmentLogError;
 use rtdb_row_deadlines::DeadlineStore;
-use rtdb_store::register::{Cell, Db};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 use rtdb_catalog::PublishRecord;
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, EntryBatch, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, read_until};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, read_until};
 use rtdb_tx::ledger::TxKey;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::durable_roots::publication::{FileRecords, PublishableNow, Stored};
@@ -100,7 +104,7 @@ use super::receipt_evidence::{ReceiptsNow, Recorded};
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::log_pressure::{Relief, ReliefMark, ReliefSchedule};
-use publication_turn::Purpose;
+use publication_turn::{Purpose, TurnLine};
 use super::bound_seed;
 use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut, WRITER_UPLOAD_LEASE};
 use super::{
@@ -118,11 +122,11 @@ pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRAN
 pub type Reply<T> = oneshot::Sender<Result<T>>;
 
 #[derive(Clone, Copy)]
-pub struct AnchoredReceipt<'a> {
-    pub key: &'a rtdb_value::retry_identity::RetryIdentity,
-    pub namespace: Option<[u8; 32]>,
-    pub anchor: rtdb_value::id::Place,
-    pub wanted: rtdb_tx::transact::ReceiptMatch,
+struct AnchoredReceipt<'a> {
+    key: &'a rtdb_value::retry_identity::RetryIdentity,
+    namespace: Option<[u8; 32]>,
+    anchor: rtdb_value::id::Place,
+    wanted: rtdb_tx::transact::ReceiptMatch,
 }
 
 /// Simulation observations of the FIFO head and the first prepared group
@@ -157,7 +161,7 @@ enum Submission {
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
     ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
-    IdleOwnerTime { after: Version, through: Version, reply: Reply<Option<Version>> },
+    IdleOwnerTime { after: Version, through: Version, reply: Reply<Option<IdleMark>> },
     ReceiptWitness { horizon: Timestamp, reply: Reply<ReceiptWitness> },
     Park(Reply<Parked>),
     Publication(Box<PreparedPublication>, Reply<CatalogDecision>),
@@ -167,7 +171,7 @@ enum Submission {
     },
 }
 
-/// Has its own channel, so it does not wait behind the queue. Between bursts a ready submission is heard first
+/// Has its own channel, so it does not wait behind the queue. Between submissions it is heard before a ready one
 /// (`Turns::rank`). A burst takes no further submission once a control waits, and hears the control while it waits for the log.
 enum Control {
     Shutdown(leave::Leaving, Reply<()>),
@@ -650,6 +654,7 @@ pub struct WriterHandle {
     wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     tokens: Arc<dyn TokenKeyRing>,
     answer_holds: std::sync::OnceLock<Arc<dyn rtdb_tx::transact::AnswerHolds>>,
+    answer_floor: rtdb_tx::transact::AnswerFloor,
     write_features: &'static [&'static str],
     record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
@@ -658,6 +663,8 @@ pub struct WriterHandle {
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
     /// The head register the floor in force is read from (`CutView` CV1), published with the seat.
     register: Arc<std::sync::Mutex<Option<rtdb_log::DatabaseLog>>>,
+    /// Outlives the actor, so a report is not lost with it.
+    equivocation: super::ReportedEquivocation,
     status: watch::Receiver<WriterStatus>,
     /// The speculative head the writer last published, at which [`Self::order`] prefetches a write's reads.
     snapshot: watch::Receiver<Option<Arc<PublishedSnapshot>>>,
@@ -667,6 +674,8 @@ pub struct WriterHandle {
     restorable_floor: watch::Receiver<u64>,
     /// [`Self::end`] was asked: a request sent since reaches no writer.
     ended: std::sync::atomic::AtomicBool,
+    /// Only a maintenance pass uses it.
+    router_progress: std::sync::Mutex<rtdb_tx::typed::router_maintenance::RouterProgress>,
 }
 
 /// What the loss of the region would cost one database now.
@@ -675,8 +684,9 @@ pub struct RegionExposure {
     /// The acknowledged versions above the newest certified cut. RTDB's own records take versions too, so at most this
     /// many commits would be lost.
     pub versions: u64,
-    /// When the census of that cut had ended, by the recovery witness. `None` when no certified cut exists.
-    pub census_us: Option<u64>,
+    /// That cut holds whatever was committed by this time of the keepers. `None` when no certified cut holds the
+    /// database.
+    pub census_us: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -787,7 +797,8 @@ impl Observations {
     fn publish_snapshot(&self, database: &WriterCore) {
         let snapshot = (|| {
             let writer = database.seat.phase.serving()?;
-            if database.require_locally_clear().is_err() { return None; }
+            // A head whose masks lack an erase it folded would show the erased rows.
+            if database.require_locally_clear().is_err() || database.unmasked_erase().is_some() { return None; }
             let decision = writer.pipeline.decision_snapshot().ok()?;
             Some(Arc::new(PublishedSnapshot {
                 committed: confirmed::CommittedPrefix::capture(database),
@@ -811,6 +822,14 @@ impl Observations {
             drop(reply.send(Decided { generation: snapshot.decision.mark.generation, position }));
         }
     }
+}
+
+/// A Beacon that a writer appended with nothing in flight. No batch after `at` is timed before `time`: every grant starts at
+/// [`rtdb_fold_persisted::history::DbHead::census_floor`] of the head it follows, in this writer and in each later one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IdleMark {
+    pub at: Version,
+    pub time: Timestamp,
 }
 
 /// Result of attempting to advance the keeper-witnessed lower bound for receipt reclamation.
@@ -907,7 +926,7 @@ impl WriterHandle {
     }
 
     /// Asks the current single-log writer for time progress at the open end of an owner page.
-    pub async fn advance_idle_owner_time(&self, after: Version, through: Version) -> Result<Option<Version>> {
+    pub async fn advance_idle_owner_time(&self, after: Version, through: Version) -> Result<Option<IdleMark>> {
         self.request(|reply| Submission::IdleOwnerTime { after, through, reply }).await
     }
 
@@ -974,7 +993,7 @@ impl WriterHandle {
             .with_decision(super::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), options.request).map_err(Anomaly::with_prior_use_unknown)?)
             .with_fence_actor(options.fence_actor.take())
             .with_append_mark(options.append.clone())
-            .open_adapter_witnesses(database, self.tokens.as_ref(), holds, options.is_writer_bound)).await;
+            .open_adapter_witnesses(database, self.tokens.as_ref(), holds, &self.answer_floor, options.is_writer_bound)).await;
         let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
         let mut probes = ProbeRound::new(descendant_reader);
         loop {
@@ -1056,9 +1075,11 @@ impl WriterHandle {
         let record_facts = database.db_log.record_facts();
         let buffers = database.buffers();
         let exact_mirror = Arc::clone(&database.exact_mirror);
+        let answer_floor = database.answer_floor.clone();
         let on_progress = Arc::clone(&database.on_progress);
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let register = Arc::new(std::sync::Mutex::new(database.seat_status().floor_register()));
+        let equivocation = database.seat.equivocation.clone();
         let applied = database.watch_applied();
         let restorable_floor = database.watch_restorable_floor();
         let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
@@ -1091,6 +1112,7 @@ impl WriterHandle {
             wall,
             tokens,
             answer_holds: Default::default(),
+            answer_floor,
             write_features,
             record_facts,
             buffers,
@@ -1098,6 +1120,7 @@ impl WriterHandle {
             on_progress,
             fresh,
             register,
+            equivocation,
             status,
             snapshot,
             memory,
@@ -1105,6 +1128,7 @@ impl WriterHandle {
             applied,
             restorable_floor,
             ended: Default::default(),
+            router_progress: Default::default(),
         }
     }
 
@@ -1222,8 +1246,8 @@ impl WriterHandle {
         let descent = snapshot.decision.head().meta.descent();
         let chain = rtdb_maintenance::jobs::lineage_chain(
             snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), descent,
-        ).await?;
-        let masks = snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
+        );
+        let masks = snapshot.erasures.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
         let snapshot = self.live_snapshot(generation)?;
         self.check_snapshot_scope(&snapshot, epoch, pool).await?;
         let region = self.require_region()?;
@@ -1505,7 +1529,7 @@ impl WriterHandle {
         let offered = self.monotonic.now();
         loop {
             let mut prepared = self.prefetch_publication(request.clone()).await?;
-            if let Some((root, owner)) = job { prepared.bind_job(root, owner)?; }
+            if let Some((root, owner)) = job { prepared.bind_job(root, owner, self.buffers.object_store(), Uuid::from_bytes(self.database_id)).await?; }
             match self.request(|reply| Submission::Publication(Box::new(prepared), reply)).await {
                 Err(error) => prepare_again(error, self.monotonic.now().saturating_duration_since(offered))?,
                 decided => return decided,
@@ -1526,7 +1550,7 @@ impl WriterHandle {
 
     /// Publishes an owned root and serves a plan of inherited-file rewrites against it.
     pub async fn rewrite_inherited_files(&self, jobs: &rtdb_maintenance::jobs::DomainJobs) -> Result<()> {
-        use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+        use rtdb_maintenance::jobs::JobReply;
 
         self.retained_root(None).await?;
         let Some(root) = self.job_root().await? else { return Err(no_writer()); };
@@ -1535,8 +1559,13 @@ impl WriterHandle {
         let mut failure = None;
         for request in jobs.compaction_requests(database, root).await? {
             let done: Result<()> = async {
-                let Some(record) = jobs.build(&request, &cancellation).await? else { return Ok(()) };
-                self.accept_job(request.clone(), JobReply::Built(record)).await.map(drop)
+                let (request, reply) = jobs.build_for(self, &request, &cancellation).await;
+                let reply = match reply {
+                    Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => return Ok(()),
+                    reply => reply?,
+                };
+                if !matches!(reply, JobReply::Built(_)) { return Ok(()); }
+                self.accept_job(request, reply).await.map(drop)
             }.await;
             // The other files are rewritten all the same. The one an erase waits for can be among them.
             if let Err(error) = done {
@@ -1562,6 +1591,18 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         WriterHandle::job_root(self).await
     }
 
+    async fn upload_deadline(&self) -> Result<u64> {
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::UploadDeadline(reply)))).await
+    }
+
+    async fn renew_uploads(&self, root: &rtdb_maintenance::jobs::JobRoot, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<u64> {
+        let (root, planned) = (*root, planned.clone());
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::RenewUploads { root, planned, reply }))).await
+    }
+
+    async fn uploads_held(&self, expires: u64) -> Result<bool> {
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::UploadsHeld { expires, reply }))).await
+    }
 
     async fn retirement_owners(&self) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::RetirementOwners(reply)))).await
@@ -1584,40 +1625,7 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         self.offer_publication(PublicationRequest::prepare(offload.publication, planned)?, Some((root, CheckpointOwner::Writer))).await
     }
 
-    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {
-        use rtdb_tx::typed::router_maintenance::{RouterMaintenance, plan_router_maintenance};
-        if cancellation.is_cancelled() {
-            return Ok(false);
-        }
-        let Role::Writer(epoch) = self.status().role else { return Ok(false) };
-        let mut activation_pin = None;
-        loop {
-            let (head, publisher) = self.planned_head().await?;
-            let action = plan_router_maintenance(&head, &self.buffers, &self.memory, || cancellation.is_cancelled()).await?;
-            if cancellation.is_cancelled() { return Ok(false); }
-            match action {
-                Some(RouterMaintenance::AwaitingFlush) => return self.flush().await.map(|_| true),
-                Some(RouterMaintenance::Commit(request)) => {
-                    let activating = matches!(&request.change, RouterChange::Activate { .. });
-                    if activating && activation_pin.is_none() {
-                        activation_pin = Some(self.pin_read(head.cut().basis.version()).await?.0);
-                        self.commit_router(epoch.0, publisher.planned, request).await?;
-                        continue;
-                    }
-                    return self.commit_router(epoch.0, publisher.planned, request).await.map(|_| true);
-                }
-                Some(RouterMaintenance::Calibrate(target)) => {
-                    let (_pin, held) = self.pin_read(target.activation()).await?;
-                    let calibration = target.measure(&held, &self.buffers, &self.memory, &|_| true, || cancellation.is_cancelled()).await?;
-                    if let Some(calibration) = calibration {
-                        self.commit_router_calibration(epoch.0, publisher.planned, calibration).await?;
-                    }
-                    return Ok(true);
-                }
-                None => return Ok(activation_pin.is_some()),
-            }
-        }
-    }
+    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> { self.router_pass(cancellation).await }
 }
 
 /// Whether a publication first offered `waited` ago is prepared again after `error`, or what its caller reads.
@@ -1650,6 +1658,7 @@ fn send_boxed_work(slot: mpsc::Permit<'_, Submission>, work: Box<Work>) {
 }
 
 mod append;
+mod router_pass;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod submitted;
 #[cfg(test)]
@@ -1658,30 +1667,12 @@ pub(super) use recovery::{Serving, claim_head, opened_from};
 pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 pub(crate) use submitted::Append;
 
-/// The earliest census moment `record` and `sections` commit at, which the append holds to the census fence it read. A
-/// transaction that cannot be read has no known moment, so it refuses.
-pub fn record_min_census_moment(
-    record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,
-) -> Result<Option<Timestamp>> {
-    let projection = rtdb_format::log_record::record_projection(record, facts)?;
-    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? {
-        return Ok(Some(tx.census_moment()));
-    }
-    let mut earliest = None;
-    for transaction in projection.transactions() {
-        let TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::from_carried(transaction.as_ref())?;
-        let moment = tx.census_moment();
-        earliest = Some(earliest.map_or(moment, |held: Timestamp| held.min(moment)));
-    }
-    Ok(earliest)
-}
-
 /// The append attempt failure that the deadline port shares with its caller.
 #[derive(Debug)]
 pub enum AttemptError {
     /// Nothing was sent, and a writer that serves at its prefix goes on without a recovery.
     BeforeAppend(Anomaly),
-    /// Nothing was sent, and the writer recovers before it decides again.
+    /// The log holds none of the batch, and the writer recovers before it decides again.
     Local(Anomaly),
     /// The batch landed or may have, and what follows its append failed.
     Unresolved(Anomaly),
@@ -1913,15 +1904,6 @@ struct CutLifecycle {
     waiting: Waiting,
 }
 
-/// The phase of the cut a slot holds.
-fn cut_phase(upload: Option<&CutTask>) -> CutPhase {
-    match upload {
-        None => CutPhase::Idle,
-        Some(CutTask::Files { .. }) => CutPhase::Files,
-        Some(CutTask::Checkpoint { .. }) => CutPhase::Checkpoint,
-    }
-}
-
 /// A writer run's cut slot that holds no cut. Only [`IdleSlot::of`] makes one, through the verified phase machine
 /// ([`CutPhase::next`] at [`CutEvent::Begin`]), and only [`IdleSlot::begin`] fills it, with a cut's files: a cut begins
 /// only where none is in flight, so no cut in flight is ever replaced (and so aborted) by a new one.
@@ -1947,11 +1929,7 @@ impl CutLifecycle {
     }
 
     fn bar(&self) -> CutBar {
-        match &self.upload {
-            None => CutBar::Idle,
-            Some(cut) if cut.blocks_intake() => CutBar::Blocking,
-            Some(_) => CutBar::Beside,
-        }
+        CutBar::of(self.upload.as_ref().map(|cut| cut.blocks_intake(cut.is_finished())))
     }
 
     fn task(&self) -> Option<&CutTask> {
@@ -1972,6 +1950,11 @@ impl CutLifecycle {
     }
 
     /// Evaluates how `submission` interacts with the current cut, aborting and withdrawing waiters on shutdown/move.
+    /// Whether a mask record may be appended now, as [`ports::WriterControl::ApplyLineageMasks`] may.
+    fn admits_masks(&self) -> bool {
+        CutAction::classify(CutSubmissionKind::CheckpointSensitiveControl, self.phase()) == CutAction::ProceedConcurrently
+    }
+
     fn prepare_for(&mut self, submission: &Submission) -> CutAction {
         let action = CutAction::classify(CutSubmissionKind::of(submission), self.phase());
         if action == CutAction::AbortAndWithdrawWaiting {
@@ -2022,7 +2005,7 @@ impl WriterCore {
     /// Whether a burst takes a new group now ([`crate::acknowledged::takes_group`]).
     fn takes_group(&self) -> bool {
         crate::acknowledged::takes_group(
-            self.erasure_reader.current().has_unresolved(), self.settled_prefix().is_ok(),
+            self.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()), self.settled_prefix().is_ok(),
         )
     }
 
@@ -2204,7 +2187,8 @@ impl WriterDesk {
             None => None,
         };
         let monotonic = database.monotonic();
-        let recovery = writer_recovery_schedule.sync(database.seat.phase.recovering(), monotonic.now());
+        let recovery = writer_recovery_schedule.sync(database.seat.phase.recovering(), monotonic.now())
+            .or_else(|| database.unfinished_erase_due(monotonic.now()));
         let ship = database.db_log.seat().and_then(|seat| recovery_schedule.plan_next(seat, monotonic.now()));
         let idle_cut = if !cuts.is_active()
             && database.options.flush_max_age != std::time::Duration::ZERO
@@ -2263,6 +2247,10 @@ impl WriterDesk {
             Submission::Write(work) if work.batchable() => {
                 Box::pin(burst(database, status, input, barrier, controls, pending,
                     revocations, work, submission::Turn::Foreground(cuts.task()))).await;
+                let leaves = matches!(*pending, Some(Control::Shutdown(..) | Control::End(..) | Control::FenceForMove(..)));
+                if !leaves && cuts.admits_masks() && Box::pin(database.erasure_work().record_inherited_erases()).await {
+                    status.publish(database);
+                }
                 if let Some(slot) = cuts.idle() && !database.log_roll_next(relief_schedule, monotonic.now()) {
                     start_cut(database, slot).await;
                     status.publish(database);
@@ -2272,9 +2260,18 @@ impl WriterDesk {
             Submission::Write(mut work) => {
                 work.observe_queue(monotonic.now());
                 let Work { request, mut origin, .. } = work;
-                let resolved = Box::pin(database.apply_serial_transaction(
+                let mut resolved = Box::pin(database.apply_serial_transaction(
                     &request, origin.transaction(), origin.premises(),
                 )).await;
+                // Only a flush makes room for the rows of an erase. It runs in this turn, so no later write takes that room.
+                if request.uses_erasure() && resolved.as_ref().is_err_and(|error| error.overload() == Some(rtdb_value::error::Overload::UnpublishedBytes)) {
+                    cuts.drain(database, status).await;
+                    if Box::pin(async { database.flush_writer().flush().await }).await.is_ok() {
+                        resolved = Box::pin(database.apply_serial_transaction(
+                            &request, origin.transaction(), origin.premises(),
+                        )).await;
+                    }
+                }
                 status.publish(database);
                 let result = resolved.map(|resolved| {
                     if let Some(position) = resolved.new_position {
@@ -2285,6 +2282,7 @@ impl WriterDesk {
                 Box::pin(origin.reply(database, result)).await;
                 // An erase too large for one record left its versions to later ones. No caller waits for them.
                 if Box::pin(database.erasure_work().resolve_after_burst()).await { status.publish(database); }
+                if cuts.admits_masks() && Box::pin(database.erasure_work().record_inherited_erases()).await { status.publish(database); }
                 if let Some(slot) = cuts.idle() && !database.log_roll_next(relief_schedule, monotonic.now()) {
                     start_cut(database, slot).await;
                     status.publish(database);
@@ -2427,6 +2425,11 @@ impl WriterDesk {
             Upkeep::Cut(uploaded) => return self.cut_ended(uploaded).await,
             Upkeep::Ship => return self.ship(),
             Upkeep::Shipped(id, result) => return self.shipped(id, &result, monotonic.now()),
+            Upkeep::Recovery if !self.database.seat.phase.recovering() => {
+                if let Err(error) = Box::pin(self.database.erasure_work().mask_own_erase()).await {
+                    tracing::warn!(code = %error.code, "The writer will retry the publication of its erase");
+                }
+            }
             Upkeep::Recovery => {
                 Box::pin(self.database.writes().recover_after_failure()).await;
                 self.writer_recovery_schedule.record_attempt(self.database.seat.phase.recovering(), monotonic.now());
@@ -2648,12 +2651,8 @@ enum Continuation {
     Drain,
 }
 
-/// The actor owns all workers through cancellation, including a successor
-/// upload running alongside its predecessor's segment scan.
-enum CutTask {
-    Files { epoch: AppendAuthority, task: AbortOnDropHandle<Result<UploadedCut>> },
-    Checkpoint { epoch: AppendAuthority, task: AbortOnDropHandle<Result<CutReady>>, intake: CutIntake },
-}
+type CutTask = cut_slot::CutTask<AppendAuthority, AbortOnDropHandle<Result<UploadedCut>>, AbortOnDropHandle<Result<CutReady>>>;
+type CutStep = cut_slot::CutStep<CutTask>;
 
 enum CutReady {
     Files(UploadedCut),
@@ -2673,43 +2672,11 @@ impl CutReady {
     }
 }
 
-/// What a finished cut step leads to, named by its step of the cut machine ([`CutPhase::next`]): the next
-/// checkpoint step, the successor's files after a segment drop, or nothing.
-enum CutStep {
-    Advance(CutTask),
-    Handoff(CutTask),
-    Retire,
-}
-
-impl CutStep {
-    fn event(&self) -> CutEvent {
-        match self {
-            Self::Advance(_) => CutEvent::Advance,
-            Self::Handoff(_) => CutEvent::Handoff,
-            Self::Retire => CutEvent::Retire,
-        }
-    }
-
-    fn task(self) -> Option<CutTask> {
-        match self {
-            Self::Advance(task) | Self::Handoff(task) => Some(task),
-            Self::Retire => None,
-        }
-    }
-
-    /// A checkpoint step that follows, if there is one.
-    fn advance(task: Option<CutTask>) -> Self {
-        task.map_or(Self::Retire, Self::Advance)
-    }
-}
-
 impl CutTask {
-    /// A completed phase closes fresh intake even if the submission channel stays readable.
-    /// Reserve the last retention search against repeated displacement by fresh deadline writes.
-    fn blocks_intake(&self) -> bool {
+    fn is_finished(&self) -> bool {
         match self {
-            Self::Files { task, .. } => closes_intake(CutIntake::Concurrent, task.is_finished()),
-            Self::Checkpoint { task, intake, .. } => closes_intake(*intake, task.is_finished()),
+            Self::Files { task, .. } => task.is_finished(),
+            Self::Checkpoint { task, .. } => task.is_finished(),
         }
     }
 
@@ -2751,7 +2718,9 @@ impl CutTask {
                     database.settled_flush(epoch)?.begin_cut(epoch, super::flush::Trigger::Policy).await?
                         .map(|upload| AbortOnDropHandle::new(tokio::spawn(upload.upload())))
                 } else { None };
+                let sweep = database.deadline_page_beat();
                 tokio::spawn(async move {
+                    if let Some(sweep) = sweep { sweep.run().await; }
                     Ok(CutReady::Segments(Box::new(scan.prepare().await?), successor))
                 })
             }
@@ -2882,15 +2851,16 @@ async fn finish_cut(
         Ok((_, CutReady::Segments(..))) => "segments",
         Err(_) => "failed",
     };
-    let schedule = if waiting.entries.is_empty() { continuation } else { Continuation::Drain };
+    let schedule = if waiting.line.entries.is_empty() { continuation } else { Continuation::Drain };
     let stepped = Box::pin(advance_cut(database, ready, schedule)).await;
     let used = database.write_state.unpublished.unpublished();
-    // The step this cut took, as `advance_cut` named it. The cut machine admits it (`CutPhase::next`); a step it would
-    // refuse retires the cut, so no task runs in a phase the machine does not reach.
-    let event = stepped.as_ref().map_or(CutEvent::Retire, CutStep::event);
-    let admitted = prior.and_then(|prior| prior.next(event)).is_some();
-    let finished = stepped.map(|step| step.task().filter(|_| admitted));
-    let event = if admitted { event } else { CutEvent::Retire };
+    let (finished, event) = match stepped {
+        Ok(step) => {
+            let (task, event) = step.taken(prior);
+            (Ok(task), event)
+        }
+        Err(error) => (Err(error), CutEvent::Retire),
+    };
     let handoff = event == CutEvent::Handoff;
     let now = clock.now();
     database.flush_cut.flow.advance(now, used, phase, event != CutEvent::Advance, finished.is_ok());
@@ -3013,10 +2983,9 @@ impl DerivedClass {
         }
     }
 
-    /// The order in which a finished cut admits this class among the publications that waited.
-    fn turn_key(self, arrival: u64) -> (u8, i64, u64) {
-        let deadline = if let Self::Erasure { deadline } = self { deadline.0 } else { 0 };
-        publication_turn::turn_key(self.purpose(), deadline, arrival)
+    /// When an erase must be complete, for the order among erasures.
+    fn deadline(self) -> i64 {
+        if let Self::Erasure { deadline } = self { deadline.0 } else { 0 }
     }
 }
 
@@ -3024,8 +2993,7 @@ const WAITING_CAPACITY: usize = 16;
 
 /// Passive: the bounded slot of derived publications a flush cut in progress holds back.
 pub(super) struct Waiting<P = PreparedPublication> {
-    entries: Vec<(DerivedClass, u64, Box<P>, Reply<CatalogDecision>)>,
-    arrivals: u64,
+    line: TurnLine<(DerivedClass, Box<P>, Reply<CatalogDecision>)>,
     #[cfg(test)]
     held: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -3033,7 +3001,7 @@ pub(super) struct Waiting<P = PreparedPublication> {
 impl<P> Default for Waiting<P> {
     fn default() -> Self {
         Self {
-            entries: Vec::new(), arrivals: 0,
+            line: TurnLine::new(),
             #[cfg(test)]
             held: Arc::default(),
         }
@@ -3042,7 +3010,7 @@ impl<P> Default for Waiting<P> {
 
 impl Waiting {
     fn hold_publication_pages(&mut self, database: &WriterCore) {
-        for (_, _, record, _) in &mut self.entries {
+        for (_, (_, record, _)) in &mut self.line.entries {
             record.hold_publication_page(database);
         }
     }
@@ -3053,31 +3021,25 @@ impl<P> Waiting<P> {
     pub(super) fn offer(&mut self, class: DerivedClass, record: Box<P>, reply: Reply<CatalogDecision>)
         -> std::result::Result<(), (Box<P>, Reply<CatalogDecision>)>
     {
-        if self.entries.len() >= WAITING_CAPACITY {
-            return Err((record, reply));
-        }
-        self.arrivals += 1;
-        self.entries.push((class, self.arrivals, record, reply));
+        let offered = self.line.offer(class.purpose(), class.deadline(), WAITING_CAPACITY, (class, record, reply));
         #[cfg(test)]
-        self.held.store(self.entries.len(), std::sync::atomic::Ordering::SeqCst);
-        Ok(())
+        self.held.store(self.line.entries.len(), std::sync::atomic::Ordering::SeqCst);
+        offered.map_err(|(_, record, reply)| (record, reply))
     }
 
     fn release(&mut self) -> Vec<PublicationTurn<P>> {
+        let seal = self.line.erasures();
         let mut turns: Vec<_> = self.drain().into_iter()
             .map(|(class, record, reply)| PublicationTurn::Derived(class, record, reply)).collect();
-        let seal = turns.partition_point(|turn| !turn.allows_writes());
         turns.insert(seal, PublicationTurn::Catalog);
         turns
     }
 
     /// Every waiting publication, in admission order: by class, erasures by deadline, then by arrival.
     pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<P>, Reply<CatalogDecision>)> {
-        let mut entries = std::mem::take(&mut self.entries);
         #[cfg(test)]
         self.held.store(0, std::sync::atomic::Ordering::SeqCst);
-        entries.sort_by_key(|(class, arrival, ..)| class.turn_key(*arrival));
-        entries.into_iter().map(|(class, _, record, reply)| (class, record, reply)).collect()
+        self.line.drain().into_iter().map(|(_, held)| held).collect()
     }
 }
 
@@ -3100,7 +3062,7 @@ impl Reordering {
 
     /// Whether `refusal` orders its submission again after a wait ([`WriterHandle::reorder`]).
     pub(super) fn waits_on(refusal: &Anomaly) -> bool {
-        refusal.code == rtdb_tx::errors::BINDING_REPLAN || refusal.code == rtdb_tx::errors::RESERVATION_DEFERRED
+        refusal.code.is_one_of(&[rtdb_tx::errors::BINDING_REPLAN, rtdb_tx::errors::RESERVATION_DEFERRED])
     }
 
     fn deadline(&mut self, now: Tick, wall_micros: i64) -> Tick {
@@ -3212,6 +3174,8 @@ pub(super) struct WriteState {
     leave: leave::LeaveAsks,
     #[cfg(test)]
     pub(super) waiting_held: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(test)]
+    pub(super) preparations: Arc<crate::pipeline::test_support::gated::Preparations>,
 }
 
 #[cfg(test)]
@@ -3241,6 +3205,8 @@ impl WriteState {
             leave: leave::LeaveAsks::default(),
             #[cfg(test)]
             waiting_held: Arc::default(),
+            #[cfg(test)]
+            preparations: crate::pipeline::test_support::gated::Preparations::new(),
         }
     }
 }
@@ -3363,7 +3329,7 @@ impl Writes<'_> {
                         basis: self.database.applied_head()?.cut().basis,
                         change: RouterChange::Retire { id: generation.id().clone(), erased_at },
                     };
-                    let mark = self.database.erasure_reader.mark();
+                    let mark = self.database.erasure_reader.require_reading()?.mark().clone();
                     Version(self.apply_router(authority.epoch.0, &mark, Request::Router(request)).await?.basis.position())
                 }
             };
@@ -3376,7 +3342,9 @@ impl Writes<'_> {
 
 
 
-    async fn apply_router(
+    /// Commits one router change in its order. One that erases models also writes its ledger entry and raises its mark. It never
+    /// waits for room under the unpublished limit, as [`WriteView::admit_resolution`] says of a resolution.
+    pub(super) async fn apply_router(
         &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: Request,
     ) -> Result<Receipt> {
         if let Request::Router(RouterCommit { change: RouterChange::Retire { id, erased_at }, .. }) = &request {
@@ -3384,12 +3352,16 @@ impl Writes<'_> {
             let model = self.database.applied_head()?.snapshot().iids(&table).of(&router_row_id(id)?);
             self.require_router_purge(*erased_at, model).await?;
         }
+        let erases = matches!(&request, Request::Router(RouterCommit { change: RouterChange::Taint { .. }, .. }));
+        // Every erase finishes the one before it, and its own entry and mark come before the answer.
+        if erases { Box::pin(self.database.erasure_work().finish_owed_erasure()).await?; }
         let read = self.database.missed_prefix();
         let result = match Box::pin(self.apply_router_once(writer_epoch, planned, request)).await {
             Err(refused) => Err(self.database.refused_after_miss(read, refused).await),
             applied => applied,
         };
         if result.is_err() { Box::pin(self.recover_after_failure()).await; }
+        if erases && result.is_ok() { Box::pin(self.database.erasure_work().finish_owed_erasure()).await?; }
         result
     }
 
@@ -3415,19 +3387,22 @@ impl Writes<'_> {
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
         self.database.erasure_work().hold_family_closure().await?;
         let view = self.database.write_view();
-        view.require_available_for_admission()?;
+        let erases = matches!(&kernel, Request::Router(RouterCommit { change: RouterChange::Taint { .. }, .. }));
+        if !erases { view.require_available_for_admission()?; }
         let (key, scope_table) = match &kernel {
-            Request::Router(request) => (request.retry()?, request.scope().table.clone()),
-            Request::RouterCalibration(request) => (request.retry()?, request.id.scope.table.clone()),
+            Request::Router(request) => (request.retry()?, request.scope().map(|scope| scope.table.clone())),
+            Request::RouterCalibration(request) => (request.retry()?, Some(request.id.scope.table.clone())),
             _ => return Err(order_error("A router submission carries another request")),
         };
-        let family_mask_read = self.database.family_hold_mask_read();
+        let family_mask_read = self.database.family_hold_mask_read()?;
         self.database.require_admitted(kernel.kind())?;
-        let admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?;
+        let admission = if erases { view.admit_resolution()? } else {
+            view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?
+        };
         let authority = self.database.settled_prefix()?.authority;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
-        let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
+        let census_moment = self.database.census_moment_at(witnessed.upper())?;
         let stream = self.database.require_prefix()?.stream;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
@@ -3436,7 +3411,7 @@ impl Writes<'_> {
             .with_witnessed_upper(witnessed.upper());
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
-        let missing = head.unresident([&scope_table]);
+        let missing = head.unresident(&scope_table);
         let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
         let (decision, admission) = resolve_prefetched(
             &writer.pipeline, resident.clone(), &self.database.buffers, reads, admission,
@@ -3450,7 +3425,8 @@ impl Writes<'_> {
         let position = write.at;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
-        if self.database.ledger_overtaken(descent, planned).await? {
+        // A later erase makes no model worth keeping.
+        if !erases && self.database.ledger_overtaken(descent, planned).await? {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
         let receipts = self.commit_one(authority, write).await?;
@@ -3492,10 +3468,10 @@ impl WriteView<'_> {
         let durable = TransactState::captured(state)?.with_legal_erasure_bound(self.database.options.legal_erasure_bound);
         let depth = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
             .map_or(1, |capacity| capacity.pipeline_depth().get().clamp(1, 4));
+        let erasures = Arc::clone(self.database.erasure_reader.require_reading()?.erasures());
         let mut pipeline = SpeculativeHead::new(
-            durable, self.burst_capacity().saturating_mul(depth), self.database.store.keys().entropy().as_ref(),
+            durable, erasures, self.burst_capacity().saturating_mul(depth), self.database.store.keys().entropy().as_ref(),
         )?;
-        pipeline.set_lineage_erasures(self.database.erasure_reader.current());
         if let (Some(seat), Some(objects)) = (self.database.db_log.seat(), &self.database.options.row_deadline_store) {
             pipeline = pipeline.with_deadline_index(seat.log.clone(), objects.clone());
         }
@@ -3518,7 +3494,6 @@ impl WriteView<'_> {
             reaction_head: Some(self.database.applied_head()?),
             owner_reactions: None,
             restore: self.database.applied_head()?.meta.newest_incarnation(),
-            census_fence_reader: self.database.options.census_fence_reader.clone(),
             memory: Arc::clone(&self.database.options.memory),
             due_reporter: self.database.options.due_reporter.clone(),
             row_expiry: self.database.row_expiry.clone(),
@@ -3532,6 +3507,8 @@ impl WriteView<'_> {
             wal_schemas: Arc::clone(self.database.require_prefix()?.wal_schemas()),
             wal_emitted: Arc::clone(self.database.require_prefix()?.wal_emitted()),
             runtime: Arc::clone(&self.database.options.monotonic),
+            #[cfg(test)]
+            preparations: Arc::clone(&self.database.write_state.preparations),
         })
     }
 }
@@ -3539,7 +3516,9 @@ impl WriteView<'_> {
 impl Writes<'_> {
     /// Seats a writer that acknowledges exactly the head `serving` claimed and replayed. The first writer of a seat takes
     /// it from the same token as one that recovers. Lean `RTDB.System.Multi.SuccessionTokens.own_head_serves`.
-    pub(in crate::pipeline) fn install_writer(&mut self, writer_epoch: AppendAuthority, serving: Serving) -> Result<()> {
+    pub(in crate::pipeline) fn install_writer(
+        &mut self, writer_epoch: AppendAuthority, serving: Serving, census_fence: Timestamp,
+    ) -> Result<()> {
         let state = self.database.require_prefix()?;
         let head = Lsn(serving.head());
         let pipeline = self.database.write_view().new_pipeline()?;
@@ -3550,6 +3529,7 @@ impl Writes<'_> {
             writer_epoch,
             pipeline,
             keeper_time: rtdb_log::KeeperTime::seated(&seat),
+            census_fence,
             idle_since: self.database.options.monotonic.now(),
             answered: self.database.options.monotonic.now(),
             hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, head)?,
@@ -3564,12 +3544,6 @@ impl Writes<'_> {
 
     pub async fn tx_status(&mut self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Receipt> {
         self.tx_status_in(key, None).await
-    }
-
-    /// `TxStatus` for a receipt its request anchored at `anchor` (SHARD-v1 §7), read from the state at the anchor's
-    /// place. A receipt anchored at `Home` is read as [`Writes::tx_status`] reads it.
-    pub async fn tx_status_at(&mut self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place) -> Result<Receipt> {
-        self.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
     }
 
     pub(super) async fn anchored_receipt(
@@ -3721,7 +3695,7 @@ impl Writes<'_> {
         Ok(asks_owner_time(after.0, state.stream.version(state.head)?.0, through.0))
     }
 
-    async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<Version>> {
+    async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<IdleMark>> {
         self.database.refresh_for_write().await?;
         let epoch = self.database.settled_prefix()?.authority;
         if !self.asks_owner_time(after, through)? { return Ok(None); }
@@ -3740,7 +3714,7 @@ impl Writes<'_> {
         // Declared loss starts at a checkpoint even if no keeper can supply the committed log tail.
         self.publish_head(epoch).await?;
         let committed_lo = self.database.require_prefix()?.transactions.head().meta.witnessed_lo();
-        Ok(committed_lo.is_some_and(|lo| lo > floor).then_some(at))
+        Ok(committed_lo.filter(|lo| *lo > floor).map(|time| IdleMark { at, time }))
     }
 
     async fn advance_receipt_witness(&mut self, horizon: Timestamp) -> Result<ReceiptWitness> {
@@ -3806,18 +3780,23 @@ impl Writes<'_> {
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
+    /// [`Self::append_sections`] for a record that no witness may carry from `before` on. It is refused `SHARD_LATE` unsent
+    /// once the newest witness reaches `before`.
+    pub(super) async fn append_sections_before(
+        &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry, before: Timestamp,
+    ) -> Result<()> {
+        let sections = RecordSections::plain(sections)?;
+        self.database.require_settled_epoch(writer_epoch)?;
+        let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+        write.carry(sections);
+        write.admit_before = Some(before);
+        self.commit_one(writer_epoch, write).await.map(drop)
+    }
+
     pub(super) async fn order_cursor_pin(
         &mut self, writer_epoch: AppendAuthority, pin: rtdb_fold_persisted::sections::HistoryPin, before: Timestamp,
     ) -> Result<Version> {
-        let mut meta = self.database.applied_head()?.meta.as_ref().clone();
-        // Both `meta.witnessed_lo()` and `pending_lower_under()` are already widened once, so this
-        // prediction matches the deterministic fold in `tx/src/replay.rs` identically (F15-P8-3)
-        // and reflects any stricter clock policy floor installed before sealing.
-        if let Some(lo) = self.database.db_log.seat().and_then(|seat| {
-            seat.witnessed.pending_lower_under(seat.log.policy_floor())
-        }) {
-            meta = meta.witnessed(Timestamp(lo.as_micros()));
-        }
+        let meta = self.database.head_under_next_witness()?;
         if let Some(enrollment) = pin.original_at {
             let held = meta.pin(&pin.name)
                 .filter(|held| held.at == Some(enrollment.0)
@@ -3929,20 +3908,20 @@ impl Writes<'_> {
 
     /// Appends file records as one acknowledged group and reports the position of the last. Every object they name was
     /// stored when the claim over them was last asked, and the claim then had the commit margin left. The claim must be this
-    /// writer's own, and its deadline is the records' last admission time. A deadline that passes before the send is
-    /// answered as a claim that is too short: the caller uploads again.
+    /// writer's own, and its deadline is the records' last admission time, which the keepers judge too. A deadline that passes
+    /// before they take the records is answered as a claim that is too short: the caller uploads again.
     pub(super) async fn append_files(
         &mut self, writer_epoch: AppendAuthority, files: PublishableNow<FileRecords>,
     ) -> Result<Lsn> {
         let files = RecordSections::files(files, self.database.db_log.database_id(), writer_epoch.epoch)?;
         self.append_entries(writer_epoch, files).await.map_err(|error| {
             if error.code != crate::errors::SHARD_LATE { return error; }
-            Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim on the published files ended before they were sent")
+            Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim on the published files ended before their records were ordered")
         })
     }
 
     /// Appends the record of a stored root and reports its position, or `None` where the claim on its object could end
-    /// within the commit margin, or ended before the record was sent. The applied prefix admits it first as a replay of the log will, so a root it would refuse
+    /// within the commit margin, or ended before the record was ordered. The applied prefix admits it first as a replay of the log will, so a root it would refuse
     /// is refused before the append. This derives the root's image a second time per root, which can take long, so the
     /// claim is asked after it.
     pub(super) async fn append_root_record(
@@ -3960,7 +3939,7 @@ impl Writes<'_> {
         }
     }
 
-    /// No entry is sent once a keeper has shown the end of its claim past.
+    /// No entry is sent once a keeper has shown the end of its claim past, and no keeper takes one from then on.
     async fn append_entries(
         &mut self, writer_epoch: AppendAuthority, entries: Vec<RecordSections>,
     ) -> Result<Lsn> {
@@ -4152,6 +4131,7 @@ impl Append {
             version,
             at,
             admit_before: None,
+            claim_end: None,
             witness_ceiling: None,
             decided_wall_us: None,
             family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
@@ -4302,7 +4282,7 @@ pub(super) enum Throttle {
 impl Throttle {
     /// [`Throttle::Never`] for a request that erases, whether or not it also writes; otherwise [`Throttle::Always`].
     pub(super) fn unless_erasing(request: &GuardedWrite) -> Self {
-        if request.adapter_submit().is_some_and(|(_, submit)| submit.erases()) { Self::Never } else { Self::Always }
+        if request.uses_erasure() { Self::Never } else { Self::Always }
     }
 }
 

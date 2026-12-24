@@ -44,7 +44,7 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
           "function": "shared_through",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -61,7 +61,7 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
           "function": "shared_through",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

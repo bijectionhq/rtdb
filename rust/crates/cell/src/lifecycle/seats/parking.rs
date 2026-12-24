@@ -3,6 +3,7 @@
 use super::*;
 
 use rtdb_erasure::{SuspendWriter, suspend_writer_step};
+use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_value::error::{BusyKind, Kind, Retry};
 
 use crate::lifecycle::pool_heads::only_ends;
@@ -90,11 +91,11 @@ impl Seats {
         let at = before.head.value.recorded().0;
         let successor = before.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
         let recorded = if at == 0 { Default::default() } else { before.cut };
-        let cut = SuspensionCut {
+        let parked = ParkedCut {
             head_position: at, head_version: successor,
             time_micros: recorded.time_micros, frame_digest: recorded.frame_digest,
         };
-        let fence_sealed = self.suspension_seal(db, before, at, None).await?;
+        let (cut, fence_sealed) = self.suspension_cut(db, before, parked, None).await?;
         let standing = standing.suspend_at(identity, cut, fence_sealed)?;
         let head = log.suspend_parked(before, standing.encode()?).await.map_err(write_error)?;
         self.arm_suspended_pass(db).await;
@@ -119,12 +120,14 @@ impl Seats {
     }
 
     /// Whether `db` was born over the history of another database and no writer has opened it yet. No batch of its own holds
-    /// its position then. Its first writer signs one, the birth record.
+    /// its version then. Its first writer signs one, the birth record. An import starts its log at position zero, so only its
+    /// version tells it from an empty database.
     pub(in crate::lifecycle) async fn is_unopened(&self, db: Db) -> Result<bool> {
-        Ok(self.observe(db).await?.is_some_and(|observed| {
-            matches!(&observed.head.value, Head::Cold(_)) && observed.head.value.recorded().0 > 0
-                && observed.head.value.checkpoint().is_none()
-        }))
+        let Some(observed) = self.observe(db).await? else { return Ok(false) };
+        let head = &observed.head.value;
+        if !matches!(head, Head::Cold(_)) || head.checkpoint().is_some() { return Ok(false); }
+        let Some(line) = crate::head_access::observed_line(&self.log(db), &observed).await? else { return Ok(false) };
+        Ok(line.version(head.recorded())? != Version(0))
     }
 
     pub(super) async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<ParkedHead> {
@@ -259,12 +262,10 @@ impl Seats {
         let through = head.value.recorded().0;
         self.report_due(db, ReportPosition::sealed(head.version.0, rtdb_value::coord::Lsn(through)), &parked.due).await?;
         if let Some(segment) = &segment {
-            let kept = settled.as_ref().and_then(|(position, _, sealed)| {
-                sealed.as_ref().filter(|seal| {
-                    *position == through && seal.genesis.id() == segment.id && seal.seal.is_some_and(|batch| batch.last.0 == through)
-                })
+            let kept = settled.map(|frame| frame.witness).filter(|seal| {
+                seal.genesis.id() == segment.id && seal.seal.is_some_and(|batch| batch.last.0 == through)
             });
-            match kept.cloned().or_else(|| sealed_at_park(segment, &head.value)) {
+            match kept.or_else(|| sealed_at_park(segment, &head.value)) {
                 Some(exact) => self.keep_parked_exact(db, head.version.0, &exact).await?,
                 None => keep_parked_fence(&self.registers, &self.cell, &self.log(db), &head, head.version.0).await?,
             }
@@ -283,13 +284,13 @@ impl Seats {
         }
     }
 
-    /// Reports the due work of a cut root and seals it `Cold`, answering the writer's settled head beside it. A failure
+    /// Reports the due work of a cut root and seals it `Cold`, answering the frame at the writer's settled head beside it. A failure
     /// leaves the writer seated, so the same root can be sealed again.
     async fn seal_cut_root(
         &self, db: Db, serving: &Seat, seated_epoch: u64, parked: rtdb_writer::ColdParked, segment: Option<&SegmentRef>,
         purpose: ParkPurpose,
-    ) -> Result<(Versioned<Head>, Option<(u64, [u8; 32], Option<WriterSeal>)>)> {
-        // What the park reads of its settled head is not the park's to fail on. Only a suspension needs the seal, and it
+    ) -> Result<(Versioned<Head>, Option<SealedFrame>)> {
+        // What the park reads of its settled head is not the park's to fail on. Only a suspension needs the frame, and it
         // looks for one in the other places before it refuses.
         let settled = serving.writer().settled_head().await.unwrap_or_else(|error| {
             tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code.name, "A park settled with no frame or seal read");
@@ -308,7 +309,7 @@ impl Seats {
             let successor = current.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
             self.report_due(db, ReportPosition::cover(successor), &parked.due).await?;
             let recorded = if parked.root.through.0 == 0 { Default::default() } else { parked.recorded_cut() };
-            let cut = SuspensionCut {
+            let cut = ParkedCut {
                 head_position: parked.root.through.0, head_version: successor,
                 time_micros: recorded.time_micros, frame_digest: recorded.frame_digest,
             };
@@ -323,7 +324,7 @@ impl Seats {
                     };
                     let standing = standing.step(StandingEvent::EraseWhileSuspended {
                         expected_head: ExpectedHead { position: previous.head_position, version: previous.head_version },
-                        next_cut: cut,
+                        next_cut: cut.suspended_at(previous.line()?.version(parked.root.through)?),
                         writer_epoch,
                         non_erase_at: parked.non_erase_at,
                     }).map_err(StandingRefusal::into_anomaly)?;
@@ -333,7 +334,7 @@ impl Seats {
                     if !tenure::authorizes(standing_decision(writer_epoch, &standing)?, self.standing_now(db, &current).await?) {
                         return Err(head_moved(db, "the writer changed while preparing suspension"));
                     }
-                    let fence_sealed = self.suspension_seal(db, &current, cut.head_position, settled.as_ref()).await?;
+                    let (cut, fence_sealed) = self.suspension_cut(db, &current, cut, settled.as_ref()).await?;
                     let standing = standing.suspend_at(identity, cut, fence_sealed)?;
                     Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
                 }
@@ -358,21 +359,29 @@ impl Seats {
         Ok((sealed?, settled))
     }
 
-    /// The exact seal of the batch holding the fence `at` that a suspension keeps: the writer's own at its settled head,
-    /// else the one the keepers, the parked record or the archive hold. A suspension without it could never be answered,
-    /// so it is refused here, before the head parks under it. No batch holds position zero.
-    async fn suspension_seal(
-        &self, db: Db, current: &rtdb_log::scoped_head::HeadObservation, at: u64,
-        settled: Option<&(u64, [u8; 32], Option<WriterSeal>)>,
-    ) -> Result<Option<Vec<u8>>> {
-        if at == 0 { return Ok(None); }
-        let own = settled.and_then(|(position, _, sealed)| sealed.clone().filter(|_| *position == at));
-        let sealed = match own {
-            Some(own) => Some(own),
-            None => self.cut_seal_at_observation(db, &self.log(db), current, logkeeper_contract::Lsn(at)).await?,
+    /// `parked` as the cut of a suspension of `db`, with the exact seal of the batch that holds its end and the frame there: the
+    /// writer's own at its settled head, else the one that the keepers or the archive hold. The frame states the version of the
+    /// cut. A suspension without them could never be answered, so it is refused here, before the head parks under it. No batch
+    /// holds position zero.
+    pub(super) async fn suspension_cut(
+        &self, db: Db, current: &rtdb_log::scoped_head::HeadObservation, parked: ParkedCut, settled: Option<&SealedFrame>,
+    ) -> Result<(SuspensionCut, Option<KeptSeal>)> {
+        let unsealed = || Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The suspension fence has no exact frame");
+        let log = self.log(db);
+        let at = Lsn(parked.head_position);
+        if at == Lsn(0) {
+            let line = crate::head_access::observed_line(&log, current).await?.ok_or_else(unsealed)?;
+            // No frame states a version here, and a receipt without a frame is good for version zero only.
+            if line.version(at)? != Version(0) { return Err(unsealed()); }
+            return Ok((parked.suspended_at(Version(0)), None));
+        }
+        let own = settled.filter(|frame| frame.position().is_ok_and(|position| position == at)).cloned();
+        let frame = match own {
+            Some(own) => own,
+            None => self.cut_frame_at_observation(db, &log, current, at).await?.ok_or_else(unsealed)?,
         };
-        sealed.and_then(|seal| seal.bytes()).filter(|seal| WriterSeal::authenticates_exact(seal, db.0.into_bytes(), at)).map(Some)
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The suspension fence has no exact seal"))
+        let version = frame.checked_home_version(DatabaseId::from(db.0), at, log.facts())?;
+        Ok((parked.suspended_at(version), Some(KeptSeal::of(&frame)?)))
     }
 
     pub(super) async fn keep_parked_exact(&self, db: Db, writer_epoch: u64, seal: &WriterSeal) -> Result<()> {

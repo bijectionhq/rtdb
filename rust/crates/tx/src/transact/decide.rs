@@ -132,7 +132,12 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         Err(error) => return Err(error),
     };
     sql_indexes::check(view, &decided, cut.system_time)?;
-    let Decided { metadata, effects, author } = decided;
+    let Decided { metadata, mut effects, author } = decided;
+    if !validation {
+        // A model names no row that trained it, so the erase of a row takes the models of its place in the same record.
+        let rows = router::erased_row_places(view, &effects)?;
+        effects.extend(router::erase_models(view, &router::ErasedSamples::Rows(&rows), rtdb_value::coord::Version(position))?);
+    }
     // A session owns one key for the logical intent. Its internal
     // unchanged guard tests this resolution only, so another resolution
     // of an unread transaction may still use the key.
@@ -393,9 +398,9 @@ pub(super) fn claim_unchanged(
     for region in regions {
         let table = region.table();
         if redeclared(table) { return Ok(false); }
-        if let ClaimRegion::Row { iid, .. } = region {
-            if rows.reads().erased_after(table, *iid, cut)? { return Ok(false); }
-            let history = state::current_generation(meta, table, rows.reads().history_iid(table, *iid)?);
+        if let ClaimRegion::Row { iid, standing, .. } = region {
+            let Some(history) = rows.reads().claimed(table, *iid, *standing, cut)? else { return Ok(false); };
+            let history = state::current_generation(meta, table, history);
             if changed(table, &history)? { return Ok(false); }
             continue;
         }

@@ -1,0 +1,50 @@
+{
+  "summary": "The rows of a batch that a branch of CASE, COALESCE, IN, AND or OR still has to decide. The count is that of the active rows, and a mask is empty exactly when none is, so no branch that a row needs is left out.",
+  "caller_sources": [
+    "rust/crates/eval/src/run.rs",
+    "rust/crates/eval/src/selection.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_mask::RowMask::len": "rust/crates/eval/src/row_mask.rs",
+    "proof::row_mask::RowMask::is_empty": "rust/crates/eval/src/row_mask.rs"
+  },
+  "controls": {
+    "one_row_counts_as_its_number": {
+      "defect": "A mask of one row counts as many rows as the number of that row says.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "find": "Self::One(_) => 1,",
+          "replace": "Self::One(n) => *n,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_row_is_none": {
+      "defect": "A mask with a single row counts as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "find": "{ self.len() == 0 }",
+          "replace": "{ self.len() <= 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

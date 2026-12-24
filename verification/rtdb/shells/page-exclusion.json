@@ -76,10 +76,10 @@
         "rust/crates/query-operators/src/keys/equality.rs"
       ],
       "require": {
-        "both zeros and every spelling of a URI share a join hash": "ScalarKey::Float\\(value\\) => match scalar_order::numeral\\(value\\.to_bits\\(\\)\\) \\{\\s*Numeral::Integer\\(integer\\) => ScalarKey::Signed\\(integer\\)\\.hash\\(\\),\\s*Numeral::Double\\(bits\\) => ScalarKey::Float\\(f64::from_bits\\(bits\\)\\)\\.hash\\(\\),\\s*\\},\\s*ScalarKey::Uri\\(text\\) => UriParts::parse\\(text\\)\\.map_or\\(0, \\|uri\\| uri\\.java_hash_code\\(\\) as u32\\),",
+        "both zeros and every spelling of a URI share a join hash": "ScalarKey::Float\\(value\\) => match scalar_order::numeral\\(value\\.to_bits\\(\\)\\) \\{\\s*Numeral::Integer\\(integer\\) => ScalarKey::Signed\\(integer\\)\\.hash\\(\\),\\s*Numeral::Double\\(bits\\) => ScalarKey::Float\\(f64::from_bits\\(bits\\)\\)\\.hash\\(\\),\\s*\\},\\s*ScalarKey::Uri\\(text\\) => UriParts::parse\\(text\\)\\.map_or\\(0, \\|uri\\| fnv\\(uri\\.form\\(\\)\\)\\),",
         "a date-time hashes as the instant the session zone places it at": "Value::Date\\(_\\)\\ \\|\\ Value::DateDay\\(_\\)\\ \\|\\ Value::DateMilli\\(_\\)\\ \\|\\ Value::Timestamp\\ \\{\\ \\.\\.\\ \\}\\ =>\\s*self\\.placed\\(\\|zone\\|\\ OrderKey::from_value\\(value,\\ zone\\)\\),",
-        "every reading a transition skipped shares one hash": "ScalarKey::Signed\\(zone\\.gap_representative\\(seconds\\)\\)\\.hash\\(\\)",
-        "a group hashes a date-time as a join does": "pub\\ fn\\ group\\(timezone:\\ \\&str\\)\\ \\->\\ Self\\ \\{\\ Self\\ \\{\\ grouped:\\ true,\\ \\.\\.Self::join\\(timezone\\)\\ \\}\\ \\}",
+        "a date-time hashes the normal form that decides its equality": "match\\ place\\(zone\\)\\.ok\\(\\)\\.and_then\\(\\|key\\|\\ key\\.time_place\\(\\)\\)\\ \\{",
+        "a group hashes a date-time as a join does": "pub\\ fn\\ group\\(timezone:\\ \\&str\\)\\ \\->\\ Self\\ \\{\\ Self\\ \\{\\ purpose:\\ KeyPurpose::Group,\\ \\.\\.Self::join\\(timezone\\)\\ \\}\\ \\}",
         "a set, map or struct hashes its members in any order": "members\\.try_fold\\(0u32, \\|sum, member\\| Ok\\(add_member\\(sum, combine_equality_hash\\(0, member\\?\\)\\)\\)\\)",
         "every NaN shares a key hash": "ScalarKey::Float\\(value\\) => match scalar_order::numeral\\(value\\.to_bits\\(\\)\\) \\{\\s*Numeral::Integer\\(integer\\) => ScalarKey::Signed\\(integer\\)\\.hash\\(\\),\\s*Numeral::Double\\(bits\\) => ScalarKey::Float\\(f64::from_bits\\(bits\\)\\)\\.hash\\(\\),\\s*\\},"
       }

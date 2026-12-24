@@ -122,6 +122,13 @@ impl rtdb_writer::reclaim::DomainReclaim for TestCollection {
         let erasure = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
         self.reach.page_kept_suspension(&erasure, time, database, end, erase_by).await;
     }
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
+    async fn dispose_ended(
+        &self, _: &rtdb_writer::parked_floor::ParkedFloor, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+    ) -> Result<rtdb_writer::reclaim::DisposalProgress> {
+        Ok(rtdb_writer::reclaim::DisposalProgress::Pending)
+    }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for TestCollection {
@@ -224,6 +231,7 @@ impl rtdb_blob::BlobStore for Marks {
     async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
     async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
@@ -282,6 +290,16 @@ impl Cell {
 
     /// Whether no such create has come yet.
     pub fn awaits_create(&self) -> bool { self.reads.awaits_create() }
+
+    /// Fails the next upload of the unit `object` before a byte is stored, with no answer from the provider.
+    pub fn lose_upload(&self, object: &rtdb_blob::key::ObjectKey) {
+        self.reads.fail_next_write(rtdb_unit_store::unit_name::stored_key(object).unwrap().as_str());
+    }
+
+    /// Stores the next upload of the unit `object` and loses the provider's answer.
+    pub fn lose_reply(&self, object: &rtdb_blob::key::ObjectKey) {
+        self.reads.lose_next_reply(rtdb_unit_store::unit_name::stored_key(object).unwrap().as_str());
+    }
 
     pub fn ledger_lists(&self) -> u64 {
         [DATABASE, CHILD].into_iter().map(|issuer| {
@@ -353,21 +371,30 @@ impl Cell {
 
     pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease)
+        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease, 64 << 20)
+    }
+
+    /// A cell whose node has `memory` bytes, and whose log takes a record of 4 MiB.
+    pub fn with_memory(memory: usize) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        let mut cell = Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease, memory);
+        cell.logs = cell.logs.clone().with_limits(rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 4 << 20));
+        cell
     }
 
     /// A cell whose databases read their lineage secrets from `secrets`.
     pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::HeadLimits::default(), secrets, leased_keyrings(&lease), lease)
+            rtdb_fold_persisted::meta::HeadLimits::default(), secrets, leased_keyrings(&lease), lease, 64 << 20)
     }
 
     /// A cell whose units are sealed under `keyrings`, leased on a clock of their own that [`Self::past_lease`] does not
     /// move.
     pub fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default())
+            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default(), 64 << 20)
     }
 
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
@@ -378,6 +405,7 @@ impl Cell {
     fn with_secrets(
         limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
         lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>,
+        memory: usize,
     ) -> Self {
         let leaf = MemoryBlobStore::new("test");
         let reads = Probe::new();
@@ -388,7 +416,7 @@ impl Cell {
             .expect("a unit store opens over the leaf");
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let time = Arc::new(AtomicI64::new(10));
-        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(memory);
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,
             monotonic: rtdb_effects::system::monotonic(),
@@ -506,14 +534,28 @@ impl Cell {
         self.at(self.time.load(Ordering::SeqCst) + micros);
     }
 
+    /// Lets time pass until `micros`. A write may have let more pass already ([`Self::erase`]), and time never runs back.
     pub fn at(&self, micros: i64) {
-        self.time.store(micros, Ordering::SeqCst);
+        let micros = micros.max(self.time.fetch_max(micros, Ordering::SeqCst));
         self.logs.set_keeper_interval(micros, micros);
     }
 
-    /// Moves the clock to `micros` unless it already stands past it, so a write requested then lies within no lead.
-    pub fn reach(&self, micros: i64) {
-        self.at(micros.max(self.time.load(Ordering::SeqCst)));
+    /// Commits `request`, which erases, as a client does. An erase is stamped at what the keepers have witnessed, so one
+    /// that follows a write in the same instant is refused until that write lies in the past: this waits as long as the
+    /// refusal says and sends the same request again. A test about that wait sends its erase itself.
+    pub async fn erase(&self, writer: &WriterHandle, request: rtdb_tx::transact::GuardedWrite) -> Result<rtdb_tx::transact::Receipt> {
+        loop {
+            match writer.transact(request.clone()).await {
+                Err(pending) if pending.code == rtdb_tx::errors::ERASE_STAMP_PENDING => self.wait_out(&pending),
+                answered => return answered,
+            }
+        }
+    }
+
+    /// Lets the time pass for which `pending`, the refusal of an erase, says its stamp is pending.
+    pub fn wait_out(&self, pending: &Anomaly) {
+        let wait = pending.retry_after().expect("a pending stamp names how long it is pending");
+        self.advance_by(i64::try_from(wait.as_micros()).unwrap().max(1));
     }
 }
 

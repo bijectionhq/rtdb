@@ -9,12 +9,12 @@ open SuccessorAppend (request reply)
 
 variable {V : Type} {backend : Backend V}
 
-/-- Transport readiness at a particular cut. The current ledger is checked
+/-- Transport readiness at a particular cut, with nothing in flight. The current ledger is checked
 separately because local submit does not read it. This is not a Serving grant. -/
 structure Ready (s : State backend) (db : DatabaseId) (id : SessionId)
     (apps : DatabaseId → Replica) (epoch cover proposal : Nat) : Prop where
   running : s.nodes id.node = .running id.boot apps
-  phase : (apps db).writer.phase = .writable epoch cover
+  phase : (apps db).writer.phase = .writable epoch cover []
   cursor : (apps db).writer.applied = (backend.journal s.log db).view.head
   ballot : (apps db).ballot = some ⟨epoch, proposal⟩
   active : ∃ ledger, s.store.ledgers db = some ledger ∧ Reclaim.Installed ledger.image epoch
@@ -32,7 +32,7 @@ theorem Ready.emit (h : Ready s db id apps epoch cover proposal) (f : Core.Frame
   intro n cmd
   have issued : (cmd.step (apps db) s.nextProposal).2 =
       [.append epoch (n + 1) proposal f.stored.digest] :=
-    (Command.submit_iff _ _ _ _ _ _).mpr ⟨⟨cover, h.phase⟩, h.cursor, room, h.ballot⟩
+    (Command.submit_iff _ _ _ _ _ _).mpr ⟨⟨cover, [], h.phase, h.cursor⟩, room, h.ballot⟩
   refine ⟨.replica h.running trivial ?_, ?_⟩
   · rw [issued]
     intro opens
@@ -134,18 +134,34 @@ theorem execute (s : State backend) (db : DatabaseId) (id : SessionId)
   change (ready db).writer.applied = n + 1 at applied
   have issued : (submit.step (apps db) s.nextProposal).2 =
       [.append epoch (n + 1) proposal f.stored.digest] :=
-    (Command.submit_iff _ _ _ _ _ _).mpr ⟨⟨cover, h.phase⟩, h.cursor, room, h.ballot⟩
-  have basis : (apps db).writer.applied = n := h.cursor
-  have bound : n < 2 ^ 64 - 1 := room
-  have waitingSeat : (waiting db).writer.phase = .writable epoch cover ∧
-      (waiting db).ballot = some ⟨epoch, proposal⟩ := by
-    simp [waiting, submit, Command.step, Command.event, Writer.Session.step, h.phase,
-      basis, bound, Command.logRequest, h.ballot, Request.Kind.ticket]
-  have replaySeat : (ready db).writer.phase = .writable epoch cover ∧
+    (Command.submit_iff _ _ _ _ _ _).mpr ⟨⟨cover, [], h.phase, h.cursor⟩, room, h.ballot⟩
+  have stepped : submit.step (apps db) s.nextProposal =
+      ({ apps db with writer := { (apps db).writer with phase := .writable epoch cover [n + 1] },
+                      writes := (apps db).writes ++ [(epoch, f.stored.digest)] },
+        [.append epoch (n + 1) proposal f.stored.digest]) :=
+    Command.submit_step (apps db) n f.stored.digest s.nextProposal epoch cover [] proposal h.phase h.cursor room
+      h.ballot
+  have sentReplica : waiting db =
+      { apps db with writer := { (apps db).writer with phase := .writable epoch cover [n + 1] },
+                     writes := (apps db).writes ++ [(epoch, f.stored.digest)] } :=
+    (update_at _ _ _).trans (congrArg Prod.fst stepped)
+  have waitingBallot : (waiting db).ballot = some ⟨epoch, proposal⟩ :=
+    (congrArg Database.Replica.ballot sentReplica).trans h.ballot
+  have landed : replay.step (waiting db) placed.nextProposal =
+      ({ waiting db with
+          writer := { (waiting db).writer with applied := n + 1, phase := .writable epoch cover [] } }, []) :=
+    Command.replay_lands (waiting db) n placed.nextProposal epoch cover
+      (congrArg (fun r : Replica => r.writer.phase) sentReplica)
+      ((congrArg (fun r : Replica => r.writer.applied) sentReplica).trans h.cursor)
+  have readyReplica : ready db =
+      { waiting db with
+          writer := { (waiting db).writer with applied := n + 1, phase := .writable epoch cover [] } } :=
+    (update_at _ _ _).trans (congrArg Prod.fst landed)
+  have replaySeat : (ready db).writer.phase = .writable epoch cover [] ∧
       (ready db).ballot = some ⟨epoch, proposal⟩ ∧
-      (replay.step (waiting db) placed.nextProposal).2 = [] := by
-    simp [ready, replay, Command.step, Command.event, Writer.Session.step,
-      waitingSeat.1, waitingSeat.2]
+      (replay.step (waiting db) placed.nextProposal).2 = [] :=
+    ⟨congrArg (fun r : Replica => r.writer.phase) readyReplica,
+      (congrArg Database.Replica.ballot readyReplica).trans waitingBallot, congrArg Prod.snd landed⟩
   have unchanged : answer.step (ready db) played.nextProposal = (ready db, []) := by
     simp [answer, reply, Command.step, Command.event, Database.Observation.event,
       Writer.Session.step, replaySeat.1, Writer.Session.ackIfApplied, Read.Ack.mayAcknowledge,
@@ -175,10 +191,11 @@ theorem execute (s : State backend) (db : DatabaseId) (id : SessionId)
 /-- An outstanding claim, installation or replay cannot send even with
 an old digest in writes and a ticket still attached to this boot. -/
 theorem unsettled (running : s.nodes id.node = .running id.boot apps)
-    (waiting : ∀ e c, (apps db).writer.phase ≠ .writable e c)
-    (basis : Nat) (digest : Core.Digest) :
-    emitted s (.replica db id.node (.submit basis digest)) = [] := by
-  simp [emitted, running, Command.unsettled_submit (apps db) basis digest s.nextProposal waiting]
+    (waiting : ∀ e c flight, (apps db).writer.phase ≠ .writable e c flight)
+    (basis : Nat) (digest : Core.Digest) (rest : List Core.Digest) (burst : Writer.Session.Burst) :
+    emitted s (.replica db id.node (.submit basis digest rest burst)) = [] := by
+  simp [emitted, running,
+    Command.unsettled_submit (apps db) basis digest s.nextProposal (rest := rest) (burst := burst) waiting]
 
 /-- Changing only the ledger leaves the local request identical. Rechecking
 the current epoch excludes that request from the installed path. -/

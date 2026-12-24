@@ -26,7 +26,7 @@
       ],
       "require": {
         "expiry entry ends lower to ordinary deletes over all valid time": "let end = \\|index, key: Vec<u8>, place: Vec<u8>\\| if placed \\{\\s+LoweredOp::Row\\(RowEffect::DeletePlaced \\{[\\s\\S]{1,215}?\\}\\)\\s+\\} else \\{\\s+LoweredOp::Row\\(RowEffect::Delete \\{\\s+table: index, ids: vec!\\[entity_id\\(&key\\)\\], valid: Some\\(ValidTime::Literal\\(rtdb_value::time::Interval::ALL\\)\\),\\s+\\}\\)\\s+\\};\\s+entry\\.lower\\(put_entry, erase, end\\)",
-        "a guard ignores the rows already expired at its basis": "\\(Kind::Put \\{ expires: cells::expiry\\(row\\)\\? \\}, masks\\(event\\)\\)[\\s\\S]*?row_images\\(&mut changes, defined, id, since, after, &stored, superseded\\)"
+        "a guard ignores the rows already expired at its basis": "\\(Kind::Put \\{ expires: cells::expiry\\(row\\)\\? \\}, masks\\(event\\)\\)[\\s\\S]*?row_images\\(&mut changes, defined, id, since, after, &stored, superseded \\|\\| older\\)"
       }
     },
     {
@@ -34,7 +34,7 @@
         "rust/crates/typed/src/client_write.rs"
       ],
       "require": {
-        "only the writer submits a canonical sweep on its own": "let page = submit\\.sweep_entries\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_reclaim\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_seed\\(\\)\\.is_some\\(\\)\\s*\\|\\| submit\\.index_stage_expiry\\(\\)\\.is_some\\(\\);\\s*if !\\(page && principal == SWEEP_PRINCIPAL\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
+        "only the writer submits a canonical sweep on its own": "let page = submit\\.sweep_entries\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_reclaim\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_seed\\(\\)\\.is_some\\(\\)\\s*\\|\\| submit\\.index_stage_expiry\\(\\)\\.is_some\\(\\);\\s*if !may_maintain\\(principal == SWEEP_PRINCIPAL, page\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
       }
     }
   ]

@@ -86,10 +86,15 @@ pub enum OperandAccess {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArrayAccess {
     Trim,
+    /// The trim of SQL, which refuses a negative count.
+    SqlTrim,
     Cardinality,
     Length,
     Lower,
     Upper,
+    /// The bounds of SQL, which an empty array has not.
+    SqlLower,
+    SqlUpper,
     Element,
 }
 

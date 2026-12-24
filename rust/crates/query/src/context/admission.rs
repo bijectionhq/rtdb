@@ -109,6 +109,12 @@ impl QueryAdmission {
         })
     }
 
+    /// The admission of a read inside a read-write transaction, whose answer can decide a write.
+    pub fn for_decisions(mut self) -> Self {
+        self.host.side_indexes = Arc::new(self.host.side_indexes.for_decisions());
+        self
+    }
+
     pub fn binding(&self) -> QueryBinding<'_> {
         QueryBinding {
             catalog: &self.catalog, memory: &self.memory, timezone: &self.settings.timezone,

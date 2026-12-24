@@ -756,7 +756,7 @@ pub fn numerals(left: &[u8], left_scale: i64, right: &[u8], right_scale: i64) ->
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{decimals, numerals};
+    use super::{decimals, numerals, reduced};
     use crate::truth::Order;
 
     #[test]

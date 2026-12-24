@@ -1,5 +1,5 @@
 {
-  "summary": "Which data page a history read passes over because of its times. The bounds of a page enclose the versions of every leaf that routes to it, and a page is passed over only where they exclude every version that the read looks for. A bound that one leaf does not record is unknown for the page.",
+  "summary": "Which data page a history read passes over because of its times: of valid time, of the time a version is looked for, and of the cut the read is at. The bounds of a page enclose the versions of every leaf that routes to it, and a page is passed over only where they exclude every version that the read looks for. A bound that one leaf does not record is unknown for the page.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
@@ -12,7 +12,8 @@
     "proof::page_times::PageTimes::may_meet": "rust/crates/fold-persisted/src/persisted/page_times.rs",
     "proof::page_times::PageTimes::may_reach": "rust/crates/fold-persisted/src/persisted/page_times.rs",
     "proof::page_times::PageTimes::span": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-    "proof::laws::a_passed_page_holds_nothing_that_was_looked_for": "verification/verus/page_times/laws.rs"
+    "proof::laws::a_passed_page_holds_nothing_that_was_looked_for": "verification/verus/page_times/laws.rs",
+    "proof::page_times::PageTimes::may_show_at": "rust/crates/fold-persisted/src/persisted/page_times.rs"
   },
   "controls": {
     "a_page_keeps_the_newest_time_of_one_leaf": {
@@ -27,7 +28,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-          "function": "PageTimes::joined",
+          "function": "joined",
           "category": "postcondition not satisfied"
         }
       ]
@@ -44,7 +45,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-          "function": "PageTimes::joined",
+          "function": "joined",
           "category": "postcondition not satisfied"
         }
       ]
@@ -61,7 +62,75 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-          "function": "PageTimes::may_reach",
+          "function": "may_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pagetimes_span_confuses_some_lower_upper": {
+      "defect": "`span` answers `(i64::MIN, i64::MAX)` where it must answer `(lower.0, upper.0)` for `Some((lower, upper))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "find": "Some((lower, upper)) => (lower.0, upper.0),",
+          "replace": "Some((lower, upper)) => (i64::MIN, i64::MAX),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_that_begins_inside_the_window_is_passed_over": {
+      "defect": "A page whose first valid time lies inside the window that the read asks for is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "find": "lower.0 < to && from < upper.0",
+          "replace": "lower.0 < from && from < upper.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "function": "may_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_keeps_the_oldest_time_of_one_leaf": {
+      "defect": "A read at an old cut passes over a page of two leaves although the second one begins before the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "find": "if right.0 < left.0 { right } else { left }",
+          "replace": "left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_that_begins_at_the_cut_is_passed_over": {
+      "defect": "A page whose oldest version has the time of the cut is passed over, and the version that the cut shows is missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "find": "oldest.0 <= cut.0",
+          "replace": "oldest.0 < cut.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "function": "may_show_at",
           "category": "postcondition not satisfied"
         }
       ]

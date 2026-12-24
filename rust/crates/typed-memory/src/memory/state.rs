@@ -144,8 +144,10 @@ impl State {
             }
         }
         for (key, reduction) in series {
-            let live = self.instant_series.entry(key).or_default();
-            Arc::make_mut(live).apply(position, &reduction);
+            let live = Arc::make_mut(self.instant_series.entry(key.clone()).or_default());
+            live.apply(position, &reduction);
+            // An erase finds a series by its samples, so the address of one without samples would outlive every erase.
+            if live.is_empty() { self.instant_series.remove(&key); }
         }
         // What each table that this commit defines or drops showed before it.
         let shown = writes.iter().filter_map(|write| match write {

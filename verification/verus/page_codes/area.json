@@ -1,5 +1,5 @@
 {
-  "summary": "A page of a timestamp stream reads back as the rows that it was made of, jumps between the ends of i64 included; an integer of a decimal page reads back from its distance above the least one; the rows that a decimal page stores apart read back with their bits, and a list out of order is refused; and the stored width holds every code. Packed codes have one stored form, read back as they were packed, and bytes that are refused do not begin with the form of any. The same holds for a page of floats behind its encoding and length, and for a decimal frame; a writer still chooses the encoding, the scale and the width.",
+  "summary": "A page of a timestamp stream reads back as the rows that it was made of, jumps between the ends of i64 included; an integer of a decimal page reads back from its distance above the least one; the rows that a decimal page stores apart read back with their bits, and a list out of order is refused; and the stored width holds every code. Packed codes have one stored form, read back as they were packed, and bytes that are refused do not begin with the form of any. The same holds for a page of floats behind its encoding and length, and for a decimal frame; a writer still chooses the encoding, the scale and the width. A stream has one stored form around its body, and the pages of a stream of floats cover its count with nothing behind them; that the check is the digest of the bytes is not decided here.",
   "caller_sources": [
     "rust/crates/format/src/dod.rs",
     "rust/crates/format/src/alp.rs",
@@ -41,7 +41,7 @@
     "proof::float_frame::page_parts": "rust/crates/format/src/series_pack/float_frame.rs",
     "proof::float_frame::decimal_parts": "rust/crates/format/src/series_pack/float_frame.rs",
     "proof::float_frame::a_stored_frame_is_in_parts": "rust/crates/format/src/series_pack/float_frame.rs",
-    "proof::float_frame::entry_length": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::laid_out_length": "rust/crates/format/src/series_pack/float_frame.rs",
     "proof::float_frame::same_entries": "rust/crates/format/src/series_pack/float_frame.rs",
     "proof::float_frame::one_more_entry": "rust/crates/format/src/series_pack/float_frame.rs",
     "proof::float_frame::one_reading": "rust/crates/format/src/series_pack/float_frame.rs",
@@ -57,7 +57,19 @@
     "proof::laws::a_float_page_has_one_stored_form": "verification/verus/page_codes/laws.rs",
     "proof::laws::a_decimal_frame_reads_back": "verification/verus/page_codes/laws.rs",
     "proof::laws::a_decimal_frame_has_one_stored_form": "verification/verus/page_codes/laws.rs",
-    "proof::laws::a_refused_page_stores_no_decimal_frame": "verification/verus/page_codes/laws.rs"
+    "proof::laws::a_refused_page_stores_no_decimal_frame": "verification/verus/page_codes/laws.rs",
+    "proof::stream::envelope_parts": "rust/crates/format/src/series_pack/stream.rs",
+    "proof::stream::proper_pages_are_short": "rust/crates/format/src/series_pack/stream.rs",
+    "proof::stream::one_more_page": "rust/crates/format/src/series_pack/stream.rs",
+    "proof::stream::a_tail_follows": "rust/crates/format/src/series_pack/stream.rs",
+    "proof::stream::one_reading_of_pages": "rust/crates/format/src/series_pack/stream.rs",
+    "proof::stream::read_envelope": "rust/crates/format/src/series_pack/stream.rs",
+    "proof::stream::begin": "rust/crates/format/src/series_pack/stream.rs",
+    "proof::stream::read_pages": "rust/crates/format/src/series_pack/stream.rs",
+    "proof::stream::write_pages": "rust/crates/format/src/series_pack/stream.rs",
+    "proof::laws::a_float_stream_reads_back": "verification/verus/page_codes/laws.rs",
+    "proof::laws::a_stream_has_one_stored_form": "verification/verus/page_codes/laws.rs",
+    "proof::laws::a_refused_body_stores_no_pages": "verification/verus/page_codes/laws.rs"
   },
   "controls": {
     "a_width_is_one_short": {
@@ -311,6 +323,142 @@
         {
           "file": "rust/crates/format/src/series_pack/float_frame.rs",
           "function": "read_decimal",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_stream_of_another_kind_is_read": {
+      "defect": "The last byte of the magic is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": " || first[3] != magic[3]",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "function": "read_envelope",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_count_past_memory_is_read": {
+      "defect": "A stream may say that it has any number of values.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "if count > MAX_VALUES { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "function": "read_envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stream_without_its_count_is_written": {
+      "defect": "A stream begins without its count.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "field::put_u64(&mut out, count);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "function": "begin",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "bytes_behind_the_pages_are_read": {
+      "defect": "Bytes behind the last page are left unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "if rest.len() > 0 {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "function": "read_pages",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "write_page_confuses_encoding_decimal": {
+      "defect": "`write_page` answers `1` where it must answer `0u8` for `Encoding::Decimal`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "let tag = match encoding { Encoding::Decimal => 0u8, Encoding::Xor => 1, Encoding::Raw => 2 };",
+          "replace": "let tag = match encoding { Encoding::Decimal => 1, Encoding::Xor => 1, Encoding::Raw => 2 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "function": "write_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "write_decimal_leaves_out_the_bits": {
+      "defect": "`write_decimal` writes the row of an exception without its bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "        field::put_u64(&mut out, bits);\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "function": "write_decimal",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "above_always_0": {
+      "defect": "`above` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "pub(crate) fn above(low: i64, value: i64) -> u64 { (value as i128 - low as i128) as u64 }",
+          "replace": "pub(crate) fn above(low: i64, value: i64) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_pages_leaves_out_a_page": {
+      "defect": "`write_pages` passes over a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "        write_page(out, page.0, page.1.as_slice());\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "function": "write_pages",
           "category": "assertion failed"
         }
       ]

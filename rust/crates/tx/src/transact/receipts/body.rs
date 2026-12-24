@@ -7,6 +7,8 @@
 use rtdb_value::{submessage, varint};
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::sequence::{exact_word, word};
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
@@ -41,18 +43,6 @@ pub(super) open spec fn frame(payload: Seq<u8>, fields: Fields) -> Seq<u8> {
 
 pub(super) open spec fn size(length: u64, fields: Fields) -> int {
     prefix(length).len() + length + suffix(fields).len()
-}
-
-spec fn word(input: Seq<u8>) -> [u8; 32] {
-    choose|w: [u8; 32]| w@ == input
-}
-
-proof fn exact_word(input: Seq<u8>, value: [u8; 32])
-    requires value@ == input,
-    ensures word(input) == value,
-{
-    assert(exists|w: [u8; 32]| w@ == input);
-    assert(word(input) =~= value);
 }
 
 spec fn take(input: Seq<u8>, tag: u8) -> Option<([u8; 32], Seq<u8>)> {

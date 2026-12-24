@@ -202,7 +202,7 @@ fn read_row(
     let units = units()?;
     let expires = expires()?;
     let valid = if def.valid_time() {
-        ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }
+        ValidTime::stored(valid.lower().0, valid.upper().0)
     } else {
         ValidTime::ALWAYS
     };
@@ -244,7 +244,8 @@ impl rtdb_fold_persisted::head::StoredKeptGroups for StoredGroups {
 }
 
 /// The versions of one row visible at the head of system time, newest first: each version's valid interval less what
-/// newer versions cover, a delete covering without showing, and nothing before the newest erase.
+/// newer versions cover, a delete covering without showing, and nothing before the newest erase. A table without valid time
+/// shows its newest version alone, and no row where that is a delete.
 pub fn visible_rows<'e>(defined: &Defined, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>) -> Result<Vec<Row>> {
     Ok(visible_versions(defined, id, events, |_| true)?.into_iter().map(|(_, row)| row).collect())
 }
@@ -270,7 +271,8 @@ pub(crate) fn visible_versions<'e>(
                 rows.push((event, row(defined, id, Interval::from_micros(from, to)?, stored)?));
             }
         }
-        if timeline.settled(i64::MIN, i64::MAX) { break; }
+        // The rows of a bound hold from their commits on. What an older one still covers has ended, and it is no row.
+        if !defined.def.valid_time() || timeline.settled(i64::MIN, i64::MAX) { break; }
     }
     Ok(rows)
 }
@@ -323,7 +325,7 @@ mod tests {
     #[test]
     fn a_vector_element_is_a_float_rounded_once_and_never_an_integer() {
         let vector = |cell: Stored| {
-            value(&ColumnType::Vector { dims: 1 }, &Stored::List(ListValue::try_from_cells([Ok(cell)]).unwrap()))
+            value(&ColumnType::Vector { dims: 1 }, &Stored::List(ListValue::try_from_cells([Ok(cell)].into_iter()).unwrap()))
         };
         let past_the_middle = 1.0 + f64::from(f32::EPSILON) / 2.0 + f64::EPSILON;
         assert_eq!(vector(Stored::F64(past_the_middle)).unwrap(), Value::Vector(vec![F32(1.0 + f32::EPSILON)]));
@@ -533,6 +535,35 @@ mod tests {
         let defined = backfilled();
         let cells = StructFields::from([(DEFINITION_CELL.to_owned(), encode_definition(&defined).unwrap())]);
         assert_eq!(decode_definition(&cells).unwrap(), defined);
+    }
+
+    #[test]
+    fn a_table_without_valid_time_shows_its_newest_version_or_no_row() {
+        use rtdb_value::time::EventPosition;
+        let mut defined = backfilled();
+        defined.def.valid_mode = (false).into();
+        let version = |at: i64, valid: Interval, count: Option<i64>| StoredEvent {
+            admission: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid::MIN, commit_position: 0, recency: None,
+            position: Some(EventPosition { transaction: rtdb_value::position::TxId(at), ordinal: 0 }), system_from: Timestamp(at), valid_time: valid,
+            operation: count.map_or(StoredOperation::DELETE, |count| {
+                StoredOperation::Put(written_at(9, BTreeMap::from([("count".to_owned(), Value::Int64(count))])))
+            }),
+        };
+        let since = |at: i64| Interval::from_micros(at, i64::MAX).unwrap();
+        let shown = |newest_first: &[StoredEvent]| {
+            let key = rtdb_value::place::row_key(b"p", b"k");
+            visible_rows(&defined, &key, newest_first.iter()).unwrap().into_iter()
+                .map(|row| (row.valid, row.columns["count"].clone())).collect::<Vec<_>>()
+        };
+        let whole = version(5, Interval::ALL, Some(1));
+        let first = version(10, since(10), Some(2));
+        let second = version(20, since(20), Some(3));
+        let ended = version(30, since(30), None);
+        assert_eq!(shown(&[second.clone(), first.clone()]), [(ValidTime::ALWAYS, Value::Int64(3))]);
+        assert_eq!(shown(&[first.clone(), whole.clone()]), [(ValidTime::ALWAYS, Value::Int64(2))], "an older build stored a bound over all of time");
+        assert!(shown(&[ended.clone(), second.clone(), first.clone(), whole]).is_empty(), "an ended row does not come back");
+        let again = version(40, since(40), Some(4));
+        assert_eq!(shown(&[again, ended, second, first]), [(ValidTime::ALWAYS, Value::Int64(4))]);
     }
 
     #[test]

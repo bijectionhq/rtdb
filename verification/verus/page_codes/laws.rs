@@ -1,10 +1,14 @@
 // What a stored series page relies on.
 
-use crate::{bit_lanes::narrow, page_codes::{above, apart_of, code_rows, coded, exceptions_of, gap, lists, names, raised, rows_of, width_of, wrapped}};
+use crate::{word_bits::narrow, page_codes::{above, apart_of, code_rows, coded, exceptions_of, gap, lists, names, raised, rows_of, width_of, wrapped}};
 use crate::{code_frame::{all_narrow, one_form_of_codes, one_reading_of_codes, pack, packs, unpack}, field};
 use crate::float_frame::{
     one_form, one_reading, page_parts, proper, proper_page, read_decimal, read_page, stored_page, stores, tag_of,
     write_decimal, write_page, DecimalFrame, Encoding,
+};
+use crate::stream::{
+    begin, covers, envelope_parts, kept, one_reading_of_pages, proper_pages_are_short, read_envelope, read_pages, sealed, seen,
+    stored_onto, write_pages, MAX_VALUES,
 };
 use vstd::prelude::*;
 
@@ -25,7 +29,8 @@ proof fn a_page_has_one_reading(a: Seq<i64>, b: Seq<i64>, delta: i64, codes: Seq
         a_page_has_one_reading(a, b, delta, codes, at - 1);
         if at >= 2 {
             let k = at - 2;
-            assert(codes[k] == codes[k]);
+            assert(gap(a, k + 2) == wrapped(gap(a, k + 1) + crate::varint::decoded_signed(codes[k])));
+            assert(gap(b, k + 2) == wrapped(gap(b, k + 1) + crate::varint::decoded_signed(codes[k])));
             assert(gap(a, k + 2) == gap(b, k + 2));
         }
         one_row_follows(a[at - 1], a[at], b[at]);
@@ -187,7 +192,8 @@ fn a_decimal_frame_reads_back(frame: &DecimalFrame, count: usize)
     proof {
         assert(stores(bytes@, *frame, count as int));
         assert(read is Ok);
-        if let Ok(again) = read {
+        if read is Ok {
+            let ghost again = read->Ok_0;
             one_reading(bytes@, again, *frame, count as int);
             assert(again.base == frame.base && again.codes@ == frame.codes@ && again.listed@ == frame.listed@);
         }
@@ -214,6 +220,60 @@ fn a_refused_page_stores_no_decimal_frame(page: &[u8], frame: &DecimalFrame, cou
         assert(!stores(page@, *frame, count as int));
         assert(bytes@ != page@);
     }
+}
+
+/// A stream of floats reads back with its count, its check and each of its pages.
+fn a_float_stream_reads_back(magic: &[u8; 4], pages: &[(Encoding, Vec<u8>)], count: usize, check: &[u8; 8])
+    requires count <= MAX_VALUES, covers(kept(pages@), count as int),
+{
+    proof { proper_pages_are_short(kept(pages@), count as int); }
+    let ghost body = stored_onto(kept(pages@), Seq::empty());
+    let mut bytes = begin(magic, count as u64);
+    write_pages(&mut bytes, pages);
+    field::put(&mut bytes, check);
+    proof {
+        assert(bytes@ =~= sealed(magic@, count as u64, body, check@));
+        envelope_parts(magic@, count as u64, body, check@);
+    }
+    match read_envelope(bytes.as_slice(), magic) {
+        Some(parts) => {
+            proof { envelope_parts(magic@, parts.count, parts.body@, parts.check@); }
+            assert(parts.count == count && parts.body@ == body && parts.check@ == check@);
+            match read_pages(parts.body, count) {
+                Ok(read) => {
+                    proof {
+                        proper_pages_are_short(seen(read@), count as int);
+                        one_reading_of_pages(seen(read@), Seq::empty(), kept(pages@), Seq::empty());
+                        assert(kept(pages@).take(pages@.len() as int) =~= kept(pages@));
+                    }
+                    assert(seen(read@) == kept(pages@));
+                }
+                Err(_) => { assert(false); }
+            }
+        }
+        None => { assert(false); }
+    }
+}
+
+/// Bytes that are read are the bytes that a writer makes of the parts that were read.
+fn a_stream_has_one_stored_form(bytes: &[u8], magic: &[u8; 4]) {
+    if let Some(parts) = read_envelope(bytes, magic) {
+        let mut again = begin(magic, parts.count);
+        field::put(&mut again, parts.body);
+        field::put(&mut again, parts.check);
+        assert(again@ =~= bytes@);
+    }
+}
+
+/// Bytes that are refused are the pages of no `count` values.
+fn a_refused_body_stores_no_pages(input: &[u8], pages: &[(Encoding, Vec<u8>)], count: usize)
+    requires covers(kept(pages@), count as int),
+{
+    proof { proper_pages_are_short(kept(pages@), count as int); }
+    let mut bytes: Vec<u8> = Vec::new();
+    write_pages(&mut bytes, pages);
+    assert(bytes@ =~= stored_onto(kept(pages@), Seq::empty()));
+    if read_pages(input, count).is_err() { assert(input@ != bytes@); }
 }
 
 }

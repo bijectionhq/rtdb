@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "Exact erasure preserves its signed receipt and keyed routing coordinates": "(?s)if address_admitted \\{\\s*for \\(table, key, mut routes\\) in keyed_exact_erase_addresses\\(keys, effects\\)\\? \\{.*?columns.predecessor_coordinates\\(base, histories, table, key, routes\\[0\\].iid\\)\\?;.*?row_slots.push\\(RowSlot \\{ table: table.clone\\(\\), writer_receipt: route.writer_receipt \\}\\);\\s*keyed_rows.push\\(route\\);"
+        "Exact erasure preserves its signed receipt and keyed routing coordinates": "(?s)if address_admitted \\{\\s*for \\(table, key, versions, mut routes\\) in keyed_exact_erase_addresses\\(keys, effects\\)\\? \\{.*?columns.erased_coordinates\\(base, histories, table, key, routes\\[0\\].iid, &versions\\)\\?;.*?row_slots.push\\(RowSlot \\{ table: table.clone\\(\\), writer_receipt: route.writer_receipt \\}\\);\\s*keyed_rows.push\\(route\\);"
       }
     },
     {

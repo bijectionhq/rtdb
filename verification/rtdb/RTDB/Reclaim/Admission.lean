@@ -143,6 +143,20 @@ theorem reachable : Issued limit a ↔ Valid limit a := by
       constructor <;> omega)
     exact .install issued .close (by simp [propose])
 
+/-- A register with unanswered sends may also close where no reader takes
+what they store: no key opens it, or each reader asks for the name after
+it read the object (`late_untaken`). That close stays within the limit, like every other. -/
+theorem abandoned (issued : Issued limit (.available revision debt, target)) :
+    Issued limit (.closed, target) := by
+  have ok := issued.valid
+  apply reachable.mpr
+  simp only [Valid] at ok ⊢
+  omega
+
+/-- The answer to a send that outlived the close is refused, so its
+upload is never published. -/
+theorem late_answer : propose limit .answer (.closed, target) = none := rfl
+
 /-- Attempt a repeated edit until the first refusal. The empty
 sequence returns its starting state. -/
 def batch (limit : Nat) (edit : Edit) : Nat → State → Option State
@@ -197,6 +211,32 @@ theorem advance_step (limit : Nat) (s : State) (event : Option Edit) :
     cases cas : propose limit e s with
     | none => exact stay
     | some next => exact gate cas
+
+/-- No later event opens a closed name again. -/
+theorem closed_stays {history : Nat → State} {event : Nat → Option Edit}
+    (run : ∀ t, history (t + 1) = advance limit (history t) (event t))
+    {t last : Nat} (order : t ≤ last) (closed : (history t).1 = .closed) :
+    (history last).1 = .closed := by
+  induction order with
+  | refl => exact closed
+  | @step i _ ih =>
+    show (history (i + 1)).1 = .closed
+    obtain ⟨dest, same⟩ : ∃ dest, history i = (.closed, dest) := ⟨(history i).2, Prod.ext ih rfl⟩
+    rw [run, same]
+    cases event i <;> rfl
+
+/-- A reader takes the object that it read only where the name is open when
+it asks for it. -/
+def Takes (history : Nat → State) (asked : Nat) : Prop := (history asked).1 ≠ .closed
+
+/-- An object that arrives after the close is read after the close, so a
+reader that asks after its read never takes it. -/
+theorem late_untaken {history : Nat → State} {event : Nat → Option Edit}
+    (run : ∀ t, history (t + 1) = advance limit (history t) (event t))
+    {close arrived read asked : Nat} (closed : (history close).1 = .closed)
+    (late : close ≤ arrived) (seen : arrived ≤ read) (after : read ≤ asked) :
+    ¬ Takes history asked := fun takes =>
+  takes (closed_stays run (Nat.le_trans late (Nat.le_trans seen after)) closed)
 
 private theorem fixed {s t : State} (change : CustodyChange s t)
     (same : s.1 = t.1) : s = t := by

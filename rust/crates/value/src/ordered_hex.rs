@@ -8,8 +8,9 @@ pub fn lex_hex(value: u64) -> String {
     format!("{:x}{body}", body.len() - 1)
 }
 
+/// The lowercase digits of `bytes`, two for each byte ([`fixed::append`]).
 pub fn hex_bytes(bytes: &[u8]) -> String {
-    let mut encoded = String::with_capacity(bytes.len() * 2);
+    let mut encoded = String::with_capacity(fixed::text_len(bytes));
     fixed::append(&mut encoded, bytes);
     encoded
 }

@@ -70,7 +70,9 @@ struct VisibleState {
     read_floor: Timestamp,
     lineage_keys: LineageKeys,
     erased: Arc<LineageErasures>,
-    total_clearance: Result<rtdb_index::total::clearance::ClearanceIndex>,
+    /// The masks this read was admitted under, which hold the erase of every patch it reads. `None` for a head that no masks
+    /// were admitted to, as a replay folds it.
+    admitted: Option<Arc<LineageErasures>>,
     label_columns: Arc<BTreeMap<TableRef, String>>,
     drops: Option<Arc<TableDrops>>,
     remask: Option<RemaskHandle>,
@@ -105,7 +107,7 @@ impl Clone for VisibleState {
             read_floor: self.read_floor,
             lineage_keys: self.lineage_keys.clone(),
             erased: Arc::clone(&self.erased),
-            total_clearance: self.total_clearance.clone(),
+            admitted: self.admitted.clone(),
             label_columns: Arc::clone(&self.label_columns),
             drops: self.drops.clone(),
             remask: self.remask.clone(),
@@ -131,6 +133,18 @@ impl VisibleState {
 
 }
 
+/// The masks of a snapshot, as another view of its head takes them over.
+#[derive(Clone, Debug)]
+pub(crate) struct SnapshotMasks {
+    erased: Arc<LineageErasures>,
+    admitted: Option<Arc<LineageErasures>>,
+}
+
+impl SnapshotMasks {
+    /// No masks were admitted.
+    pub(crate) fn none() -> Self { Self { erased: LineageErasures::none(), admitted: None } }
+}
+
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub(crate) cold_successors: Arc<dyn rtdb_catalog::Successors>,
@@ -146,8 +160,8 @@ impl Snapshot {
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: imbl::OrdMap::new(),
-                basis, caps, transaction_time: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(),
-                total_clearance: Ok(Default::default()), label_columns: Arc::default(), drops: None, remask: None, memos: SnapshotMemos::default(),
+                basis, caps, transaction_time: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(), admitted: None,
+                label_columns: Arc::default(), drops: None, remask: None, memos: SnapshotMemos::default(),
             }),
             cold_successors: Arc::new(rtdb_catalog::NoSuccessors),
             mask_history: None, holds: ReadHolds::default(),
@@ -189,25 +203,42 @@ impl Snapshot {
     /// reads as absent, unflushed rows included.
     pub fn lineage_erasures(&self) -> &Arc<LineageErasures> { &self.visible.erased }
 
-    pub fn total_clearance(&self) -> Result<&rtdb_index::total::clearance::ClearanceIndex> {
-        self.visible.total_clearance.as_ref().map_err(Clone::clone)
-    }
-
-    pub(crate) fn holds_total_clearance(&self, key: &SectionKey) -> bool {
-        self.total_clearance().is_ok_and(|index| index.section(key).is_some())
-    }
-
     /// The same snapshot reading under `erased` on its receiving history.
     pub fn with_lineage_erasures(mut self, erased: Arc<LineageErasures>) -> Self {
-        if Arc::ptr_eq(&self.visible.erased, &erased) { return self; }
+        let admitted = Some(Arc::clone(&erased));
+        if Arc::ptr_eq(&self.visible.erased, &erased) {
+            if self.visible.admitted.is_none() {
+                self.visible = Arc::new(VisibleState { admitted, ..(*self.visible).clone() });
+            }
+            return self;
+        }
+        self.masked_by(erased, admitted)
+    }
+
+    /// The same snapshot with the rows its masks hide shown again, for a caller that applies those masks itself. The patches of
+    /// its files are still judged by the masks it was admitted under.
+    pub fn without_masks(self) -> Self {
+        let admitted = self.visible.admitted.clone();
+        self.masked_by(Arc::new(LineageErasures::default()), admitted)
+    }
+
+    /// This snapshot under `masks`, taken from another view of its head.
+    pub(crate) fn with_masks(self, masks: SnapshotMasks) -> Self {
+        let SnapshotMasks { erased, admitted } = masks;
+        if Arc::ptr_eq(&self.visible.erased, &erased) && admitted.is_none() && self.visible.admitted.is_none() { return self; }
+        self.masked_by(erased, admitted)
+    }
+
+    pub(crate) fn masks(&self) -> SnapshotMasks {
+        SnapshotMasks { erased: Arc::clone(&self.visible.erased), admitted: self.visible.admitted.clone() }
+    }
+
+    fn masked_by(mut self, erased: Arc<LineageErasures>, admitted: Option<Arc<LineageErasures>>) -> Self {
         let erased = match &self.mask_history {
             Some(history) => project_masks(history, erased),
             None => erased,
         };
-        let total_clearance = self.mask_history.as_ref().map_or_else(
-            || Ok(Default::default()), |meta| meta.mask_total_clearance(&erased),
-        );
-        self.visible = Arc::new(VisibleState { erased, total_clearance, ..(*self.visible).clone() });
+        self.visible = Arc::new(VisibleState { erased, admitted, ..(*self.visible).clone() });
         self
     }
 
@@ -215,8 +246,7 @@ impl Snapshot {
         if self.mask_history.as_ref().is_some_and(|previous| Arc::ptr_eq(previous, history)) { return self; }
         let same_history = self.mask_history.as_ref().is_some_and(|previous| previous.same_erase_history(history));
         let erased = if same_history { Arc::clone(&self.visible.erased) } else { project_masks(history, Arc::clone(&self.visible.erased)) };
-        let total_clearance = history.mask_total_clearance(&erased);
-        self.visible = Arc::new(VisibleState { erased, total_clearance, ..(*self.visible).clone() });
+        self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
         self.mask_history = Some(Arc::clone(history));
         self
     }
@@ -292,15 +322,7 @@ impl Snapshot {
         self
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn with_certified_read(mut self, read: Arc<rtdb_observe::CertifiedRead>) -> Self {
-        self.holds.certify(read);
-        self
-    }
-    pub fn certified_read(&self) -> Option<&Arc<rtdb_observe::CertifiedRead>> {
-        self.holds.certified_read()
-    }
-    /// Retains the catalog permit and certified read independently of the live batches.
+    /// Retains the catalog permit independently of the live batches.
     pub fn delivery_holds(&self) -> Arc<dyn std::any::Any + Send + Sync> {
         self.holds.delivery_holds()
     }
@@ -464,7 +486,23 @@ impl Snapshot {
     }
 
     pub fn table_entry(&self, table: &TableRef) -> Option<&TableEntry> { self.visible.table_catalog.entry(table) }
-    pub fn trie_entries(&self, table: &TableRef) -> Vec<&CatalogTrie> { self.visible.trie_catalog.current_tries(table) }
+    /// The live files of `table`, for a reader of their rows, their index sections or their counts. Refuses
+    /// `rtdb/erased-since-basis` as [`Self::check_patches_held`] does. A caller that only names the files asks
+    /// [`Self::trie_catalog`].
+    pub fn trie_entries(&self, table: &TableRef) -> Result<Vec<&CatalogTrie>> {
+        let tries = self.visible.trie_catalog.current_tries(table);
+        for trie in &tries { self.check_patches_held(table, trie)?; }
+        Ok(tries)
+    }
+
+    /// Refuses `rtdb/erased-since-basis` where `trie` is read through the patch of an erase that the masks of this read do not
+    /// hold: the patch dropped what the erase hides, and another file of the table may still show it.
+    pub fn check_patches_held(&self, table: &TableRef, trie: &CatalogTrie) -> Result<()> {
+        let Some(admitted) = &self.visible.admitted else { return Ok(()) };
+        if trie.patched_by().iter().all(|&(issuer, position)| admitted.holds_erase_of(issuer, position)) { return Ok(()); }
+        Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+            format!("A file of table {table} was patched by an erase that the masks of the read do not hold: re-open it")))
+    }
     /// Compact cold archive root for `table`, if this snapshot has offloaded cold manifests.
     pub fn cold_archive(&self, table: &TableRef) -> Option<&rtdb_catalog::ColdArchiveRoot> {
         self.visible.trie_catalog.cold_archive(table)
@@ -475,10 +513,10 @@ impl Snapshot {
     }
     /// The files of `table` that may hold rows of a position in `(after, upper]`, the one starting lowest first, so a
     /// change feed from an old position reads no file that ends before it.
-    pub fn trie_entries_covering(&self, table: &TableRef, after: Version, upper: Version) -> Vec<&CatalogTrie> {
-        let mut tries = self.trie_entries(table).into_iter().filter(|trie| trie.covers(after, upper)).collect::<Vec<_>>();
+    pub fn trie_entries_covering(&self, table: &TableRef, after: Version, upper: Version) -> Result<Vec<&CatalogTrie>> {
+        let mut tries = self.trie_entries(table)?.into_iter().filter(|trie| trie.covers(after, upper)).collect::<Vec<_>>();
         tries.sort_by_key(|trie| (trie.first.unwrap_or(Version(0)), trie.key.through()));
-        tries
+        Ok(tries)
     }
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.table_names().cloned().collect()

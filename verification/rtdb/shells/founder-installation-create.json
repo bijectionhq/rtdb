@@ -21,7 +21,7 @@
     {
       "paths": ["rust/crates/cell/src/agent/pool_acts.rs"],
       "require": {
-        "A pool desk refuses Create before local dispatch": "(?s)async fn dispatch\\(.*?if matches!\\(&act, LifecycleAct::Create \\{ \\.\\. \\}\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::CONTROL_POOL,.*?let \\(acts, presence\\) = self\\.local\\(pool\\)\\?;"
+        "A pool desk refuses Create before local dispatch": "(?s)fn only_control\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(rtdb_cell_records::errors::CONTROL_POOL,.*?async fn dispatch\\(.*?if matches!\\(&act, LifecycleAct::Create \\{ \\.\\. \\}\\) \\{\\s*return Err\\(only_control\\(\\)\\);.*?let \\(acts, presence\\) = self\\.local\\(pool\\)\\?;"
       }
     },
     {

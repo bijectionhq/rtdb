@@ -59,6 +59,7 @@ use crate::protocol::{
     DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
     change_feed::{FeedFrame, pin_asked},
     release::{UnaryAnswer, released_reply},
+    renewed::Renewed,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, read_status, status_from_anomaly,
@@ -73,7 +74,7 @@ use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use logkeeper_contract::effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
-use rtdb_value::{coord::{Cut, DatabaseId}, ending::WriteState, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
+use rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
 use rtdb_value::cell::Cell;
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
 use tonic::{
@@ -86,7 +87,7 @@ use tonic::{
 #[cfg(test)]
 use tower::Service;
 
-use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterTarget, publication_target, right_of};
+use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, SuspendedReader, WriteCall, WriterTarget, publication_target, right_of};
 use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, RequestCodec, require_read_request_budget};
 use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
@@ -134,6 +135,8 @@ struct Inner {
     chains: Option<ChainAdmission>,
     /// Lane-isolated scan/read concurrency gate preserving interactive headroom under bulk/background saturation.
     scan_admission: Arc<LaneConcurrencyGate>,
+    /// How long one read may take. It bounds a read whose caller states no deadline, or a later one.
+    read_time: Duration,
 }
 
 /// The passive tonic service of `rtdb.data.v1.Data`. The listener serves it only behind its admission
@@ -149,6 +152,7 @@ impl DataService {
         wall: Arc<dyn WallClock>,
         routes: DataRoutes,
         chains: Option<ChainAdmission>,
+        read_time: Duration,
     ) -> Self {
         Self::with_scan_admission(
             catalog,
@@ -157,6 +161,7 @@ impl DataService {
             routes,
             chains,
             LaneConcurrencyGate::with_total(DEFAULT_DATA_SCAN_CONCURRENCY),
+            read_time,
         )
     }
 
@@ -167,6 +172,7 @@ impl DataService {
         routes: DataRoutes,
         chains: Option<ChainAdmission>,
         scan_admission: Arc<LaneConcurrencyGate>,
+        read_time: Duration,
     ) -> Self {
         let family_subjects = match (&routes, &chains) {
             (DataRoutes::Pool(pool), Some(chains)) => Some(FamilySubjects {
@@ -178,7 +184,7 @@ impl DataService {
             }),
             _ => None,
         };
-        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains, family_subjects, scan_admission }))
+        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains, family_subjects, scan_admission, read_time }))
     }
 
     pub fn scan_admission(&self) -> &Arc<LaneConcurrencyGate> {
@@ -220,7 +226,22 @@ impl AdmittedRoutes for DataService {
 
     fn write_state(path: &str) -> WriteState { write_of(path) }
 
-    fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
+    fn stopped(stop: Stop, write: WriteState) -> Status {
+        match stop {
+            Stop::StatementTime => read_time_status(RefusalEffect::NotApplied),
+            Stop::CallDeadline | Stop::Cancel | Stop::NodeStop =>
+                status_from_anomaly(rtdb_grpc::status::stopped(stop, write), RefusalEffect::NotApplied),
+        }
+    }
+
+    /// The read time of the node ends each call that reads rows and answers. A caller may state no deadline, and what such a
+    /// call holds, its memory, its cut and its place among the reads, is held until it ends. A family scan has its own limit.
+    /// A feed and a watch wait for what is not written yet, and the time of a write is its caller's.
+    fn statement_time(&self, path: &str) -> Option<Duration> {
+        matches!(path, data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SEALED_READ | data_paths::FAMILY_MEMBER_PAGE
+            | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS
+            | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT).then_some(self.0.read_time)
+    }
 }
 
 /// A typed read or a join plan, as far as it decides where it runs.
@@ -254,6 +275,11 @@ enum Placed<C = WriteCall> {
     Peer(CellChannel),
 }
 
+/// Whether the writer, here or at a peer, refused because its database is suspended.
+fn names_suspension(status: &Status) -> bool {
+    crate::protocol::decode_status_refusal(status).is_some_and(|refusal| matches!(refusal.reason, Some(Reason::Suspended(_))))
+}
+
 fn pre(error: Anomaly) -> Status {
     crate::protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied)
 }
@@ -275,7 +301,24 @@ pub(crate) fn deadline_exceeded_status(effect: RefusalEffect) -> Status {
     )
 }
 
-/// Runs `work` until the call is cancelled or its incoming `grpc-timeout` deadline expires.
+const READ_TIME_CODE: rtdb_value::error::Code = rtdb_value::error::Code::new(
+    "rtdb.adapter/read-time",
+    rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::DeadlineExceeded),
+);
+
+fn read_time_status(effect: RefusalEffect) -> Status {
+    status_from_anomaly(
+        Anomaly::from_code(READ_TIME_CODE, "The read took longer than this node allows (typedReadTimeout). Read less at a time"),
+        effect,
+    )
+}
+
+/// The status of `admitted` at its deadline.
+fn over_status(admitted: &Admitted, effect: RefusalEffect) -> Status {
+    if admitted.ends_by_node_time() { read_time_status(effect) } else { deadline_exceeded_status(effect) }
+}
+
+/// Runs `work` until the call is cancelled or its deadline comes.
 async fn run_until<T>(
     admitted: &Admitted,
     monotonic: &dyn Monotonic,
@@ -290,12 +333,12 @@ async fn run_until<T>(
         return Err(cancelled_status(effect));
     }
     if monotonic.now() >= cutoff {
-        return Err(deadline_exceeded_status(effect));
+        return Err(over_status(admitted, effect));
     }
     tokio::select! {
         biased;
         _ = admitted.cancellation().cancelled() => Err(cancelled_status(effect)),
-        _ = monotonic.sleep_until(cutoff) => Err(deadline_exceeded_status(effect)),
+        _ = monotonic.sleep_until(cutoff) => Err(over_status(admitted, effect)),
         output = work => Ok(output),
     }
 }
@@ -797,7 +840,7 @@ impl DataService {
             if let Some(cutoff) = deadline
                 && self.0.monotonic.now() >= cutoff
             {
-                return Err(deadline_exceeded_status(RefusalEffect::NotApplied));
+                return Err(over_status(admitted, RefusalEffect::NotApplied));
             }
             Some(self.0.scan_admission.try_acquire(lane).map_err(pre)?)
         } else {
@@ -974,8 +1017,26 @@ impl DataService {
         Ok((CertifiedCut { basis: cut, signed_cut: certificate.signed_cut }, FollowerFanout { width, ticket: certificate.ticket }))
     }
 
-    /// Opens a read where [`read_path`] sends it.
+    /// Opens a read where [`read_path`] sends it. The writer of a suspended database refuses to certify a head, and then a
+    /// head read that names no writer epoch is answered from the parked head.
     async fn place_read(&self, admitted: &Admitted, metadata: &MetadataMap, route: ReadRoute<'_>) -> Result<ReadPlaced, Status> {
+        let name = route.name;
+        let parked = matches!(route.at, ReadCut::Head) && route.seat == ReadSeat::Certified && route.writer_epoch.is_none();
+        let refused = match self.place_serving_read(admitted, metadata, route).await {
+            Err(refused) if parked && names_suspension(&refused) => refused,
+            placed => return placed,
+        };
+        let Some(ingress) = self.ingress() else { return Err(refused) };
+        self.admit_needs(admitted, name, read_needs(false))?;
+        let Some(SuspendedReader { attachment, read, hold }) = ingress.suspended_reader(name, admitted.principal()).await.map_err(pre)? else {
+            return Err(refused);
+        };
+        let reading = Reading::Replica { attachment, read, name: name.to_owned(), signed_cut: None };
+        let call = self.unbound(admitted, None).bind_read(reading).map_err(pre)?;
+        Ok(ReadPlaced::Here(call, Held { _ingress: Some(hold) }))
+    }
+
+    async fn place_serving_read(&self, admitted: &Admitted, metadata: &MetadataMap, route: ReadRoute<'_>) -> Result<ReadPlaced, Status> {
         let ReadRoute { name, database, writer_epoch, at, seat, want_signed_cut, index } = route;
         let placed = match read_path(seat, index, admitted.origin().relayed) {
             ReadPath::Writer => self.at_writer_for(admitted, name, writer_epoch, matches!(at, ReadCut::Speculative)).await?,
@@ -1080,6 +1141,13 @@ impl DataService {
             admitted.cancellation(), || self.0.catalog.require_current(database),
         )
             .map_err(|error| status_from_anomaly(error, effect))
+    }
+
+    /// Refuses an answer that is ready once the caller's account or chain no longer holds. A chain says nothing of the
+    /// account behind it, so the account is asked for on its own.
+    async fn check_account(&self, admitted: &Admitted, effect: RefusalEffect) -> Result<(), Status> {
+        run(admitted, Renewed::once(admitted.principal(), self.0.wall.now()), effect).await?
+            .map(drop).map_err(|error| status_from_anomaly(error, effect))
     }
 
     fn check_read(&self, admitted: &Admitted, database: &Reading) -> Result<(), Status> {
@@ -2022,6 +2090,7 @@ impl DataService {
                 };
                 if let Some(decided) = progress {
                     service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?;
+                    service.check_account(&admitted, RefusalEffect::MayHaveApplied).await?;
                     yield progress_reply(decided);
                 }
                 let submitted = match result {
@@ -2029,6 +2098,7 @@ impl DataService {
                     None => submitted.await,
                 }??;
                 service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?;
+                service.check_account(&admitted, RefusalEffect::MayHaveApplied).await?;
                 yield submitted.reply;
                 next = submitted.next;
             }
@@ -2529,7 +2599,7 @@ mod tests {
     }
 
     fn require_served_revision(accepted: &ServedRevisions, served: &str) -> Result<(), Status> {
-        require(Callee::Data, &Requirement::ServedRevision(accepted.clone()), served, |_| true)
+        require(Callee::Data, &Requirement::ServedRevision(accepted.clone()), served, |_| None)
     }
 
     fn commits(digits: &[char]) -> ServedRevisions {
@@ -2858,6 +2928,7 @@ mod tests {
     fn capabilities_publish_reaction_lane_lookup() {
         assert_eq!(DataService::route(data_paths::LOOKUP_REACTION_LANE), Some(Route::Read));
         assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::FIRING_LOOKUP_FEATURE));
+        assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::MEMBER_START_FEATURE));
     }
 
     #[test]
@@ -3018,7 +3089,7 @@ mod tests {
             .with_attachment_access(AttachmentAccess::Open);
 
         let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid.into(), writer_epoch: 1 });
         catalog
             .insert_open(Arc::new(OneAttachment {
                 name: "orders".into(),
@@ -3034,6 +3105,7 @@ mod tests {
             rtdb_effects::system::wall(),
             DataRoutes::Catalog,
             None,
+            Duration::from_secs(300),
         );
         let authenticator = Authenticator::open(
             AuthConfig::UserList {
@@ -3055,11 +3127,12 @@ mod tests {
             authenticator,
             None,
             &cell.memory,
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
@@ -3343,7 +3416,7 @@ mod tests {
             .with_attachment_access(AttachmentAccess::Open);
 
         let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid.into(), writer_epoch: 1 });
         catalog
             .insert_open(Arc::new(OneAttachment {
                 name: "orders".into(),
@@ -3359,6 +3432,7 @@ mod tests {
             rtdb_effects::system::wall(),
             DataRoutes::Catalog,
             None,
+            Duration::from_secs(300),
         );
         let authenticator = Authenticator::open(
             AuthConfig::UserList {
@@ -3380,11 +3454,12 @@ mod tests {
             authenticator,
             None,
             &cell.memory,
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
@@ -3488,7 +3563,7 @@ mod tests {
                 valid: rtdb_typed::filter::ValidSelect::All,
                 filter: None,
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, include_system_from: false },
             staged: Default::default(),
             section_after: None,
         };
@@ -3625,7 +3700,7 @@ mod tests {
             .with_attachment_access(AttachmentAccess::Open);
 
         let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid.into(), writer_epoch: 1 });
         catalog
             .insert_open(Arc::new(OneAttachment {
                 name: "itemsdb".into(),
@@ -3641,6 +3716,7 @@ mod tests {
             rtdb_effects::system::wall(),
             DataRoutes::Catalog,
             None,
+            Duration::from_secs(300),
         );
         let authenticator = Authenticator::open(
             AuthConfig::UserList {
@@ -3662,11 +3738,12 @@ mod tests {
             authenticator,
             None,
             &cell.memory,
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
@@ -3729,7 +3806,7 @@ mod tests {
                     value: TV::Id(b"k2".to_vec()),
                 }),
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false },
             staged: Default::default(),
             section_after: None,
         };
@@ -3769,6 +3846,33 @@ mod tests {
         assert!(!default_page.answers[0].answer_recipe.is_empty());
         let held_after_default = store.list(Some(&held_prefix)).await.unwrap();
         assert_eq!(held_after_default.len(), 1);
+
+        // An unwitnessed read at a named position returns the same rows, holds nothing and carries the seal only when asked.
+        let named = proto::ReadRequest {
+            database: "itemsdb".into(),
+            database_id: Some(to_wire(db_id)),
+            selector: Some(proto::read_request::Selector::At(default_page.cut.as_ref().unwrap().position)),
+            queries: vec![wire_query.clone()],
+            ..Default::default()
+        };
+        for (request, sealed) in [
+            (named.clone(), true),
+            (proto::ReadRequest { unwitnessed: true, ..named.clone() }, false),
+            (proto::ReadRequest { unwitnessed: true, require_cut_evidence: true, ..named }, true),
+        ] {
+            let reply = client.read(Request::new(request)).await.unwrap().into_inner().message().await.unwrap().unwrap();
+            let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else {
+                panic!("expected ReadPage");
+            };
+            let rows = |page: &proto::ReadPage| match &page.answers[0].answer {
+                Some(proto::answer::Answer::Rows(rows)) => rows.arrow_ipc.clone(),
+                other => panic!("expected rows, received {other:?}"),
+            };
+            assert_eq!(rows(&page), rows(&default_page));
+            assert_eq!(page.evidence.is_some(), sealed);
+            assert!(page.answers[0].recorded_answer.is_empty());
+        }
+        assert_eq!(store.list(Some(&held_prefix)).await.unwrap().len(), 1);
 
         // 3. Flush both sys.definitions and app.items, warm once, then verify warm reads do ZERO BufferPool misses and ZERO new held witnesses.
         assert!(direct.health().finish_block().await.unwrap());
@@ -3987,7 +4091,7 @@ mod tests {
             .with_attachment_access(AttachmentAccess::Open);
 
         let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid.into(), writer_epoch: 1 });
         catalog
             .insert_open(Arc::new(OneAttachment {
                 name: "orders".into(),
@@ -4003,6 +4107,7 @@ mod tests {
             rtdb_effects::system::wall(),
             DataRoutes::Catalog,
             None,
+            Duration::from_secs(300),
         );
         let authenticator = Authenticator::open(
             AuthConfig::UserList {
@@ -4030,11 +4135,12 @@ mod tests {
             authenticator,
             None,
             &cell.memory,
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(AuthGrpcChannel { router: router.clone(), auth: "Basic cnRkYjo=" });
         let mut public_client = DataClient::new(AuthGrpcChannel { router, auth: "Basic cHVibGljOg==" });
@@ -4202,6 +4308,7 @@ mod tests {
         // 3. Advance head with an erasure of `unit`; historical cut fails closed with StatisticsStale,
         //    governed right table at historical cut preserves DisallowedByDisclosure precedence (F07-02),
         //    and erased head fails closed on active erasure mask.
+        cell.pass_writes();
         let cut2 = apply(
             &mut client,
             db_id,
@@ -4437,7 +4544,10 @@ mod tests {
     async fn admitted_root() -> Admitted { admitted_for(None).await }
 
     /// The same admission, for a call that names `timeout`.
-    async fn admitted_for(timeout: Option<&str>) -> Admitted {
+    async fn admitted_for(timeout: Option<&str>) -> Admitted { admitted_under(timeout, None).await }
+
+    /// A call whose caller states `timeout`, at a node that gives it `read_time`.
+    async fn admitted_under(timeout: Option<&str>, read_time: Option<Duration>) -> Admitted {
         use rtdb_auth::{AuthConfig, Authenticator};
         use rtdb_crypto::ConnectionProof;
         use rtdb_grpc::{admission::{AdmissionLayer, Route}, origin::RequestOrigin};
@@ -4447,7 +4557,7 @@ mod tests {
         let monotonic = rtdb_effects::system::monotonic();
         let wall = rtdb_effects::system::wall();
         let auth = Authenticator::open(AuthConfig::InsecureLocalRoot, Arc::clone(&memory), Arc::clone(&monotonic), None).await.unwrap();
-        let layer = AdmissionLayer::new(auth, None, &memory, wall, CancellationToken::new(), 4);
+        let layer = AdmissionLayer::new(auth, None, &memory, Arc::clone(&monotonic), wall, CancellationToken::new(), 4);
         let mut req = http::Request::builder().uri("/rtdb.data.v1.Data/Read").body(Body::empty()).unwrap();
         req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
         if let Some(timeout) = timeout {
@@ -4461,11 +4571,12 @@ mod tests {
         });
 
         #[derive(Clone)]
-        struct CaptureAdmitted(Arc<Mutex<Option<Admitted>>>);
+        struct CaptureAdmitted(Arc<Mutex<Option<Admitted>>>, Option<Duration>);
         impl NamedService for CaptureAdmitted { const NAME: &'static str = data_paths::SERVICE; }
         impl AdmittedRoutes for CaptureAdmitted {
             fn route(_path: &str) -> Option<Route> { Some(Route::Read) }
             fn write_state(path: &str) -> WriteState { write_of(path) }
+            fn statement_time(&self, _: &str) -> Option<Duration> { self.1 }
         }
         impl tower::Service<http::Request<Body>> for CaptureAdmitted {
             type Response = http::Response<Body>;
@@ -4481,9 +4592,26 @@ mod tests {
         }
 
         let slot = Arc::new(Mutex::new(None));
-        let mut svc = layer.admit(CaptureAdmitted(Arc::clone(&slot)));
+        let mut svc = layer.admit(CaptureAdmitted(Arc::clone(&slot), read_time));
         let _ = svc.call(req).await.unwrap();
         slot.lock().unwrap().take().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_read_without_a_deadline_ends_at_the_read_time_of_the_node_and_says_so() {
+        let clock = rtdb_effects::system::monotonic();
+        let node = Some(Duration::from_millis(50));
+        for (timeout, read_time, ended) in [
+            (None, node, read_time_status(RefusalEffect::NotApplied)),
+            (Some("1H"), node, read_time_status(RefusalEffect::NotApplied)),
+            (Some("50m"), Some(Duration::from_secs(300)), deadline_exceeded_status(RefusalEffect::NotApplied)),
+        ] {
+            let admitted = admitted_under(timeout, read_time).await;
+            let status = run_until(&admitted, clock.as_ref(), admitted.deadline(), std::future::pending::<()>(), RefusalEffect::NotApplied).await.unwrap_err();
+            assert_eq!((status.code(), status.message()), (ended.code(), ended.message()), "{timeout:?}");
+        }
+        let outer = <DataService as AdmittedRoutes>::stopped(Stop::StatementTime, WriteState::Reads);
+        assert_eq!(outer.message(), read_time_status(RefusalEffect::NotApplied).message());
     }
 
     #[tokio::test]
@@ -4501,7 +4629,14 @@ mod tests {
             DataRoutes::Catalog,
             None,
             LaneConcurrencyGate::new(LaneConcurrencyLimits::new(4, 2, 2, 1)),
+            Duration::from_secs(300),
         );
+        for path in [data_paths::READ, data_paths::PLAN_JOIN_ORDER, data_paths::SEALED_READ] {
+            assert_eq!(service.statement_time(path), Some(Duration::from_secs(300)), "{path}");
+        }
+        for path in [data_paths::CHANGES, data_paths::SEALED_CHANGES, data_paths::SUBSCRIBE_GLOBAL_CHANGES, data_paths::WATCH_INDEX_COVERAGE, data_paths::SUBMIT] {
+            assert_eq!(service.statement_time(path), None, "{path}");
+        }
 
         // An expired call is refused before it acquires any scan permit.
         let expired = admitted_for(Some("500m")).await;

@@ -7,7 +7,7 @@ use rtdb_typed::reservation::ChargingLimits;
 use rtdb_value::error::Result;
 
 /// Narrow port for reading a database's monotone keeper-witnessed census read fence
-/// (`ControlFamily::CensusFence`, owned by `rtdb-cell`).
+/// (`ControlFamily::CensusFence`, owned by `rtdb-cell`). A writer reads it once, when it opens.
 #[async_trait::async_trait]
 pub trait CensusFenceReader: Send + Sync {
     async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>>;

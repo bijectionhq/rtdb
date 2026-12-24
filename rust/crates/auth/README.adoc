@@ -40,6 +40,8 @@ Configure the issuer's PEM anchors in `issuerCaCertificate` and list any other d
 The HTTPS verifier uses only those pinned anchors.
 Private destinations are denied by default, with an explicit development or test opt-in through `OidcConfig`.
 Configure `audience` and `maxProofAgeSeconds` for the expected resource and proof lifetime.
+`maxProofAgeSeconds` is also how late RTDB notices that the issuer withdrew an account: the last page of an open answer or watch leaves at most that long and 30 seconds after the withdrawal.
+It has no default and takes 1 to 86400 seconds, so up to 24 hours can be set; choose it as short as the issuer can serve.
 The issuer must advertise an authenticated token-introspection endpoint within the same HTTPS grant.
 Login and refresh require active status for the exact token, with the configured `issuerUrl`, exchange client, resource and subject.
 If UserInfo is advertised, it must agree on subject and audience.

@@ -1,3 +1,4 @@
+use crate::invalid;
 use std::{io::Write, sync::Arc};
 
 use futures::future::BoxFuture;
@@ -339,6 +340,3 @@ mod tests {
     }
 }
 
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
-}

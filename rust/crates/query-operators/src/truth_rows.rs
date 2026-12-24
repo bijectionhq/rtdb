@@ -17,6 +17,8 @@ use rtdb_value::key_order::reversed;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::truth::{conjunction, disjunction, holds, lane, membership, negation, passes};
 #[cfg(verus_keep_ghost)]
+use rtdb_value::word_bits::{self, bit, needed, one, one_form};
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// SQL truth of `len` rows. Without known words every row is known.
@@ -31,20 +33,6 @@ verus! {
 
 /// What a test answers about each row.
 pub type RowModel = spec_fn(usize) -> bool;
-
-pub open spec fn held(word: u64, row: int) -> bool { (word >> (row as u64)) & 1u64 == 1u64 }
-
-/// Bit `at` of packed words.
-pub open spec fn bit(words: Seq<u64>, at: int) -> bool { held(words[at / 64], at % 64) }
-
-/// How many words hold `len` bits.
-pub open spec fn needed(len: int) -> int { (len + 63) / 64 }
-
-/// Bits past the last row are clear.
-pub open spec fn trimmed(words: Seq<u64>, len: int) -> bool {
-    &&& words.len() == needed(len)
-    &&& forall|at: int| len <= at < 64 * words.len() ==> !#[trigger] bit(words, at)
-}
 
 /// Bit `at` of a presence bitmap. Without one every row is present.
 pub open spec fn present(words: Option<Vec<u64>>, at: int) -> bool {
@@ -126,25 +114,6 @@ proof fn every_row_is_known(row: u64)
         requires row < 64u64;
 }
 
-proof fn marked(word: u64, i: u64, j: u64)
-    requires i < 64, j < 64,
-    ensures ((word | (1u64 << i)) >> j) & 1u64 == 1u64 <==> (i == j || (word >> j) & 1u64 == 1u64),
-{
-    assert(((word | (1u64 << i)) >> j) & 1u64 == 1u64 <==> (i == j || (word >> j) & 1u64 == 1u64)) by (bit_vector)
-        requires i < 64u64, j < 64u64;
-}
-
-proof fn kept_below(word: u64, kept: u64, dropped: u64, j: u64)
-    requires 0 < kept < 64, kept + dropped == 64, j < 64,
-    ensures ((word & (0xffff_ffff_ffff_ffffu64 >> dropped)) >> j) & 1u64 == 1u64
-        <==> (j < kept && (word >> j) & 1u64 == 1u64),
-{
-    assert(add(kept, dropped) == 64u64);
-    assert(((word & (0xffff_ffff_ffff_ffffu64 >> dropped)) >> j) & 1u64 == 1u64
-        <==> (j < kept && (word >> j) & 1u64 == 1u64)) by (bit_vector)
-        requires 0u64 < kept, kept < 64u64, dropped < 64u64, add(kept, dropped) == 64u64, j < 64u64;
-}
-
 /// A word moved up by `by` keeps what stood, and its bit `j - by` arrives at `j`.
 proof fn moved_up(under: u64, word: u64, by: u64, j: u64)
     requires by < 64, j < 64,
@@ -198,21 +167,21 @@ fn filled(word: u64, count: usize) -> Vec<u64> {
         count <= 64,
         forall|row: usize| row < count ==> #[trigger] call_requires(test, (row,)),
         forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row),
-    ensures forall|j: int| 0 <= j < 64 ==> #[trigger] held(out, j) == (j < count && means(j as usize)),
+    ensures forall|j: int| 0 <= j < 64 ==> #[trigger] one(out, j) == (j < count && means(j as usize)),
 ))]
 pub fn packed<T: Fn(usize) -> bool>(count: usize, test: T) -> u64 {
     let mut word = 0u64;
     let mut row = 0usize;
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|j: int| 0 <= j < 64 implies !#[trigger] held(word, j) by { every_row_is_known(j as u64); }
+        assert forall|j: int| 0 <= j < 64 implies !#[trigger] one(word, j) by { every_row_is_known(j as u64); }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             row <= count <= 64,
             forall|row: usize| row < count ==> #[trigger] call_requires(test, (row,)),
             forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row),
-            forall|j: int| 0 <= j < 64 ==> #[trigger] held(word, j) == (j < row && means(j as usize)),
+            forall|j: int| 0 <= j < 64 ==> #[trigger] one(word, j) == (j < row && means(j as usize)),
         decreases count - row,
     ))]
     while row < count {
@@ -225,9 +194,9 @@ pub fn packed<T: Fn(usize) -> bool>(count: usize, test: T) -> u64 {
         proof! {
             if !yes { assert(before | (0u64 << place) == before) by (bit_vector) requires place < 64u64; }
             assert forall|j: int| 0 <= j < 64 implies
-                #[trigger] held(word, j) == (j < row + 1 && means(j as usize)) by {
-                assert(held(before, j) == (j < row && means(j as usize)));
-                marked(before, place, j as u64);
+                #[trigger] one(word, j) == (j < row + 1 && means(j as usize)) by {
+                assert(one(before, j) == (j < row && means(j as usize)));
+                word_bits::marked(before, place, j as u64);
             }
         }
         row += 1;
@@ -245,7 +214,7 @@ pub fn packed<T: Fn(usize) -> bool>(count: usize, test: T) -> u64 {
             ==> #[trigger] call_requires(pack, (start, end)),
         forall|start: usize, end: usize, word: u64, j: int|
             #[trigger] call_ensures(pack, (start, end), word) && 0 <= j < 64
-                ==> #[trigger] held(word, j) == (start + j < end && means((start + j) as usize)),
+                ==> #[trigger] one(word, j) == (start + j < end && means((start + j) as usize)),
         call_requires(pulse, ()),
     ensures out matches Ok(words) ==> {
         &&& words@.len() == needed(len as int)
@@ -266,7 +235,7 @@ pub fn decided_words<E, W: Fn(usize, usize) -> u64, P: Fn() -> Result<(), E>>(
                 ==> #[trigger] call_requires(pack, (start, end)),
             forall|start: usize, end: usize, word: u64, j: int|
                 #[trigger] call_ensures(pack, (start, end), word) && 0 <= j < 64
-                    ==> #[trigger] held(word, j) == (start + j < end && means((start + j) as usize)),
+                    ==> #[trigger] one(word, j) == (start + j < end && means((start + j) as usize)),
             call_requires(pulse, ()),
             forall|at: int| 0 <= at < start ==> #[trigger] bit(words@, at) == means(at as usize),
         decreases len - start,
@@ -291,7 +260,7 @@ pub fn decided_words<E, W: Fn(usize, usize) -> u64, P: Fn() -> Result<(), E>>(
                     assert(bit(earlier, at) == means(at as usize));
                 } else {
                     assert(at / 64 == earlier.len() && at % 64 == at - start);
-                    assert(held(word, at - start));
+                    assert(one(word, at - start) == means(at as usize));
                 }
             }
         }
@@ -376,7 +345,7 @@ pub fn chosen(rows: Vec<u64>, on_true: bool, on_false: bool) -> Vec<u64> {
 /// Lays `part`, the trimmed words of `len` rows, at row `at`. Nothing stands there or later, and earlier rows stay.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        trimmed(part@, len as int),
+        one_form(part@, len as int),
         at + len <= 64 * words@.len(),
         forall|row: int| at <= row < 64 * words@.len() ==> !#[trigger] bit(words@, row),
     ensures
@@ -391,7 +360,7 @@ pub fn placed(words: Vec<u64>, at: usize, part: &[u64], len: usize) -> Vec<u64> 
     let mut next = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            next <= part@.len(), trimmed(part@, len as int), at + len <= 64 * words@.len(),
+            next <= part@.len(), one_form(part@, len as int), at + len <= 64 * words@.len(),
             first == at / 64, by == at % 64,
             out@.len() == words@.len(),
             forall|row: int| at <= row < 64 * words@.len() ==> !#[trigger] bit(words@, row),
@@ -513,8 +482,8 @@ impl TruthRows {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 value@.len() == matched@.len() == known@.len() == shown.len(), word <= value@.len(),
-                forall|w: int| word <= w < value@.len() ==>
-                    #[trigger] value@[w] == matched@[w] && #[trigger] known@[w] == shown[w],
+                forall|w: int| word <= w < value@.len() ==> #[trigger] value@[w] == matched@[w],
+                forall|w: int| word <= w < value@.len() ==> #[trigger] known@[w] == shown[w],
                 forall|w: int| 0 <= w < word ==> #[trigger] belongs(absent, matched@[w], shown[w], value@[w], known@[w]),
             decreases value@.len() - word,
         ))]
@@ -622,7 +591,7 @@ impl TruthRows {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.well(),
         ensures
-            trimmed(out@, self.rows().len() as int),
+            one_form(out@, self.rows().len() as int),
             forall|at: int| 0 <= at < self.rows().len() ==> #[trigger] bit(out@, at) == passes(test, self.rows()[at]),
     ))]
     pub fn passing(self, test: Definite) -> Vec<u64> {
@@ -657,7 +626,7 @@ impl TruthRows {
             assert forall|at: int| 0 <= at < 64 * value@.len() implies
                 #[trigger] bit(value@, at) == (at < len && bit(answers, at)) by {
                 if spare != 0 && at / 64 == answers.len() - 1 {
-                    kept_below(answers[at / 64], spare, (64 - spare) as u64, (at % 64) as u64);
+                    word_bits::kept_below(answers[at / 64], spare, (64 - spare) as u64, (at % 64) as u64);
                 }
             }
             assert forall|at: int| 0 <= at < len implies #[trigger] bit(value@, at) == passes(test, self.rows()[at]) by {

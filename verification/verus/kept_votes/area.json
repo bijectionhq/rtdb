@@ -63,6 +63,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "count_leaves_out_an_exact_vote": {
+      "defect": "`count` leaves out a member that accepted exactly the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/held_votes/quorum_step.rs",
+          "find": "accepted[at] >= end",
+          "replace": "accepted[at] > end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/held_votes/quorum_step.rs",
+          "function": "count",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

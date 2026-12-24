@@ -100,6 +100,7 @@ impl rtdb_blob::BlobStore for Marks {
     async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
     async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
@@ -304,7 +305,7 @@ impl Cell {
         let (domain_units, faulty_units) = (shipping(domain_units), shipping(faulty_units));
         let store: Arc<UnitStore> = Arc::new(domain_units.clone());
         let time = Arc::new(AtomicI64::new(10));
-        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new((64 << 20).max(limits.unpublished_bytes as usize));
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,
             monotonic: rtdb_effects::system::monotonic(),
@@ -430,9 +431,42 @@ impl Cell {
         self.logs.set_keeper_interval(lower, upper);
     }
 
+    /// Lets time pass until `micros`. A write may have let more pass already ([`Self::erase`]), and time never runs back.
     pub fn at(&self, micros: i64) {
-        self.time.store(micros, Ordering::SeqCst);
+        let micros = micros.max(self.time.fetch_max(micros, Ordering::SeqCst));
         self.logs.set_keeper_interval(micros, micros);
+    }
+
+    /// Lets the keepers' time pass every write `writer` has decided, so an erase it decides next has its stamp.
+    pub fn pass_writes_of(&self, writer: &WriterCore) {
+        self.reach(writer.head().cut().system_time.0.saturating_add(1));
+    }
+
+    /// Commits `request`, which erases, as a client does. An erase is stamped at what the keepers have witnessed, so one
+    /// that follows a write in the same instant is refused until that write lies in the past: this waits as long as the
+    /// refusal says and sends the same request again. A test about that wait sends its erase itself.
+    pub async fn erase(&self, writer: &mut WriterCore, request: &rtdb_tx::transact::GuardedWrite) -> Result<rtdb_tx::transact::Receipt> {
+        loop {
+            match writer.apply_transaction(request).await {
+                Err(pending) if pending.code == rtdb_tx::errors::ERASE_STAMP_PENDING => self.wait_out(&pending),
+                answered => return answered,
+            }
+        }
+    }
+
+    /// [`Self::erase`] through the port a session writes through.
+    pub async fn erase_through(&self, writer: &crate::WriterHandle, request: rtdb_tx::transact::GuardedWrite) -> Result<rtdb_tx::transact::Receipt> {
+        loop {
+            match writer.transact(request.clone()).await {
+                Err(pending) if pending.code == rtdb_tx::errors::ERASE_STAMP_PENDING => self.wait_out(&pending),
+                answered => return answered,
+            }
+        }
+    }
+
+    fn wait_out(&self, pending: &Anomaly) {
+        let wait = pending.retry_after().expect("a pending stamp names how long it is pending");
+        self.at(self.time.load(Ordering::SeqCst) + i64::try_from(wait.as_micros()).unwrap().max(1));
     }
 
     /// Moves the clock to `micros` unless it already stands past it, so a write requested then lies within no lead.
@@ -531,6 +565,8 @@ impl DomainReclaim for DomainCollection {
         let storage = erasure_storage(floor, self.registers.clone(), self.objects.clone());
         Ok(disposal_progress(self.reach.dispose(&storage, pool, ended).await?))
     }
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
 }
 
 fn disposal_progress(step: rtdb_erasure::DisposalStep) -> crate::reclaim::DisposalProgress {
@@ -592,6 +628,8 @@ impl DomainReclaim for FixtureCollection {
     ) -> Result<crate::reclaim::DisposalProgress> {
         Ok(disposal_progress(self.reach.dispose(&self.passes, pool, ended).await?))
     }
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for FixtureCollection {

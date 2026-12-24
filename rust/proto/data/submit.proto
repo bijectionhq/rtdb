@@ -132,7 +132,9 @@ message FieldDelta {
 // A store-applied add to an Int64 column of one row. A null column reads as
 // zero; an absent row is created at place with only this column set. A row
 // whose _expires is at or before the batch's commit time is absent: the add
-// starts from zero and creates the row afresh.
+// starts from zero and creates the row afresh. In a table with valid time the
+// created row fills the gap around the commit time between the live slices of
+// the row, which stay as they are.
 message BoundedAdd {
   Table table = 1;
   bytes place = 2;
@@ -382,6 +384,8 @@ message SubmitRequest {
   // whole submit.
   EpochExpectation expect_epochs = 35;
   // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.
+  // Only a recorded decision uses the key up, applied or refused. After a reply of Validated the key is free, and the next
+  // request under it is decided afresh, whether it is the same request or another.
   RetryKey retry_identity = 36;
   // Exactly 32 bytes, one value for each retry key, that nobody can compute from what the log and the receipts hold: a random
   // value, or a keyed hash of the retry key under a secret that is never sent to RTDB. With it, what RTDB keeps of the request
@@ -540,7 +544,8 @@ message Applied {
   // commit bound and signature can differ from the first reply's.
   // The receipt is retained for the shorter of 24 hours and the history window
   // after the decision, or until the horizon a bounded key names. A later retry
-  // is refused KeyExpired with effect MAY_HAVE_APPLIED. If an erasure or a
+  // is refused KeyExpired with effect MAY_HAVE_APPLIED, and never decided
+  // again under a perpetual key. If an erasure or a
   // restore removed the answer first, the retry is answered AnswerErased.
   // Neither says that nothing was applied.
   // A read at cut.position returns the rows there with the same frame
@@ -640,7 +645,8 @@ message AddResult {
 // A caller that needs evidence also writes a row, and is then answered by Applied.
 message Validated {
   // The cut at which the write-free outcome was validated.
-  // Its time is the last history time at that cut. A resend can revalidate.
+  // Its time is the last history time at that cut.
+  // The retry key stays free. A resend is decided afresh at a later cut, and it can then select the other arm and write.
   Cut cut = 1;
   bool took_alternative = 2;
 }
@@ -683,7 +689,8 @@ message AnswerErased {
 // after that cut returns the erased rows. The reply comes too late to certify
 // that every answer captured before the erase was visible is released by the
 // erase's in-flight deadline. It is final. Do not retry it to obtain Applied:
-// a retry under the same key answers the same decision, and answers it late.
+// a retry under the same key answers the same decision, and answers it late,
+// until the key's answer lapses and the retry is refused KeyExpired.
 // Purge has its own deadline, which erase_status reports.
 //
 // Only a request of erases by unit that cancelled no row deadline can hear it.

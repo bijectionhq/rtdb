@@ -796,14 +796,19 @@
         },
         {
           "file": "rust/crates/fold-persisted/src/meta/clock.rs",
-          "find": "        bound(out) >= bound(decision),\n        bound(out) >= bound(witness),\n        bound(out) >= bound(restore),\n",
-          "replace": "        bound(out) >= bound(decision),\n        bound(out) >= bound(witness),\n"
+          "find": "        bound(out) >= bound(decision),\n        bound(out) >= bound(witness),\n        bound(out) >= bound(restore),\n        out == decision || out == witness || out == restore,\n        micros(out) == later(later(micros(decision), micros(witness)), micros(restore)),",
+          "replace": "        bound(out) >= bound(decision),\n        bound(out) >= bound(witness),\n        out == decision || out == witness,\n        micros(out) == later(micros(decision), micros(witness)),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/meta/clock.rs",
           "function": "grant_predecessor",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "function": "order_time",
           "category": "postcondition not satisfied"
         },
         {
@@ -2124,6 +2129,125 @@
         {
           "file": "rust/crates/fold-persisted/src/live/event_revision.rs",
           "function": "matches_transaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "supplied_bound_omits_bound_i64_max_i128": {
+      "defect": "`supplied_bound` never takes the branch of `bound < i64::MAX as i128`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if bound < i64::MAX as i128 {",
+          "replace": "if false && bound < i64::MAX as i128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "supplied_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "assigned_time_time_answers_zero": {
+      "defect": "`AssignedTime::time` answers time zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "    pub(crate) fn time(self) -> Timestamp { self.time }",
+          "replace": "    pub(crate) fn time(self) -> Timestamp { Timestamp(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "assigned_time_grant_loses_the_lead": {
+      "defect": "`AssignedTime::grant` answers a grant without its lead.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "    pub(crate) fn grant(self) -> GrantedTime { self.grant }",
+          "replace": "    pub(crate) fn grant(self) -> GrantedTime { GrantedTime { lead: None, ..self.grant } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_order_cuts_are_exchanged": {
+      "defect": "`RecordOrder::cuts` answers the two cuts in the wrong order.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "        (self.head, self.receipt)",
+          "replace": "        (self.receipt, self.head)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "cuts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_starts_at_zero": {
+      "defect": "`home` answers a sequencer at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "{ last }",
+          "replace": "{ last: Version(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "home",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sequencer_last_answers_zero": {
+      "defect": "`Sequencer::last` answers version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "    pub(super) fn last(&self) -> Version { self.last }",
+          "replace": "    pub(super) fn last(&self) -> Version { Version(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sequencer_resume_stays": {
+      "defect": "`Sequencer::resume` does not move.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "self.last = last;",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "resume",
           "category": "postcondition not satisfied"
         }
       ]

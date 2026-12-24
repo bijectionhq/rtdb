@@ -8,7 +8,7 @@ use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use crate::{
-    Unneeded,
+    Abandoned, Unneeded,
     evidence::{ClaimEvidence, ClaimantKind, Claims, Coverage, RootObjectInfo, RootSet},
     kernel_step::{self, RootDecision},
     reach::{MissingEvidence, ReachEvidence, ReachReaders, reach},
@@ -136,6 +136,21 @@ pub fn decide_retired_erase(issuer: Uuid, object: &ObjectKey, retired: &Dated<bo
     Unneeded::decide(
         issuer.into(), object.clone(), true, !**retired, None::<Uuid>, false, false, retired.since(),
     ).ok()
+}
+
+/// Decides whether a root object of `database` that was stored after its disposal can go. `completed` says
+/// that completion was prepared and that no tombstone was left. Neither is ever undone, and the sweep before them found no
+/// reader of the database, so it is the whole evidence. That `object` is such a name is for the caller.
+pub fn decide_late_birth(database: Uuid, object: &ObjectKey, completed: &Dated<bool>) -> Option<Unneeded> {
+    Unneeded::decide(
+        database.into(), object.clone(), true, !**completed, None::<Uuid>, false, false, completed.since(),
+    ).ok()
+}
+
+/// The evidence for an object whose family closes no name. `ended` says that the tombstone of its database was found.
+/// `None` keeps the object: while its database lives, a writer can write the name again after the readings.
+pub fn decide_abandoned(unneeded: Unneeded, ended: &Dated<bool>) -> Option<Abandoned> {
+    unneeded.abandoned(**ended, ended.since())
 }
 
 /// Whether one projected upload claim has ended and no longer protects its object.
@@ -386,6 +401,25 @@ mod tests {
         let mut only = input(0);
         only.listed.retain(|info| info.through.0 > 8);
         assert!(superseded_damaged(&only, birth_root().key, None).is_none(), "nothing else serves the floor");
+    }
+
+    #[test]
+    fn a_name_that_is_never_closed_goes_only_once_its_database_ended() {
+        let object = root(8, 0, 1, 80).key;
+        let evidence = || decide_retired_erase(DB, &object, &dated(true)).unwrap();
+        assert!(decide_abandoned(evidence(), &dated(false)).is_none());
+        assert_eq!(decide_abandoned(evidence(), &dated(true)).unwrap().object(), &object);
+    }
+
+    #[test]
+    fn a_late_birth_root_goes_only_once_the_disposal_was_completed() {
+        let object = root(8, 0, 1, 80).key;
+        assert!(decide_late_birth(DB, &object, &dated(false)).is_none());
+        let old = dated(true);
+        let probe = rtdb_blob::Observed::now();
+        assert!(!decide_late_birth(DB, &object, &old).unwrap().follows(probe));
+        let evidence = decide_late_birth(DB, &object, &dated(true)).unwrap();
+        assert!(evidence.follows(probe) && evidence.names(&object));
     }
 
     #[test]

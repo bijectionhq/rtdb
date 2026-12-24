@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use rtdb_value::{coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedRowUnreadable, ReaderScope, RowAccess}, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
+use rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedRowUnreadable, ReaderScope, RowAccess}, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -13,6 +13,8 @@ use crate::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, Row, TableDef, TableName, ValidTime, Value},
     query::{Projection, Query, Shape},
 };
+
+mod stored;
 
 /// A point in the placed live-unit relation, optionally requiring an issued incarnation.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
@@ -504,7 +506,9 @@ impl serde::Serialize for BoundUnit {
                 cell: self.cell, mint_ms: self.mint_ms, random10: self.random10,
             }, serializer)
         } else {
-            serde::Serialize::serialize(&self.encoded(), serializer)
+            let bytes = <[u8; 32]>::try_from(self.bytes())
+                .map_err(|_| <S::Error as serde::ser::Error>::custom("a binding unit has 32 bytes"))?;
+            serde::Serialize::serialize(&bytes, serializer)
         }
     }
 }
@@ -551,31 +555,22 @@ impl BindingTime {
 }
 
 impl BoundUnit {
-    const V2: &'static [u8; 8] = b"RTDBIND2";
+    const V2: [u8; 8] = *b"RTDBIND2";
 
-    /// Constructs a dated unit from Unix milliseconds and caller-supplied CSPRNG bytes.
+    /// Constructs a dated unit from Unix milliseconds and caller-supplied CSPRNG bytes. The 80 random bits are what keeps the
+    /// name from being guessed: some records hold a plain digest of it.
     pub fn new_dated(cell: u64, mint_ms: u64, random: [u8; 10]) -> Option<Self> {
         let [0, 0, a, b, c, d, e, f] = mint_ms.to_be_bytes() else { return None };
         Some(Self { cell, mint_ms: [a, b, c, d, e, f], random10: random })
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let bytes: &[u8; 32] = bytes.try_into().ok()?;
-        let (cell, rest) = bytes.split_at(8);
-        let cell = u64::from_be_bytes(cell.try_into().ok()?);
-        let (mint_ms, random) = rest.strip_prefix(Self::V2)?.split_at(6);
-        Some(Self { cell, mint_ms: mint_ms.try_into().ok()?, random10: random.try_into().ok()? })
+        let stored::UnitImage { cell, form, mint_ms, random } = read_image(bytes).ok()?;
+        (form == Self::V2).then_some(Self { cell, mint_ms, random10: random })
     }
 
-    pub fn bytes(self) -> Vec<u8> { self.encoded().to_vec() }
-
-    fn encoded(self) -> [u8; 32] {
-        let mut bytes = [0; 32];
-        bytes[..8].copy_from_slice(&self.cell.to_be_bytes());
-        bytes[8..16].copy_from_slice(Self::V2);
-        bytes[16..22].copy_from_slice(&self.mint_ms);
-        bytes[22..].copy_from_slice(&self.random10);
-        bytes
+    pub fn bytes(self) -> Vec<u8> {
+        image(&stored::UnitImage { cell: self.cell, form: Self::V2, mint_ms: self.mint_ms, random: self.random10 })
     }
 
     pub fn mint_ms(self) -> u64 {
@@ -590,7 +585,7 @@ impl BoundUnit {
     }
 
     pub fn anchor(self) -> UnitAnchorKey {
-        UnitAnchorKey::from_parts(self.cell, UnitDigest::of(&self.encoded()))
+        UnitAnchorKey::from_parts(self.cell, UnitDigest::of(&self.bytes()))
     }
 }
 
@@ -686,6 +681,7 @@ mod tests {
         assert!(BoundUnit::new_dated(POINT.cell, 1 << 48, [0; 10]).is_none());
         for unit in [dated, next, other_cell] {
             assert_eq!(BoundUnit::from_bytes(&unit.bytes()), Some(unit));
+            assert_eq!(BoundUnit::from_bytes(&[&unit.bytes()[..], &[0]].concat()), None);
             let mut short = unit.bytes();
             short.pop();
             assert_eq!(BoundUnit::from_bytes(&short), None);

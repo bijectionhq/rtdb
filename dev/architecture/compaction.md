@@ -54,6 +54,8 @@ Its horizon is the raised floor its planning root records, and that root was pub
 A row after the cut starts at or after the floor, so it closes no version before the horizon.
 A file flushed after the root was planned refuses the publication with `HorizonInputMissing`.
 The catalog persists the resulting per-table horizon in its root and stops offering that rewrite once the horizon covers the raise.
+The history window alone never offers it. Without a raised floor an old version goes only when an ordinary merge happens to take every live file of its table, which a table of many files never sees.
+The repair would be to offer the same rewrite when a large enough share of a table's versions lies behind the horizon. It is not built.
 Collection still has to settle the superseded copies and the log.
 After a raise the offload to the cold archive takes only runs whose first version starts at the floor or after it, and the collection boundary passes an archived run by the same rule (`rtdb_catalog::holds_none_below`, Verus area `cold_skip`).
 A run with an older version stays hot also after it was pruned, and one that is already archived holds the boundary back. [What would settle both](archive-floor-proposal.md) needs a stored form.
@@ -126,6 +128,7 @@ Every output preserves query answers at all admitted bases (`CompactionPreserves
 `rtdb-maintenance::compact::cold_tier` governs graduation from warm Arrow IPC to cold Parquet (`ColdTierPolicy`, `ColdTarget`, re-exporting canonical `rtdb_format::DataFormat`).
 Level-0 and current (`rc`) runs always remain Arrow IPC at the warm page size, and historical (`r<date>`) runs stay warm in Arrow IPC until their newest recency bound ages strictly past `ColdTierPolicy::warm_window`.
 When enabled, aged historical runs graduate to cold Parquet with a validated 128–256 MiB target file size and profile-selected Row Group granularity: `INDEXED_COLD_ROW_GROUP_ROWS` (16,384 rows) for indexed tables and `ARCHIVE_COLD_ROW_GROUP_ROWS` (65,536 rows) for append-heavy archive and series runs.
+A Row Group ends earlier where its rows reach 4 MiB (`PAGE_BYTES`).
 Compaction input reading (`merge/input_io.rs`) opens mixed Arrow IPC and Parquet inputs behind `rtdb_format::EventFile`, while Stage 2 normalization (`merge/layout.rs`) writes through sealed `EventFileWriter` (`ArrowFileWriter` vs `ParquetEventWriter`), sealing cold Parquet outputs under `rtdb_format::parquet::PARQUET_FILE` in `key_tables.rs` and offloading aged runs into immutable `ColdManifest` objects via `publish_cold_manifest_offload`.
 The library's `MergeConfig` has no cold policy by default, and host `maintenance::merge_config` gives it the configured option, disabled by default.
 A worker plans and writes with the policy of its own configuration, because a job request carries none, so nodes and workers need the same `domainStorage.coldTier`.

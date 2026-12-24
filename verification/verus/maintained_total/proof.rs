@@ -1,5 +1,14 @@
 #![feature(proc_macro_hygiene)]
 
+// The mounted sources name the crate that owns limbs and powers of ten.
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/limbs.rs"]
+pub mod limbs;
+
+#[path = "../../../rust/crates/value/src/tens.rs"]
+pub mod tens;
+
 #[path = "../../../rust/crates/typed/src/maintained/counts.rs"]
 pub mod counts;
 

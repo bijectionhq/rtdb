@@ -41,15 +41,13 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
             return Err(invalid("Expected a transaction block"));
         }
         for (instant, chain) in overlay.unmasked(&self.store.slots, lo, hi, reverse) {
-            let end = chain.partition_point(|(index, _)| self.store.block(*index).created_at <= self.cut);
-            let Some(&(index, slot)) = chain.split_at(end).0.last() else { continue };
-            let block = self.store.block(index);
-            // Admission requires every older incarnation masked by the next creation.
-            let masked = match &self.decoded {
+            let hidden = |(index, slot): (usize, u32)| match &self.decoded {
                 Some((held, _, Some(mask))) if *held == index => mask.contains(slot),
-                _ => block.retractions.is_retracted_at(slot, self.cut),
+                _ => self.store.block(index).retractions.is_retracted_at(slot, self.cut),
             };
-            if masked { continue; }
+            let created = |index: usize| self.store.block(index).created_at;
+            let Some((index, slot)) = super::standing(chain, created, hidden, self.cut) else { continue };
+            let block = self.store.block(index);
             let opened = match self.decoded.take() {
                 Some(opened) if opened.0 == index => opened,
                 other => {
@@ -134,6 +132,9 @@ pub struct LostSamples {
     pub places: BTreeSet<(rtdb_value::id::TableRef, Vec<u8>)>,
     pub labels: BTreeSet<Vec<u8>>,
 }
+
+/// The samples that stand and that a commit ended, by that commit and the instant: when each began, and its label.
+type EndedSamples = BTreeMap<(Version, i64), (Version, Vec<u8>)>;
 
 fn address(edit: &Edit) -> InstantSeriesKey {
     InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone())
@@ -246,14 +247,17 @@ impl InstantSeriesManifest {
         if closed.is_empty() { return Ok(self.clone()); }
         let is_closed = |sample: &Sample| sample.is_erased(|unit| closed.contains(unit));
         let mut gone = BTreeMap::<InstantSeriesKey, BTreeSet<i64>>::new();
-        let mut ended = BTreeMap::<InstantSeriesKey, BTreeMap<(Version, i64), Vec<u8>>>::new();
-        let mut next = self.retain_samples(|key, sample, end| {
+        let floor = Version(self.retained_floor);
+        let mut ended = BTreeMap::<InstantSeriesKey, EndedSamples>::new();
+        let mut next = self.retain_samples(|key, origin, sample, end| {
             let erased = is_closed(sample);
             if erased {
                 if !end.is_sealed() { lost(key, &sample.label); }
                 gone.entry(key.clone()).or_default().insert(sample.at_micros);
-            } else if let SlotEnd::At(at) = end {
-                ended.entry(key.clone()).or_default().insert((at, sample.at_micros), sample.label.clone());
+            } else if let Some(at) = end.told(floor) {
+                // An edit ends the newest sample of an instant, and those before it ended earlier.
+                let newest = ended.entry(key.clone()).or_default().entry((at, sample.at_micros)).or_default();
+                if origin >= newest.0 { *newest = (origin, sample.label.clone()); }
             }
             !erased
         })?;
@@ -272,7 +276,7 @@ impl InstantSeriesManifest {
     /// `lost` is told of each such edit, because the feed can no longer say it.
     fn forget_edits(
         &mut self, mut gone: BTreeMap<InstantSeriesKey, BTreeSet<i64>>,
-        ended: &BTreeMap<InstantSeriesKey, BTreeMap<(Version, i64), Vec<u8>>>, is_closed: impl Fn(&Sample) -> bool,
+        ended: &BTreeMap<InstantSeriesKey, EndedSamples>, is_closed: impl Fn(&Sample) -> bool,
         mut lost: impl FnMut(&InstantSeriesKey, &[u8]),
     ) {
         for (_, edit) in self.events.values().flatten() {
@@ -292,7 +296,7 @@ impl InstantSeriesManifest {
                 let key = address(edit);
                 let Some(instants) = gone.get(&key) else { continue };
                 let standing = ended.get(&key).into_iter()
-                    .flat_map(|ends| ends.range((version, first)..=(version, last))).map(|((_, at), label)| (*at, label.as_slice()))
+                    .flat_map(|ends| ends.range((version, first)..=(version, last))).map(|((_, at), (_, label))| (*at, label.as_slice()))
                     .chain(put.get(&key).into_iter().flat_map(|puts| puts.range(first..=last)).map(|(at, label)| (*at, label.as_slice())))
                     .collect::<BTreeMap<_, _>>();
                 if !standing.is_empty() && instants.range(first..=last).next().is_none() { continue; }
@@ -308,15 +312,9 @@ impl InstantSeriesManifest {
     pub(crate) fn capped_valid_time(&self, limit: i64) -> Result<Self> {
         let floor = Version(self.retained_floor);
         let mut ended = BTreeMap::<InstantSeriesKey, BTreeSet<(Version, i64)>>::new();
-        let mut next = self.retain_samples(|key, sample, end| {
+        let mut next = self.retain_samples(|key, _, sample, end| {
             if sample.at_micros > limit { return false; }
-            // The floor commit can have ended a sample that is sealed since.
-            let at = match end {
-                SlotEnd::At(at) => Some(at),
-                SlotEnd::Sealed => Some(floor),
-                SlotEnd::Live => None,
-            };
-            if let Some(at) = at { ended.entry(key.clone()).or_default().insert((at, sample.at_micros)); }
+            if let Some(at) = end.told(floor) { ended.entry(key.clone()).or_default().insert((at, sample.at_micros)); }
             true
         })?;
         next.events.retain(|&version, edits| {
@@ -347,13 +345,13 @@ impl InstantSeriesManifest {
         Ok(next)
     }
 
-    fn retain_samples(&self, mut keep: impl FnMut(&InstantSeriesKey, &Sample, SlotEnd) -> bool) -> Result<Self> {
+    fn retain_samples(&self, mut keep: impl FnMut(&InstantSeriesKey, Version, &Sample, SlotEnd) -> bool) -> Result<Self> {
         let mut next = self.clone();
         for (key, store) in &mut next.series {
             let mut retained = Vec::with_capacity(store.blocks.len());
             for block in std::mem::take(&mut store.blocks) {
                 let mut slots = block.transaction_slots()?;
-                slots.retain(|(_, row, end)| keep(key, row, *end));
+                slots.retain(|(origin, row, end)| keep(key, *origin, row, *end));
                 if slots.is_empty() { continue; }
                 retained.push(if slots.len() == block.row_count {
                     block
@@ -411,6 +409,8 @@ impl PersistedTimeSeriesBlock {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, Sample, UnitDigest, Version};
     use crate::{history::DbHead, persisted::timeseries_store::InstantSeriesDelta};
     use rtdb_typed::{instant::{Edit, Op}, model::TableName};
@@ -802,6 +802,28 @@ mod tests {
         let clean = clean.rewrite_excluding(&[UnitDigest::of(&[6; 8])].into())?;
         assert!(clean.events[&Version(1)].iter().all(|(_, edit)| edit.names_no_series() && edit.key_payload.is_empty()));
         clean.require_history(Version(6), 0, std::iter::empty())
+    }
+
+    /// A trimmed sample keeps its slot, and with it its units, after the floor has passed the trim. So an erase finds the series.
+    #[test]
+    fn a_series_trimmed_and_settled_before_the_erase_leaves_no_address() -> Result<()> {
+        let person = |edit: Edit| Edit { place: b"place-person".to_vec(), series_id: b"series-person".to_vec(), ..edit };
+        let trim = Edit { op: Op::Span { from: 0, to: None }, ..put(1, 1) };
+        let table = trim.table.table_ref();
+        let tx = |v, edits| InstantSeriesDelta::Transaction { version: Version(v), registrations: vec![table.clone()], edits };
+        let mut manifest = InstantSeriesManifest::replay(&[
+            tx(1, vec![person(put(1, 1)), person(put(2, 1))]), tx(2, vec![person(trim)]), tx(3, vec![put(5, 2)]),
+        ])?;
+        manifest.compact_through(Version(3))?;
+        let names = |manifest: &InstantSeriesManifest| -> Result<bool> {
+            let bytes = manifest.encode_standalone()?;
+            Ok([b"place-person".as_slice(), b"series-person"].iter().any(|part| bytes.windows(part.len()).any(|window| window == *part)))
+        };
+        assert!(names(&manifest)?);
+        let (clean, _) = manifest.close_at(Version(4), &[UnitDigest::of(&[1; 8])].into())?;
+        assert!(!names(&clean)?);
+        assert_eq!(clean.series.len(), 1);
+        Ok(())
     }
 
     /// Unrun.

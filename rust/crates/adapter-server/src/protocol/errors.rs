@@ -9,7 +9,6 @@ pub const CUSTODY_SEAL: Code = Code::new("rtdb.multi/custody-seal", Kind::Fault(
 pub const DATABASE_ID: Code = Code::new("rtdb.multi/database-id", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INSTALLATION_FORBIDDEN: Code = Code::new("rtdb.multi/installation-forbidden", Kind::Forbidden(ForbiddenKind::OutOfScope));
 pub const INSTALLATION_GONE: Code = Code::new("rtdb.multi/installation-gone", Kind::NotFound(NotFoundKind::Database));
-pub const DROP_RECORD: Code = Code::new("rtdb.multi/drop-record", Kind::Fault(FaultKind::Internal));
 pub const INVALID_REQUEST: Code = Code::new("rtdb.multi/invalid-request", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LIMIT_EXCEEDED: Code = Code::new("rtdb.multi/limit-exceeded", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(ConflictKind::NameTaken));
@@ -21,5 +20,9 @@ pub const RESTORE_RECEIPT: Code = Code::new("rtdb.multi/restore-receipt", Kind::
 pub const RETRY_KEY_REUSED: Code = Code::new("rtdb.multi/retry-key-reused", Kind::Conflict(ConflictKind::KeyConflict));
 pub const ROOT_ADMIN: Code = Code::new("rtdb.cell-api/root-admin", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SUBSCRIPTION_CURSOR: Code = Code::new("rtdb.adapter/subscription-cursor", Kind::Incorrect(IncorrectKind::Invalid));
+/// The cursor of a feed fits neither the feed nor the cut that the request names. The caller starts again without it.
+pub fn unusable_cursor(message: impl rtdb_value::error::Wording) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(SUBSCRIPTION_CURSOR, message).with_remedy(rtdb_value::error::Remedy::CursorUnusable)
+}
 pub const SUBSCRIPTION_EPOCH: Code = Code::new("rtdb.adapter/subscription-epoch", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SUBSCRIPTION_FEED: Code = Code::new("rtdb.adapter/subscription-feed", Kind::Unavailable(UnavailableKind::Unavailable));

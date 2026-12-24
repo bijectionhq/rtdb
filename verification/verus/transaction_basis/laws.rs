@@ -186,7 +186,7 @@ proof fn a_declared_key_is_not_lost(stands: Stands, key: Option<int>, auto_commi
 /// The commit of a transaction that a client read is judged at the basis that was shown, whatever its resolution came to,
 /// and a conflict does not resolve it again.
 fn a_shown_basis_judges_the_commit(basis_confirmed: bool, found: Found) {
-    let at = judged_at(settled(basis_confirmed, true), found);
+    let at = judged_at(crate::basis::settled(basis_confirmed, true), found);
     assert(at is Kept);
     let again = resolves_again(true);
     assert(!again);
@@ -194,9 +194,9 @@ fn a_shown_basis_judges_the_commit(basis_confirmed: bool, found: Found) {
 
 /// No answer rests on an unconfirmed basis alone: a commit that appends nothing or fails there is resolved again.
 fn an_unconfirmed_answer_is_not_given() {
-    let nothing = judged_at(settled(false, false), Found::Nothing);
+    let nothing = judged_at(crate::basis::settled(false, false), Found::Nothing);
     assert(nothing is Fresh);
-    let failed = judged_at(settled(false, false), Found::Failed);
+    let failed = judged_at(crate::basis::settled(false, false), Found::Failed);
     assert(failed is Fresh);
 }
 
@@ -234,8 +234,8 @@ fn a_submission_never_lowers_the_floor(held: Option<u64>, position: u64) {
 /// of a transaction is always accepted.
 proof fn a_failed_transaction_accepts_no_work(auto_commit: bool, to: Declares)
     ensures
-        !accepts(Stands::Failed, Asks::Work),
-        forall |stands: Stands| accepts(stands, Asks::End),
+        forall |by: FailedBy| !(heard(Some(by), Asks::Work) is Accepted) && !(heard(Some(by), Asks::Commit) is Accepted),
+        forall |failed: Option<FailedBy>| heard(failed, Asks::End) is Accepted,
         reads_at(Stands::Failed, auto_commit) is Refused,
         stages(Stands::Failed) is ReadOnly,
         !(shapes(Stands::Failed, auto_commit, to) is Takes),
@@ -278,6 +278,52 @@ fn a_key_is_released_only_by_a_miss_in_its_whole_history(original: Original, pos
     };
     let key = settled(lookup);
     assert((key is Released) == (read && original is Ended && first_claim <= position));
+}
+
+/// What a request does to what its transaction failed by. A refusal is an answer, so a front end may take the client as told.
+/// A commit that is refused ends the transaction. A ROLLBACK is no request here: the client gives the work up itself.
+pub(crate) open spec fn follows_request(before: Option<FailedBy>, asks: Asks, after: Option<FailedBy>) -> bool {
+    match heard(before, asks) {
+        Heard::Overtaken => after == before || after == Some(FailedBy::Statement) || (asks is Commit && after is None),
+        _ => before == Some(FailedBy::Snapshot) ==> after == before,
+    }
+}
+
+/// `failed[i]` is what the transaction had failed by when request `i` came.
+pub(crate) open spec fn requests(failed: Seq<Option<FailedBy>>, asks: Seq<Asks>) -> bool {
+    &&& failed.len() == asks.len() + 1
+    &&& forall |i: int| 0 <= i < asks.len() ==> follows_request(failed[i], #[trigger] asks[i], failed[i + 1])
+}
+
+proof fn an_untold_failure_waits(failed: Seq<Option<FailedBy>>, asks: Seq<Asks>, at: int)
+    requires
+        requests(failed, asks),
+        failed[0] == Some(FailedBy::Snapshot),
+        0 <= at < failed.len(),
+        forall |i: int| 0 <= i < at ==> !(heard(failed[i], #[trigger] asks[i]) is Overtaken),
+    ensures failed[at] == Some(FailedBy::Snapshot),
+    decreases at,
+{
+    if at > 0 {
+        an_untold_failure_waits(failed, asks, at - 1);
+        assert(follows_request(failed[at - 1], asks[at - 1], failed[at - 1 + 1]));
+    }
+}
+
+/// LAW: work that was given up is told before anything else succeeds. Whatever a client asks after its transaction lost its
+/// work in silence, nothing but the end itself is accepted before a request was answered with that loss.
+proof fn lost_work_is_told_before_anything_succeeds(failed: Seq<Option<FailedBy>>, asks: Seq<Asks>, at: int)
+    requires
+        requests(failed, asks),
+        failed[0] == Some(FailedBy::Snapshot),
+        0 <= at < asks.len(),
+        heard(failed[at], asks[at]) is Accepted,
+        !(asks[at] is End),
+    ensures exists |i: int| 0 <= i < at && heard(failed[i], #[trigger] asks[i]) is Overtaken,
+{
+    if forall |i: int| 0 <= i < at ==> !(heard(failed[i], #[trigger] asks[i]) is Overtaken) {
+        an_untold_failure_waits(failed, asks, at);
+    }
 }
 
 }

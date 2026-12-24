@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use rtdb_columnar::ArrowCell;
 use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::{ShownRows, Snapshot}};
 use rtdb_plan::{Scan, TemporalFilter};
-use rtdb_typed::model::{EXPIRES, expiry_live_at};
+use rtdb_typed::model::{EXPIRES, expiry_live_at, judged_at};
 use rtdb_value::{
     error::{Anomaly, Result}, id::TableRef, labels::{ReadVisibility, ReaderScope, RowAccess},
     time::{EventOp, TemporalBounds}, timestamp::Timestamp,
@@ -20,14 +20,28 @@ use rtdb_value::{
 /// A statement of an open transaction judges both at the transaction's own time instead, as the writer will, whatever
 /// time its database last committed at.
 pub fn expiry_instant(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> Option<Timestamp> {
-    if scan.includes_expired || !snapshot.may_expire(&scan.table.name.table) { return None; }
-    let last = last_instant(bounds);
     let current = matches!(scan.system_time, TemporalFilter::Default | TemporalFilter::All);
-    Some(snapshot.transaction_time().filter(|_| current).map_or(last, |time| time.max(last)))
+    let transaction = snapshot.transaction_time().filter(|_| current).map(|time| time.0);
+    judged_at(scan.includes_expired, snapshot.may_expire(&scan.table.name.table), last_instant(bounds).0, transaction).map(Timestamp)
 }
 
 /// The last instant of the system window of a scan, whose table definition and lifetimes the scan reads.
 fn last_instant(bounds: TemporalBounds) -> Timestamp { Timestamp(bounds.system_time.upper().0.saturating_sub(1)) }
+
+/// Refuses a scan whose system time shows the rows of an earlier table of the name, where it reads a column that this table
+/// stored with another type than the definition of the statement gives. A read at the cut takes the definition of its own
+/// time.
+pub fn check_dropped_types(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> Result<()> {
+    let dropped = scan.table.dropped();
+    if scan.includes_expired || dropped.retyped.is_empty() { return Ok(()); }
+    let shown = snapshot.shown_rows(&scan.table.name.table, last_instant(bounds)).generation();
+    let Some(retyped) = shown.and_then(|generation| dropped.retyped.get(&generation)) else { return Ok(()) };
+    let Some(column) = scan.columns.iter().find(|column| retyped.contains(&column.name)) else { return Ok(()) };
+    Err(Anomaly::from_code(crate::errors::DROPPED_COLUMN_TYPE, format!(
+        "Column {} of {} had another type before the table was dropped at version {}; read the database at a cut before the drop instead",
+        column.name, scan.table.name.table, dropped.before,
+    )))
+}
 
 /// Per-partition-scan visibility transient joining the declared label column with the reader's authority, and the
 /// lifetime of each row with the instant the scan judges it at.
@@ -40,7 +54,9 @@ pub struct RowVisibility {
 }
 
 impl RowVisibility {
-    pub fn for_partition(snapshot: &Snapshot, table: &TableRef, visibility: &ReadVisibility) -> Self {
+    /// The visibility by label alone. It shows expired rows and the rows of a dropped table, so no scan reads under it.
+    #[cfg(test)]
+    pub(crate) fn for_partition(snapshot: &Snapshot, table: &TableRef, visibility: &ReadVisibility) -> Self {
         Self { column: snapshot.label_column(table).map(str::to_owned), visibility: visibility.clone(), live_at: None, shown: ShownRows::ALL }
     }
 
@@ -51,7 +67,8 @@ impl RowVisibility {
         Self {
             live_at: expiry_instant(snapshot, scan, bounds),
             shown: if scan.includes_expired { ShownRows::ALL } else { snapshot.shown_rows(table, last_instant(bounds)) },
-            ..Self::for_partition(snapshot, table, visibility)
+            column: snapshot.label_column(table).map(str::to_owned),
+            visibility: visibility.clone(),
         }
     }
 

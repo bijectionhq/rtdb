@@ -96,6 +96,42 @@ A caller that needs evidence asks for a recorded decision.
 A recorded refusal of the closing request shows that the earlier send was not applied, because a key has one decision.
 A request that also writes a row is answered by an `Applied` with its proof in place of `Validated`.
 
+## What the log holds of an append
+
+These two statements are for a caller who builds on the log or on the change feed.
+They differ, because the log keeps what was asked and the feed shows what changed.
+
+**The log.** For each typed append that RTDB acknowledges as applied, the log of that database holds one record that decided its key for that principal and anchor.
+The record keeps the operations of the applied arm, whole and in the submitted order, and names the arm.
+For the primary arm it also keeps the adds of its condition, which write rows too.
+Of the guards, the condition and the other arm it keeps only digests.
+A retry in the same database adds no record while its key is known, and is refused once the key has expired.
+This holds as long as no declared loss gave the position up.
+A filtered fork is another database and can decide the key once itself.
+
+- An append whose arm changes nothing is answered `Validated`. It has no record and leaves its key free, so a later request under the key is decided afresh. A `Publish` with such an arm does record its settlement.
+- The alternative arm runs when its condition fails: a guard of the condition, a unique tuple, a scoped tuple or the fit of a bound. A failed guard of the request itself refuses the append and runs no arm.
+- A refusal can have a record too. One for a full bound keeps the arm that had no room, and that arm never reads as applied. Such a record wrote none of the arm's operations. It can only move the ledger of a bound (Verus `write_licence`, `a_refusal_writes_no_operation`).
+- A native or SQL write keeps a digest of its request, and its effects.
+- RTDB drops the record with its segment, at some time after a checkpoint covers it. An erase of its content requires that drop. No client call returns the operations.
+- The log also holds records that no append asked for, such as beacons, holds, parts of an erase, published roots and expiry sweeps. Their kind, their receipt namespace or their principal tells them apart.
+- Beside the operations the record holds the row changes that they led to. An add is there with the whole resulting row. RTDB adds the ledger rows of bounds, unit bindings, copies for holds and ended expiries. Within a record nothing marks them. Replay asks that an operation names each other row change, or that the change lies in a table of RTDB's own.
+
+`KeptOutcome.an_acknowledged_append_has_one_record` states this, and Verus `kept_arm` states the step that chooses the kept arm.
+Neither says that each operation led to its row change. That is the judge's work, and no law states it.
+
+**The change feed** of typed tables shows the row changes, not the operations.
+Within its retained window and the scope of the reader, the events of a commit come in the order in which the writes were made.
+Two writes to one row in one commit are two events, and an add shows the resulting row.
+An operation that changed no row shows nothing, and neither does a deadline, a reaction or a fence.
+
+- Rows that RTDB wrote on its own account appear under its own tables.
+- An erase replaces the content of an earlier event with an erased event. A restore takes the undone interval out.
+- An interest in the latest row alone leaves out the earlier events.
+- The SQL and native feed differs: it reports each valid instant once, by the last write of the commit that covers it (`RTDB.Read.BatchOrder`).
+
+The order rests on the event key, which starts with the ordinal of the write (`rtdb_format::event::change_event_key`). It is read and tested, and no law states it end to end.
+
 ## Ordered point decisions
 
 The hosted and memory judges give the passive `AtCommit` one assigned time.
@@ -180,7 +216,9 @@ The SQL metrics relations return database-labelled timers, gauges and counters o
 A client can bind an erasure dependency stamp to an ordered decision.
 The canonical request and retry fingerprint commit to the stamp.
 The owner transaction writes a `CustodyEdep` section alongside its row effects, and replay checks it against the request and the effects.
-The ordered writer carries dated unit mint evidence in the same integrity-covered application batch as the resulting effect.
+The application batch has a field for dated unit mint evidence, for the gated retirement of `spec/erasure.allium`.
+No writer fills it and no decision reads it yet.
+Opening a batch that carries it checks it as follows.
 Sealing and authenticated opening compare the receipt basis with the frame's database and aligned version.
 The frame's R127 `system_time` binds the mint stamp, and reopening preserves the recorded expiry.
 
@@ -190,6 +228,11 @@ Writer and whole replay use the same `typed_storage` and `dropped_storage` trans
 Widening preserves an existing table TTL and dropping resets it before a fresh declaration.
 Writer and replay share `candidate::put_intervals`, which clips the live interval at expiry and deletes the remaining interval.
 A put entirely beyond expiry emits only a delete.
+A table TTL only ends the valid time of a row.
+No sweep and no compaction removes the version afterwards: a merge drops a version when a newer one replaced it before the history floor, and not when its valid time ended.
+Reads at the present valid time no longer return the row, and reads at an earlier valid time still do.
+The bytes go with a delete that covers that valid time or a drop of the table, once the history floor has passed it, or with an erase.
+The expiry of a typed row (`_expires`) is another thing: its sweep commits a removal.
 Replay consumes application and index puts, closure markers and deletions in order with their exact intervals, keys, cells and written basis or carried units.
 Replay follows placement changes in lowering order from the predecessor snapshot.
 A Home or id-based deletion must address the logical key.
@@ -246,7 +289,7 @@ A prepared SQL operation carries the parser's erasure classification with its so
 Staging and submission check current authority independently, so a simple pgwire insert avoids two extra parses.
 Coalescing appends arguments only to identical SQL, and any unclassified operation requires inspecting the batch in order.
 Resolution still binds against the writer-confirmed catalog and seals the claim at that cut.
-A session's transaction is one `rtdb_session::session::TxnState` value (`Idle | Reading | Writing | Failed`), swapped whole: a failed transaction is its own phase holding no reads or writes, there is no closed phase (`Session::close(self)` consumes the session; pgwire's `ProtocolSession::close(self)` consumes its frontend, and Flight's `ConnectionResource` and ffi's `SessionHandle` hold `Option<Session>`, taken on close), and only a writing transaction carries a client retry key, fixed before its first statement.
+A session's transaction is one `rtdb_session::session::TxnState` value (`Idle | Reading | Writing | Failed`), swapped whole: a failed transaction is its own phase holding no reads or writes and knows whether its client was told (`FailedBy`), there is no closed phase (`Session::close(self)` consumes the session; pgwire's `ProtocolSession::close(self)` consumes its frontend, and Flight's `ConnectionResource` and ffi's `SessionHandle` hold `Option<Session>`, taken on close), and only a writing transaction carries a client retry key, fixed before its first statement.
 Its commit reaches the writer under that typed `RetryIdentity` (or, without one, a `Session` bounded identity minted for the commit call), whose lifetime class and optional horizon are enforced by `rtdb_value::retry_identity::RetryIdentity`, through one call-local `rtdb_session::txn::Submitting` loop that resubmits after retryable non-deciding replies or in-doubt sends within `min(statement deadline, the key's horizon)`.
 `Submitting::send` arms doubt before polling and restores the previous standing only when the writer returns a reply to classify.
 A dropped pending future leaves that doubt with the surviving caller.
@@ -287,6 +330,8 @@ In canonical ledger bytes, `RetryIdentity::Perpetual` uses a leading `0x00` tag 
 Untagged bytes with a leading byte in `0x01..=0x7F`, negative horizons, all-zero payloads or nonces, and out-of-range lengths are refused with `INVALID_RETRY_IDENTITY` instead of silently reading as perpetual.
 A bounded identity is refused `KeyExpired`, with prior use unknown, once the folded keeper-witnessed lower bound reaches its horizon, before its receipt row is read.
 Compaction of `rtdb$receipts` then drops expired bounded rows (`CompactionJob::retry_floor`), while perpetual rows stay.
+A perpetual key is therefore decided at most once for good, but its answer to an adapter retry lapses after the configured retention, at most 24 hours or the history window (`adapter_receipt_retention`), and from then on the retry is refused `KeyExpired`.
+That refusal does not say whether the original was applied (`RTDB.Core.KeyHorizon.an_expired_key_hides_its_decision`).
 Derived digest identities pass through `RetryIdentity::perpetual_digest` or `RetryIdentity::derived`, which preserves lifetime class and horizon without mutating or masking digest bits.
 The loop returns the erase-invalidated decision and physical-removal throttle to the caller for re-planning or backoff, and returns a staging hold for retry through receipt status.
 A session's settings are one `rtdb_session::settings::SessionSettings` value held by `SessionState` and replaced whole (charged to the node's memory budget before the old value is released) by every `SET`, `RESET`, `DISCARD ALL` and `rtdb.session.v1.Settings` message: typed database, time zone, search path, default access mode, `statement_timeout` (defaulted by the node's `statementTimeout`), pinned clock and application name, and opaque user GUCs; no name is reserved.
@@ -316,6 +361,11 @@ pgwire, Flight SQL (`ServerDriver::*(…, sessions: SessionHost, …)`, tickets 
 The C ABI uses the shared session ports for SQL classification, control execution, prepared updates, and document writes.
 It preserves the one-bound-row rule for queries and `SET`, accepts argument batches for DML, and uses the ABI transaction actions for begin, commit and rollback.
 `rtdb-tx` evaluates `HistoryWindow` (`not_before`, `before`) against assigned keeper-witnessed time (refusing `Outside(Early | Late)` terminally and returning retryable `NotYet` when `witnessed_lo < not_before`), checks generic `Guard::{Unchanged, Absent}` against `read`'s `QueryClaim` at the order point, and records keyed retry receipts under `(namespace, retry_key)`.
+A deadline is judged on the assigned time, and nothing bounds how long after the assigned time a batch becomes final.
+Where the append witnesses its own time, it carries the assigned time less the clock error as its keeper ceiling, so no keeper whose clock keeps its bounds takes the batch after its assigned time.
+Where a time round comes first, nothing compares the age of that round with the append, so a writer that stands still in between can append much later.
+On both paths a batch that one keeper took before its writer died can be completed by the recovery of a later successor, however late that is.
+The answer states the assigned time alone, so a caller sees the lag only against its own clock.
 Every surface (Native Transact and TxStatus, SQL commit, Data adapter submit) decides keys in the principal's receipt namespace, a function of its stable actor alone, so grant, label and credential changes of one actor keep its key space; the current reader scope governs only what a found receipt discloses.
 Native Transact and SQL commit decide in one ledger slot shape, `(key, receipt namespace, anchor)`: SQL sends its kind-tagged `SubmissionKey::ledger_key` with the namespace as the slot's, at `Home`.
 The ledger decides once for each slot, so on its own it lets one key commit under two anchors.
@@ -411,11 +461,20 @@ After the reclaim, the parent alone can deny further charges.
 The parent stores nonzero negative balances by owner in `credits`, replacing the reserved `asked` column.
 The typed judge uses the same canonical ordered owner encoding as `blocks`.
 The physical grant equation remains `sum(spent + headroom) + free = max + debt`.
+An account that holds nothing is deleted (`BoundRow::emptied`, Verus `a_deleted_account_answers_as_an_absent_one`).
+A live lease keeps it, unless the commit is a page of the sweep or erases.
+The judge ends its own ledger rows over all valid time, so the horizon rewrite can drop their older versions.
+A record of an older build ends them from its commit on, and it replays as it was written.
 For admission the signed row sum is `sum(spent) - sum(credits)`.
 A credit of three at a zero maximum admits a later charge of three only in that group.
 Deleting the credit after the charge increases exposure and requires authority to owe the resulting debt.
 Headroom is never a credit, so reclaim or lease expiry cannot spend or discard it.
 The writer reads a parent and, in lending mode, each listed block at the deciding cut.
+It reads every stored version of such a row, because a table without valid time shows its newest version alone.
+Computed and not measured: at about 1.3 KB for each version, one row reaches the 256 MiB limit for unpublished bytes after about 200,000 moves (256 MiB / 1.3 KB = 206,000), and the next charge of that scope answers `Overloaded`.
+Ledger rows that contradict each other answer `StoredContradiction`, which names the table.
+On the wire it is `UnrecordableDecision` with the effect NOT_APPLIED, and the writer reports an incident (`transact::checked::stored_contradiction`).
+Only the scope that reads those rows is refused, and the database stays open.
 A bound limits the quantity of the stored rows at every valid instant, past ones included.
 A row is stored until a write, a retraction, an erase or the expiry sweep removes it, so a row past its expiry stays charged until the sweep.
 A table without valid time has one quantity for all instants, held in `sys.bounds` and `sys.bound_blocks`.
@@ -440,6 +499,10 @@ A refusing operation is refused if its net change is a rise at some instant wher
 Its reported headroom is the least the maximum leaves at such an instant.
 An owed debit, a lowered maximum and a decrease are never refused, whatever the quantity.
 Settlement writes the nodes that the same operations moved.
+No check compares a timeline with the rows that it charges: neither the reclaim, nor a seeding page, nor an operator order does it.
+A build that read a deleted node as present could store a root with amounts of rows that are gone, and such a root stays wrong.
+It shows where a cleared writer is refused although its scope has room: the headroom that `CapacityExceeded` gives is below the maximum less the greatest sum of the scope's stored rows over the refused interval.
+Defining the bound anew repairs it: a `Define` without the bound ends the generation, and `PrepareIndex` begins another that counts the stored rows afresh.
 A family erase settles the erased slices through the same function, each over its whole visible interval.
 A bound's generation is the log position of the define that began it, retained as `Defined.bounds` and in `Lineage.Evolves.bounds`.
 Every ledger key contains the generation, so a bound declared again reads nothing an earlier declaration left.
@@ -509,7 +572,7 @@ The projection needs the complete prefix from birth and returns unavailable for 
 The installation supplies the independent group declarations and typed cell interpretation.
 Accepted charges withdraw the exact amount, and credits repay parent debt before increasing free capacity.
 A credit that leaves more than one eighth of the maximum free with no debt reopens lending.
-Cleared `CapacityExceeded.exact_bound` reports the persisted exact mode.
+Cleared `CapacityExceeded.exact_bound` reports that the refused bound has no leased headroom: its parent is in exact mode, or it has no account.
 `SubmitReply.refusal_site` identifies the selected arm.
 `CapacityExceeded.contributing_mutation_indices` names the zero-based operations in that arm that contribute to the refused net debit.
 `CapacityExceeded.contributing_condition_add_indices` addresses a successful condition's add group separately.
@@ -548,7 +611,7 @@ Batch times leave at the same decision only through the batch-time table's own f
 An interrupted flush therefore leaves the live evidence or an installed covering flush.
 A later flush can include unrelated work, so a candidate still needs scoped decoding.
 A calibration changes the probe budget without a lifecycle write, while activation can change routing without a new model.
-`changed_router_places` needs the affected table and place, whereas `witness_part_at` also tests projection, generation, owner and position.
+`changed_router_places` needs the affected table and place, whereas `witness_part_at` also tests projection, generation and position.
 The feed admission check stays outside serving, so a quiet window needs no storage admission.
 The exclusion concerns witness reads only, since write-side index derivation can need the complete current routers.
 `Core.ChangePosting.Summary.router_window` relates each judged prefix under physical write coverage.
@@ -731,9 +794,10 @@ An erase in flight beside a ledgered one of the same row refuses the same way.
 Such a refusal is permanent for that basis, so it is `BasisRetired` and names the predecessor judged, which is newer than the guard's basis (`judge_step::newer_basis`).
 A guard at the named basis is not refused for history before it, and the caller reads again there or later.
 The named basis is the only one that is always safe, because a caller cannot see when a row it selects was last erased.
-A basis is also safe when it is inside the readable window, not below the raised floor and not before the last erase or redaction of a selected row.
+A basis is also safe when it is inside the readable window, not below the raised floor, not before the last erase or redaction of a selected row and not before the last erase whose ledger entry is retired.
 A basis below the raised floor is refused for every guard, because compaction may have dropped the versions a change left behind.
 `EvidenceUnavailable` means that the evidence could not be gathered, and only then may the same request be sent again.
+Evidence that was read and contradicts itself is `StoredContradiction`, where a retry does not help.
 The comparison keeps the disjoint visible slices in order and visits, for each edit, those that end after the edit starts.
 A table without valid time takes the same path: its row holds at every instant, so each edit meets the whole slice.
 Each version reaches the judgment as one value, with its bounds, its expiry, every erase that names it and its position (`judge::row_history::Stored`).
@@ -817,6 +881,9 @@ The submit session stays open.
 A submit within the envelope can still decide a record that no keeper append carries, because the record also holds what the decision derived.
 `StagedBatch::from_decision` measures a large record before it is staged and refuses `LimitExceeded` with `LIMIT_KIND_RECORD_SIZE`.
 The refusal ends that submit alone: no other write of the burst is withdrawn and the writer does not recover.
+A submit that puts samples of an instant series is refused with `LIMIT_KIND_SERIES_BYTES` where the series would take more than `MAX_INSTANT_SERIES_BYTES` (64 MiB) of the next root.
+`InstantSeriesManifest::require_room` decides that in the staging that the author and the replay share, for the author alone, over an upper bound of the encoded size (`root_bytes`).
+Removals and erases of samples pass above the limit, and an erase makes the database smaller there. A removed sample keeps its place in the root until its unit is erased.
 A submit reads its guards at the ordered predecessor, with at most 2048 predicates, each over at most 1024 filter terms.
 The client forms its submit using separate `Read` calls of at most 64 queries at one cut in a 4 MiB request, with at most 4096 rows per answer page.
 A guard predicate naming no place and no family selects every place.
@@ -975,27 +1042,67 @@ It is definite only where the original log has ended (`DatabaseOpener::ended_rec
 A receipt replays through the ordinary Native conversion and an attachment recheck.
 Any unresolved lookup keeps prior use unknown.
 
+## Commutative adds on one hot row (proposal, not built)
+
+Every Bijection commit at a label adds one to the counter row of that label in `sys.version_frontiers`, with the limits 0 and `i64::MAX` and `Refuse`.
+No commit needs the number, and none takes a guard, claim or epoch from the row.
+Readers need the origin position and the origin database of the row to move with each commit.
+
+**Recommendation: leave it.**
+Neither way below changes how Bijection's commits are decided today, because another rule stops them first.
+`into_rebindable_adapter` in `tx/src/transact/state.rs` declines every commit that names a table with `place_by`.
+All of Bijection's record spaces have it, `sys.version_frontiers` included, and so do its fact tables apart from those with grouped expiry.
+It also declines bound puts, expiry, valid time and most index kinds.
+So these commits are decided in order whatever their footprints say.
+
+The possible gain is small as well.
+In the sustained cases of the [writer measurements](../../bench/scripts/writer-qualification-2026-12-16.csv) (candidate build, 8 to 64 clients), deciding takes 0.3 to 1.0 ms a write, out of 53 to 143 ms from offer to reply.
+It fills 3 to 22 % of the writer's burst time, and waiting for the log's quorum fills 57 to 78 %.
+Under saturation deciding reaches 36 %.
+These runs use plain one-row commits, so they do not measure a Bijection commit.
+A rebind saves only a part of the deciding: the census, the head and the frame's order still fold one commit after another.
+
+| | (a) An add outside the footprint | (b) A `touch` operation |
+|---|---|---|
+| Serializability | The decision must equal the one made at the predecessor. That holds if the row affects nothing but its own new version. Label, expiry, bindings and the limits are therefore checked again at ordering, and any guard or condition on the row keeps it in the footprint. | The same law, without the limits. The label check of the replaced row stays. |
+| `i64::MAX` | The step at ordering declines when the sum would pass the limit. The commit is then decided in order and refused as today. | Does not arise. |
+| Replay | Unchanged: the frame records the whole row as a put. The value, its index entries and its census size are patched at ordering, before the frame is written. | Unchanged: a recorded put of a constant row. |
+| Receipts | Unchanged: under `Refuse` the receipt holds the delta and never the number reached. | No add result. |
+| Feeds | One change for each commit, with the number. | One change for each commit, without a number. |
+| Cost | A new patch step in the rebind, and its proof. | The same step for the replaced version, and a wire change in both systems. |
+
+Both ways still need the predecessor's version of the row, because the new version closes the old one in the indexes and the census.
+A blind write does not remove that dependency; it only makes the patch smaller.
+A `touch` also needs no new operation: a put of a constant row already writes a version, moves both origins and is idempotent under the append's key.
+
+If deciding ever limits Bijection's throughput, the order of work is: measure `decide_us_per_write` on its commits, let the rebind take placed tables and bound puts, and then build (a).
+(a) keeps the wire and serves every counter that is far from its limits.
+
+A recorded answer that the reader throws away does cost something: the read checks the database's lease fence when it is admitted, reserved and confirmed, and stores one sealed lease object for each answer, with no barrier.
+The commit's footprint does not grow, so Bijection should read this row with `record_answers` off, in a read of its own.
+
 ## Internal layering of `rtdb-tx`
 
 `rtdb-tx` separates leaf transaction values, canonical request and refusal codecs, typed and SQL index settlement, and ordered decision and replay into an acyclic module graph aligned with `Resolve -> Log -> Apply`.
 
 - `record_effect`, `text_erase`, and `model` own independently constructible transaction values: row and catalog effects, retry keys and receipts, fence premises and admissions, window grants, guarded writes, and client-admission and custody-edep fingerprint bindings.
 - `family` owns canonical and recorded request, fence, typed-payload, and adapter-refusal encodings over `model` without importing `transact` or `adapter`.
-- `ledger`, `time_window`, `resolution`, and `typed` consume those leaf values and codecs without calling back into `transact` or `index_derive`; `typed::bound_places` reads replayed transaction records through the narrow `BoundReplayRecord` trait.
+- `ledger`, `time_window`, `resolution`, and `typed` consume those leaf values and codecs without calling back into `transact` or `index_derive`.
 - `index_derive` derives SQL and text-epoch index updates using shared primitives from `typed::derive`, while `index_settlement` composes typed and SQL index derivation and erased-corpus republication over one ordered predecessor.
 - `publication`, `request`, `founder_authority`, and `adapter` encode and frame submissions strictly above `model`, `family`, `typed`, and `time_window`.
 - `transact`, `decide`, `log_entry`, `replay`, and `follower` sit at the top of the crate, calling downward into `model`, `family`, `ledger`, `time_window`, `adapter`, and `index_settlement` for conflict resolution, log-record emission, and replay application.
 
 ## Parallel Flight SQL analytical tickets
 
-`rtdb_flight_sql::ticket::PartitionSlice` embeds `(index, count, iid_range, erase_mask_digest, columns_digest)` inside `TicketBasis` and is sealed exclusively under `Ticket::PartitionRun` (`TAG_PARTITION_RUN`) using the pool `SessionStateKeyring` with the caller's stable `Principal::receipt_namespace()` bound into AEAD AAD.
+`rtdb_flight_sql::ticket::PartitionSlice` embeds `(index, count, iid_range, erase_mask_digest)` inside `TicketBasis` and is sealed exclusively under `Ticket::PartitionRun` (`TAG_PARTITION_RUN`) using the pool `SessionStateKeyring` with the caller's stable `Principal::receipt_namespace()` bound into AEAD AAD.
 The same principal can redeem its parallel partition tickets across any stateless analytical reader node sharing the pool keyring, while cross-principal replay, key mismatch, ciphertext tampering, tag downgrade, non-exact cuts, and out-of-bounds slices fail closed with `rtdb.flight-sql/invalid-ticket`.
 An explicit exact-cut read requires the requested cut and a principal-, scope- and erasure-bound partition ticket even with one endpoint.
-Each of several tickets also carries a digest of the names and types of the answer's columns.
+Every query ticket also carries a digest of the names, types and nullability of the answer's columns, and `announced_schema` compares it with the schema that the answer is about to start with.
 An exact cut fixes the rows, and for a typed table the columns of its definition at that cut.
 Every other table shows the columns and types of every write that the node has applied.
-So a later write can add a column to `SELECT *` or widen a type, and the slices redeemed after it would answer under another schema.
-Such a slice refuses with `rtdb.flight-sql/columns-changed` (Busy), and the client asks for the query again, at the same cut if it named one.
+So a later write can add a column to `SELECT *` or widen a type, and a ticket redeemed after it would answer under another schema than the one announced.
+Such a ticket refuses with `rtdb.flight-sql/columns-changed` (Busy), and the client asks for the query again, at the same cut if it named one.
+The encoder of both gRPC services and the export of the embedding library refuse a batch with a null in a column that the schema declares without nulls (`rtdb.format/null-in-required-column`).
 Lifetimes are judged at the cut, and a flush or a compaction moves rows between files without changing which slice reads them.
 Plans that cannot confine by IID, such as a sort, a group or a join, have one endpoint whether or not the client names a cut, so endpoint concatenation preserves the query result.
 The service checks standing and delivery again after the final fetch before reporting success.

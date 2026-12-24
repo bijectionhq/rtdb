@@ -10,7 +10,7 @@ use rtdb_value::{
 };
 
 use crate::column_bindings::HiddenColumn;
-use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements, expr_key};
+use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements, aggregate_type, expr_key};
 use crate::planning_diagnostic::PlanningDiagnostic;
 use crate::subquery::{DeferredExpressionInput, ExpressionAttachment, ExpressionInput, ExpressionScope};
 
@@ -645,14 +645,17 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
         let mut aggregate_spans = BTreeSet::new();
         aggregate_calls.retain(|(span, _)| aggregate_spans.insert(*span));
-        let inferred_scope =
-            (groups.is_empty() && !empty_grouping_set && !aggregate_calls.is_empty()).then(|| input.schema().clone());
+        let grouped = !aggregate_calls.is_empty() || select.having.is_some();
+        let inferred_scope = (groups.is_empty() && !empty_grouping_set && grouped).then(|| input.schema().clone());
         let mut replacements = BTreeMap::new();
         let mut named_groups = Vec::new();
         let groups = groups
             .into_iter()
-            .map(|group| alias_projection(group, projection, input.schema()).unwrap_or(group))
-            .collect::<Vec<_>>();
+            .map(|group| match ordinal(group)? {
+                Some(index) => projection_at(index, projection),
+                None => Ok(alias_projection(group, projection, input.schema()).unwrap_or(group)),
+            })
+            .collect::<Result<Vec<_>>>()?;
         for (index, &group) in groups.iter().enumerate() {
             let key = expr_key(self.expressions.source(), group);
             let expr = self.expression_binder().relational_expr(group, &mut input, &BTreeMap::new())?;
@@ -683,6 +686,13 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             let aggregate = self.expression_binder().aggregate(&function, &mut input, aggregates.len())?;
             replacements.insert(ReplacementKey::Aggregate(key), aggregate.field.clone());
             aggregates.push(aggregate);
+        }
+        if inferred_scope.is_some() && aggregates.is_empty() {
+            // HAVING alone groups too. The count gives its group a column, also over no rows.
+            let function = AggregateFunction::CountStar;
+            let data_type = aggregate_type(&function, &LogicalType::Nothing)?;
+            let field = self.expressions.ids.field("_aggregate_0", None, data_type)?;
+            aggregates.push(AggregateExpr { field, function, argument: None, distinct: false, filter: None, order_by: Vec::new() });
         }
 
         let grouped_source = (!named_groups.is_empty()).then(|| input.schema().clone());
@@ -983,13 +993,32 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     .into_iter()
                     .reduce(|l, r| Expr::binary(BinaryOp::And, l, r))
                     .unwrap_or(Expr::Literal(Value::Bool(true)));
-                let right_ids = right
-                    .schema()
-                    .fields()
-                    .iter()
-                    .filter(|field| common.contains(&field.name))
-                    .map(|field| field.id)
-                    .collect::<BTreeSet<_>>();
+                let named = |input: &Relation| {
+                    input
+                        .schema()
+                        .fields()
+                        .iter()
+                        .filter(|field| common.contains(&field.name))
+                        .map(|field| field.id)
+                        .collect::<BTreeSet<_>>()
+                };
+                // The unqualified name is the column of the side that every row has.
+                let qualified_only = match kind {
+                    JoinKind::Right => named(&left),
+                    JoinKind::Full => named(&left).union(&named(&right)).copied().collect(),
+                    _ => named(&right),
+                };
+                let merged = if kind == JoinKind::Full {
+                    common
+                        .iter()
+                        .map(|name| {
+                            let names = [Identifier::quoted(name)];
+                            Ok((name.clone(), left.schema().resolve(&names)?.id, right.schema().resolve(&names)?.id))
+                        })
+                        .collect::<Result<Vec<_>>>()?
+                } else {
+                    Vec::new()
+                };
                 let joined_rel = if arguments.is_empty() {
                     join(left, right, kind, Some(predicate))?
                 } else {
@@ -1000,18 +1029,30 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         arguments,
                     )?
                 };
-                let projections = joined_rel
+                let mut projections = joined_rel
                     .schema()
                     .fields()
                     .iter()
                     .map(|field| {
                         let mut output = field.clone();
-                        if right_ids.contains(&field.id) {
+                        if qualified_only.contains(&field.id) {
                             output.qualified_only = true;
                         }
                         NamedExpr { field: output, expr: field.expression() }
                     })
-                    .collect();
+                    .collect::<Vec<_>>();
+                // A full join has no such side: the name is the first of both values that is not null.
+                for (name, left_id, right_id) in merged {
+                    let sides = [left_id, right_id]
+                        .into_iter()
+                        .map(|id| joined_rel.schema().get(id).map(Field::expression))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| error("Joined column is unavailable"))?;
+                    let expr = Expr::Coalesce(sides);
+                    let field = self.expressions.ids.field(name, None, expr.data_type())?;
+                    self.expressions.columns.hide(field.id, HiddenColumn::ExplicitOnly);
+                    projections.push(NamedExpr { field, expr });
+                }
                 left = Arc::new(joined_rel.project(projections)?);
                 continue;
             }
@@ -1127,10 +1168,6 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         if !captured {
             return Ok(Some(join(Arc::clone(input), Arc::clone(dependent), JoinKind::Cross, None)?));
         }
-        let name = self.expressions.ids.rewrite_symbol()?;
-        let staged_field = self.expressions.ids.field(name, None, collection.data_type())?;
-        self.expressions.columns.hide(staged_field.id, HiddenColumn::Internal);
-        let staged = Arc::new(Arc::clone(input).extend(vec![NamedExpr { field: staged_field.clone(), expr: collection }])?);
         let [element, ordinal @ ..] = dependent.schema().fields() else {
             return Err(error("A column table has no column"));
         };
@@ -1139,8 +1176,9 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             field.data_type = LogicalType::Scalar(ScalarType::I32);
             field
         });
+        // The list belongs to the UNNEST, so a selection on `input` runs before it is computed.
         let schema = Schema::new(
-            staged
+            input
                 .schema()
                 .fields()
                 .iter()
@@ -1152,8 +1190,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let expanded = Arc::new(Relation::new(
             schema,
             RelationNode::Unnest {
-                input: staged,
-                expr: staged_field.expression(),
+                input: Arc::clone(input),
+                expr: collection,
                 element,
                 ordinality: ordinal,
                 outer: false,
@@ -1340,7 +1378,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         element: Box::new(crate::period::instant_type()),
                     }
                 }
-                name if purpose == TablePurpose::Query => binding.shown_column_type(name),
+                name if purpose == TablePurpose::Query => binding.shown_column_type(name, &system_time),
                 name => binding.scan_column_type(name),
             };
             let mut field = self.expressions.ids.field(name.clone(), None, ty)?;
@@ -1968,6 +2006,19 @@ fn implicit_expression_label(mut syntax: &ast::Expr, expression: &Expr, schema: 
             _ => None,
         }
     }
+}
+
+/// The expression of the output column that an integer in GROUP BY names.
+fn projection_at(index: usize, projection: &[ast::SelectItem]) -> Result<&ast::Expr> {
+    for (place, item) in projection.iter().enumerate() {
+        let ast::SelectItem::Expr { expr, .. } = item else {
+            return Err(error("A GROUP BY position cannot count past a wildcard"));
+        };
+        if place == index {
+            return Ok(expr);
+        }
+    }
+    Err(error("GROUP BY position is out of range"))
 }
 
 fn alias_projection<'a>(expr: &ast::Expr, projection: &'a [ast::SelectItem], input: &Schema) -> Option<&'a ast::Expr> {

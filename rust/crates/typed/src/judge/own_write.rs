@@ -1,9 +1,10 @@
 //! What the judge writes without an operation that names the row: the ledgers of the bounds, the bindings of erasure units,
 //! and the rows that a page of the writer ends.
 //!
-//! The judge makes each such write from these types, so a table or an end that is not here cannot be written. The check of a
-//! record admits a write that no operation names only where it knows its table and its span. The Verus area `write_licence`
-//! mounts this file beside that check and proves that it admits every one, before an append and at a replay.
+//! The judge makes each such write from these types, so a table or an end that is not here cannot be written. Every end holds
+//! over all valid time. The check of a record admits a write that no operation names only where it knows its table and its span.
+//! The Verus area `write_licence` mounts this file beside that check and proves that it admits every one, before an append and at
+//! a replay.
 
 #![allow(unexpected_cfgs)]
 
@@ -33,6 +34,8 @@ pub enum OwnTable {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub enum Ended {
+    /// The account holds no quantity any more, and an absent one gives the same answers.
+    Parent,
     /// The block holds no quantity any more.
     Block,
     /// The timeline has no step at the instant any more.
@@ -44,11 +47,6 @@ pub enum Ended {
     /// A page of the reclamation found the generation of the ledger row ended.
     Reclaimed,
 }
-
-/// Over which valid time a row ends.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-pub enum Span { Always, FromCommit }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl OwnTable {
@@ -62,18 +60,6 @@ impl OwnTable {
         match self {
             Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds => Owner::Bounds,
             Self::LiveBindings | Self::Attachments => Owner::Bindings,
-        }
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Ended {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is FromCommit <==> self is Block || self is Time))]
-    pub fn span(self) -> Span {
-        match self {
-            // A spend counts from its commit on, so a read at an earlier time finds the row.
-            Self::Block | Self::Time => Span::FromCommit,
-            Self::Attachment | Self::Swept | Self::Reclaimed => Span::Always,
         }
     }
 }

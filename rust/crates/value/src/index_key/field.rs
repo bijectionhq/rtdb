@@ -293,23 +293,10 @@ proof fn same_head_keeps_order(a: Seq<u8>, b: Seq<u8>)
     requires a.len() > 0, b.len() > 0, a[0] == b[0],
     ensures lex::before(a, b) == lex::before(a.drop_first(), b.drop_first()),
 {
-    let x = a.drop_first();
-    let y = b.drop_first();
-    if lex::before(x, y) {
-        let i = choose|i: int| #[trigger] lex::shared(x, y, i) && lex::smaller(x, y, i);
-        assert forall|n: int| 0 <= n < i + 1 implies a[n] == b[n] by {
-            if n > 0 { assert(a[n] == x[n - 1] && b[n] == y[n - 1]); }
-        }
-        assert(lex::shared(a, b, i + 1));
-        assert(lex::smaller(a, b, i + 1));
-    }
-    if lex::before(a, b) {
-        let i = choose|i: int| #[trigger] lex::shared(a, b, i) && lex::smaller(a, b, i);
-        assert(i > 0);
-        assert forall|n: int| 0 <= n < i - 1 implies x[n] == y[n] by { assert(a[n + 1] == b[n + 1]); }
-        assert(lex::shared(x, y, i - 1));
-        assert(lex::smaller(x, y, i - 1));
-    }
+    let head = seq![a[0]];
+    assert(head + a.drop_first() =~= a);
+    assert(head + b.drop_first() =~= b);
+    lex::shifted(head, a.drop_first(), b.drop_first());
 }
 
 /// The terminator `00 01` sorts below an escaped zero `00 FF` and below every other byte, so a string sorts before its extensions.

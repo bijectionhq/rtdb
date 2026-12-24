@@ -10,10 +10,10 @@ use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, Chan
 use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
-use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
+use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::held_losses::{LossKind, LossTally};
 use crate::query::tuple_expr::compare_values;
-use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::kept_parts, expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
@@ -26,7 +26,7 @@ mod bounds;
 pub mod own_write;
 pub use bounds::{StoredRows, settle_erased};
 
-use own_write::{Ended, OwnTable, Span};
+use own_write::{Ended, OwnTable};
 use write_gate::Written;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -151,6 +151,14 @@ fn retired(index: usize) -> impl Fn(ChangeError) -> Refusal {
     }
 }
 
+fn unjudged(guard: usize) -> impl Fn(WitnessError) -> Refusal {
+    move |error| match error {
+        WitnessError::Invalid => Refusal::InvalidReadWitness { guard, answer_floor: None },
+        WitnessError::TooOld { answer_floor } => Refusal::InvalidReadWitness { guard, answer_floor: Some(answer_floor) },
+        WitnessError::EvidenceUnavailable => Refusal::EvidenceUnavailable,
+    }
+}
+
 /// The predecessor as a batch judges it, at its commit time: every row it answers is live then ([`Row::live_at`]), so
 /// no guard, add base, condition or write of the batch sees a row expired at its commit, swept or not.
 /// The judge reads the predecessor's rows through this view alone.
@@ -191,6 +199,14 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         let row = stored.filter(|row| row.live_at(self.time));
         if let Some(row) = &row { self.require_label(column, row)?; }
         Ok(row)
+    }
+
+    /// The valid time of a row made where no live slice holds the commit's time: the gap between the live `slices` on both
+    /// sides. An expired slice is absent, so the new row covers it. A table without valid time has no other slice to keep.
+    fn free_span<'r>(&self, def: &TableDef, slices: impl FnOnce() -> Result<Cow<'r, [Row]>, Refusal>) -> Result<ValidTime, Refusal> {
+        if !def.valid_time() { return Ok(ValidTime::ALWAYS); }
+        Ok(slices()?.iter().filter(|row| row.live_at(self.time))
+            .fold(ValidTime::ALWAYS, |free, row| free.beside(row.valid, self.time)))
     }
 
     fn slice(&self, rows: &[Row]) -> Option<Row> {
@@ -364,6 +380,7 @@ fn guard_conflict<V: Predecessor>(
     view: &AtCommit<'_, V>, head: Head, guard: &Guard, index: usize, written: &WrittenKeys,
 ) -> Result<Option<Version>, Refusal> {
     if let Some(work) = view.work { work.guard_checked(); }
+    let mut guard_def = None;
     if let Some(predicate) = guard.predicate() {
         let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
         // Escrow maintenance has no changes or places index, including on refused arms.
@@ -376,6 +393,7 @@ fn guard_conflict<V: Predecessor>(
                 None => Refusal::InvalidMutation { mutation: index },
             })?;
         view.clear(predicate, written)?;
+        guard_def = Some(def);
     }
     let indexed = |predicate: &Predicate, since| view.view.indexed_guard_selection(predicate, since).map_err(|error| match error {
         crate::submit::IndexedGuardError::InvalidPredicate => Refusal::InvalidMutation { mutation: index },
@@ -384,7 +402,7 @@ fn guard_conflict<V: Predecessor>(
     match guard {
         Guard::Absent { predicate } => {
             // Such a claim would always hold, whatever its caller meant to claim.
-            if let Some(unmet) = predicate.unmet(def) {
+            if let Some(def) = guard_def && let Some(unmet) = predicate.unmet(def) {
                 return Err(Refusal::InvalidPredicate { detail: format!("Guard {index}: {unmet}") });
             }
             let data = if predicate.has_membership() {
@@ -455,8 +473,8 @@ fn guard_conflict<V: Predecessor>(
             }
             Ok(None)
         }
-        Guard::Witnessed { sealed } => view.view.witness_conflict(sealed, Timestamp(view.time)),
-        Guard::Answer { sealed, recipe } => view.view.answer_conflict(sealed, recipe, Timestamp(view.time)),
+        Guard::Witnessed { sealed } => view.view.witness_conflict(sealed, Timestamp(view.time)).map_err(unjudged(index)),
+        Guard::Answer { sealed, recipe } => view.view.answer_conflict(sealed, recipe, Timestamp(view.time)).map_err(unjudged(index)),
     }
 }
 
@@ -501,16 +519,20 @@ fn added_expiry(live: Option<&Row>, requested: Option<i64>) -> Option<i64> {
     judge_step::counter_expiry(live.map(|row| row.expires), requested)
 }
 
-/// The row an add writes: the live row with the column moved, or a fresh row at the add's place, expiring at `expires`.
-fn added_row(live: Option<Row>, add: &BoundedAdd, next: i64, expires: Option<i64>) -> Row {
-    let mut row = live.unwrap_or_else(|| Row {
+/// The row that an add starts from where none is live, over `valid`.
+fn created_row(add: &BoundedAdd, valid: ValidTime) -> Row {
+    Row {
         id: add.id.clone(),
         place: add.place.clone(),
         units: add.units_on_create.clone(),
-        valid: ValidTime::ALWAYS,
+        valid,
         expires: None,
         columns: Default::default(),
-    });
+    }
+}
+
+/// The row an add writes: `row`, live or created, with the column moved, expiring at `expires`.
+fn added_row(mut row: Row, add: &BoundedAdd, next: i64, expires: Option<i64>) -> Row {
     row.expires = expires;
     row.columns.insert(add.column.clone(), Value::Int64(next));
     row
@@ -519,19 +541,19 @@ fn added_row(live: Option<Row>, add: &BoundedAdd, next: i64, expires: Option<i64
 #[test]
 fn updating_an_owned_counter_keeps_other_fields_and_live_units() {
     let add = BoundedAdd {
-        table: TableName::new("public", "notes").unwrap(),
+        table: TableName::new("app", "notes").unwrap(),
         place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(),
         delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
         units_on_create: BTreeSet::new(), bindings: Vec::new(), bound_debits: Default::default(),
     };
-    let mut row = added_row(None, &add, 1, Some(10));
+    let mut row = added_row(created_row(&add, ValidTime::ALWAYS), &add, 1, Some(10));
     assert_eq!(added_expiry(None, Some(5)), Some(5));
     assert_eq!(added_expiry(Some(&row), Some(5)), Some(10));
     assert_eq!(added_expiry(Some(&row), None), Some(10));
     assert_eq!(added_expiry(Some(&row), Some(20)), Some(20));
     row.columns.insert("text".into(), Value::Utf8("kept".into()));
     row.units.insert(b"live".to_vec());
-    let updated = added_row(Some(row), &add, 2, Some(20));
+    let updated = added_row(row, &add, 2, Some(20));
     assert_eq!(updated.columns["n"], Value::Int64(2));
     assert_eq!(updated.columns["text"], Value::Utf8("kept".into()));
     assert_eq!(updated.units, BTreeSet::from([b"live".to_vec()]));
@@ -616,7 +638,11 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
             return Err(Refusal::InvalidMutation { mutation });
         }
         let expires = added_expiry(accumulated.or(live), add.expires);
-        let row = added_row(accumulated.or(live).cloned(), add, next, expires);
+        let base = match accumulated.or(live) {
+            Some(row) => row.clone(),
+            None => created_row(add, view.free_span(def, || view.view.versions(&add.table, &row_key(&add.place, &add.id)))?),
+        };
+        let row = added_row(base, add, next, expires);
         *last = Some(writes.len());
         writes.push(Write::Put { table: add.table.clone(), row });
     }
@@ -907,24 +933,10 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
     }
 
     fn replace(&mut self, table: &TableName, key: Vec<u8>, valid: ValidTime, put: Option<Row>) -> Result<(), Refusal> {
-        let mut kept = Vec::new();
         let slices = if valid == ValidTime::ALWAYS { Cow::Borrowed(&[][..]) } else { self.slices(table, &key)? };
-        for row in slices.iter() {
-            if !row.valid.overlaps(&valid) {
-                kept.push(row.clone());
-                continue;
-            }
-            if row.valid.from < valid.from {
-                let mut left = row.clone();
-                left.valid.to = Some(valid.from);
-                kept.push(left);
-            }
-            if let Some(to) = valid.to && to < row.valid.to.unwrap_or(i64::MAX) {
-                let mut right = row.clone();
-                right.valid.from = to;
-                kept.push(right);
-            }
-        }
+        let held: Vec<ValidTime> = slices.iter().map(|row| row.valid).collect();
+        let mut kept: Vec<Row> = kept_parts(&held, valid).into_iter()
+            .map(|(slice, valid)| Row { valid, ..slices[slice].clone() }).collect();
         kept.extend(put);
         self.rows.insert((table.clone(), key), kept);
         Ok(())
@@ -1142,13 +1154,10 @@ impl crate::erase::binding::BindingRef {
 }
 
 impl Ended {
-    /// The end of the row at `key`. It names no unit, because no removal by a client asks for it.
+    /// The end of the row at `key` over all valid time, which leaves no older version of it to show or to keep. It names no
+    /// unit, because no removal by a client asks for it.
     fn write(self, table: TableName, key: Vec<u8>) -> Write {
-        let valid = match self.span() {
-            Span::Always => DeleteValidTime::All,
-            Span::FromCommit => DeleteValidTime::FromCommit,
-        };
-        Write::Delete { table, key, valid, units: BTreeSet::new() }
+        Write::Delete { table, key, valid: DeleteValidTime::All, units: BTreeSet::new() }
     }
 }
 
@@ -1610,7 +1619,9 @@ fn materialize<'v, V: Predecessor>(
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
-    let mut held_losses = BTreeMap::new();
+    let mut tallies = BTreeMap::new();
+    // The held copies whose standing version an erase of this batch ended: the erase and the hold of each.
+    let mut ended_copies = BTreeMap::new();
     // Two erases of one batch under one hold can reach one version. Its copy counts for the first of them.
     let mut held_keys = BTreeSet::new();
     let mut erased = ErasedVersions::default();
@@ -1831,9 +1842,7 @@ fn materialize<'v, V: Predecessor>(
                 }
                 let mut row = with_row_key(&d.place, &d.id, |key| overlay.row(&d.table, key))?
                     .ok_or(Refusal::CounterBound { mutation })?;
-                if let Some(column) = governed {
-                    judged.require_write_label(row.visibility_label(column))?;
-                }
+                judged.require_row_write(governed, &row)?;
                 unclosed(view, &closing, &row.units, mutation)?;
                 let Some(Value::Int64(value)) = row.columns.get_mut(&d.column) else {
                     return Err(Refusal::CounterType { mutation });
@@ -1862,7 +1871,11 @@ fn materialize<'v, V: Predecessor>(
                 }
                 let bind = !add.bindings.is_empty() && !defer_bindings;
                 let prior_units = current.as_ref().filter(|_| bind).map(|row| row.units.clone());
-                let mut row = added_row(current, add, next, expires);
+                let base = match current {
+                    Some(row) => row,
+                    None => created_row(add, judged.free_span(&def, || overlay.slices(&add.table, &row_key(&add.place, &add.id)))?),
+                };
+                let mut row = added_row(base, add, next, expires);
                 // An add's bindings are judged on every add, as a bound put's are on every put. A created counter
                 // carries their units. A live counter keeps its own, which must already include each of them.
                 if bind {
@@ -1889,7 +1902,6 @@ fn materialize<'v, V: Predecessor>(
                     .map(|version| (version.source.table.clone(), version.source.key.clone(), version.source.version)).collect();
                 let mut copies = Vec::new();
                 let mut losses = LossTally::default();
-                let mut removed = BTreeSet::new();
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
@@ -1900,16 +1912,21 @@ fn materialize<'v, V: Predecessor>(
                         judged.require_visible(&source.table, image)?;
                         if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {
                             match kept_copy(view, hold, source, image, &closing, None)? {
-                                Some(copy) => { losses.copied(u64::from(held_keys.insert(copy.key()))); copies.push(copy) }
+                                Some(copy) => {
+                                    let first = held_keys.insert(copy.key());
+                                    losses.copied(u64::from(first));
+                                    if first { copies.push(copy); }
+                                }
                                 None => losses.add(LossKind::NotCopied, &hold.id),
                             }
                         }
                     }
                     // A lift ends its own hold's copies, which is no loss of the hold.
                     if source.table.is_legal_hold() && let Some(Value::Id(hold)) = source.row.as_ref().and_then(|copy| copy.columns.get(HOLD_ID))
-                        && !closing.contains(&hold_unit(hold)) && removed.insert(source.key.clone())
+                        && !closing.contains(&hold_unit(hold))
+                        && overlay.stored(&source.table, &source.key)?.is_some_and(|standing| !standing.units.is_disjoint(&erase.units))
                     {
-                        losses.add(LossKind::Removed, hold);
+                        ended_copies.entry((source.table.clone(), source.key.clone())).or_insert((ordinal, hold.clone()));
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.key.clone())).or_default();
                     versions.insert(source.version);
@@ -1926,9 +1943,11 @@ fn materialize<'v, V: Predecessor>(
                         // taken.
                         match kept_copy(view, hold, source, image, &closing, Some(version.database))? {
                             Some(copy) => {
-                                let first = u64::from(held_keys.insert(copy.key()));
-                                losses.copied(first);
-                                if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); } else { copies_ahead += first; }
+                                let first = held_keys.insert(copy.key());
+                                losses.copied(u64::from(first));
+                                if first {
+                                    if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); } else { copies_ahead += 1; }
+                                }
                             }
                             None => losses.add(LossKind::NotCopied, &hold.id),
                         }
@@ -1951,7 +1970,7 @@ fn materialize<'v, V: Predecessor>(
                     });
                 }
                 erasures.push(erasure_id(identity.position, ordinal));
-                held_losses.insert(ordinal, losses.finish());
+                tallies.insert(ordinal, losses);
             }
             Mutation::RowDeadline(edit) => {
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
@@ -2092,15 +2111,27 @@ fn materialize<'v, V: Predecessor>(
     // nothing else here changes. They also settle what those rows were charged, so a bound still counts them here.
     let mut cancelled = cancellations.cancelled;
     let left = if view.erases_in_parts() && !erasures.is_empty() {
-        crate::erase::parts::leave(&mut writes, mutation_starts.iter_mut().map(|(_, start)| start), crate::erase::parts::ERASE_PART_BYTES)
+        crate::erase::parts::leave(
+            &mut writes, mutation_starts.iter_mut().map(|(_, start)| start), crate::erase::parts::ERASE_PART_BYTES,
+            |table, key| view.unnamed_versions(table, key),
+        )
     } else {
         None
     };
+    // A row named here is named whole, or this record would leave versions that no later one is owed for.
+    if writes.iter().any(|write| matches!(write, Write::Erase { table, key, .. } if view.unnamed_versions(table, key) != 0)) {
+        return Err(Refusal::EvidenceUnavailable);
+    }
     if let Some(left) = &left {
         let dropped: BTreeSet<_> = overlay.fresh.iter().map(TableName::table_ref).collect();
         cancelled.retain(|ended| dropped.contains(&ended.address.key.table)
             || !left.contains(&ended.address.key.table, &ended.address.key.bytes));
     }
+    // A copy of which the batch leaves a version standing is no loss of its hold.
+    for ((table, key), (ordinal, hold)) in &ended_copies {
+        if overlay.stored(table, key)?.is_none() && let Some(losses) = tallies.get_mut(ordinal) { losses.add(LossKind::Removed, hold); }
+    }
+    let held_losses = tallies.into_iter().map(|(ordinal, losses)| (ordinal, losses.finish())).collect();
     // Maintenance writes have no submitted ordinal.
     let arm_end = writes.len();
     let folded = folded_expiry(judged, &overlay, &writes)?;
@@ -2112,6 +2143,7 @@ fn materialize<'v, V: Predecessor>(
     let ordered = bounds::OrderedWrites {
         writes: writes.get(..arm_end).ok_or(Refusal::EvidenceUnavailable)?, mutation_starts: &mutation_starts, condition, branch, position: identity.position,
         seed: submit.bound_seed(),
+        removes_for_good: submit.sweep_entries().is_some() || ops.iter().any(|op| matches!(op, Mutation::Erase(_))),
     };
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
     let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {
@@ -2547,7 +2579,7 @@ impl SubmitJudge {
                 principal,
                 retry_key: submit.retry_key.clone(),
                 fingerprint,
-                outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side.into())),
+                outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side)),
                 reclaimed_bounds: Vec::new(),
             }));
         }

@@ -1,7 +1,8 @@
 //! Whether a reserved fork can still be attached, for a reader of the fork.
 
-use rtdb_cell_records::records::attach_told;
-use rtdb_cell_records::records::fork_step::{AttachHead, AttachTold};
+use rtdb_cell_records::records::{ControlRecords, NamedRecord, attach_told};
+use rtdb_cell_records::records::fork_step::{AttachHead, AttachTold, ForkAudience, OwnAudience, fork_audience};
+use rtdb_database::serving::AttachmentAccess;
 use rtdb_domain::tenant::TenantMember;
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -20,6 +21,27 @@ pub enum ForkAttachable {
 }
 
 impl HeadAccess {
+    /// Whether the audience that decides over a fork admits `member` ([`fork_audience`]). `own` is the audience that the fork
+    /// was given, and `birth` its birth record.
+    pub(super) async fn fork_admits(
+        &self, records: &ControlRecords, own: &AttachmentAccess, birth: &NamedRecord, member: Option<TenantMember<'_>>,
+    ) -> Result<bool> {
+        let own = if own.is_hidden() {
+            OwnAudience::Closed
+        } else if own.admits(member) {
+            OwnAudience::Admits
+        } else {
+            OwnAudience::Refuses
+        };
+        match (fork_audience(own, birth.fork_reservation_pool.is_some()), &birth.fork_source) {
+            (ForkAudience::Admits, _) => Ok(true),
+            (ForkAudience::AsksParent, Some(source)) => {
+                Ok(records.binding(&self.cell, source.parent).await?.is_some_and(|parent| parent.access.admits(member)))
+            }
+            (ForkAudience::AsksParent, None) | (ForkAudience::Refuses, _) => Ok(false),
+        }
+    }
+
     /// Whether `database` can still be attached, by the rule that an attach follows. It writes nothing and reserves nothing.
     ///
     /// The audience of the fork decides who hears it, and that of its parent before the fork has one. The grant `covers` the
@@ -42,14 +64,8 @@ impl HeadAccess {
             Some(pool) => records.fork_disposition(pool, db).await?.map(|disposition| disposition.value),
             None => None,
         };
-        let own = records.ended_audience(&self.cell, db).await?;
-        let admitted = match (own, &birth.fork_source) {
-            (Some(own), _) if !own.is_hidden() => own.admits(member),
-            (Some(_), Some(source)) if birth.fork_reservation_pool.is_some() =>
-                records.binding(&self.cell, source.parent).await?.is_some_and(|parent| parent.access.admits(member)),
-            _ => false,
-        };
-        if !admitted { return Ok(ForkAttachable::Unknown); }
+        let Some(own) = records.ended_audience(&self.cell, db).await? else { return Ok(ForkAttachable::Unknown) };
+        if !self.fork_admits(&records, &own, &birth, member).await? { return Ok(ForkAttachable::Unknown); }
         let Some(through) = self.read_through(&records, db, &birth).await? else { return Ok(ForkAttachable::Unknown) };
         let birth_key = rtdb_log::feed_key::at_birth(&birth.feed_key, database);
         if matches!(&through, ReadThrough::Route(pool) if !covers(pool, &birth_key)?) { return Ok(ForkAttachable::Unknown); }

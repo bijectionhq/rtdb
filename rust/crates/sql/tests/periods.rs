@@ -310,6 +310,38 @@ async fn infix_period_predicates_keep_pinned_endpoint_comparisons() {
     assert!(query(&format!("SELECT LEADS({left},{right}) AS bad")).await.is_err());
 }
 
+/// Each predicate compares the bounds as numbers, an open one as the least or the greatest, and is unknown for a NULL period.
+#[tokio::test]
+async fn period_predicates_order_open_bounds_and_are_unknown_for_a_missing_period() {
+    type Bounds = (i64, i64);
+    let predicates: [(&str, fn(Bounds, Bounds) -> bool); 14] = [
+        ("STRICTLY CONTAINS", |l, r| l.0 < r.0 && l.1 > r.1), ("STRICTLY OVERLAPS", |l, r| l.0 > r.0 && l.1 < r.1),
+        ("PRECEDES", |l, r| l.1 <= r.0), ("STRICTLY PRECEDES", |l, r| l.1 < r.0), ("IMMEDIATELY PRECEDES", |l, r| l.1 == r.0),
+        ("SUCCEEDS", |l, r| l.0 >= r.1), ("STRICTLY SUCCEEDS", |l, r| l.0 > r.1), ("IMMEDIATELY SUCCEEDS", |l, r| l.0 == r.1),
+        ("LAGS", |l, r| l.0 >= r.0 && l.1 > r.1), ("STRICTLY LAGS", |l, r| l.0 > r.0 && l.1 > r.1),
+        ("IMMEDIATELY LAGS", |l, r| l.0 == r.0 && l.1 > r.1), ("LEADS", |l, r| l.0 < r.0 && l.1 <= r.1),
+        ("STRICTLY LEADS", |l, r| l.0 < r.0 && l.1 < r.1), ("IMMEDIATELY LEADS", |l, r| l.0 < r.0 && l.1 == r.1),
+    ];
+    let date = |day: i64| match day { i64::MIN | i64::MAX => "NULL".to_owned(), day => format!("DATE '2020-01-0{day}'") };
+    let ends = [i64::MIN, 1, 2, 3, i64::MAX];
+    let mut periods = vec![(None, "(PERIOD(DATE '2020-01-01',DATE '2020-01-02') * PERIOD(DATE '2020-01-03',NULL))".to_owned())];
+    for from in &ends[..4] {
+        for to in ends[1..].iter().filter(|to| *to > from) {
+            periods.push((Some((*from, *to)), format!("PERIOD({},{})", date(*from), date(*to))));
+        }
+    }
+    for (left, left_sql) in &periods {
+        for (right, right_sql) in &periods {
+            let columns: Vec<_> = predicates.iter().enumerate().map(|(at, (name, _))| format!("{left_sql} {name} {right_sql} AS p{at}")).collect();
+            let expected: Vec<_> = predicates.iter().map(|(_, holds)| match (left, right) {
+                (Some(left), Some(right)) => V::Bool(holds(*left, *right)),
+                _ => V::Null,
+            }).collect();
+            assert_eq!(query(&format!("SELECT {}", columns.join(","))).await.unwrap().1, [expected], "{left_sql} {right_sql}");
+        }
+    }
+}
+
 #[test]
 fn untouched_queries_do_not_construct_unused_periods_and_predicate_errors_keep_spans() {
     let context = context();

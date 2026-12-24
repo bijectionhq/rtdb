@@ -186,7 +186,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
 async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     use rtdb_adapter_api::{
         operator::v1::{PoolRetirementMode, RetirePoolRequest, retire_pool_reply::Outcome},
-        data::v1::refusal::{Effect, Reason},
+        data::v1::refusal::{Effect, PoolNotEmpty, Reason, pool_not_empty},
     };
     use rtdb_cell::lifecycle::desk::GenesisDatabase;
     use rtdb_cell_records::name::DatabaseName;
@@ -273,9 +273,17 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
         if matches!(refusal.reason, Some(Reason::InvalidRequest(_))) && refusal.effect == Effect::NotApplied as i32));
 
     let occupied = ask("pool-a", PoolRetirementMode::RetireIfEmpty, 2);
-    let reply = client.retire_pool(with_chain(occupied, &chain)).await.unwrap().into_inner();
-    assert!(matches!(&reply.outcome, Some(Outcome::Refusal(refusal))
-        if matches!(refusal.reason, Some(Reason::PoolNotEmpty(_))) && refusal.effect == Effect::NotApplied as i32), "{reply:?}");
+    let listing = assignment_chain(&signer, holder, Coverage::Cell, retire.with(Right::Read), Access::RECOVER.union(Access::READ), now);
+    let again = ask("pool-a", PoolRetirementMode::RetireIfEmpty, 4);
+    let named = Some(target_database.0.as_bytes().to_vec().into());
+    for (request, chain, database_id) in [(occupied, &chain, None), (again, &listing, named)] {
+        let reply = client.retire_pool(with_chain(request, chain)).await.unwrap().into_inner();
+        let Some(Outcome::Refusal(refusal)) = &reply.outcome else { panic!("{reply:?}") };
+        assert_eq!(refusal.effect, Effect::NotApplied as i32);
+        assert_eq!(refusal.reason, Some(Reason::PoolNotEmpty(PoolNotEmpty {
+            kind: Some(pool_not_empty::Kind::Route.into()), database_id, next_at_micros: None, draining: Some(false),
+        })), "only a chain that may list the databases of the cell is told which one it is");
+    }
     let first = client.retire_pool(with_chain(drain.clone(), &chain)).await.unwrap().into_inner().outcome;
     assert!(matches!(&first, Some(Outcome::Draining(state)) if state.pool == "pool-b" && state.position == 1));
     let close = ask("pool-b", PoolRetirementMode::RetireIfEmpty, 3);

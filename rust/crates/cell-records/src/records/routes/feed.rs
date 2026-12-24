@@ -100,7 +100,7 @@ impl ControlRecords {
             .map(|key| async move { self.indexed_route(cell, pool, &key).await })
             .buffered(ROUTE_READS)
             .try_filter_map(|slot| async move {
-                Ok(slot.and_then(|slot| slot.routed().filter(|route| route.pool == *pool).cloned()))
+                Ok(slot.and_then(|(_, slot)| slot.routed().filter(|route| route.pool == *pool).cloned()))
             })
             .try_collect()
             .await?;

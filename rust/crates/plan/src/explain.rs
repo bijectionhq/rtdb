@@ -512,12 +512,11 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             fields.insert("columns", names)?;
             fields.insert("predicates", strings(work, predicates)?)?;
             fields.insert("access-path", text(work.copy_text(access_path(source, path))?)?)?;
-            // A test of such a column skips no page.
             let mut backfilled = ScratchVec::new(work);
             for field in scan.columns.iter().filter(|field| scan.table.backfilled().contains_key(&field.name)) {
                 backfilled.push(work.copy_text(&field.name)?)?;
             }
-            if !backfilled.values.is_empty() { fields.insert("backfilled-without-page-pruning", strings(work, backfilled)?)?; }
+            if !backfilled.values.is_empty() { fields.insert("backfilled", strings(work, backfilled)?)?; }
             fields.finish()?
         }
         Op::Filter { predicate, row_number_limit } => {

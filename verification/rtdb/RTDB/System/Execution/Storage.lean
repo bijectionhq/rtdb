@@ -267,9 +267,9 @@ theorem selected_recovery_from_execution {Value : Type} {backend : Backend Value
 
 /-- A live collector can grant, delete and settle an unreachable object through the deployment. -/
 theorem collection_path_enabled {Value : Type} {backend : Backend Value} {before : State backend}
-    {key : ObjectKey} {node boot epoch cover : Nat} {replicas : DatabaseId → Database.Replica} {ledger : Ledger}
-    (running : before.nodes node = .running boot replicas)
-    (writable : (replicas key.incarnation).writer.phase = .writable epoch cover)
+    {key : ObjectKey} {node boot epoch cover : Nat} {flight : List Nat} {replicas : DatabaseId → Database.Replica}
+    {ledger : Ledger} (running : before.nodes node = .running boot replicas)
+    (writable : (replicas key.incarnation).writer.phase = .writable epoch cover flight)
     (stored : before.store.ledgers key.incarnation = some ledger)
     (installed : Reclaim.Installed ledger.image epoch) (valid : ledger.image.inv)
     (eligible : ledger.image.grantable (.obj key)) :
@@ -285,7 +285,7 @@ theorem collection_path_enabled {Value : Type} {backend : Backend Value} {before
     stored.symm ▸ Ledger.Next.update applied
   let grantedState : State backend := { before with store := before.store.updateLedger key.incarnation grantCAS }
   have grantAllowed : Database.ledgerAllows (replicas key.incarnation).writer
-      (.update ledger.version (some epoch) (.grant [.obj key])) := fun _ => ⟨epoch, cover, writable, rfl⟩
+      (.update ledger.version (some epoch) (.grant [.obj key])) := fun _ => ⟨epoch, cover, flight, writable, rfl⟩
   have grantStep : Next before
       (.ledger key.incarnation node (.update ledger.version (some epoch) (.grant [.obj key])))
       grantedState := .ledger running grantAllowed grantCAS

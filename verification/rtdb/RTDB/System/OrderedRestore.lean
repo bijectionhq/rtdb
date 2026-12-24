@@ -1,0 +1,111 @@
+import RTDB.System.RecordEffect
+
+set_option autoImplicit false
+
+/-!
+# RTDB.System.OrderedRestore
+
+What an ordered restore appends: nothing, one stamp, or one marker whose cap is the ordered cut.
+
+`order` is the rule of `writer/src/pipeline/restore/order_step.rs`, bound by the link area `restore_order`. `appended` gives
+the records of an order as `RecordEffect` reads them, so `one_record` and `what_stands` say what they do to the answers.
+
+* `one_marker_with_the_ordered_cap`: a cut below the head gets exactly one marker, with that cut as its cap. A second order of
+  the same cut gets a second one, since the first marker is above the cut.
+* `no_marker_at_the_head`: an order that reaches the head appends no marker, and no record at all without a custody dependency.
+* `an_ordered_restore_answers_its_cut`: after the marker, each cut from the ordered one on answers what the ordered one did.
+* `a_stamp_changes_no_answer`: the head answers after a stamp what it answered before.
+
+What stays read in the source: that a route appends what its order says and nothing else (shell `edep-restore-head-stamp`), and that a
+retry of one order finds the record of the first attempt instead of ordering again.
+
+Lean was not run on this file.
+-/
+
+namespace RTDB.System.OrderedRestore
+
+open RTDB.Read.VisibleWindow (Version show_)
+open RTDB.Read.KeyLog (recordLog)
+open CommittedRead (judge)
+open RecordEffect (Record answer)
+
+variable {K V : Type}
+
+inductive Order where
+  | nothing
+  | stamp
+  | rewind (cap : Nat)
+  | unrooted
+  deriving DecidableEq
+
+/-- `cut` is the ordered version and `head` that of the head it meets. -/
+def order (cut head : Nat) (custody rooted : Bool) : Order :=
+  if head ≤ cut then (if custody then .stamp else .nothing)
+  else if rooted then .rewind cut else .unrooted
+
+/-- The records that an order appends. A stamp writes no row and takes nothing back. -/
+def appended : Order → List (Record K V)
+  | .nothing => []
+  | .stamp => [.commit [] fun _ _ => false]
+  | .rewind cap => [.restore cap]
+  | .unrooted => []
+
+theorem one_marker_with_the_ordered_cap {cut head : Nat} (below : cut < head) (custody : Bool) :
+    appended (K := K) (V := V) (order cut head custody true) = [.restore cut] ∧
+      ∀ later, head ≤ later → appended (K := K) (V := V) (order cut later custody true) = [.restore cut] := by
+  have rewinds : ∀ h, cut < h → appended (K := K) (V := V) (order cut h custody true) = [.restore cut] := by
+    intro h under
+    have not : ¬ h ≤ cut := Nat.not_le_of_lt under
+    simp [order, not, appended]
+  exact ⟨rewinds head below, fun later up => rewinds later (Nat.lt_of_lt_of_le below up)⟩
+
+theorem no_marker_at_the_head {cut head : Nat} (reaches : head ≤ cut) (custody rooted : Bool) :
+    (∀ r ∈ appended (K := K) (V := V) (order cut head custody rooted), r.undoes = none) ∧
+      (custody = false → appended (K := K) (V := V) (order cut head custody rooted) = []) := by
+  cases custody <;> simp [order, reaches, appended, Record.undoes]
+
+/-- An order that appends no record and is no refusal had reached the head. -/
+theorem nothing_is_the_head {cut head : Nat} {custody rooted : Bool} (told : order cut head custody rooted = .nothing) :
+    head ≤ cut := by
+  by_cases reaches : head ≤ cut
+  · exact reaches
+  · cases rooted <;> simp [order, reaches] at told
+
+/-- **An ordered restore below the head.** The next record is its marker, and each cut from the ordered one on then answers
+what the ordered cut answered before. -/
+theorem an_ordered_restore_answers_its_cut [DecidableEq K] (old : Version V → Bool) {f : Nat → Record K V} {n cut : Nat}
+    (below : cut < n) {custody : Bool} (next : appended (order cut n custody true) = [f (n + 1)]) (k : K) (t : Int)
+    {later : Nat} (above : cut ≤ later) :
+    answer old f k (n + 1) later t = answer old f k n cut t := by
+  have marker : [Record.restore cut] = [f (n + 1)] := (one_marker_with_the_ordered_cap below custody).1.symm.trans next
+  have same : f (n + 1) = Record.restore cut := (List.cons.inj marker).1.symm
+  have undoes : (f (n + 1)).undoes = some cut := by rw [same]; rfl
+  exact RecordEffect.a_restore_answers_its_cap old undoes above t
+
+/-- The head answers after a stamp what it answered before. -/
+theorem a_stamp_changes_no_answer [DecidableEq K] (old : Version V → Bool) {f : Nat → Record K V} {n cut : Nat}
+    (reaches : n ≤ cut) {rooted : Bool} (next : appended (order cut n true rooted) = [f (n + 1)]) (k : K) (t : Int) :
+    answer old f k (n + 1) (n + 1) t = answer old f k n n t := by
+  have stamp : [Record.commit [] fun _ _ => false] = [f (n + 1)] := by
+    simpa [order, reaches, appended] using next
+  have same : f (n + 1) = Record.commit [] fun _ _ => false := (List.cons.inj stamp).1.symm
+  have writes : (f (n + 1)).writes = [] := by rw [same]; rfl
+  have takes : (f (n + 1)).takes k = fun _ => false := by rw [same]; rfl
+  have plain : (f (n + 1)).undoes = none := by rw [same]; rfl
+  have unwritten : show_ (recordLog (n + 1) (f (n + 1)).writes k) t = none := by rw [writes]; rfl
+  rw [RecordEffect.an_unwritten_instant_loses_what_is_erased old plain unwritten, takes]
+  -- What an answer shows is no erase, so a judge that hides nothing keeps it.
+  show judge (fun _ => false) (judge _ _) = judge _ _
+  rw [RecordEffect.judge_twice]
+  simp
+
+/-- Control: a decision that calls the cut before the head the head would append nothing, and the head would stay readable. -/
+theorem a_cut_one_below_the_head_is_not_the_head : order 6 7 false true = .rewind 6 ∧ order 7 7 false true = .nothing := by
+  decide
+
+#print axioms one_marker_with_the_ordered_cap
+#print axioms no_marker_at_the_head
+#print axioms an_ordered_restore_answers_its_cut
+#print axioms a_stamp_changes_no_answer
+
+end RTDB.System.OrderedRestore

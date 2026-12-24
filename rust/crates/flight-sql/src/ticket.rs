@@ -36,8 +36,6 @@ pub struct PartitionSlice {
     pub count: u32,
     pub iid_range: Option<IidRange>,
     pub erase_mask_digest: [u8; 32],
-    /// The names and types of the columns that the query's tickets were issued with.
-    pub columns_digest: [u8; 32],
 }
 
 impl PartitionSlice {
@@ -47,10 +45,10 @@ impl PartitionSlice {
     }
 
     /// Generates `count` disjoint contiguous partition slices covering `[Iid::MIN, Iid::MAX]`,
-    /// each committed to `erase_mask_digest` and `columns_digest`.
-    pub fn disjoint_slices(count: u32, erase_mask_digest: [u8; 32], columns_digest: [u8; 32]) -> Result<Vec<Self>, Status> {
+    /// each committed to `erase_mask_digest`.
+    pub fn disjoint_slices(count: u32, erase_mask_digest: [u8; 32]) -> Result<Vec<Self>, Status> {
         PartitionSliceSpec::disjoint_slices(count, erase_mask_digest)
-            .map(|slices| slices.into_iter().map(|spec| Self::from_spec(spec, columns_digest)).collect())
+            .map(|slices| slices.into_iter().map(Self::from_spec).collect())
             .map_err(|_| invalid_ticket())
     }
 
@@ -63,13 +61,12 @@ impl PartitionSlice {
         }
     }
 
-    fn from_spec(spec: PartitionSliceSpec, columns_digest: [u8; 32]) -> Self {
+    fn from_spec(spec: PartitionSliceSpec) -> Self {
         Self {
             index: spec.index,
             count: spec.count,
             iid_range: spec.iid_range,
             erase_mask_digest: spec.erase_mask_digest,
-            columns_digest,
         }
     }
 }
@@ -94,6 +91,8 @@ pub(crate) struct QueryRun {
     pub search_path: Vec<String>,
     pub basis: TicketBasis,
     pub params: Option<Bytes>,
+    /// The columns that the query was announced with (`announced_digest`).
+    pub columns: [u8; 32],
 }
 
 /// A control inspection such as `SHOW`, bound to the session that described it.
@@ -112,6 +111,8 @@ pub(crate) struct TransactionQuery {
     pub sql: String,
     pub search_path: Vec<String>,
     pub params: Option<Bytes>,
+    /// The columns that the query was announced with (`announced_digest`).
+    pub columns: [u8; 32],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -245,6 +246,15 @@ const TAG_PARTITION_RUN: u8 = 4;
 struct EmptyPayload;
 
 impl Ticket {
+    /// The columns that the answer to this ticket was announced with. An inspection has the same ones always.
+    pub fn announced(&self) -> Option<[u8; 32]> {
+        match self {
+            Self::Run(run) | Self::PartitionRun(run) => Some(run.columns),
+            Self::Transaction(query) => Some(query.columns),
+            Self::Inspect(_) | Self::Empty => None,
+        }
+    }
+
     pub fn empty(keyring: &SessionStateKeyring, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
         let sealed = Sealed::seal(&EmptyPayload, keyring, &Binding::empty_binding(), None).map_err(status)?;
         let mut out = Vec::with_capacity(1 + sealed.as_bytes().len());
@@ -274,6 +284,7 @@ impl Ticket {
                     text(query.sql.len())?,
                     strings(&query.search_path)?,
                     query.transaction.len(),
+                    query.columns.len(),
                     member_scope,
                 ]
                 .into_iter()
@@ -300,6 +311,7 @@ impl Ticket {
                     text(run.basis.timezone.len())?,
                     cut,
                     partition,
+                    run.columns.len(),
                     member_scope,
                 ]
                 .into_iter()
@@ -758,6 +770,7 @@ mod tests {
                 reader_scope_digest: None,
             },
             params,
+            columns: [0xcc; 32],
         })
     }
 
@@ -843,7 +856,7 @@ mod tests {
         let issuer = principal_binding("coord-session", CallerOwner::Authenticated(Uuid::from_bytes([1; 16])), principal_a, &issuer_ring);
         let reader = principal_binding("reader-session", CallerOwner::Authenticated(Uuid::from_bytes([2; 16])), principal_a, &reader_ring);
 
-        let slices = PartitionSlice::disjoint_slices(4, erase_digest, [0xcc; 32]).unwrap();
+        let slices = PartitionSlice::disjoint_slices(4, erase_digest).unwrap();
         assert_eq!(slices.len(), 4);
         assert_eq!(slices[0].iid_range.unwrap().start, rtdb_value::id::Iid::MIN);
         assert_eq!(slices[3].iid_range.unwrap().end, rtdb_value::id::Iid::MAX);
@@ -865,6 +878,7 @@ mod tests {
                     reader_scope_digest: Some(scope_digest),
                 },
                 params: None,
+                columns: [0xcc; 32],
             });
             let encoded = ticket.encode(&issuer, &memory).unwrap();
             let Ok(Ticket::PartitionRun(decoded)) = Ticket::decode(&encoded, &reader) else {
@@ -888,7 +902,7 @@ mod tests {
         let owner = CallerOwner::Authenticated(Uuid::from_bytes([7; 16]));
         let issuer = principal_binding("s1", owner, principal_a, &ring);
         let cut = LogCut::new([0x0c; 16], 10);
-        let slice = PartitionSlice::disjoint_slices(2, [0xdd; 32], [0xcc; 32]).unwrap()[0];
+        let slice = PartitionSlice::disjoint_slices(2, [0xdd; 32]).unwrap()[0];
 
         let run = QueryRun {
             database: "analytics".into(),
@@ -906,6 +920,7 @@ mod tests {
                 reader_scope_digest: Some([0x55; 32]),
             },
             params: None,
+            columns: [0xcc; 32],
         };
 
         // A slice that a build with other tables issued is refused.
@@ -940,14 +955,13 @@ mod tests {
 
         // Out-of-bounds slices and non-Exact cuts are refused on encode.
         for bad_slice in [
-            PartitionSlice { index: 0, count: 0, iid_range: None, erase_mask_digest: [0; 32], columns_digest: [0; 32] },
-            PartitionSlice { index: 2, count: 2, iid_range: None, erase_mask_digest: [0; 32], columns_digest: [0; 32] },
+            PartitionSlice { index: 0, count: 0, iid_range: None, erase_mask_digest: [0; 32] },
+            PartitionSlice { index: 2, count: 2, iid_range: None, erase_mask_digest: [0; 32] },
             PartitionSlice {
                 index: 0,
                 count: 2,
                 iid_range: Some(IidRange { start: rtdb_value::id::Iid([9; 16]), end: rtdb_value::id::Iid([1; 16]) }),
                 erase_mask_digest: [0; 32],
-                columns_digest: [0; 32],
             },
         ] {
             let mut bad_run = run.clone();
@@ -1187,7 +1201,7 @@ mod tests {
         let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x44; 32]));
         let signer = principal_binding("s1", CallerOwner::Anonymous, [0x11; 32], &ring);
         let cut = LogCut::new([0x0c; 16], 10);
-        let slice = PartitionSlice::disjoint_slices(2, [0xdd; 32], [0xcc; 32]).unwrap()[0];
+        let slice = PartitionSlice::disjoint_slices(2, [0xdd; 32]).unwrap()[0];
 
         let mut conflict = QueryRun {
             database: "analytics".into(),
@@ -1205,6 +1219,7 @@ mod tests {
                 reader_scope_digest: Some([0x55; 32]),
             },
             params: None,
+            columns: [0xcc; 32],
         };
         assert_eq!(
             Ticket::PartitionRun(conflict.clone()).encode(&signer, &memory).unwrap_err().code(),

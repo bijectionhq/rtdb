@@ -388,6 +388,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "membership_ended_without_spent": {
+      "defect": "`ended` no longer asks for `self.spent`.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "pub fn ended(&self) -> bool { self.spent && self.born.is_none() }",
+          "replace": "pub fn ended(&self) -> bool { self.born.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "membership_bears_without_born_is_some": {
+      "defect": "`bears` no longer asks for `self.born.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "pub fn bears(&self) -> bool { self.born.is_some() && !self.spent }",
+          "replace": "pub fn bears(&self) -> bool { !self.spent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "bears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "membership_refused_for_good_wants_both_of_spent_matches_birth_fate_never": {
+      "defect": "`refused_for_good` wants both sides of `self.spent || matches!(self.birth, Fate::Never)` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "pub fn refused_for_good(&self) -> bool { self.spent || matches!(self.birth, Fate::Never) }",
+          "replace": "pub fn refused_for_good(&self) -> bool { self.spent && matches!(self.birth, Fate::Never) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "refused_for_good",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

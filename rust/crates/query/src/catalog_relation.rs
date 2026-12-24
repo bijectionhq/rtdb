@@ -286,7 +286,7 @@ fn catalog_layout() -> Anomaly {
     invalid(crate::errors::CATALOG_LAYOUT, "Catalog value differs from its Arrow field")
 }
 fn catalog_arrow(error: arrow_schema::ArrowError) -> Anomaly {
-    invalid(crate::errors::CATALOG_LAYOUT, error)
+    invalid(crate::errors::CATALOG_LAYOUT, error.to_string())
 }
 pub fn checked(left: usize, right: usize) -> Result<usize> {
     rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(size_error)

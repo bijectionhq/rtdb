@@ -75,10 +75,14 @@ fn end_run<T>(packed: &mut Vec<BTreeMap<i64, T>>, run: &mut Run<T>)
         final(run).wf(),
         forall|start: i64| #[trigger] packed_by(final(packed)@, start) + kept(final(run).view(), start)
             == packed_by(old(packed)@, start) + kept(old(run).view(), start),
+        forall|start: i64| #[trigger] kept(final(run).view(), start) == Seq::<T>::empty(),
 {
     packed.push(run.take());
     proof {
         assert(packed@.drop_last() =~= old(packed)@);
+        assert forall|start: i64| #[trigger] kept(run.view(), start) == Seq::<T>::empty() by {
+            assert(kept(run.view(), start) =~= Seq::<T>::empty());
+        }
         assert forall|start: i64| #[trigger] packed_by(packed@, start) + kept(run.view(), start)
             == packed_by(old(packed)@, start) + kept(old(run).view(), start) by {
             assert(packed_by(packed@, start) + kept(run.view(), start) =~= packed_by(packed@, start));

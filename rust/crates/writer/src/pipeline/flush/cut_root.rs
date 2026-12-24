@@ -60,7 +60,7 @@ impl FlushWriter<'_> {
         let previous = RootBasis::predecessor(state).map(|(_, root)| root);
         let upload_expires = self.database.flush_read().upload_lease_expires().await?;
         let publication = self.database.flush_read().publications_under_leased(writer_epoch, upload_expires)?.publication();
-        let image = RootImage::write(&catalog, &since, end, &publication).await?;
+        let image = RootImage::write(&catalog, &since, end, &publication, &root_size::RootSize::of(self.database)).await?;
         let root_publish = image.publish(covered, told, end, &meta, &chain, reader_lease_floor, writer_history_floor)?;
         if self.database.db_log.seat().is_some() {
             self.database.flush_read().advance_restorable_floor(

@@ -161,7 +161,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let claims = served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)?;
     let opened_media = storage.opened.clone();
     let logs = LogkeeperLogs::over(&identity, &storage.domain, log, heads, records, limits, scale, keeper_verifier,
-        segment_keys, Arc::clone(&storage.key_home), None, None, runtime.frame_facts(), &effects, Some(claims.clone()))?;
+        segment_keys, Arc::clone(&storage.key_home.home), None, None, runtime.frame_facts(), &effects, Some(claims.clone()))?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
@@ -194,7 +194,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let adapter = Arc::new(FollowerAdapter::new(node.clone(), pool.as_str().to_owned(), Arc::clone(&memory)));
     let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
-    let placed = HostedOptions { pool_data: Some(pool_data), key_home: Some(Arc::clone(&storage.key_home)), ..Default::default() };
+    let placed = HostedOptions { pool_data: Some(pool_data), key_home: Some(storage.key_home.clone()), ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
     let ((server, mut server_driver), ()) = Box::pin(ServerDriver::open_hosted_application_with(
         configuration, allocation_limit_bytes, Arc::clone(&memory), session_state, effects.clone(), network.clone(),
@@ -258,6 +258,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     driver.spawn(server_driver.run());
     let member = Arc::new(MembershipAgent::new(
         effects.entropy().as_ref(),
+        Arc::clone(effects.monotonic()),
         Arc::clone(effects.wall()),
         pool.clone(),
         node.clone(),
@@ -362,6 +363,7 @@ mod tests {
         let (pool, node) = (Pool::new("app"), NodeId::new("follower-1"));
         let member = MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(),
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),

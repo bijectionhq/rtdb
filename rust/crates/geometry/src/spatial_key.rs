@@ -36,6 +36,9 @@ pub open spec fn sought(ranges: Seq<KeyRange>, key: int) -> bool {
     exists|i: int| 0 <= i < ranges.len() && (#[trigger] ranges[i]).start <= key <= ranges[i].end
 }
 
+/// A finished range holds the key, or the one that is still `open` does.
+spec fn reached(ranges: Seq<KeyRange>, open: KeyRange, key: int) -> bool { sought(ranges, key) || open.start <= key <= open.end }
+
 /// One of two cells holds the other.
 pub open spec fn meets(held: u64, raw: u64) -> bool { cell(raw) && (over(held, raw) || over(raw, held)) }
 
@@ -270,8 +273,7 @@ pub(crate) fn joined(ranges: &[KeyRange]) -> Vec<KeyRange> {
             open.start <= open.end,
             open.start <= ranges@[next - 1].start,
             forall|i: int| 0 <= i < merged@.len() ==> (#[trigger] merged@[i]).end < open.start,
-            forall|key: int| (#[trigger] sought(merged@, key) || open.start <= key <= open.end)
-                == sought(ranges@.take(next as int), key),
+            forall|key: int| #[trigger] reached(merged@, open, key) == sought(ranges@.take(next as int), key),
         decreases ranges@.len() - next,
     ))]
     while next < ranges.len() {
@@ -279,7 +281,9 @@ pub(crate) fn joined(ranges: &[KeyRange]) -> Vec<KeyRange> {
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = merged@; let ghost held = open; }
         #[cfg(verus_keep_ghost)]
-        proof! { assert(ranges@[next - 1].start <= ranges@[next as int].start); }
+        proof! {
+            assert(ranges@[next - 1].start <= ranges@[next as int].start);
+        }
         if range.start <= open.end || range.start - 1 == open.end {
             if range.end > open.end { open = KeyRange { start: open.start, end: range.end }; }
         } else {
@@ -290,10 +294,9 @@ pub(crate) fn joined(ranges: &[KeyRange]) -> Vec<KeyRange> {
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|key: int| (#[trigger] sought(merged@, key) || open.start <= key <= open.end)
-                == sought(ranges@.take(next + 1), key) by {
+            assert forall|key: int| #[trigger] reached(merged@, open, key) == sought(ranges@.take(next + 1), key) by {
                 taken(ranges@, next as int, key);
-                assert((sought(before, key) || held.start <= key <= held.end) == sought(ranges@.take(next as int), key));
+                assert(reached(before, held, key) == sought(ranges@.take(next as int), key));
                 pushed(before, held, key);
             }
         }
@@ -305,7 +308,7 @@ pub(crate) fn joined(ranges: &[KeyRange]) -> Vec<KeyRange> {
         appended(merged@, open);
         assert forall|key: int| #[trigger] sought(merged@.push(open), key) == sought(ranges@, key) by {
             pushed(merged@, open, key);
-            assert((sought(merged@, key) || open.start <= key <= open.end) == sought(ranges@.take(next as int), key));
+            assert(reached(merged@, open, key) == sought(ranges@.take(next as int), key));
         }
     }
     merged.push(open);

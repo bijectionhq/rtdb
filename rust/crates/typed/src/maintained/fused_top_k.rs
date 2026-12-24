@@ -659,8 +659,6 @@ impl MaintainedRankedJoinGuard {
 
     pub fn right_table(&self) -> &TableName { &self.right_table }
 
-    pub fn right_version(&self) -> &RankedIndexVersion { &self.right_version }
-
     pub fn is_left_complete(&self) -> bool { self.left_complete }
 
     pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
@@ -676,13 +674,6 @@ impl MaintainedRankedJoinGuard {
             total = sum_bytes(&[total, value.held_bytes() as u64])?;
         }
         Ok(total)
-    }
-
-    pub fn update_left_keys(&mut self, left_complete: bool, left_keys: BTreeSet<Value>) {
-        if self.poisoned.is_none() {
-            self.left_complete = left_complete;
-            self.left_keys = left_keys;
-        }
     }
 
     pub fn check_right_version(&mut self, current: &RankedIndexVersion) -> Result<(), RefillReason> {
@@ -903,8 +894,6 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
     }
 
     pub fn right_table(&self) -> &TableName { &self.right_table }
-
-    pub fn right_version(&self) -> &RankedIndexVersion { &self.right_version }
 
     pub fn mode(&self) -> Mode { self.mode }
 

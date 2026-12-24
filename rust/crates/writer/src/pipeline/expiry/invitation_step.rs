@@ -30,12 +30,13 @@ pub open spec fn reviewed(next: i64, now: i64) -> int {
 }
 
 /// A due that is known to come after `now`.
-pub open spec fn ahead(invited: Invited, now: i64) -> bool { invited is At && now < invited->At_0 }
+pub open spec fn ahead(invited: Invited, now: i64) -> bool { invited matches Invited::At(at) && now < at }
 
 } // verus!
 
 /// The microseconds from the next expiry to the due. A row whose writer died goes at most this much later, and a database
 /// whose rows expire all the time is looked at this often.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const REVIEW: i64 = 3_600_000_000;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reviewed(next, now)))]
@@ -48,7 +49,7 @@ pub fn review_at(next: i64, now: i64) -> i64 {
 /// next visit arms it. `next` is the first expiry that the writer already knows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is None ==> ahead(invited, now) || invited is Unanswered || (invited is At && next is Some),
+        out is None <==> ahead(invited, now) || invited is Unanswered || (invited is At && next is Some),
         out is Some ==> out->0 == reviewed(if next is Some && next->0 < row { next->0 } else { row }, now),
 ))]
 pub fn writer_owes(invited: Invited, next: Option<i64>, row: i64, now: i64) -> Option<i64> {
@@ -69,7 +70,7 @@ pub fn writer_owes(invited: Invited, next: Option<i64>, row: i64, now: i64) -> O
 /// fired, and its fire names the next time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is None ==> invited is At && invited->At_0 <= reviewed(next, now) && now - invited->At_0 < REVIEW,
+        out is None ==> (invited matches Invited::At(at) && at <= reviewed(next, now) && now - at < REVIEW),
         out is Some ==> out->0 == reviewed(next, now),
 ))]
 pub fn seat_owes(invited: Invited, next: i64, now: i64) -> Option<i64> {
@@ -87,7 +88,7 @@ pub fn seat_owes(invited: Invited, next: i64, now: i64) -> Option<i64> {
     ensures
         next is Some ==> out is Some && out->0 == reviewed(next->0, now),
         next is None ==> out is Some == ahead(invited, now),
-        next is None && out is Some ==> out->0 == invited->At_0,
+        next is None && out is Some ==> invited == Invited::At(out->0),
 ))]
 pub fn fired(invited: Invited, next: Option<i64>, now: i64) -> Option<i64> {
     match next {

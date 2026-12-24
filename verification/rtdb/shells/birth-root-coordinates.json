@@ -65,7 +65,8 @@
       ],
       "require": {
         "the line of a child follows both coordinates of its root": "pub\\s*fn\\s*line\\(\\&self\\)\\s*\\->\\s*Result<rtdb_history::frame_header::FrameCoordinates>\\s*\\{\\s*rtdb_history::frame_header::FrameCoordinates::aligned_at\\(Lsn\\(self\\.at\\),\\s*self\\.frontier\\)",
-        "a birth is refused where its parent's root covers another version": "if\\s*fork\\.frontier\\s*!=\\s*frontier\\s*\\{\\s*return\\s*Err\\("
+        "a birth is refused where its parent's root covers another version": "if\\s*fork\\.frontier\\s*!=\\s*frontier\\s*\\{\\s*return\\s*Err\\(",
+        "the version line of a stored root is that of its publication, its birth or its fork": "pub fn version_line\\(&self\\)[^{]*\\{[\\s\\S]*?Self::Root\\(root\\)\\s*=>\\s*FrameCoordinates::aligned_at\\(Lsn\\(root\\.root_publish\\.through\\.0\\),\\s*root\\.root_publish\\.frontier\\),[\\s\\S]*?Self::Fork\\(fork\\)\\s*=>\\s*fork\\.line\\(\\),\\s*Self::Empty \\{ \\.\\. \\}\\s*=>\\s*Ok\\(FrameCoordinates::default\\(\\)\\),"
       }
     },
     {
@@ -73,7 +74,7 @@
         "rust/crates/writer/src/runtime.rs"
       ],
       "require": {
-        "a parked fork's stream is the line of its birth": "fn root_line\\(root: ColdRoot\\)[^{]*\\{\\s*match root \\{[\\s\\S]*?ColdRoot::Fork\\(fork\\)\\s*=>\\s*fork\\.line\\(\\),\\s*ColdRoot::Empty \\{ \\.\\. \\}\\s*=>\\s*Ok\\(FrameCoordinates::default\\(\\)\\),\\s*\\}\\.map_err\\(\\|_\\|\\s*unreadable_stream\\(\\)\\)",
+        "a parked fork's stream is the line of its birth": "fn root_line\\(root: ColdRoot\\)[^{]*\\{\\s*root\\.version_line\\(\\)\\.map_err\\(\\|_\\|\\s*unreadable_stream\\(\\)\\)\\s*\\}",
         "a fork's position is judged on the line that the parent's birth fixed while its new segment is empty": "if\\s*newest\\s*<\\s*segment\\.genesis\\.base\\s*\\{[\\s\\S]*?if\\s*let\\s*Some\\(birth\\)\\s*=\\s*observed\\.birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s*\\{\\s*return\\s*birth\\.version_line\\(log\\.facts\\(\\)\\);\\s*\\}"
       }
     },

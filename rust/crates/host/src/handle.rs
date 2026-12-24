@@ -13,11 +13,15 @@ use rtdb_cell::databases::catalog_name;
 use rtdb_cell::peer::Verdict;
 use rtdb_cell_records::records::ServingScope;
 use rtdb_cell_due::due_store::DueStore;
+#[cfg(feature = "servers")]
 use rtdb_adapter_server::cell::lifecycle::{InstallationLifecycle, PoolLifecycle};
+#[cfg(feature = "servers")]
 use rtdb_wire::admin::v1 as admin;
 use rtdb_store::register::Pool;
 use rtdb_value::coord::DatabaseId;
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
+#[cfg(feature = "servers")]
+use rtdb_value::error::ConflictKind;
+use rtdb_value::error::{Anomaly, Kind, Result};
 use tokio::sync::mpsc;
 
 use crate::ServerHandle;
@@ -28,6 +32,7 @@ use crate::driver::{Command, HostLifecycle};
 pub(crate) struct NodeParts {
     pub(crate) server: ServerHandle,
     pub(crate) agent: Arc<Agent>,
+    #[cfg(feature = "servers")]
     pub(crate) lifecycle: Arc<PoolLifecycle>,
     pub(crate) registers: DueStore,
 }
@@ -242,12 +247,14 @@ pub(crate) async fn bound(registers: &DueStore, pool: &Pool, name: &str) -> Resu
 
 /// What the birth of an embedded node's own installation states: a digest of its name, so every process that creates it
 /// states the same bytes.
+#[cfg(feature = "servers")]
 fn embedded_statement(name: &str) -> [u8; 32] {
     use sha2::Digest as _;
     sha2::Sha256::new_with_prefix(b"rtdb.host/embedded-installation/v1\0").chain_update(name.as_bytes()).finalize().into()
 }
 
 /// Creates `name` in the node's pool. A create another process won first answers the database it bound.
+#[cfg(feature = "servers")]
 async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
     let request = admin::CreateInstallationRequest {
         installation: name.to_owned(), database_id: None, statement: embedded_statement(name).to_vec(),
@@ -263,6 +270,11 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
             .ok_or_else(|| not_served(name, "another pool binds the name, or its dropped database is not disposed yet")),
         Err(error) => Err(error),
     }
+}
+
+#[cfg(not(feature = "servers"))]
+async fn create(_node: &NodeParts, name: &str) -> Result<DatabaseId> {
+    Err(not_served(name, "creating an unbound database through attach requires the rtdb-host `servers` feature"))
 }
 
 fn not_served(name: &str, why: &str) -> Anomaly {

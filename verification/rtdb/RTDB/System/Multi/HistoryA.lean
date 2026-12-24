@@ -53,6 +53,15 @@ def genesis : Genesis Nat Nat where
 
 def votes (k : Nat) := decide (k = 1 ∨ k = 2)
 
+/-- What holds of the two voters holds of every member that votes. -/
+theorem votes_hold {P : Nat → Prop} {members : List Nat} (one : P 1) (two : P 2) :
+    ∀ k ∈ members, votes k = true → P k := by
+  intro k _ h
+  unfold votes at h
+  rcases of_decide_eq_true h with rfl | rfl
+  · exact one
+  · exact two
+
 private theorem majority : Quorum genesis.members votes := by
   unfold Quorum
   decide

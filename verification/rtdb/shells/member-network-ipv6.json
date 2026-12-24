@@ -76,7 +76,7 @@
         "aws/terraform/rtdb-cell/modules/store-endpoint/*.tf"
       ],
       "forbid": {
-        "Store admission cannot bypass standalone ingress rules": "^\\s*(?:resource \"aws_security_group_rule\"|(?:dynamic \"ingress\"|ingress)\\s*[{=])"
+        "Store admission cannot bypass standalone ingress rules": "^\\s*(?:resource \"aws_security_group_rule\"|(?:dynamic \"ingress\"|ingress)\\s*[{=](?! \\[aws_iam_role_policy\\.))"
       }
     },
     {

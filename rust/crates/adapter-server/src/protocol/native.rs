@@ -18,7 +18,7 @@ use tonic::Status;
 use crate::protocol::{
     Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, database::to_wire, proto::{self, refusal::Reason},
     decode::data as decode, fields::retry_identity,
-    status::{RefusalVerbExt as _, effect_for},
+    status::{RefusalVerbExt as _, WriteRefused},
 };
 
 pub struct SubmitFrame {
@@ -79,7 +79,7 @@ impl DataSubmitError {
             Self::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
             Self::Malformed(status) => super::status::decode_status_refusal(&status)
                 .and_then(|refusal| refusal.reason)
-                .unwrap_or(Reason::InvalidRequest(proto::Empty {})),
+                .unwrap_or(Reason::InvalidRequest(Default::default())),
         }
     }
 }
@@ -230,8 +230,10 @@ pub fn receipt_submit(
 
 fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal, prior_use_unknown: bool) -> SubmitResult {
     let (reason, site) = submit_refusal_to_wire(database, refusal);
-    let effect = if prior_use_unknown { RefusalEffect::MayHaveApplied } else { effect_for(Verb::Submit, &reason, true) };
-    SubmitResult::Refused { recorded_at, reason, site, effect, evidence: None, appended_nothing: false }
+    // The writer decided the submit, and it says where an earlier one under the key can stand.
+    let refused = if prior_use_unknown { WriteRefused::from(reason) } else { WriteRefused::settled(reason) };
+    let effect = refused.effect(Verb::Submit);
+    SubmitResult::Refused { recorded_at, reason: refused.into_reason(), site, effect, evidence: None, appended_nothing: false }
 }
 
 /// Lower a typed submission for the bound writer's log. Its rows are decoded by table; each put names one.
@@ -422,7 +424,7 @@ fn fence_lineage(
 }
 
 pub fn dedicated_turn(ticket: Option<&proto::DedicatedTurnTicket>) -> Outcome<Turn> {
-    let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
+    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
     let attempt = ticket.map(|ticket| {
         if ticket.sequence == 0 { return Err(invalid()); }
         let database = ticket.database_id.as_ref().try_into().map_err(|_| invalid())?;
@@ -1186,6 +1188,7 @@ mod tests {
             receipt.replayed = true;
             let Ok(SubmitResult::Applied(replay)) = receipt_submit(database, &receipt) else { panic!("expected an applied replay") };
             assert!(!applied.replayed);
+            assert_eq!(applied.cut, Some(submit_cut_to_wire(database, head)), "the reply names the cut of its record");
             assert_eq!(replay, proto::Applied { replayed: true, ..applied.clone() }, "a replay repeats the decision and says so");
             receipt.system_time = Timestamp(201);
             assert!(receipt_submit(database, &receipt).is_err());

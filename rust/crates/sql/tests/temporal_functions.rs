@@ -47,7 +47,44 @@ async fn sql_extract_and_trunc_normalize_fields_and_execute_real_projection() {
         let sql = format!("SELECT AGE(TIMESTAMP '{end}',TIMESTAMP '{start}')");
         assert_eq!(query(&sql,"UTC").await.unwrap(),[vec![V::IntervalMonthDayMicro { months: 0,days,nanoseconds }]],"{sql}");
     }
-    assert_eq!(query("SELECT DATE_BIN(INTERVAL '15' MINUTE,TIMESTAMP '1969-12-31T23:50:00Z')","UTC").await.unwrap(),[vec![V::Timestamp { value: 0,unit: U::Microsecond,timezone: Some("UTC".into()) }]]);
+}
+
+#[tokio::test]
+async fn sql_date_bin_starts_at_or_before_the_source() {
+    // The bins have the zone of their origin, which is the epoch in UTC where none is given.
+    for (arguments, seconds, zone) in [
+        ("INTERVAL '15' MINUTE,TIMESTAMP '1969-12-31T23:50:00Z'", -900, "UTC"),
+        ("INTERVAL '15' MINUTE,TIMESTAMP '1969-12-31T23:45:00Z'", -900, "UTC"),
+        ("INTERVAL '15' MINUTE,TIMESTAMP '1970-01-01T00:16:00Z'", 900, "UTC"),
+        ("INTERVAL '1' HOUR,TIMESTAMP '1970-01-01T00:20:00Z',TIMESTAMP '1970-01-01T02:30:00Z'", -1_800, "Z"),
+    ] {
+        assert_eq!(query(&format!("SELECT DATE_BIN({arguments})"),"UTC").await.unwrap(),
+            [vec![V::Timestamp { value: seconds * 1_000_000,unit: U::Microsecond,timezone: Some(zone.into()) }]], "{arguments}");
+    }
+    for (stride, code) in [
+        ("INTERVAL '0' MINUTE", "rtdb.lang/division-by-zero"),
+        ("INTERVAL '-15' MINUTE", "rtdb.lang/invalid-argument"),
+    ] {
+        let error = query(&format!("SELECT DATE_BIN({stride},TIMESTAMP '1970-01-01T00:16:00Z')"),"UTC").await.unwrap_err();
+        assert_eq!(error.code.name, code, "{stride}");
+    }
+}
+
+#[tokio::test]
+async fn extract_of_second_and_epoch_keeps_the_fraction() {
+    let decimal = |coefficient: i128, precision: i32, scale: i32| V::Decimal(rtdb_value::decimal_text::DecimalValue::new(
+        coefficient.to_be_bytes().to_vec(), precision, scale, 128,
+    ).unwrap());
+    for (source, second, epoch) in [
+        ("TIMESTAMP '1970-01-01T00:01:05.25'", decimal(5_250_000, 8, 6), decimal(65_250_000, 19, 6)),
+        ("TIMESTAMP '1969-12-31T23:59:59.5Z'", decimal(59_500_000, 8, 6), decimal(-500_000, 19, 6)),
+        ("CAST('1970-01-01T00:00:01.000000001' AS TIMESTAMP(9))", decimal(1_000_000_001, 11, 9), decimal(1_000_000_001, 19, 9)),
+    ] {
+        assert_eq!(query(&format!("SELECT EXTRACT(SECOND FROM {source}) AS s, EXTRACT(EPOCH FROM {source}) AS e"),"UTC").await.unwrap(),
+            [vec![second, epoch]], "{source}");
+    }
+    assert_eq!(query("SELECT EXTRACT(SECOND FROM CAST(NULL AS TIMESTAMP)) AS s, EXTRACT(MINUTE FROM TIMESTAMP '1970-01-01T00:01:05.25') AS m","UTC").await.unwrap(),
+        [vec![V::Null, V::I32(1)]]);
 }
 
 #[tokio::test]
@@ -188,4 +225,17 @@ fn sql_extract_does_not_demand_a_monomorphic_null_sleep_payload() {
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+#[tokio::test]
+async fn a_time_zone_field_exists_only_in_a_value_with_an_offset() {
+    let zoned = "TIMESTAMP '2020-01-01T00:00:00-03:30'";
+    assert_eq!(query(&format!("SELECT EXTRACT(TIMEZONE_HOUR FROM {zoned}) AS h, EXTRACT(TIMEZONE_MINUTE FROM {zoned}) AS m"),"UTC").await.unwrap(),
+        [vec![V::I32(-3), V::I32(-30)]]);
+    for source in ["TIMESTAMP '2020-01-01T00:00:00'", "DATE '2020-01-01'"] {
+        for field in ["TIMEZONE_HOUR", "TIMEZONE_MINUTE"] {
+            let error = query(&format!("SELECT EXTRACT({field} FROM {source})"),"Asia/Tokyo").await.unwrap_err();
+            assert_eq!(error.code.name, "rtdb.lang/invalid-field", "{field} {source}");
+        }
+    }
 }

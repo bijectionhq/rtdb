@@ -3,6 +3,7 @@ import RTDB.Recovery.Install
 namespace RTDB.Recovery.Successor
 
 open RTDB.Recovery.Install
+open _root_.Logkeeper.Recovery (Resumable)
 
 def genesis {log : Resumable E S} (predecessor : VerifiedCut log) : S :=
   install predecessor

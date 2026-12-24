@@ -31,7 +31,7 @@ pub async fn move_domain_media(from: &Deployment, to: &Deployment, effects: &Eff
     }
     let bound = Bound::open(to, effects.clone()).await?;
     let records = ControlRecords::new(super::register_store(&bound).await?);
-    records.move_domain_media(&from.binding()?, &to.binding()?).await
+    records.move_domain_media(&from.binding()?, &to.binding()?, effects.monotonic().as_ref()).await
 }
 
 /// Reads the durable bindings for the pools included in an IAM deployment.

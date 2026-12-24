@@ -15,12 +15,12 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use rtdb_typed::{
-    changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication, Layout}},
+    changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication, LaneWork, Layout, observed_through}},
     model::TableName,
-    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, LayoutRead, LayoutToken, LayoutWitness, ReactionAddress, ReactionDebt, ReactionDebtAddress, ReactionDebtChange, ReactionDebtCounts, ReactionDebtSelection, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}},
+    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, LayoutRead, LayoutToken, LayoutWitness, ReactionAddress, ReactionDebt, ReactionDebtAddress, ReactionDebtChange, ReactionDebtCounts, ReactionDebtSelection, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionMutation, ReactionRegistry}},
 };
 
-use super::{ErasedAddresses, KeyedHistory, MemoryDatabase, Result, State, StoredChange, sort_feed};
+use super::{ErasedAddresses, KeyedHistory, MemoryDatabase, Result, State, StoredChange, Taken, sort_feed};
 
 /// The passive deadline state of one embedded snapshot.
 #[derive(Clone, Default)]
@@ -191,8 +191,8 @@ impl MemoryDatabase {
         let key = enrollment.interest.keyed().ok_or_else(stale_lane)?.key().clone();
         let layout = enrollment.layout().ok_or_else(stale_lane)?;
         let progress = self.state.reaction_progress.get(address).ok_or_else(stale_lane)?;
+        // A lane below the floor is answered too: its page says that it has expired, and its host gives the loss up by this guard.
         let lane = firing.current_lane(layout, progress)?;
-        self.retained(lane.retained_after().version().0)?;
         Ok(ReactionLaneLookup { key, lane })
     }
 
@@ -215,12 +215,12 @@ impl MemoryDatabase {
     }
 
     fn embedded_cursor(&self, cursor: WriterChangeCursor) -> Result<ChangeCursor> {
-        self.retained(cursor.version().0)?;
         let Some(receipt) = cursor.receipt() else { return Ok(ChangeCursor::Commit(cursor.version())); };
         if !is_writer_change_key(&receipt) { return Err(stale_lane()); }
         let ordinal = std::num::NonZeroU64::new(u64::from_be_bytes(receipt[1..9].try_into().expect("writer ordinal width")))
             .ok_or_else(stale_lane)?;
         let position = ChangeCursor::Event { version: cursor.version(), ordinal };
+        // The event is one of the lane's own after its frontier, and each engine that installs the record retains those.
         if self.writer_change_cursor(position)? != cursor { return Err(stale_lane()); }
         Ok(position)
     }
@@ -228,10 +228,9 @@ impl MemoryDatabase {
     fn require_lane_cursor(
         &self, address: &ReactionAddress, key: &KeySelector, lane: &Lane<ChangeCursor>, through: ChangeCursor,
     ) -> Result<()> {
-        self.retained(through.version().0)?;
         let Some(ordinal) = through.ordinal() else { return Ok(()); };
         let index = usize::try_from(ordinal.get() - 1).map_err(|_| stale_lane())?;
-        let event = self.history[&through.version().0].feed.get(index).ok_or_else(stale_lane)?;
+        let event = self.history.get(&through.version().0).and_then(|entry| entry.feed.get(index)).ok_or_else(stale_lane)?;
         let (place, _) = ReactionAddress::parts(&address.row().row_key).ok_or_else(stale_lane)?;
         if event.change.table.table_ref() != address.row().table || event.change.place != place
             || !event.coordinates(&self.row_iids).any(|(selector, hash)| selector == *key && lane.range().contains(hash))
@@ -246,10 +245,9 @@ impl MemoryDatabase {
     ) -> Result<()> {
         use std::{num::NonZeroU64, ops::Bound};
 
-        self.retained(lane.retained_after().version().0)?;
         let (place, _) = ReactionAddress::parts(&address.row().row_key).ok_or_else(stale_lane)?;
         let table = TableName::new(&address.row().table.schema, &address.row().table.table).ok_or_else(stale_lane)?;
-        let postings = self.keyed_history.0.get(&(table, place.to_vec(), key.clone())).ok_or_else(stale_lane)?;
+        let postings = self.keyed_history.postings.get(&(table, place.to_vec(), key.clone())).ok_or_else(stale_lane)?;
         let position = |cursor: ChangeCursor| (cursor.version().0, cursor.ordinal().map_or(u64::MAX, NonZeroU64::get));
         let last = position(through);
         let windows = lane.windows().filter(|(_, after)| *after < through).map(|(range, after)| {
@@ -262,11 +260,64 @@ impl MemoryDatabase {
         Ok(())
     }
 
+    /// The version that a lane of `table` goes on from when the commit `at` wakes it, where it stood at `after` and owed nothing.
+    /// `None` leaves it at `after`.
+    ///
+    /// Each change and each erase of a row wakes its lanes in its own commit, so none lies between. A restore wakes nobody, and
+    /// neither does a definition, so the lane stops at both. This reads the state at the head and never the retained history: an
+    /// engine that replays the journal can hold another floor, and it has to move each lane as the first one did.
+    fn idle_lane_goes_on_from(&self, table: &TableName, after: Version, at: Version) -> Option<Version> {
+        let through = at.previous()?.min(Version(self.head));
+        let restored = self.restores.last().is_some_and(|&(_, marker)| marker > after.0);
+        let defined = self.state.tables.get(table)?.defined_at > after;
+        (through > after && !restored && !defined).then_some(through)
+    }
+
+    /// Refuses a lane edit that reads or names what lies below the floor, except one that gives it up by name. Only a decision
+    /// asks this. Its record holds on an engine with any floor. An edit that does not fit its lane is refused where it is applied.
+    pub(super) fn require_retained_lanes(&self, edits: &[ReactionMutation]) -> Result<()> {
+        for edit in edits {
+            let ReactionMutation::Lane(edit) = edit else { continue; };
+            let Some(enrollment) = self.state.reactions.enrollment(edit.reaction) else { continue; };
+            let address = ReactionAddress::new(enrollment.interest.table.table_ref(), &edit.place, edit.reaction);
+            let (Some(address), Some(layout)) = (address, enrollment.layout()) else { continue; };
+            let (guard, firing) = edit.commit.firing();
+            let slot = self.state.deadlines.get(address.lane(layout.generation, guard.start).row()).and_then(|slots| slots.get(REACTION_PURPOSE));
+            let progress = self.state.reaction_progress(&address, enrollment);
+            let Ok(lane) = LanePublication::pending_lane(layout, &progress, guard, firing, slot) else { continue; };
+            if edit.commit.lost().is_none() { self.retained(lane.retained_after().version().0)?; }
+            self.retained(edit.commit.through().version().0)?;
+        }
+        Ok(())
+    }
+
+    /// What a lane whose wake has observed `observed` has to do after its frontier: the newest change it owes, or else an erase
+    /// that names no lane. `feed` holds the changes of the commit `at` that is being staged.
+    fn newest_lane_work(
+        &self, address: &ReactionAddress, key: &KeySelector, lane: &Lane<ChangeCursor>, observed: Version, at: Version,
+        feed: &[StoredChange],
+    ) -> Result<Option<LaneWork<ChangeCursor>>> {
+        if let Some((hash, cursor)) = self.newest_lane_receipt(address, key, lane, at, feed)? {
+            return Ok(Some(LaneWork::Change(hash, cursor)));
+        }
+        let KeySelector::DeclaredColumn(column) = key else { return Ok(None); };
+        let (place, _) = ReactionAddress::parts(&address.row().row_key).ok_or_else(stale_lane)?;
+        let table = TableName::new(&address.row().table.schema, &address.row().table.table).ok_or_else(stale_lane)?;
+        let after = lane.retained_after().version().0;
+        let staged = feed.iter().any(|event| matches_keyed_location(event, &table, place)
+            && matches!(event.change.action, ChangeAction::Erased) && !event.column_coordinates.contains_key(column));
+        if staged && after < at.0 { return Ok(Some(LaneWork::Erase(at))); }
+        let undone = |version| rtdb_history::basis::UndoneSpan::newest(
+            self.restores.as_slice(), version, |&(cap, marker)| rtdb_history::basis::UndoneSpan { cap, marker },
+        ).is_some();
+        Ok(self.unnamed_erases(&table, place, key, after, observed.0.min(self.head)).rev()
+            .find(|(version, _)| !undone(*version)).map(|(version, _)| LaneWork::Erase(Version(version))))
+    }
+
     fn newest_lane_receipt(
         &self, address: &ReactionAddress, key: &KeySelector, lane: &Lane<ChangeCursor>, at: Version, feed: &[StoredChange],
     ) -> Result<Option<(u32, ChangeCursor)>> {
         use std::{num::NonZeroU64, ops::Bound::Excluded};
-        self.retained(lane.retained_after().version().0)?;
         let (place, _) = ReactionAddress::parts(&address.row().row_key).ok_or_else(stale_lane)?;
         let table = TableName::new(&address.row().table.schema, &address.row().table.table).ok_or_else(stale_lane)?;
         for (index, event) in feed.iter().enumerate().rev() {
@@ -278,7 +329,7 @@ impl MemoryDatabase {
                 return Ok(Some((hash, cursor)));
             }
         }
-        let Some(postings) = self.keyed_history.0.get(&(table, place.to_vec(), key.clone())) else { return Ok(None); };
+        let Some(postings) = self.keyed_history.postings.get(&(table, place.to_vec(), key.clone())) else { return Ok(None); };
         let mut through = self.head;
         loop {
             let windows = lane.windows().map(|(range, after)| {
@@ -349,7 +400,7 @@ impl MemoryDatabase {
         let at = Version(self.head);
         changes.insert(row.clone(), Slots::default());
         for wake in firing.conversion_wakes(layout, progress, at,
-            |lane| self.newest_lane_receipt(firing.address(), key, lane, at, &[]))
+            |lane| self.newest_lane_work(firing.address(), key, lane, observed_through(slots), at, &[]))
         {
             let wake = wake?;
             let slots = changes.entry(wake.row.clone()).or_insert_with(|| self.state.deadlines.get(&wake.row).cloned().unwrap_or_default());
@@ -358,6 +409,15 @@ impl MemoryDatabase {
             }
         }
         Ok(true)
+    }
+
+    /// The earliest instant at which an armed deadline falls due at the head, or none if none is armed. A deadline of an erased
+    /// row does not count, and neither does one that has fired. The caller wakes then and calls [`Self::fire_due_deadlines`].
+    pub fn next_deadline(&self) -> Result<Option<Timestamp>> {
+        self.require_live()?;
+        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
+        Ok(self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_erased(row, &erased))
+            .flat_map(|(_, slots)| slots.armed().map(|(_, armed)| Timestamp(armed.at_micros))).min())
     }
 
     /// The fired, unclaimed slots at the head in hosted fired-key order, after the exclusive continuation.
@@ -418,21 +478,49 @@ impl MemoryDatabase {
 }
 
 impl State {
-    pub(super) fn reaction_history_after(&self) -> Option<Version> {
-        use rtdb_value::place::Selector;
+    pub(super) fn reaction_history_after(&self) -> Option<Version> { self.reaction_frontier().map(ChangeCursor::version) }
 
-        self.reactions.enrollments().filter_map(|enrollment| {
-            enrollment.interest.keyed()?;
-            let initial = self.reaction_lane_origin.initial_after(Version(enrollment.enrolled_at.0.saturating_sub(1)));
-            match &enrollment.interest.members {
-                Some(Selector::Places(places)) => places.iter().map(|place| {
-                    let address = ReactionAddress::new(enrollment.interest.table.table_ref(), place, enrollment.interest.id);
-                    address.and_then(|address| self.reaction_progress.get(&address))
-                        .map_or(initial, |partition| partition.retained_after().version())
-                }).min(),
-                Some(Selector::Family(_)) | None => Some(initial),
-            }
+    /// The oldest cursor that a keyed reaction still has to read from: that of a lane with a pending wake. A lane without one is
+    /// owed nothing, and the commit that wakes it moves it up. A wake of an older layout stands for its whole place.
+    pub(super) fn reaction_frontier(&self) -> Option<ChangeCursor> {
+        self.deadlines.iter().filter_map(|(row, slots)| {
+            slots.get(REACTION_PURPOSE)?;
+            let (place, id, generation, start) = ReactionAddress::lane_parts(&row.row_key)?;
+            let enrollment = self.reactions.enrollment(id)?;
+            let layout = enrollment.layout()?;
+            let progress = self.reaction_progress(&ReactionAddress::new(row.table.clone(), place, id)?, enrollment);
+            let lane = (generation == layout.generation).then(|| progress.lane(layout, start)).flatten();
+            Some(lane.map_or_else(|| progress.retained_after(), |lane| lane.retained_after()))
         }).min()
+    }
+
+    /// Moves each lane that `woken` finds without a wake up to the commit before `at`, as far as `db` lets it.
+    fn pass_idle_lanes(&mut self, registry: &ReactionRegistry, woken: &ReactionDecision, db: &MemoryDatabase, at: Version) -> Result<()> {
+        for address in woken.slots().keys() {
+            let row = address.row();
+            if self.deadlines.get(row).is_some_and(|slots| slots.get(REACTION_PURPOSE).is_some()) { continue; }
+            let (place, id, _, start) = ReactionAddress::lane_parts(&row.row_key).ok_or_else(stale_lane)?;
+            let enrollment = registry.enrollment(id).ok_or_else(stale_lane)?;
+            let layout = enrollment.layout().ok_or_else(stale_lane)?;
+            let place = ReactionAddress::new(row.table.clone(), place, id).ok_or_else(stale_lane)?;
+            let progress = self.reaction_progress(&place, enrollment);
+            let lane = progress.lane(layout, start).ok_or_else(stale_lane)?;
+            // The enrollment knew the definition of its own commit.
+            let after = lane.retained_after().version().max(enrollment.enrolled_at);
+            let Some(through) = db.idle_lane_goes_on_from(&enrollment.interest.table, after, at) else { continue; };
+            if self.superseded_wake(&place, layout) { continue; }
+            self.reaction_progress.insert(place, progress.passed(&lane, ChangeCursor::Commit(through)));
+        }
+        Ok(())
+    }
+
+    /// Whether a wake of an older layout is still pending at `place`.
+    fn superseded_wake(&self, place: &ReactionAddress, layout: Layout) -> bool {
+        let Some((name, id)) = ReactionAddress::parts(&place.row().row_key) else { return false; };
+        let row = |row_key| RowAddress { table: place.row().table.clone(), row_key };
+        self.deadlines.range(row(ReactionAddress::lane_prefix(id))..row(ReactionAddress::layout_prefix(id, layout.generation)))
+            .any(|(row, slots)| slots.get(REACTION_PURPOSE).is_some()
+                && ReactionAddress::parts(&row.row_key).is_some_and(|(pending, _)| pending == name))
     }
 
     fn reaction_progress(&self, address: &ReactionAddress, enrollment: &AdmittedInterest) -> LaneProgress<ChangeCursor> {
@@ -444,7 +532,7 @@ impl State {
 
     pub(super) fn apply_reactions(
         &mut self, at: Version, selected: Option<(Digest, &[Mutation])>, writes: &[Write], db: &MemoryDatabase,
-        feed: &mut [StoredChange], erased: &BTreeSet<UnitDigest>, unnamed: &ErasedAddresses,
+        feed: &mut [StoredChange], erased: &BTreeSet<UnitDigest>, taken: Taken<'_>, unnamed: &ErasedAddresses,
         lost: &BTreeSet<(TableName, Vec<u8>)>,
     ) -> Result<()> {
         let keys = &db.row_iids;
@@ -459,10 +547,11 @@ impl State {
             interests.observe_places(decision, places.iter().map(|(table, place)| (table, place.as_slice())))
         })?;
         let registry = decision.registry().cloned().map(Arc::new).unwrap_or_else(|| Arc::clone(&self.reactions));
-        KeyedHistory::capture(feed, &db.state, self, &registry, keys, erased)?;
+        KeyedHistory::capture(feed, &db.state, self, &registry, keys, erased, taken)?;
         if !decision.lane_edits().is_empty() { sort_feed(feed); }
         let mut keyed = ReactionDecision::new(at);
         self.observe_keyed(&registry, feed, db, &mut keyed)?;
+        self.pass_idle_lanes(&registry, &keyed, db, at)?;
         let withdrawn: BTreeMap<_, _> = decision.enrollments().iter().filter_map(|edit| match edit {
             EnrollmentEdit::Withdraw { id, owed, .. } => Some((*id, *owed)),
             EnrollmentEdit::Enroll { .. } | EnrollmentEdit::Repartition { .. } => None,
@@ -492,20 +581,20 @@ impl State {
             let progress = self.reaction_progress(address, enrollment);
             let (guard, firing) = edit.commit.firing();
             let lane_address = address.lane(layout.generation, guard.start);
-            let slot = self.deadlines.get(lane_address.row()).and_then(|slots| slots.get(REACTION_PURPOSE));
-            LanePublication::pending_lane(layout, &progress, guard, firing, slot)?;
+            let pending = self.deadlines.get(lane_address.row()).cloned().unwrap_or_default();
+            LanePublication::pending_lane(layout, &progress, guard, firing, pending.get(REACTION_PURPOSE))?;
             let commit = match edit.commit {
                 LaneCommit::Advance { through, lost, .. } =>
                     LaneCommit::Advance { lane: guard, firing, through: db.embedded_cursor(through)?, lost },
                 LaneCommit::CheckFiring { through, .. } =>
                     LaneCommit::CheckFiring { lane: guard, firing, through: db.embedded_cursor(through)? },
             };
-            let staged = LanePublication::stage(layout, &progress, commit, at, slot,
+            let staged = LanePublication::stage(layout, &progress, commit, at, &pending,
                 |lane, through| match commit {
                     LaneCommit::CheckFiring { .. } => db.require_firing_cursor(address, key, lane, through),
                     LaneCommit::Advance { .. } => db.require_lane_cursor(address, key, lane, through),
                 },
-                |lane| db.newest_lane_receipt(address, key, lane, at, feed))?;
+                |lane, observed| db.newest_lane_work(address, key, lane, observed, at, feed))?;
             if let Some(staged) = staged {
                 self.deadlines.replace(lane_address.row().clone(), staged.successor);
                 self.reaction_progress.insert(address.clone(), staged.progress);
@@ -526,15 +615,18 @@ impl State {
             for event in feed.iter().filter(|event| event.change.table == entry.interest.table && !matches!(event.change.action, ChangeAction::Schema)) {
                 let place = event.change.place.as_slice();
                 if entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
-                let Some(hash) = event.coordinates(&db.row_iids).find_map(|(selector, hash)| {
-                    (selector == *keyed.key()).then_some(hash)
-                }) else { continue; };
+                let hash = event.coordinates(&db.row_iids).find_map(|(selector, hash)| (selector == *keyed.key()).then_some(hash));
+                // An erase whose images had more than one value names no lane. The feed of each lane ends there.
+                if hash.is_none() && !matches!(event.change.action, ChangeAction::Erased) { continue; }
                 let address = ReactionAddress::new(entry.interest.table.table_ref(), place, entry.interest.id).ok_or_else(stale_lane)?;
                 if !self.reaction_progress.contains_key(&address) {
                     let progress = self.reaction_progress(&address, entry);
                     self.reaction_progress.insert(address.clone(), progress);
                 }
-                decision.observe(address.lane(layout.generation, layout.count.covering(hash).start()));
+                match hash {
+                    Some(hash) => decision.observe(address.lane(layout.generation, layout.count.covering(hash).start())),
+                    None => for range in layout.count.ranges() { decision.observe(address.lane(layout.generation, range.start())); },
+                }
             }
         }
         Ok(())

@@ -35,6 +35,15 @@ fn fold_node(
     ctx: &EvalContext<'_>,
     unconditional: bool,
 ) -> Result<Expr> {
+    crate::nested(|| fold_node_at(expr, catalog, ctx, unconditional))
+}
+
+fn fold_node_at(
+    expr: &Expr,
+    catalog: &FunctionCatalog,
+    ctx: &EvalContext<'_>,
+    unconditional: bool,
+) -> Result<Expr> {
     match expr {
         // Under selection nodes, stop folding so untaken branches never raise bind errors.
         Expr::Case { .. }

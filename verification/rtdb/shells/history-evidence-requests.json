@@ -7,8 +7,8 @@
       "require": {
         "history evidence directory calls pass decoded database identities": "let database_id = request\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RetainedFloorReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = [^\\n]+\\s*if let Err\\(reason\\) = backend\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;\\s*Ok\\(match backend\\.retained_floor\\(database\\)\\.await \\{\\s*Ok\\(\\(retained, release\\)\\) => \\{\\s*directory::retained_floor_reply\\(&database_id, &retained\\)\\?;",
         "retained footprint passes each decoded identity to the evidence route": "let DecodedFootprintRequest\\(queries\\) = DecodedFootprintRequest::try_from\\(\\&request\\)\\?;\\s*let answer = backend\\.retained_footprint\\(queries\\)\\.await;\\s*directory::footprint_reply\\(\\&request, answer\\.reply\\(\\)\\)\\?;",
-        "a named feed pin dispatches only for the decoded database and records after its cursor": "(?s)PinFeedOrder::UnboundDatabase => \\(Err\\(rebound\\(bound\\)\\), false\\),\\s*PinFeedOrder::Record\\(hold, settlement\\) => \\{\\s*let \\(cut, handed_off\\) = at_bound\\(bound, Some\\(hold\\.database\\), \\|\\| record\\(hold, settlement\\)\\)\\.await;\\s*\\(cut\\.map\\(\\|cut\\| \\(hold\\.after, cut\\)\\), handed_off\\).*?Ok\\(\\(after, cut\\)\\) => \\{\\s*fields::outcome_cut\\(Some\\(&cut\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if cut\\.position <= after\\.0",
-        "a named feed pin release dispatches only for the decoded database": "let \\(outcome, after_handoff\\) = at_bound\\(bound, request\\.database, \\|\\| release\\(request\\.pin_id\\)\\)\\.await;"
+        "a named feed pin dispatches only for the decoded database and records after its cursor": "(?s)PinFeedOrder::UnboundDatabase => \\(Err\\(WriteRefused::settled\\(rebound\\(bound\\)\\)\\), false\\),\\s*PinFeedOrder::Record\\(hold, settlement\\) => \\{\\s*let \\(cut, handed_off\\) = write_at_bound\\(bound, Some\\(hold\\.database\\), \\|\\| record\\(hold, settlement\\)\\)\\.await;\\s*\\(cut\\.map\\(\\|cut\\| \\(hold\\.after, cut\\)\\), handed_off\\).*?Ok\\(\\(after, cut\\)\\) => \\{\\s*fields::outcome_cut\\(Some\\(&cut\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if cut\\.position <= after\\.0",
+        "a named feed pin release dispatches only for the decoded database": "let \\(outcome, after_handoff\\) = write_at_bound\\(bound, request\\.database, \\|\\| release\\(request\\.pin_id\\)\\)\\.await;"
       }
     },
     {
@@ -24,7 +24,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/footprint.rs"
       ],
       "require": {
-        "a malformed footprint identity produces a refusal entry without a database lookup": "FootprintQuery::InvalidIdentity\\(database_id\\) => \\{\\s*let reason = grant\\.as_ref\\(\\)\\.err\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Reason::InvalidRequest\\(Empty \\{\\}\\)\\);\\s*\\(database_id, Err\\(reason\\)\\)"
+        "a malformed footprint identity produces a refusal entry without a database lookup": "FootprintQuery::InvalidIdentity\\(database_id\\) => \\{\\s*let reason = grant\\.as_ref\\(\\)\\.err\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Reason::InvalidRequest\\(Default::default\\(\\)\\)\\);\\s*\\(database_id, Err\\(reason\\)\\)"
       }
     },
     {

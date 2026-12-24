@@ -71,24 +71,32 @@ message HoldDecision {
   // one, so a decision about one database never drops a second. The issuer states it where it decides; it does not copy
   // it from the order.
   bytes dropped_database_id = 5;
-  // No hold stood at `position` of the database that records the owner's holds. That is not always the database the
-  // order drops: the holds of an installation are read from its custody ledger. RTDB judges `position` only if
-  // `database_id` is the dropped database itself: then it must reach the fence.
+  // No hold stood at `position`, a version, of the database that records the owner's holds. That is not always the database
+  // the order drops: the holds of an installation are read from its custody ledger. RTDB judges `position` only if
+  // `database_id` is the dropped database itself: then it must reach the fence. It cannot compare a version of another
+  // database with the fence. That no hold of the dropped database was overlooked there rests on the order in which the
+  // issuer works: it freezes the database first, and reads the holds then. No check of RTDB proves that.
   // The order also names the writer epoch that was frozen before the holds were read. RTDB refuses it if that epoch
   // has moved.
   message NoneStands {
+    // 3 held a log position.
+    reserved 3;
+    reserved "fence_position";
     bytes database_id = 1;
     uint64 position = 2;
-    // The `position` of the fence cut that Suspend answered, before the holds were read. RTDB refuses the order if the
-    // database's suspension has another fence. Absent only for a database that nothing can suspend, a quarantined one.
+    // The `position` of the fence cut that Suspend answered, before the holds were read: a version. RTDB refuses the order
+    // if the database's suspension has another fence, also if this is missing. Absent only for a database that nothing can suspend, a quarantined one.
     // This stops a decision from an earlier suspension. It does not stop an issuer that read the holds first.
-    optional uint64 fence_position = 3;
+    optional uint64 fence_version = 4;
   }
   // The holds that still stood were released by a signed statement, named by its 32-byte digest.
   message Released {
+    // 2 held a log position.
+    reserved 2;
+    reserved "fence_position";
     bytes statement_digest = 1;
     // As in NoneStands.
-    optional uint64 fence_position = 2;
+    optional uint64 fence_version = 3;
   }
   // The database belongs to no installation, so no hold can cover it.
   message NoInstallation {}

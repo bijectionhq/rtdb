@@ -9,6 +9,10 @@ verus! {
 #[derive(Clone, Copy)]
 pub enum TopKOrder { Ascending, Descending }
 
+/// Why a window ended. The proof looks at no reason.
+#[derive(Clone, Copy)]
+pub struct RefillReason;
+
 #[verifier::reject_recursive_types(S)]
 #[verifier::reject_recursive_types(K)]
 pub struct RankedKey<S, K> { pub score: S, pub key: K }
@@ -99,6 +103,13 @@ pub fn take_last<S: Ord, K: Ord, R>(entries: &mut Entries<S, K, R>) -> (out: Opt
         out matches Some(entry) ==> entry.0 == greatest(*old(entries)) && is_last(*old(entries))
             && number(*old(entries)) == number(*final(entries)) + 1
             && forall|other: RankedKey<S, K>| #[trigger] kept(*final(entries))(other) == (other != entry.0 && kept(*old(entries))(other)),
+{ unimplemented!() }
+
+#[verifier::external_body]
+pub fn score<'a, S, K: Ord>(places: &'a Places<S, K>, key: &K) -> (out: Option<&'a S>)
+    ensures
+        out is Some == placed_at(*places, *key) is Some,
+        out matches Some(score) ==> placed_at(*places, *key) matches Some(rank) && rank.score == *score,
 { unimplemented!() }
 
 #[verifier::external_body]

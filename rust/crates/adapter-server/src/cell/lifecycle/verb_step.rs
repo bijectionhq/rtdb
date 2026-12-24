@@ -27,6 +27,10 @@ pub enum Verb {
     ReadSuspension,
     ListForks,
     Resume,
+    /// The question how the legal holds on what is left of a lost database stand. It decides nothing.
+    ReadLossHolds,
+    /// The decision about them.
+    DecideLossHolds,
 }
 
 /// What the grant of a caller gets for a verb.
@@ -71,6 +75,8 @@ pub(super) fn needed(verb: Verb) -> Option<AccessVerb> {
         Verb::Restore => Some(AccessVerb::Restore),
         Verb::Drop => Some(AccessVerb::Drop),
         Verb::Split => Some(AccessVerb::Split),
+        Verb::ReadLossHolds => Some(AccessVerb::ReadLossHolds),
+        Verb::DecideLossHolds => Some(AccessVerb::DecideLossHolds),
         Verb::Suspend => Some(AccessVerb::Suspend),
         // The list serves the Drop of the parent, as the read of its suspension does. The right to drop alone does not bring it.
         Verb::ReadSuspension | Verb::ListForks => Some(AccessVerb::ReadSuspension),

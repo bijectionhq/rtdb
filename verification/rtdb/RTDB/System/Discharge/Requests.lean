@@ -36,7 +36,7 @@ private theorem claim_effects {state : State} {event : Event}
     {epoch : Nat} {guard : RTDB.Writer.Guard}
     (emitted : .claim epoch guard ∈ (step state event).2) :
     (step state event).2 = [.claim epoch guard] := by
-  cases phase : state.phase <;> cases event <;> simp [step, phase, ready_eq] at emitted ⊢
+  cases phase : state.phase <;> cases event <;> simp [step, phase, ready_eq, recovered] at emitted ⊢
   all_goals repeat' first
     | solve | simp_all
     | split at emitted

@@ -5312,8 +5312,10 @@ mod tests {
             examined: 1,
             beyond: 0, after_approximate: false,
         };
+        // The distance of a vector to itself is not exactly zero after rounding, and a seed takes only the served score.
+        let score = exact_cosine_distance(&big_vec, &[1.0; 512]).unwrap();
         let seed_page = RankedPage {
-            rows: vec![((r1.clone(), origin(1)), F64(0.0))],
+            rows: vec![((r1.clone(), origin(1)), score)],
             resume: None,
             footprint: ReadFootprint::from(&p),
             meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),

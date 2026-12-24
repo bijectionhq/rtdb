@@ -1,6 +1,6 @@
 # Control-plane subsystem
 
-Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-pool-feed`.
+Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`, `rtdb-pool-feed`.
 
 ## Scope and invariants
 
@@ -100,14 +100,18 @@ Attach refuses `rtdb.multi/fork-audience` when the audience and ceilings it woul
 A one-phase fork, a restore's kept fork, a declared loss's successor and a regional replacement keep their source's statement, and the certified image carries it beside the birth access.
 A fork keeps its parent's history window, and so do the copy that a restore keeps and the successor of a declared loss: the birth reads the window with the parent's image.
 Only an order that names a window sets another one, and `HistoryPolicy` bounds it.
+The lower bound is one hour, `DEFAULT_MAX_RETRY_WINDOW`: a shorter window would refuse retry keys with a longer horizon (`KeyWindowTooLong`), which every other database takes.
+It binds only an order that sets a window. A database that already keeps a shorter one opens and goes on with it.
 The default of the policy is for a new database that names none.
 No operation changes the audience or the statement of an existing database, and a destroyed database's id is never born again (`RTDB.Cell.FixedAudience`).
 A refused fork answers `rtdb.multi/fork-id-spent` (`ForkIdSpent`) once no fork can exist under its child id any more, and every retry answers the same.
-A replay keeps three cases apart. `ForkIdSpent`: no fork exists under the id and none will. `Gone` with `Dropped`, `Ended` or `Lost`: the fork was born and ended so. `NoDecision`: neither is known yet, and the caller asks again.
+A replay keeps three cases apart. `ForkIdSpent`: no fork exists under the id and none will. `Gone` with `Dropped`, `Ended` or `Lost`: the fork was born and ended so. `NoDecision`: nothing tells of such a fork.
+`NoDecision` is a statement and not a gap in what is known, because a caller whose key has expired forgets the child on it and drops nothing. The birth record, the disposition, the lineage registers of the parent and the child, and the receipt each have to be silent (`LifecycleActs::fork_told`, `receipt_step::no_fork_step`). A child in another pool, a birth that could not be read, a lost child that nothing ties to the caller and an unfinished order are `Unavailable`.
 A hosted caller gets that `Gone` only when the child's birth record, signed birth, recorded end or the caller's own receipt says that it was a fork of the parent it asks about. When nothing does, it gets `ForkIdSpent` for a dropped or ended child, so an id tells nobody how another tenant's database ended.
 If the parent is disposed of as well and the receipt has expired, the replay is refused. The child's own end is still told to its audience, under a grant that names its id and birth key.
 `ForkIdSpent` is judged after any refusal, from the child's lineage register and its create-only head slot, never from the attempt.
 When the parent opens no fork edge any more and no birth image of the child stands, the act fences that slot first, as the reservation timer does.
+It speaks of the id and not of the order, so its effect is `MAY_HAVE_APPLIED` unless no attempt under the key was recorded.
 Any other refusal says nothing about the id. After `ForkIdSpent` the caller forks under another id and has nothing to discard.
 RTDB does not check the statement against the audience: databases with different audiences may carry the same one.
 `ServingScope` answers the recorded class and that signed birth, and refuses when the birth's class, statement or audience digest differs from the record.
@@ -192,9 +196,17 @@ For a cold rewind, the marker frame opens both logical versions and its physical
 The marker must start the successor segment in a committed singleton batch immediately after the source root's physical frontier.
 Cell.SealTerminal admits the requested head and cause as typed terminal evidence, preserving the order of split children and any explicit source cut.
 It checks the time carried by the observation of the requested physical position.
-The cut of a split is a version instead: the parent parks first, and it ends past the cut only when it decided nothing after it (`decide::terminal_step::ends_past_cut`).
-The ending node records the exact seal of the cut's batch in the evidence, outside the digest of the order.
-It checks that the batch holds the cut's record, at the log position that its stream maps. The reply check knows only the version, so it refuses the seal of another database and of a batch that begins past the cut (`split_seal`).
+The cut is a version. With a successor it is the version of the head. A split parent parks first, and it ends past the cut only when it decided nothing after it (`decide::terminal_step::ends_past_cut`).
+The ending node records the exact seal of the cut's batch and the frame at the cut in the evidence, outside the digest of the order (`Seats::terminal_cut_seal`).
+The frame states the version and the seal names log positions, so the reply check opens the frame under the seal and compares its version with the cut (`sealed_version`).
+A cut above zero without both is refused before the End, since no receipt could ever prove it.
+
+A database lacks them in one place, the history that it inherited. After a crash, a wake, a move, a restore or a change of its signer each record is still under the exact seal of the writer that wrote it, in the log or in the archive.
+A fork or an import that no writer has opened yet stands at an inherited cut. `SealTerminal` and `Suspend` seat it once (`LifecycleActs::sign_birth`), and its first writer signs the birth record above that cut.
+The `SealTerminal` is then refused `HeadMoved` with the new head, and a new order at that head ends the database. A repeat signs nothing more.
+A split at an inherited cut is refused `CutUnsealable` with the version that the database was born at. The way out is to fork the children at the head.
+A log or an archive that does not answer is refused `SealUnavailable`, and the same order can be repeated.
+A Drop never needs the seal of a cut, so a database can always be deleted.
 Replay reads the retained decision through the lifecycle desk, and replies are checked against the admitted request.
 
 Terminal evidence is create-only at the database and Cold predecessor version.
@@ -248,14 +260,18 @@ Commits after the surviving point exist nowhere else, and a hold may cover them.
 `Cell/ReadLossHolds` answers how that stands, and `Cell/DecideLossHolds` records the decision: no hold stands, a signed statement released them, or the database belonged to no installation. The decision of the installation's own `Drop` does not count for a database that it lost earlier.
 After a decision the keys are destroyed (`retire_lost_log`). A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that.
 Kept means not destroyed. No RTDB command reads those commits back, so a person who needs them must save them as readable data before the declaration.
-Each call needs a grant with its own access bit (ReadLossHolds or DecideLossHolds) that covers exactly the lost database, and a caller in its audience (`loss_holds::admit_loss_holds`). The right to read decides nothing. The configured operator is refused both.
+Each call needs a grant with its own access bit, ReadLossHolds (8192) or DecideLossHolds (2048), that covers exactly the lost database, and a caller in the audience that this database had when it ended (`BoundLifecycleReads::admit_loss_holds`).
+Neither bit gives anything else, and no other bit gives either of them. So the right to read decides nothing, and the right to decide does not read. A grant over the whole cell and the configured operator are refused both.
+The calls name the lost database by its id. Its birth key and its audience come from its birth record, so a database born in a feed needs no more, but its grant names that birth key.
 RTDB never deletes the birth record of a lost database, so that comparison stays possible, and it never deletes the record of the loss.
 The segment before the lost one can be lost too, before any checkpoint covers its end.
 RTDB first tries to recover the boundary from the keepers of that segment, so a member that answers with the records keeps them, whatever the operator named.
 Only a recovery that got nothing from the keepers leads further (`decide::keepers_gave_nothing`). An error of the object store, a register, a key or a permission is returned as it is: nothing is declared and the operator repeats the call.
 The newest checkpoint must cover everything below that segment. Otherwise an older segment holds acknowledged records that nobody asked about, and the loss is refused (`rtdb.multi/loss-uncovered`).
 That happens after two takeovers in a row that wrote nothing: the empty segment between is gone, and the records lie whole in the segment below it.
-Each refusal of that kind, and each open that `rtdb/genesis-missing`, `rtdb/segment-forgotten` or `rtdb.history/behind-schema` refuses, tells an operator (`rtdb_open_refused_total`, `Seats::report_refused_open`).
+Each refusal of that kind tells an operator (`rtdb_open_refused_total`, `Seats::report_refused_loss`), and so does each refused open (`Seats::report_refused_open`).
+`says` in `seats/refused_open.rs` names the refusals of an open that are not told at once: those that pass by themselves are told after five minutes of failing tries, and those of a database that is due no writer or whose root is damaged are told elsewhere.
+A code that `METRICS` does not name counts under `rtdb/open-refused`, and the log line begins with it. A replay adds the position of the record that it refused (`rtdb_tx::replay::refused_at`).
 A seat reads the way to the records before it seals ([The look before a seal](writer.md#the-look-before-a-seal)), so such a refusal leaves the head as it is.
 It is no sign of a loss. Nothing declares a loss or disposes of a database because of it, and no operator should: the head still names the way to every acknowledged record.
 Then every member of that segment is asked once in the birth of the successor and once more before the seal (`Seats::give_up_replaced`, `DatabaseLog::account_replaced`). The head, the key home and the listing of stored roots must answer first.
@@ -425,7 +441,8 @@ When the class owner finds a Closed pool without references, its journal appende
 The scan covers what a node of the pool still has to do (`pool_still_needed`): the routes that name it, the attaches of forks that were prepared in it, every armed timer, and the segments that a moved database left.
 No timer belongs to the pool itself, so each one that holds it names a database.
 A disposal can wait without a bound, for a legal hold or for the last fork that reads a file of the dropped database, and holds the pool as long, because no other pool takes it over. One node is enough for that.
-A refused `RetireIfEmpty` answers `PoolNotEmpty`, and the log of the control process that appends to the pool's journal says what still needs the pool, with the kind, the database and the next time of a timer. `RtdbDueOverdue` tells of a timer that keeps failing.
+A refused `RetireIfEmpty` answers `PoolNotEmpty`, which says what was found first (a route, an attach, a timer or segments that were left), when a timer fires next, and whether the pool drains.
+The database is named only to a chain that may also list the databases of the cell: every pool, the whole cell and Read. The log of the control process that appends to the pool's journal names it always, together with the kind of the timer. `RtdbDueOverdue` tells of a timer that keeps failing.
 A pool drains before the scan that lets it close, and a preparation and the claim of an attach write their own record before they ask whether the pool drains, so one of the two finds the other (`RTDB.System.Multi.PoolRetirement`).
 A retirement that finds the pool in use only after it drained is refused and leaves the pool draining.
 Nothing opens a draining pool again. A pool that is wanted back needs a new name.
@@ -533,11 +550,18 @@ A genesis declaration fixes its name, id and pool for good, so the timer names a
 An unborn genesis id has no 7-day limit, because the deployment could not begin again under the same name. It ends when its pool drains.
 A first claim that meets a birth of its own reservation is dispatched again as a retry, so the caller gets the database that its later key bore.
 Any other Create of a reserved id is refused `rtdb.multi/claimed-id-taken`, and one of an ended id `rtdb.multi/planned-ended`.
-A Create or an Attach that is refused for its caller (`Unauthorized`, `Forbidden`) carries `EFFECT_MAY_HAVE_APPLIED`, whether an earlier attempt bore the database or not (`status::effect_for`).
-The caller can have lost its right after that attempt, so it must not conclude that no database was born. It repeats the request with a chain that admits it.
+The refusal of a lifecycle order carries `EFFECT_NOT_APPLIED` only if no attempt at it was ever recorded, or if it was decided to do nothing.
+The desk knows the first from the receipt (`receipt_step::nothing_recorded`) and Control from the reservation of the birth or of the fork. `OrderRefused` carries it, also between nodes, and `status::Refused` alone turns it into the effect.
+Any other refusal is `EFFECT_MAY_HAVE_APPLIED`, whoever is refused and why, so such an order stays open until it is answered or its key expires.
+The caller can have lost its right after an attempt that took effect, so it must not conclude that nothing was done. It repeats the request with a chain that admits it.
 The caller whose birth ended unborn is told exactly that when it repeats its request, under any retry key: `rtdb.multi/birth-ended-unborn` (`BirthEndedUnborn`). It has nothing to delete and creates under another id.
 Before disposal the birth record and the fenced head slot prove it. Disposal then writes `UnbornBirth`, a digest of the id, the caller and the request, which is never deleted, so the answer never lapses. Another caller, or the same one with another request, gets the answer of any ended id.
 A caller that reaches the database of that birth is told so (`DatabaseIdTaken`), and any other gets the same `Forbidden` as for a grant that creates nothing.
+
+A chain header may have 7168 bytes, and a longer one is refused `limit_exceeded` before it is read.
+The pool names of a chain stand in both delegations and in the leaf, so 32 names of 42 bytes fit and 32 of 63 bytes do not.
+Not built: the list could stand once. The leaf would carry it, and each delegation the SHA-256 of the sorted list that it allows, so a delegation with a digest passes on exactly that list and no part of it. A chain then grows by one list and 64 bytes, and 32 names of 63 bytes take about 4 KiB of the header.
+The verifier would hash the list of the leaf and compare it with each digest before it takes the ceiling from it. A signer that wants to narrow the list has to be asked for a new delegation, where it can narrow alone today, and an old verifier has to refuse the new form and not read it as a chain without a ceiling. So it is a new version of the token, admitted by every node before anybody signs one.
 
 The pool's `head/` registers and the cell's `route/<cell>/` register are the only authority for which pool holds a database (round 28 G3); a client's copy is a hint.
 A route record carries its claim's `incarnation` and a `RouteGeneration`: 1 when a vacant name is claimed, one more at every change of the route's pool.
@@ -552,7 +576,8 @@ A pool that never held the database answers `rtdb.node/database-not-held` and do
 The Verus area `departure` states this decision.
 The source's head and name name only the next pool of a chain of moves, so no refusal reads them for the destination.
 A capability's footprint or census read of a covered database that another pool binds, whether it moved there or was born there, is refused `Moved` with that binding's route pool and generation (`head_evidence::Binding`), since a chain names no pool; an uncovered one, or one outside the caller's audience, is Unauthorized ([Footprint reads](trust.md#footprint-reads)).
-A client re-pins through `rtdb.cell.v1` `Cell.Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable. That too is told only to a grant that covers the route's pool and the birth key: route, scope and footprint questions judge coverage before they read the name or the head, and answer any other grant `Unauthorized`.
+A client re-pins through `rtdb.cell.v1` `Cell.Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable. That too is told only to a grant that covers the birth key: route, scope and footprint questions judge coverage before they read the name or the head, and answer any other grant `Unauthorized`.
+A grant that covers the birth key and whose pool ceiling does not cover the serving pool is answered `Unauthorized { outside_pool_ceiling }`, which names no pool and says that a wider ceiling helps (`address_step::pool_told`).
 A capability of any pool of the cell reads it under Read on the database's birth key, a configured principal under Read on its name.
 The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
 
@@ -905,6 +930,8 @@ The attach of a prepared fork has no route to be found by before it is published
 The claim `ForkPublication` names the placement, and `complete_attach` finishes the attach from the claim alone (`RTDB.System.Multi.ForkPlacement`).
 It takes the name first (`name_attach`): until then the attach is only `Claimed`, the fork's expiry ends it, and a name of another database or a draining preparation pool withdraws it.
 A withdrawn claim leaves no finished receipt, so the same reservation can ask again under another name (`free_attach_receipt`).
+`fork_step::attach_start` decides what an attach finds. A fork that its expiry or a discard took was never attached, so the refusal `ForkDiscardSelected` is `NOT_APPLIED` on every repeat.
+A fork that ended under an attach is told by the same reason, and a repeat leaves the effect open. A fork that is not prepared yet is told as unavailable until its timer decides.
 An attach that holds its name goes on in a draining pool, which does not retire before it ends.
 The fork's disposal, and a loss declared before the attach ended, first write `Ended` over it and then give up its pool and name (`end_fork_attach`).
 Every process reads the attach again after it reserved something for it, and gives that back if the attach is over.
@@ -997,11 +1024,38 @@ Only a complete revision-guarded listing can move the minimum later, and malform
 Explicit move and cleanup operations can still require an ordered listing.
 
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.
-A suspension keeps the exact seal of the batch holding its fence, taken before the head parks, and the first answer, `ReadSuspension`, a retry and `Resume` all carry that one.
-A fence above position zero without an exact seal refuses the suspension before it takes effect.
+A suspension keeps the exact seal of the batch holding its fence with the frame there, taken before the head parks, and the first answer, `ReadSuspension`, a retry and `Resume` all carry that one.
+The frame states the version of the fence, and the seal only log positions. The frame is a header and hashes, so it holds no record and no key of a row.
+A fence above position zero without an exact seal and its frame refuses the suspension before it takes effect.
 Serving ingress propagates the typed suspended refusal while an erase holds the transient seat.
+A read of the head that names no writer epoch is the exception, because it commits nothing.
+Its placement asks the writer first, and on the refusal `Suspended` the node reads the parked head itself (`PoolReads::suspended_read`).
+A quorum confirms that head in a fresh round, so the answer holds every commit up to the fence and each erase acknowledged before the read.
+The caller is admitted as for a serving database, the cut of the page is a version, and a suspension that was lifted meanwhile refuses the read.
+A read that needs the writer's own view (a definition, or a series over every place) stays refused, and so does every read at a node that is no pool node.
 The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope and cut values at the verb boundary.
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
+
+### Which number a cut names
+
+A database has two numbers for one record: its place in the log and its version.
+They differ by a distance that the signed birth fixes for good.
+It is zero except for a database that was imported from another region and for the forks of one.
+Callers name and hear the version. A log position goes out only as `LogCut`, or in a field that says so, where it is evidence about the log itself.
+The two are never compared with each other, and a version is never searched for by the nearest record: the one way between them is the line that the birth, or a signed frame, states (`FrameCoordinates`).
+
+| Field | Number |
+| --- | --- |
+| `SuspensionReceipt.fence_cut`, `ResumptionReceipt.resumed_cut`, `ResumeRequest.expected_head`, `RestoreRequest.fence_cut`, `Suspended.fence_cut`, `fence_version` in `HoldDecision` and in `FrozenFenceMember` | version |
+| `HoldDecision.NoneStands.position` | version of the database that it names, so it is compared with the fence only if that is the dropped one |
+| `RestoreRequest.to`, `RestoreDone`, `Undone`, every `cap`, `RestorableFloor`, `RaisedFloor`, `RetainedFloor`, the parent's cut of a fork, the source of a split, a subscription, row changes, reads, fences, erases, pins, `LogRegressed`, `CursorExpired`, `Rescope.surviving_prefix`, `RecoveryCertifiedHead.cut` | version |
+| `LogicalCensus.cut`, `HeadChanged` | version, with `log_cut` beside it for a parked head |
+| `HeadMoved.head`, `SealTerminal.expected_head`, `TerminalSealed.final` | version |
+| `HeadEvidence.cut`, `PoolWatchHead.cut`, `PoolWatchChange.committed`, `PoolWatchDatabaseCursor.committed`, `LastRestoreEvidence.marker`, `SealsAfterRequest.through`, `RetainedFootprint.cut`, `CutRetired` of a retired head | log position |
+| `ParkedHead.through`, `GenesisStart.position`, `RestoredRecordOpening.marker_position`, `Incarnation.restored_at`, `Retirement.marker`, `WriterContinuation.restored_at`, `covered_position`, the position in a signed end of a database, `RestoreCutEvidence.source_through` | log position |
+| `marker_version`, `previous_marker`, `from_marker`, `next_marker`, `covered_version`, the cut of a fork list, `RaiseFloor.floor`, `collected_before` | version |
+
+Inside the cell a stored suspension keeps both numbers (`SuspensionCut`), and `SuspensionFence` hands both to the writer: the history floor and the reads of a park use the log position, and a refusal tells the version.
 
 ### What a suspension does not stop
 
@@ -1023,7 +1077,7 @@ It has two parts, and the first is of no use without the second.
 
 *A refusal that binds readers only.*
 
-- **Where it is asked.** Beside `require_unquarantined` in the three places that open a reader: `checked_reader`, `open_push_replica` and the family reader. The check that an open reader repeats (`StandingScope`) asks it too, or a reader that is open already goes on.
+- **Where it is asked.** Beside `require_unquarantined` in the three places that open a reader: `checked_reader`, `open_push_replica` (only tests call it) and the family reader. The check that an open reader repeats (`StandingScope`) asks it too, or a reader that is open already goes on.
 - **Where it is not asked.** `ErasureReader::refresh`. A writer of the descendant opens through it and reads its masks through it, so a refusal there would stop the one writer that can repeat the erase.
 - **What it reads.** The mark of each ancestor. Where that mark reads as never erased, also `lineage/<ancestor>/lost-mark`, and it asks `LostMark::unsettled_silence` for this descendant.
 - **Who is hit.** Only a descendant whose line leaves the ancestor below the lost erase, so the birth cut is compared with the position in the record. The ancestor and the descendants born later go on.
@@ -1082,6 +1136,7 @@ An Attach without a name is always allowed, and a grant over the cell binds any 
 | Suspend under a retired epoch, or one above the head's | `Gone`, or `Fenced` |
 | Resume by the epoch and key of the caller's own suspension | the receipt with the successor epoch |
 | Resume whose caller left before its answer | the next wake, due, Suspend, Resume, Restore or Drop finishes it, and a repeat reads the same receipt |
+| Resume that a later Suspend or Drop could not finish before its writer was seated | that order withdraws it, and its receipt stays open. A Suspend under another key takes the suspension over in the same write, so a copy of the old Resume is answered Gone and lifts nothing. After a Drop that was refused, the suspension stands under its own name and a repeat of the Resume lifts it. A repeat of the Suspend that began the suspension withdraws nothing, because it can be older than the Resume |
 | Resume of the same suspension at the same cut under a new key, after another order resumed it and before a later suspension or restore | the receipt of that Resume, with the new key |
 | Resume of the caller's own suspension after a Drop was ordered over it, or once a fence rebuild relies on it | `Suspended` with the epoch and fence that stand |
 | Resume of a freeze that another order, another caller, an operator or Control began, or of an epoch that nothing retired | `Suspended` with the epoch and fence that stand |
@@ -1146,6 +1201,13 @@ The operator suspends the database with `rtdb.cell.v1` `Suspend`, looks at its l
 A database that was resumed or replaced in between refuses the drop, and the operator starts again ([erasure](erasure.md)).
 That refusal is `WriterEpochStale` with the scope that is suspended, or the scope of the head if nothing suspends it, and the same order is refused again.
 A quarantined database cannot be suspended, and `read_quarantine` answers the epoch that its drop names.
+It also answers the digest of the incident, from the head itself, so an unreadable evidence record does not withhold it.
+Only an operator's `Drop` ends such a database, and it names that digest (`holds_read_after_quarantine`, `DropScope::ordered`).
+An order without the digest or with another one is refused (`rtdb.cell/drop-quarantine`), and so is one that names a digest where no quarantine stands.
+Over a head that ended, the order is a repetition and gets the answer of the first one.
+The digest shows that the order was written after the quarantine. That the holds were read after it is the operator's word, a premise.
+Two other heads take an order without a fence, because nothing can suspend them either, and there the whole order of events is a premise.
+One has no head version left for a park. The other lost an erase entry, and its drop is refused if anything was committed under the epoch that it names.
 Every order that drops a database carries a `HoldDecision`, what the owner of the legal holds decided, and `DropRecord.holds` keeps it; an order without one is refused.
 `DiscardFork` is the one order that ends a database without such a decision, and it ends only a fork that was never attached. It says nothing about holds, so it excuses no wait of the disposal for them.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).
@@ -1167,6 +1229,9 @@ It is a superset of the heads' pending fired slots, never a subset, ordered arou
 A parked restore arms its timers, its reaction conversions and its first row expiry after its receipt is stored and before its head is public (`stage_restored_row_deadlines`).
 A declared loss gives up only a restore without a receipt, so none of them outlives a restore that was given up.
 Every repeat of a restore that was given up is refused `RestoreGivenUp` (`rtdb/restore-given-up`). The refusal is final for that retry key: the restore undid nothing, and only an order under a new key can restore the database.
+A restore under a suspension that is refused for good is given up in the same way: its target lies past the head or is the head that it would stamp, the history has no such cut, or its hold decision is about another database (`restore_step::refused_for_good`).
+The node stores the word in the place of the receipt before it answers, so a repeat after a crash or a lost reply hears that nothing was undone, and an attempt that still runs shows nothing.
+A refusal that can pass is not stored, nor one of an order that keeps the undone head.
 What the restore undid is withdrawn after that. A restore that stops in between leaves timers whose fire finds no slot, and fired entries, which the pool's list may show beyond what the heads hold.
 The writer folds deadline changes over preceding changes within a keeper append, reserves both roots against the append's exact authenticated commitments, and arms the surviving timers before sending.
 A write can cancel an arming made earlier in the same append, and the pool clears ended invitations and fired entries once the append settles.
@@ -1340,6 +1405,7 @@ The embedded writer applies the same lane decision to the passive transaction sn
 Embedded cursors resolve the original receipt to its ordinal, and a fork binds the inherited lane ranges to the child birth position.
 The Data capability `typed.keyed-reactions` advertises live enrollment, delivery and atomic cursor settlement for base history.
 The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an enroller with unrestricted database read authority.
+Under `typed.reaction-member-start` the same call takes the cursor of a host whose reaction has no key and says where that host can start to read.
 The `typed.keyed-reactions-fixed-fanout` capability requires an explicit validated enrollment count and a generation-bearing exact firing.
 `LookupReactionLayout` returns the layout and its common-guard witness to the enroller before any place needs to materialize progress.
 The Cell due runner drains superseded fired entries in bounded pages under the current enrollment and converts exact old-generation wakes by deadline-root CAS.
@@ -1698,6 +1764,8 @@ The order then stands unsettled and already names who asked, and nodes already s
 Repeating the request, by any operator, answers the same generation, creates nothing and settles the order.
 The first order of a generation stays, so a repeat never replaces who asked first.
 A repeat that comes after a later rotation is refused with the newest generation, and settles the older order.
+If that later rotation comes after Control recorded the order, the refusal also says that the outcome is unknown, because a node that gave no answer can have run the order.
+A late, lost or contradictory answer leaves the order unsettled with an unknown outcome, and a definite refusal of the key home ends the request at the first node.
 Drain acknowledges acceptance by the node supervisor, which owns graceful shutdown and its deadline.
 For a flush Control passes the configured account credential and the operator's observed source address to the node.
 The node checks the configured account and database Control grant before resolving the name in its pool.
@@ -1736,7 +1804,7 @@ The `flightListen` key, the Terraform Flight toggle and the separate listener ar
 
 Process configuration owns every socket: `process.node.{peer, clientPort}`, `process.worker.peer`, `process.follower.peer`, `process.control.{peer, operator}`, `process.ingress.listen` and an optional `probe` per process.
 A `Deployment::Local` node names its developer listener in `process.node.local: {pgwire, grpc}`, loopback addresses only, and announces what it bound as `localPgwire` and `localGrpc` in its ready receipt.
-Engine configuration owns service settings only: `pgwire: {maxConnections}`, `flightSql: {…timeouts}` (absent mounts Flight SQL with its default timeouts, null unmounts it), `paging: {pageTokenTtl}`.
+Engine configuration owns service settings only: `pgwire: {maxConnections}`, `flightSql: {…timeouts}` (absent mounts Flight SQL with its default timeouts, null unmounts it), `paging: {pageTokenTtl}`, `typedReadTimeout`.
 The engine binds no socket: its pgwire and gRPC services take connections from the client front, the peer relay, the cell ingress and the local listener.
 The retired engine keys include `server`, `grpc`, `healthz` and the listener fields `host`, `port`, `readOnlyPort` and `ssl`.
 

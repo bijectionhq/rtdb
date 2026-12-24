@@ -180,6 +180,79 @@
           "file": "rust/crates/value/src/place/key.rs",
           "function": "split_key",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/place/key.rs",
+          "function": "split_key",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "rowbatch_position_always_0": {
+      "defect": "`position` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "pub fn position(&self) -> u64 { self.position }",
+          "replace": "pub fn position(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ordered_place_always_vec_new": {
+      "defect": "`ordered_place` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "find": "ordered\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "function": "ordered_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rowbatch_into_steps_always_vec_new": {
+      "defect": "`into_steps` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "self.steps\n    }",
+          "replace": "Vec::new()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "into_steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_key_has_no_place": {
+      "defect": "A row key is written without its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/key.rs",
+          "find": "    key.extend_from_slice(place);\n    key.extend_from_slice(id);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(key@ =~= row_key_spec(",
+          "replace": "    key.extend_from_slice(id);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(key@ =~= row_key_spec("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/key.rs",
+          "function": "row_key_into",
+          "category": "assertion failed"
         }
       ]
     }

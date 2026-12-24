@@ -118,11 +118,8 @@ async fn vector_query_does_not_decode_an_unreached_case_arm() {
 
     let batch = RecordBatch::try_new(schema, vec![array(vec!["first", text.as_str()]), array(vec!["other", text.as_str()])]).unwrap();
     let bound = FundedBatch::admit_raw(batch, &source).unwrap();
-    let mut cursor = query.try_open_query_arrow(context, &bound, &types).await.unwrap().unwrap();
-    drop(bound);
-    assert!(source.used_bytes() < 1 << 16);
-    let output = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(output.as_record_batch().column(0).as_string::<i32>().value(0), "first");
+    let refused = query.try_open_query_arrow(context, &bound, &types).await.err().unwrap();
+    assert_eq!(refused.code, rtdb_columnar::arguments::ARGUMENT_ROWS);
 }
 
 #[tokio::test]

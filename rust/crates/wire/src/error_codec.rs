@@ -6,12 +6,12 @@ use prost::Message;
 use rtdb_value::error::{
     Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind,
     InterruptedKind, Kind, LimitKind as NativeLimit, NotFoundKind, OutcomeEffect as NativeEffect,
-    Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
+    Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion, Remedy as NativeRemedy, Repeat as NativeRepeat, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
 };
 
 use crate::error::v1::{
     Error, ErrorDiagnostics, ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect,
-    OverloadDimension as WireOverload, ReservationStockExhausted, StagingRelease,
+    OverloadDimension as WireOverload, Remedy as WireRemedy, ReservationStockExhausted, StagingRelease, remedy,
     reservation_stock_exhausted::Stock as WireReservationStock,
     Moved as WireMoved, PublicationMovedCause as WirePublicationMoveCause, RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
 };
@@ -132,7 +132,6 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::NotDisposed) => ErrorKind::IncorrectNotDisposed,
         Kind::Incorrect(IncorrectKind::NotEnded) => ErrorKind::IncorrectNotEnded,
         Kind::NotFound(NotFoundKind::NoHead) => ErrorKind::NotFoundNoHead,
-        Kind::Conflict(ConflictKind::ReadFenceAdvanced) => ErrorKind::ConflictReadFenceAdvanced,
         Kind::Conflict(ConflictKind::LedgerOvertaken) => ErrorKind::ConflictLedgerOvertaken,
         Kind::Conflict(ConflictKind::ClockRefused) => ErrorKind::ConflictClockRefused,
         Kind::Conflict(ConflictKind::SuccessorMoved) => ErrorKind::ConflictSuccessorMoved,
@@ -228,6 +227,7 @@ pub fn wire_limit(limit: NativeLimit) -> WireLimit {
         NativeLimit::RowCount => WireLimit::RowCount,
         NativeLimit::RecordSize => WireLimit::RecordSize,
         NativeLimit::RowDeadlines => WireLimit::RowDeadlines,
+        NativeLimit::SeriesBytes => WireLimit::SeriesBytes,
         NativeLimit::PinRead => WireLimit::PinRead,
         NativeLimit::PinDurable => WireLimit::PinDurable,
         NativeLimit::PinSystem => WireLimit::PinSystem,
@@ -249,6 +249,7 @@ pub fn native_limit(limit: WireLimit) -> Option<NativeLimit> {
         WireLimit::RowCount => NativeLimit::RowCount,
         WireLimit::RecordSize => NativeLimit::RecordSize,
         WireLimit::RowDeadlines => NativeLimit::RowDeadlines,
+        WireLimit::SeriesBytes => NativeLimit::SeriesBytes,
         WireLimit::PinRead => NativeLimit::PinRead,
         WireLimit::PinDurable => NativeLimit::PinDurable,
         WireLimit::PinSystem => NativeLimit::PinSystem,
@@ -346,6 +347,52 @@ fn native_reservation_stock(wire: &ReservationStockExhausted) -> Option<Reservat
     Some(ReservationStockExhaustion { stock })
 }
 
+fn wire_remedy(remedy: NativeRemedy) -> WireRemedy {
+    let told = |cause: remedy::Cause| WireRemedy { cause: cause.into(), ..Default::default() };
+    let remedied = match remedy {
+        NativeRemedy::PinEndTooEarly { earliest } =>
+            WireRemedy { earliest_until_micros: Some(earliest.0), ..told(remedy::Cause::PinEndTooEarly) },
+        NativeRemedy::PinSettled => told(remedy::Cause::PinSettled),
+        NativeRemedy::PageTokenExpired => told(remedy::Cause::PageTokenExpired),
+        NativeRemedy::CutPastHead { greatest } => WireRemedy { greatest_position: greatest, ..told(remedy::Cause::CutPastHead) },
+        NativeRemedy::RestorePastHead { greatest } =>
+            WireRemedy { greatest_position: Some(greatest), ..told(remedy::Cause::RestorePastHead) },
+        NativeRemedy::CutBeforeFloor { floor } => WireRemedy { least_position: Some(floor), ..told(remedy::Cause::CutBeforeFloor) },
+        NativeRemedy::HoldDecisionOutdated => told(remedy::Cause::HoldDecisionOutdated),
+        NativeRemedy::KeyFromFuture => told(remedy::Cause::KeyFromFuture),
+        NativeRemedy::CursorUnusable => told(remedy::Cause::CursorUnusable),
+        NativeRemedy::RetentionTooLong { greatest_seconds } =>
+            WireRemedy { greatest_retain_seconds: Some(greatest_seconds), ..told(remedy::Cause::RetentionTooLong) },
+        NativeRemedy::PredecessorMoved => told(remedy::Cause::PredecessorMoved),
+        NativeRemedy::BoundLowered => told(remedy::Cause::BoundLowered),
+    };
+    let repeat = match remedy.repeat() {
+        NativeRepeat::AsItIs => remedy::Repeat::AsItIs,
+        NativeRepeat::WithOtherValues => remedy::Repeat::WithOtherValues,
+    };
+    WireRemedy { repeat: repeat.into(), ..remedied }
+}
+
+/// A cause that this node does not know, or one without its value, is no remedy here.
+fn native_remedy(wire: &WireRemedy) -> Option<NativeRemedy> {
+    use remedy::Cause;
+    Some(match Cause::try_from(wire.cause).ok()? {
+        Cause::Unspecified => return None,
+        Cause::PinEndTooEarly => NativeRemedy::PinEndTooEarly { earliest: rtdb_value::timestamp::Timestamp(wire.earliest_until_micros?) },
+        Cause::PinSettled => NativeRemedy::PinSettled,
+        Cause::PageTokenExpired => NativeRemedy::PageTokenExpired,
+        Cause::CutPastHead => NativeRemedy::CutPastHead { greatest: wire.greatest_position },
+        Cause::RestorePastHead => NativeRemedy::RestorePastHead { greatest: wire.greatest_position? },
+        Cause::CutBeforeFloor => NativeRemedy::CutBeforeFloor { floor: wire.least_position? },
+        Cause::HoldDecisionOutdated => NativeRemedy::HoldDecisionOutdated,
+        Cause::KeyFromFuture => NativeRemedy::KeyFromFuture,
+        Cause::CursorUnusable => NativeRemedy::CursorUnusable,
+        Cause::RetentionTooLong => NativeRemedy::RetentionTooLong { greatest_seconds: wire.greatest_retain_seconds? },
+        Cause::PredecessorMoved => NativeRemedy::PredecessorMoved,
+        Cause::BoundLowered => NativeRemedy::BoundLowered,
+    })
+}
+
 /// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
 pub fn encode_anomaly(native: &Anomaly) -> Error {
     let kind = &native.kind;
@@ -399,6 +446,7 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
             }.into()),
             _ => None,
         },
+        remedy: native.remedy().map(wire_remedy),
     }
 }
 
@@ -553,7 +601,6 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::IncorrectNotDisposed => Kind::Incorrect(IncorrectKind::NotDisposed),
         ErrorKind::IncorrectNotEnded => Kind::Incorrect(IncorrectKind::NotEnded),
         ErrorKind::NotFoundNoHead => Kind::NotFound(NotFoundKind::NoHead),
-        ErrorKind::ConflictReadFenceAdvanced => Kind::Conflict(ConflictKind::ReadFenceAdvanced),
         ErrorKind::ConflictLedgerOvertaken => Kind::Conflict(ConflictKind::LedgerOvertaken),
         ErrorKind::ConflictClockRefused => Kind::Conflict(ConflictKind::ClockRefused),
         ErrorKind::ConflictSuccessorMoved => Kind::Conflict(ConflictKind::SuccessorMoved),
@@ -690,6 +737,9 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
     if let Some(feature) = &wire.feature {
         anomaly = anomaly.with_context("feature", serde_json::Value::String(feature.clone()));
     }
+    if let Some(remedy) = wire.remedy.as_ref().and_then(native_remedy) {
+        anomaly = anomaly.with_remedy(remedy);
+    }
     anomaly
 }
 
@@ -721,6 +771,26 @@ mod tests {
         assert_eq!(decoded.kind, kind);
         assert_eq!(decoded.effect(), NativeEffect::MayHaveApplied);
         assert!(decode_error_bytes(&[0x0a, 0x02, 0x01]).is_err());
+    }
+
+    #[test]
+    fn a_remedy_crosses_with_its_values_and_one_that_is_unknown_is_left_out() {
+        use rtdb_value::timestamp::Timestamp;
+
+        let refusal = Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "refused");
+        assert_eq!(encode_anomaly(&refusal).remedy, None);
+        for remedy in [
+            NativeRemedy::PinEndTooEarly { earliest: Timestamp(51) }, NativeRemedy::PinSettled, NativeRemedy::PageTokenExpired,
+            NativeRemedy::CutPastHead { greatest: None }, NativeRemedy::CutPastHead { greatest: Some(8) },
+            NativeRemedy::RestorePastHead { greatest: 8 }, NativeRemedy::CutBeforeFloor { floor: 9 }, NativeRemedy::HoldDecisionOutdated,
+            NativeRemedy::KeyFromFuture, NativeRemedy::CursorUnusable, NativeRemedy::RetentionTooLong { greatest_seconds: 60 },
+            NativeRemedy::PredecessorMoved, NativeRemedy::BoundLowered,
+        ] {
+            let wire = encode_anomaly(&refusal.clone().with_remedy(remedy));
+            assert_eq!(decode_anomaly(&wire).remedy(), Some(remedy));
+            let newer = Error { remedy: wire.remedy.map(|remedy| WireRemedy { cause: 99, ..remedy }), ..wire };
+            assert_eq!(decode_anomaly(&newer).remedy(), None);
+        }
     }
 
     #[test]
@@ -977,7 +1047,6 @@ mod tests {
             (Kind::Incorrect(IncorrectKind::NotDisposed), ErrorKind::IncorrectNotDisposed),
             (Kind::Incorrect(IncorrectKind::NotEnded), ErrorKind::IncorrectNotEnded),
             (Kind::NotFound(NotFoundKind::NoHead), ErrorKind::NotFoundNoHead),
-            (Kind::Conflict(ConflictKind::ReadFenceAdvanced), ErrorKind::ConflictReadFenceAdvanced),
             (Kind::Conflict(ConflictKind::LedgerOvertaken), ErrorKind::ConflictLedgerOvertaken),
             (Kind::Conflict(ConflictKind::ClockRefused), ErrorKind::ConflictClockRefused),
             (Kind::Conflict(ConflictKind::SuccessorMoved), ErrorKind::ConflictSuccessorMoved),
@@ -1034,6 +1103,7 @@ mod tests {
             (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), ErrorKind::ForbiddenProtectedRowUnreadable),
             (Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter), ErrorKind::ForbiddenConstraintAboveWriter),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::SeriesBytes)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinRead)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinDurable)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinSystem)), ErrorKind::IncorrectLimitExceeded),

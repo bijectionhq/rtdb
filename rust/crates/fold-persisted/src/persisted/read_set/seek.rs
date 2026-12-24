@@ -5,7 +5,7 @@ use super::*;
 mod counted;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod distinct;
-use {counted::CountedBatches, distinct::distinct};
+use {counted::CountedBatches, distinct::distinct, super::file_choice::{Current, kept}};
 
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
 /// entries count, or to its end without.
@@ -67,12 +67,14 @@ impl KeySeek<'_> {
     }
 
     /// Recompute after each nomination. Equal live keys and equal truncated
-    /// page bounds can still change the history at the boundary.
+    /// page bounds can still change the history at the boundary. No key from `end` on is settled.
     pub(super) fn settled_prefix(
         &self, candidates: &BTreeSet<(Vec<u8>, Iid)>, room: usize,
-        following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>,
+        following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>, end: Option<&[u8]>,
     ) -> usize {
-        let settled = |(key, _): &&(Vec<u8>, Iid)| self.settled(key, following, next_live);
+        let settled = |(key, _): &&(Vec<u8>, Iid)| {
+            self.settled(key, following, next_live) && end.is_none_or(|end| leads(self.reverse, key, end))
+        };
         if self.reverse {
             candidates.iter().rev().take(room).take_while(settled).count()
         } else {
@@ -91,6 +93,9 @@ impl KeySeek<'_> {
         rtdb_format::key_bound::settles(self.reverse, key.get(1..).unwrap_or_default(), following, next_live)
     }
 }
+
+/// Whether `key` comes before `other` in a walk's direction.
+pub(super) fn leads(reverse: bool, key: &[u8], other: &[u8]) -> bool { if reverse { other < key } else { key < other } }
 
 pub(super) fn slices((min, max): &(Vec<u8>, Vec<u8>)) -> (&[u8], &[u8]) { (min.as_slice(), max.as_slice()) }
 
@@ -140,7 +145,8 @@ pub async fn seek_ranges(
 }
 
 /// One ordered window of storage keys. Every nominated identity counts against
-/// the window, including those with no surviving version at the cut.
+/// the window, including those with no surviving version at the cut. A window that is not exhausted can hold fewer keys
+/// than `wanted`: its allowance ended it, and the next one starts after its last key.
 pub async fn seek_row_window(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut,
     range: &TypedRange, reverse: bool, wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance,
@@ -213,7 +219,7 @@ pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
         resident = head.make_resident(&missing).await?;
         &resident
     };
-    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch).from_valid(valid_from);
+    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch).from_valid(valid_from).standing();
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
     reader.seek_projecting_with_zone_map(
@@ -358,21 +364,17 @@ pub async fn seek_iid_window<T: Send>(
     }
     let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?
         .showing_from(head.shown_from(table, at)).from_valid(valid_from);
-    let Some(entry) = reader.snapshot.table_entry(table) else { return Ok(IidWindow { histories: Vec::new(), next: None }); };
     let lo = Iid((u128::from(cells.start) << 64).to_be_bytes());
     let hi = Iid(((cells.end_wide() - 1) << 64 | u128::from(u64::MAX)).to_be_bytes());
     let selection = EventSelection::Span(lo, hi);
     let cold_tries = reader.resolve_cold_files(table, None).await?;
-    let tries: Vec<_> = reader.history_files(table).into_iter().chain(cold_tries.iter()).filter(|trie| {
+    let tries: Vec<_> = reader.history_files(table)?.into_iter().chain(cold_tries.iter()).filter(|trie| {
         trie.iids.is_none_or(|iids| {
             let (lo, hi) = iids.bounds();
             selection.meets(lo, hi)
         })
     }).collect();
-    let mut keyed = Vec::with_capacity(tries.len());
-    for trie in &tries {
-        keyed.push(super::super::page_reader::KeyedTrie::open(storage, &reader.memory, &entry.slug, trie).await?);
-    }
+    let mut keyed = reader.open_history_files(table, &tries).await?;
 
     let wanted = target.get() + 1;
     let mut iids = reader.iid_prefix(table, (lo, hi), &tries, &mut keyed, wanted).await?;
@@ -411,6 +413,9 @@ const MIN_PERSISTED_WINDOW_BLOCKS: usize = 16;
 /// Keeps unindexed persisted range scans bounded even for large page limits.
 const MAX_PERSISTED_WINDOW_BLOCKS: usize = 256;
 
+/// The most keys that wait in a spent window, and that it looks at while it finds no row.
+pub(super) const SPENT_WINDOW_KEYS: usize = 1 << 16;
+
 /// Rows read, of live files or of persisted pages.
 #[derive(Debug)]
 pub(super) struct RowReads;
@@ -427,13 +432,19 @@ pub(super) struct HistoryHeaders;
 ///
 /// Live nominations, retained versions, and examined live history headers are bounded by
 /// `limit + page_limit`. Distinct persisted leaf rows are bounded separately by a clamped multiple
-/// of `page_limit` so ordered `_id` range seeks over IID-partitioned flushed tries succeed while
-/// genuinely unbounded persisted scans still refuse before decoding.
+/// of `page_limit`, so that ordered `_id` range seeks over IID-partitioned flushed tries fill their page.
+///
+/// A window never refuses for its work. Once it is spent it ends after a key that it gave out, and the caller goes on after
+/// that key. A spent window that gave none reads on to its first one, because nothing else says where the next one starts.
 pub struct RowWindowAllowance {
     pub(super) live_rows: Budget<RowReads>,
-    persisted_rows: Budget<RowReads>,
+    pub(super) persisted_rows: Budget<RowReads>,
     kept: Budget<KeptVersions>,
     history: Budget<HistoryHeaders>,
+    /// A key was given out.
+    gave: bool,
+    /// More was read than the window may read.
+    over: bool,
 }
 
 impl RowWindowAllowance {
@@ -454,34 +465,29 @@ impl RowWindowAllowance {
             persisted_rows: Budget::new(persisted_rows as u64),
             kept: Budget::new(rows as u64),
             history: Budget::new(rows as u64),
+            gave: false,
+            over: false,
         }
     }
 
-    pub(in crate::persisted) fn read(&mut self, rows: usize) -> Result<()> {
-        charge(&mut self.live_rows, rows)
-    }
+    /// Notes that the window gave a key out.
+    pub(super) fn gave(&mut self) { self.gave = true; }
 
-    pub(in crate::persisted) fn read_persisted(&mut self, rows: usize) -> Result<()> {
-        charge(&mut self.persisted_rows, rows)
-    }
+    /// Whether more was read than the window may read. It then reads another page only while it gave no key out.
+    pub(super) fn spent(&self) -> bool { self.over }
 
-    #[cfg(test)]
-    pub(in crate::persisted) fn remaining_persisted(&self) -> usize {
-        self.persisted_rows.left() as usize
-    }
+    /// Whether the window ends before its limit.
+    pub(super) fn ended(&self) -> bool { self.gave && self.over }
 
-    pub(super) fn retain(&mut self) -> Result<()> {
-        charge(&mut self.kept, 1)
-    }
+    /// Charges live keys that were nominated.
+    pub(super) fn read(&mut self, rows: usize) { self.over |= !self.live_rows.spend(rows as u64); }
 
-    pub(super) fn examine_history_header(&mut self) -> Result<()> {
-        charge(&mut self.history, 1)
-    }
-}
+    /// Charges the rows of a persisted page.
+    pub(super) fn read_persisted(&mut self, rows: usize) { self.over |= !self.persisted_rows.spend(rows as u64); }
 
-/// Spends all of `ask`, or refuses the page and spends nothing.
-fn charge<U>(budget: &mut Budget<U>, ask: usize) -> Result<()> {
-    if budget.spend(ask as u64) { Ok(()) } else { Err(row_window_exhausted()) }
+    pub(super) fn retain(&mut self) { self.over |= !self.kept.spend(1); }
+
+    pub(super) fn examine_history_header(&mut self) { self.over |= !self.history.spend(1); }
 }
 
 pub(super) fn row_window_exhausted() -> Anomaly {
@@ -524,11 +530,8 @@ pub(super) fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, i64,
 /// system time both at or after it: a historical file is skipped once its date does not pass the floor, unless a fork's
 /// cap hides the version that closed one of its rows. A dated file does hold current versions: compaction files a row
 /// with a bounded valid time under the date that time ends by.
-pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, table: &TableRef, iid: Option<Iid>) -> Vec<&'s CatalogTrie> {
-    snapshot.trie_entries(table).into_iter().filter(|trie| {
-        floor.is_none_or(|floor| trie.may_hold_at(floor))
-            && iid.is_none_or(|iid| rtdb_format::metadata::iid_path::path_contains(trie.key.part(), iid))
-    }).collect()
+pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, table: &TableRef, iid: Option<Iid>) -> Result<Vec<&'s CatalogTrie>> {
+    Ok(kept(snapshot.trie_entries(table)?, &Current { floor: floor.map(|floor| floor.0), id: iid }))
 }
 
 /// How a batch names `label`: as its digest under the lineage secret, because a batch's row and record outlive the erase of

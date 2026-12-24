@@ -3,12 +3,12 @@
 
 use futures::{StreamExt, TryStreamExt, stream};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool, RegisterKey, RegisterPrefix, Tagged};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, PoolNeed, PoolWork, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::standing::ReceiptKey;
-use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp};
+use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp};
 
 mod feed;
 pub(crate) mod appender;
@@ -39,6 +39,25 @@ pub enum Relocation {
     Lifecycle(ReceiptKey),
     Balance(Uuid),
     DirectoryMove,
+}
+
+/// The first work that a retirement finds left in its pool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeftInPool {
+    work: PoolWork,
+    database: Option<Db>,
+    /// The timer as its queue names it, for the log.
+    timer: Option<String>,
+    next_at_millis: Option<i64>,
+}
+
+impl LeftInPool {
+    fn need(&self, draining: bool) -> PoolNeed {
+        PoolNeed {
+            work: self.work, database: self.database.map(|database| *database.0.as_bytes()),
+            next_at_micros: self.next_at_millis.map(|at| at.saturating_mul(1_000)), draining,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -553,7 +572,7 @@ impl ControlRecords {
                 }
                 if let Some(reference) = &projection.remove {
                     let key = self.pool_reference_key(cell, projection.database, reference)?;
-                    self.store.delete(key.as_str()).await?;
+                    self.pool_references().delete(&key).await?;
                 }
             }
         }
@@ -705,11 +724,9 @@ impl ControlRecords {
             return Ok(Some(closed.value.position));
         }
         let draining = self.route_pool_draining(cell, pool).await?.is_some();
-        if let Some(need) = self.pool_still_needed(cell, pool).await? {
-            // The operator's answer carries only the code.
-            tracing::warn!(pool = pool.as_str(), %need, draining, "A pool cannot retire yet. A draining pool takes nothing new and cannot be opened again");
-            let state = if draining { "It drains, and cannot be opened again" } else { "It stays open" };
-            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, format!("Pool {pool} is still needed: {need}. {state}")));
+        if let Some(left) = self.pool_still_needed(cell, pool).await? {
+            tracing::warn!(pool = pool.as_str(), ?left, draining, "A pool cannot retire yet. A draining pool takes nothing new and cannot be opened again");
+            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, "A node of the pool still has work to do").with_pool_need(left.need(draining)));
         }
         if !draining {
             self.drain_route_pool_at(cell, pool, observed, tenure).await?;
@@ -727,13 +744,16 @@ impl ControlRecords {
     /// What a node of `pool` still has to do, if anything. Each kind of work is read before the kinds that it can turn into, so
     /// none is missed on its way. A timer turns into the claim of an attach only under a pool that does not drain
     /// ([`Self::name_attach`]), and an attach into a route only with an entry in the journal that the closure compares against.
-    pub async fn pool_still_needed(&self, cell: &Cell, pool: &Pool) -> Result<Option<String>> {
-        if self.route_pool_has_entries(cell, pool).await? { return Ok(Some("a route names it".into())); }
-        if self.pool_has_attach(pool).await? { return Ok(Some("the attach of a fork that was prepared in it has not been settled".into())); }
+    pub async fn pool_still_needed(&self, cell: &Cell, pool: &Pool) -> Result<Option<LeftInPool>> {
+        let left = |work, database| Some(LeftInPool { work, database, timer: None, next_at_millis: None });
+        if let Some(database) = self.route_in_pool(cell, pool).await? { return Ok(left(PoolWork::Route, Some(database))); }
+        if let Some(child) = self.attach_in_pool(pool).await? { return Ok(left(PoolWork::Attach, Some(child))); }
         if let Some(timer) = self.armed_timer(pool).await? { return Ok(Some(timer)); }
         // A moving database's hold was written while its route still named the pool, so this read, which follows the
         // empty route index, sees it.
-        if self.pool_holds_segments(pool).await? { return Ok(Some("a database that moved away left segments in it".into())); }
+        if self.pool_holds_segments(pool).await? {
+            return Ok(left(PoolWork::Segments, self.held_pool_segments(pool).await?.first().map(HeldPoolSegments::database)));
+        }
         Ok(None)
     }
 
@@ -742,7 +762,7 @@ impl ControlRecords {
     /// dropped database still owes. The pool has no timer of its own. None is excepted, although the disposal of a dropped
     /// database has no bound: it waits for a legal hold and for the last fork that still reads a file, and no other pool
     /// takes it over. Without a node here the data would stay for good.
-    async fn armed_timer(&self, pool: &Pool) -> Result<Option<String>> {
+    async fn armed_timer(&self, pool: &Pool) -> Result<Option<LeftInPool>> {
         let armed = ControlFamily::DueItemState.prefix(pool.as_str(), &[])?;
         let Some(first) = self.store.list(armed.as_str(), None, 1).await?.pop() else { return Ok(None) };
         let queue = ControlFamily::DueTimeIndex.prefix(pool.as_str(), &[])?;
@@ -751,22 +771,30 @@ impl ControlRecords {
         let named = queued.as_deref().and_then(|key| key.strip_prefix(queue.as_str())).and_then(|key| {
             let parts: Vec<_> = key.split('/').collect();
             let [_, at, kind, id, _] = parts.as_slice() else { return None };
-            let at: i64 = at.parse().ok()?;
-            Some(format!("the timer {kind} of {id} is armed in it and fires next at {at} (milliseconds of the epoch). Only a node of this pool fires it"))
+            Some((format!("{kind}/{id}"), at.parse::<i64>().ok()?))
         });
-        Ok(Some(named.unwrap_or_else(|| format!("a timer of {} is armed in it, and only a node of this pool fires it", first.rsplit('/').next().unwrap_or(&first)))))
+        let (timer, next_at_millis) = match named {
+            Some((timer, at)) => (timer, Some(at)),
+            None => (first.strip_prefix(armed.as_str()).unwrap_or(&first).to_owned(), None),
+        };
+        // A follow-up of an erase is armed as `<database>.<follow-up>`.
+        let database = timer.rsplit('/').next().and_then(|id| id.split('.').next())
+            .and_then(rtdb_value::ordered_hex::parse_simple_uuid).map(Db);
+        Ok(Some(LeftInPool { work: PoolWork::Timer, database, timer: Some(timer), next_at_millis }))
     }
 
-    async fn indexed_route(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<Option<RouteSlot>> {
+    /// The database that `key` of the pool's index names and its route, if that still holds the reference.
+    async fn indexed_route(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<Option<(Db, RouteSlot)>> {
         let Some(indexed) = self.listed::<IndexedRoute>(ControlFamily::RoutePoolReference, key).await? else {
             return Ok(None);
         };
         let slot = self.routes().read(&self.route_key(cell, indexed.database)?).await?;
         let reference = PoolReference { pool: pool.clone(), admitted: indexed.admitted };
-        Ok(slot.filter(|slot| slot.value.state.references().contains(&Some(reference))).map(|slot| slot.value))
+        Ok(slot.filter(|slot| slot.value.state.references().contains(&Some(reference))).map(|slot| (indexed.database, slot.value)))
     }
 
-    pub async fn route_pool_has_entries(&self, cell: &Cell, pool: &Pool) -> Result<bool> {
+    /// A database whose route names `pool`, if there is one.
+    pub async fn route_in_pool(&self, cell: &Cell, pool: &Pool) -> Result<Option<Db>> {
         let prefix = self.pool_reference_prefix(cell, pool)?;
         let mut after = None;
         loop {
@@ -777,12 +805,10 @@ impl ControlRecords {
                 self.indexed_route(cell, pool, &key).await
             }).buffered(ROUTE_READS);
             while let Some(slot) = slots.try_next().await? {
-                if slot.is_some() {
-                    return Ok(true);
-                }
+                if let Some((database, _)) = slot { return Ok(Some(database)); }
             }
             if !full {
-                return Ok(false);
+                return Ok(None);
             }
         }
     }
@@ -851,9 +877,9 @@ impl ControlRecords {
         Ok(page)
     }
 
-    /// Whether the attach of a fork that was prepared in `pool` is open, or ended without being forgotten yet: what was
+    /// A fork that was prepared in `pool` and whose attach is open, or ended without being forgotten yet: what was
     /// reserved for it late is found by its record alone.
-    async fn pool_has_attach(&self, pool: &Pool) -> Result<bool> {
+    async fn attach_in_pool(&self, pool: &Pool) -> Result<Option<Db>> {
         let prefix = ControlFamily::ForkDisposition.prefix(pool.as_str(), &[])?;
         let mut after = None;
         loop {
@@ -862,9 +888,9 @@ impl ControlRecords {
             after = keys.last().cloned();
             let mut found = stream::iter(keys).map(|key| async move { self.unsettled_attach(pool, &key).await }).buffered(ROUTE_READS);
             while let Some(found) = found.try_next().await? {
-                if found.is_some() { return Ok(true); }
+                if let Some((child, _)) = found { return Ok(Some(child)); }
             }
-            if !full { return Ok(false); }
+            if !full { return Ok(None); }
         }
     }
 
@@ -914,7 +940,7 @@ impl ControlRecords {
         if source.route.pool == *from && owner == relocation {
             let reference = self.pool_reference_key(cell, database, &source.reference())?;
             // Only marker completion removes this token. A later admission has its own token.
-            self.store.delete(reference.as_str()).await?;
+            self.pool_references().delete(&reference).await?;
             self.clear_route_intent(&key, &slot, RouteState::Routed(destination.clone())).await?;
         }
         Ok(())
@@ -935,7 +961,7 @@ impl ControlRecords {
             && *database == successor
         {
             let key_ref = self.pool_reference_key(cell, previous, reference)?;
-            self.store.delete(key_ref.as_str()).await?;
+            self.pool_references().delete(&key_ref).await?;
             self.clear_route_intent(&key, &slot, RouteState::Vacant).await?;
         }
         Ok(())

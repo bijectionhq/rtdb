@@ -63,6 +63,11 @@
           "file": "rust/crates/catalog/src/fork_cap.rs",
           "function": "tightest",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "function": "tightest",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -147,6 +152,23 @@
         {
           "file": "rust/crates/fold-persisted/src/head/cold_input.rs",
           "function": "judged_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "of_all_answers_nothing": {
+      "defect": "`Span::of_all` finds no bounds for the runs that it read.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "find": "            next += 1;\n        }\n        Some(all)",
+          "replace": "            next += 1;\n        }\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "function": "of_all",
           "category": "postcondition not satisfied"
         }
       ]

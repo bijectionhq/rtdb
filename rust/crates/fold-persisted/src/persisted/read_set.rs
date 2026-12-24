@@ -6,7 +6,7 @@ use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
 use crate::erasure::{hides_stored_event, masked_stored_event, unit_mask_columns};
 use crate::snapshot::ReadBasis;
-use super::visible::{self, HistoryEvent};
+use super::visible::{self, HistoryEvent, VisibleHistory};
 pub use super::visible::ReceiptVersion;
 use rtdb_format::{batch::EventBatch, event::EventRef};
 use rtdb_value::time::{EventHeader, EventOp};
@@ -25,15 +25,18 @@ use rtdb_fold_core::erasure::dependency::Dependencies;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_index::section::SectionKey;
-use rtdb_index::total::clearance::{ClearanceSection, GroupSupport};
 use rtdb_typed::submit::reaction::DeclaredReactionKeys;
 use tokio_util::sync::CancellationToken;
 
 mod account;
+mod believed;
+mod carriers;
 mod cells;
 mod charge;
 mod deadlines;
 mod feed;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod file_choice;
 mod footprint;
 mod histories;
 mod keys;
@@ -44,13 +47,14 @@ mod reader;
 mod scan;
 mod selection;
 mod seek;
+mod shown;
 mod slot;
 mod sources;
 mod walk;
 #[cfg(test)]
 mod tests;
 
-pub use self::{deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, sources::AccountedRows};
+pub use self::{carriers::{CarrierRead, Carriers, Told}, deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, shown::{Shown, ShownRead}, sources::AccountedRows};
 use self::{account::Account, cells::*, charge::*, numbered::numbered, reader::*, selection::{Filtered, Selector}, sources::Sources, walk::*};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
@@ -58,13 +62,16 @@ use self::{account::Account, cells::*, charge::*, numbered::numbered, reader::*,
 pub struct ReadSet {
     cut: Cut,
     points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
+    believed: BTreeMap<(TableRef, Iid), Standing>,
+    since: BTreeMap<(TableRef, Iid, u64), Vec<StoredEvent>>,
+    carriers: BTreeMap<CarrierRead, Carriers>,
+    shown: BTreeMap<ShownRead, Shown>,
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
+    keys: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<Vec<u8>>>,
     seeks: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     counts: BTreeMap<(TableRef, CountRange), u64>,
     /// The rows each count counted ([`Self::dependencies`]).
     counted: BTreeMap<(TableRef, CountRange), Counted>,
-    clearance: BTreeMap<(TableRef, CountRange), GroupSupport>,
-    clearance_seeds: BTreeMap<(TableRef, CountRange), ClearanceSection>,
     receipts: BTreeMap<slot::Slot<rtdb_value::id::Place>, ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
@@ -74,15 +81,21 @@ pub struct ReadSet {
     account: Account,
 }
 
+/// The versions of a row that stand over the valid time from `from` on, newest first.
+#[derive(Clone, Debug)]
+struct Standing {
+    from: Timestamp,
+    events: Vec<StoredEvent>,
+}
+
 impl From<Cut> for ReadSet {
     fn from(cut: Cut) -> Self { Self::new(cut) }
 }
 
 impl ReadSet {
     fn new(cut: Cut) -> Self {
-        Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY,
-            clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
+        Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), since: BTreeMap::new(), carriers: BTreeMap::new(), shown: BTreeMap::new(), ranges: BTreeMap::new(), keys: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
+            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }
@@ -101,10 +114,11 @@ impl ReadSet {
     /// - every unit attached to a row version it read or counted, and the row itself, so that an erase naming the row
     ///   without a unit is covered too. A row it looked for and did not find counts: the decision may write it;
     /// - the aggregate of a table, where it read a fold whose contributing rows it cannot list: a bound's ledger rows, a
-    ///   constraint group's shared count, a total clearance or a count of occupied places.
+    ///   constraint group's shared count or a count of occupied places.
     ///
     /// It over-approximates: every read version counts, not only the one a predicate selected. Receipts are not rows of the
-    /// read, and no erase names a table definition.
+    /// read, and no erase names a table definition. A [`ReadKey::Carriers`] tells its units and no others, so the decision does
+    /// not depend on the rest, and the rows that a [`ReadKey::Keys`] leads to are reads of their own.
     pub fn dependencies(&self) -> BTreeSet<Vec<u8>> {
         let mut read = Dependencies::default();
         let (receipts, definitions) = (receipts_table(), crate::typed_definition::definitions());
@@ -113,8 +127,19 @@ impl ReadSet {
             .chain([groups.clone()]).collect();
         let batches = batches_table();
         let named = |table: &TableRef| *table != receipts && *table != definitions && *table != batches && !folds.contains(table);
-        for (table, iid) in self.points.keys().filter(|(table, _)| named(table)) { read.row(table, *iid); }
-        let histories = self.points.iter().map(|((table, _), events)| (table, events.as_slice()))
+        for (table, iid) in self.points.keys().chain(self.believed.keys()).filter(|(table, _)| named(table)) { read.row(table, *iid); }
+        for (table, iid, _) in self.since.keys().filter(|(table, ..)| named(table)) { read.row(table, *iid); }
+        for (carried, found) in &self.carriers {
+            read.row(&carried.table, carried.iid);
+            read.units(found.versions.values().flatten().chain(&found.later).cloned());
+        }
+        for (asked, found) in self.shown.iter().filter(|(asked, _)| named(&asked.table)) {
+            read.row(&asked.table, asked.iid);
+            read.units(found.units.iter().cloned());
+        }
+        let believed = self.believed.iter().map(|(row, held)| (row, &held.events));
+        let histories = self.points.iter().chain(believed).map(|((table, _), events)| (table, events.as_slice()))
+            .chain(self.since.iter().map(|((table, ..), events)| (table, events.as_slice())))
             .chain(self.ranges.iter().chain(&self.seeks)
                 .flat_map(|((table, _, _), rows)| rows.iter().map(move |(_, events)| (table, events.as_slice()))));
         for (table, events) in histories.filter(|(table, _)| **table != receipts) {
@@ -136,23 +161,24 @@ impl ReadSet {
         for (table, range) in self.counts.keys() {
             if matches!(range, CountRange::CensusPage { .. } | CountRange::NewlyOccupiedPlaces { .. }) { read.aggregate(table); }
         }
-        for (table, _) in self.clearance.keys().chain(self.clearance_seeds.keys()) { read.aggregate(table); }
         read.entries()
     }
 
     pub fn contains(&self, key: &ReadKey) -> bool {
         match key {
             ReadKey::Point { table, iid } => self.points.contains_key(&(table.clone(), *iid)),
-            ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
-            ReadKey::Seek { table, lo, hi } => self.seeks.contains_key(&(table.clone(), lo.clone(), hi.clone())),
-            ReadKey::Count { table, range } => {
-                let key = (table.clone(), range.clone());
-                match range {
-                    CountRange::TotalClearance { .. } => self.clearance.contains_key(&key),
-                    CountRange::TotalClearanceSeed { .. } => self.clearance_seeds.contains_key(&key),
-                    _ => self.counts.contains_key(&key),
-                }
+            ReadKey::Believed { table, iid, from } => {
+                let row = (table.clone(), *iid);
+                self.believed.get(&row).is_some_and(|held| held.from <= *from) || self.points.contains_key(&row)
             }
+            ReadKey::Since { table, iid, since } =>
+                self.since.contains_key(&(table.clone(), *iid, *since)) || self.points.contains_key(&(table.clone(), *iid)),
+            ReadKey::Carriers(read) => self.carriers.contains_key(read),
+            ReadKey::Shown(read) => self.shown.contains_key(read),
+            ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
+            ReadKey::Keys { table, lo, hi } => self.keys.contains_key(&(table.clone(), lo.clone(), hi.clone())),
+            ReadKey::Seek { table, lo, hi } => self.seeks.contains_key(&(table.clone(), lo.clone(), hi.clone())),
+            ReadKey::Count { table, range } => self.counts.contains_key(&(table.clone(), range.clone())),
             ReadKey::Receipt { anchor, namespace, key } => slot::probe(&self.receipts, *anchor, *namespace, key).is_ok(),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
             ReadKey::Coverage { table, identity, generation } => self.coverages.contains_key(&(table.clone(), *identity, *generation)),
@@ -165,17 +191,25 @@ impl ReadSet {
             return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "A read round was fetched at a different cut"));
         }
         self.points.extend(other.points);
+        for (row, read) in other.believed { self.hold_standing(row, read); }
+        self.since.extend(other.since);
+        self.carriers.extend(other.carriers);
+        self.shown.extend(other.shown);
         self.ranges.extend(other.ranges);
+        self.keys.extend(other.keys);
         self.seeks.extend(other.seeks);
         self.counts.extend(other.counts);
         self.counted.extend(other.counted);
-        self.clearance.extend(other.clearance);
-        self.clearance_seeds.extend(other.clearance_seeds);
         self.receipts.extend(other.receipts);
         self.batch_times.extend(other.batch_times);
         self.coverages.extend(other.coverages);
         self.account.absorb(other.account);
         Ok(())
+    }
+
+    /// Keeps `read` unless what is held of the row reaches further back.
+    fn hold_standing(&mut self, row: (TableRef, Iid), read: Standing) {
+        if self.believed.get(&row).is_none_or(|held| read.from < held.from) { self.believed.insert(row, read); }
     }
 
     /// What the signed sections say of the index of projection `identity` of `table` under `generation`.
@@ -187,15 +221,6 @@ impl ReadSet {
     pub fn count(&self, key: &ReadKey) -> Option<u64> {
         let ReadKey::Count { table, range } = key else { return None; };
         self.counts.get(&(table.clone(), range.clone())).copied()
-    }
-
-    pub fn clearance(&self, table: &TableRef, range: &CountRange) -> Result<GroupSupport> {
-        self.clearance.get(&(table.clone(), range.clone())).copied().ok_or_else(miss)
-    }
-
-    pub fn clearance_seed(&self, key: &SectionKey) -> Result<ClearanceSection> {
-        let range = CountRange::TotalClearanceSeed { identity: key.identity, generation: key.generation };
-        self.clearance_seeds.get(&(key.table.clone(), range)).cloned().ok_or_else(miss)
     }
 
     /// Only a fetched slot can report absence. An unfetched slot
@@ -213,14 +238,40 @@ impl ReadSet {
     }
 
     /// Every event of the entity `iid` in `table`, newest first.
-
     pub fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
         self.points.get(&(table.clone(), iid)).map(Vec::as_slice).ok_or_else(miss)
     }
 
+    /// The versions of the entity `iid` in `table` that stand at the cut from `from` on, newest first ([`ReadKey::Believed`]).
+    /// A set that holds more of the row answers from it. Then older versions may follow, which show nothing from `from` on.
+    pub fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
+        let row = (table.clone(), iid);
+        if let Some(held) = self.believed.get(&row).filter(|held| held.from <= from) { return Ok(&held.events); }
+        self.points.get(&row).map(|history| visible::believed(history, from)).ok_or_else(miss)
+    }
+
+    /// The versions of the entity `iid` in `table` written after the position `since`, and those that stood there, newest first
+    /// and as they are stored ([`ReadKey::Since`]). A set that holds the whole history answers from it.
+    pub fn since(&self, table: &TableRef, iid: Iid, since: u64) -> Result<&[StoredEvent]> {
+        if let Some(held) = self.since.get(&(table.clone(), iid, since)) { return Ok(held); }
+        self.points.get(&(table.clone(), iid)).map(|history| visible::changed_since(history, since)).ok_or_else(miss)
+    }
+
+    /// The answer to `read`.
+    pub fn carriers(&self, read: &CarrierRead) -> Result<&Carriers> { self.carriers.get(read).ok_or_else(miss) }
+
+    /// The answer to `read`.
+    pub fn shown(&self, read: &ShownRead) -> Result<&Shown> { self.shown.get(read).ok_or_else(miss) }
+
+    /// The keys of [`ReadKey::Keys`] of `[lo, hi)` of `table`, ascending.
+    pub fn keys(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[Vec<u8>]> {
+        self.keys.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)
+    }
+
     /// Leaves out the puts below the first version that each table shows, for a serving read. A resolve and an erasure judge them themselves.
     pub fn leave_dropped(&mut self, shown_from: impl Fn(&TableRef) -> u64) {
-        let points = self.points.iter_mut().map(|((table, _), events)| (table, events));
+        let believed = self.believed.iter_mut().map(|(row, held)| (row, &mut held.events));
+        let points = self.points.iter_mut().chain(believed).map(|((table, _), events)| (table, events));
         let ranges = self.ranges.iter_mut()
             .flat_map(|((table, ..), keys)| keys.iter_mut().map(move |(_, events)| (table, events)));
         for (table, events) in points.chain(ranges) {
@@ -231,7 +282,8 @@ impl ReadSet {
 
     /// Projects the point histories of a serving read using its authority at the admitted cut.
     pub fn project_point_redactions<'scope>(&mut self, access: impl Fn(&TableRef) -> rtdb_value::labels::RowAccess<'scope>) {
-        for ((table, _), events) in &mut self.points {
+        let believed = self.believed.iter_mut().map(|(row, held)| (row, &mut held.events));
+        for ((table, _), events) in self.points.iter_mut().chain(believed) {
             let access = access(table);
             for event in events {
                 crate::erasure::project_read_event(event, access);
@@ -244,8 +296,8 @@ impl ReadSet {
         self.ranges.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)
     }
 
-    /// The [`ReadKey::Seek`] of `[lo, hi)` of `table`: every key with a visible put there, with its visible events newest
-    /// first, ascending by key.
+    /// The [`ReadKey::Seek`] of `[lo, hi)` of `table`: every key with a put there that no erase hides, with the events that a
+    /// read at the cut sees newest first, ascending by key.
     pub fn seek(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
         self.seeks.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)
     }

@@ -179,19 +179,18 @@ impl HashWriter {
         for start in (0..batch.len).step_by(FRAME_ROWS) {
             let count = (batch.len - start).min(FRAME_ROWS);
             let window = batch.try_clone(memory)?.slice(start, count, memory)?;
-            let scratch = count.saturating_mul(size_of::<u32>() + 4 * size_of::<(usize, usize)>());
+            let scratch = count.saturating_mul(size_of::<u32>() + 4 * size_of::<(usize, usize)>())
+                .saturating_add(PARTITIONS * size_of::<Vec<(usize, usize)>>());
             let _reservation = memory.reserve(scratch)?;
             let mut hashes = vec![0; count];
             partition_hashes(&window, self.layout.positions.as_deref(), self.layout.shape, &mut hashes, work)?;
-            let mut picks: [Vec<(usize, usize)>; PARTITIONS] = Default::default();
-            for (row, hash) in hashes.iter_mut().enumerate() {
+            for hash in &mut hashes {
                 // A bijective mix improves distribution of low-entropy keys without changing equality.
                 *hash ^= *hash >> 16;
                 *hash = hash.wrapping_mul(0x7feb_352d);
                 *hash ^= *hash >> 15;
-                picks[self.split.part(*hash)].push((0, row));
             }
-            for (index, positions) in picks.into_iter().enumerate() {
+            for (index, positions) in self.split.deal(0, &hashes).into_iter().enumerate() {
                 if positions.is_empty() { continue; }
                 work.check_cancelled()?;
                 let inventory = &mut self.manifest.partitions[index];

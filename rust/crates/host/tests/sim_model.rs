@@ -1216,7 +1216,7 @@ impl World {
         self.recovery
             .observe(reopened, async {
                 let head = self.placed.seat(DB).maintenance().applied_head().await.ok()?;
-                Some(head.cut().version.0)
+                Some(head.cut().basis.version.0)
             })
             .await;
     }
@@ -3151,15 +3151,15 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
     let elapsed_secs = wall_start.elapsed().as_secs_f64();
     let seeds_per_sec = seeds.len() as f64 / elapsed_secs.max(1e-6);
     let sometimes_map = sometimes_counts.into_inner().unwrap();
-    let buggify_snap = buggify_sweep.snapshot();
-    let buggify_total_fires = buggify_sweep.total_fires();
+    let buggify_snap = buggify_sweep.stats().sites;
+    let buggify_total_fires = buggify_sweep.stats().total_fires();
     eprintln!(
         "sim_model: swept {} seeds across {workers} workers in {elapsed_secs:.2}s ({seeds_per_sec:.2} seeds/s), buggify_compiled={} fires={buggify_total_fires}, sometimes={sometimes_map:?}",
         seeds.len(),
         rtdb_effects::buggify::is_compiled(),
     );
     if rtdb_effects::buggify::is_compiled() && !buggify_snap.is_empty() {
-        eprintln!("sim_model BUGGIFY stats:\n{}", buggify_sweep.format_summary());
+        eprintln!("sim_model BUGGIFY stats:\n{}", buggify_sweep.stats().summary());
     }
 
     const REQUIRED: &[&str] = &[

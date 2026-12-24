@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, durable_roots::{self, staged_selection::StagedSelection}, history::DbHead};
 use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
-use rtdb_value::coord::{Cut as Basis, Lsn};
+use rtdb_value::coord::{Cut as Basis, Lsn, Version};
 
 use super::super::collection::{Covered, covered_root, current_roots_unbounded, db_root, pending_roots, reach_catalogs_in};
 use super::{frames::{Drive, Standing}, holders::RootHolder, retained::{Retained, Root}, *};
@@ -50,6 +50,9 @@ pub enum ImagesHeld {
     /// A kept root holds a dedicated turn issued before the erase, whose footprint can name an erased key. With `current` it
     /// is the newest root, which the member replaces by publishing one past the turn's lapse.
     Turns { current: bool },
+    /// An earlier erase of the member's lineage, at `position` of `database`, took a learned model that can hold what this erase
+    /// covers, and the member still stores the model. That erase has reviews of its own, which drive its work.
+    Model { database: Uuid, position: u64 },
 }
 
 pub type ImageStanding = Standing<ImagesHeld>;
@@ -127,6 +130,23 @@ pub(crate) fn clean(claims: &[Claim], reflected_at: u64, issuer: Uuid, position:
         Claimant::EraseJob { issuer: job, position: at, .. } => !audit_failed && job == issuer && at > position,
         Claimant::Rewrite(_) => false,
     })
+}
+
+/// What a member keeps once everything it stores reflects an erase.
+pub(in crate::passes) struct KeptImages {
+    /// The log position of the oldest root it published itself and still keeps, zero where it keeps none, or its end.
+    through: u64,
+    /// The version of that root. `None` where nobody answers from a root of its own.
+    oldest: Option<Version>,
+    /// The version from which its roots reflect the erase.
+    reflected_at: u64,
+    inventory: [u8; 32],
+}
+
+/// The version of the oldest root in `kept`, by the versions of the member's own roots at their log positions. The two
+/// differ in a database that was imported from another region.
+fn oldest_version(kept: &Retained, own: &BTreeMap<u64, Version>) -> Option<Version> {
+    kept.oldest().and_then(|at| own.get(&at).copied())
 }
 
 /// Whether an object at `key` can hold a row: the other families hold names, positions and erase subjects only.
@@ -275,13 +295,13 @@ impl Collector {
             return Ok(Standing::owed(ImagesHeld::KeyLease, due, now));
         }
         match self.images_through(member, issuer, position, now, &entry.units).await? {
-            Ok((through, reflected_at, inventory)) => {
+            Ok(KeptImages { through, oldest, reflected_at, inventory }) => {
                 // Every kept root reflects the erase, so the committed deadlines name no erased row, and what they left
                 // behind can go. The record below covers both, so it waits for both.
                 let records = CollectionRecords::new(self.storage.store().as_ref());
                 let disposed = records.disposal_settled(member).await?;
-                let kept = (disposed.is_none() && through > 0).then_some(rtdb_log::deadline::KeptHistory {
-                    oldest: rtdb_value::coord::Version(through), erased: rtdb_value::coord::Version(reflected_at),
+                let kept = oldest.filter(|_| disposed.is_none()).map(|oldest| rtdb_log::deadline::KeptHistory {
+                    oldest, erased: Version(reflected_at),
                 });
                 let kept = match kept {
                     Some(kept) => {
@@ -404,9 +424,13 @@ impl Collector {
                     continue;
                 }
                 let Standing::Owed { drive: Drive::Pressing, late, .. } = Standing::owed((), MemberDue::of(&entry, member), now) else { continue };
-                if let Err(ImagesHeld::Retired | ImagesHeld::Upload) = self.images_through(member, issuer, position, now, &entry.units).await? {
-                    waits = Some(late || waits.unwrap_or(false));
-                }
+                let collected = match self.images_through(member, issuer, position, now, &entry.units).await? {
+                    Err(ImagesHeld::Retired | ImagesHeld::Upload) => true,
+                    // The disposal of a member that ended takes its root objects and its pages too.
+                    Err(ImagesHeld::Root | ImagesHeld::Unregistered) => self.ended(member).await?,
+                    _ => false,
+                };
+                if collected { waits = Some(late || waits.unwrap_or(false)); }
             }
         }
         Ok(waits)
@@ -429,11 +453,10 @@ impl Collector {
         ).await
     }
 
-    /// The oldest root `member` keeps, zero where it keeps none, and the version from which its roots reflect the erase,
-    /// once everything it stores reflects it.
+    /// What `member` keeps, once everything it stores reflects the erase.
     pub(in crate::passes) async fn images_through(
         &self, member: Uuid, issuer: Uuid, position: u64, now: Witnessed, units: &[[u8; 32]],
-    ) -> Result<std::result::Result<(u64, u64, [u8; 32]), ImagesHeld>> {
+    ) -> Result<std::result::Result<KeptImages, ImagesHeld>> {
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
         if self.storage.fork_staging(rtdb_store::register::Db(member))?.has_writers().await? {
@@ -445,7 +468,12 @@ impl Collector {
             if records.any_writer_claim_before(member, 1).await? {
                 return Ok(Err(ImagesHeld::Upload));
             }
-            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok((disposal.end, disposal.end, image_inventory(member, &BTreeSet::new(), BTreeSet::new()))) } else { Err(ImagesHeld::KeyLease) });
+            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past {
+                Ok(KeptImages {
+                    through: disposal.end, oldest: None, reflected_at: disposal.end,
+                    inventory: image_inventory(member, &BTreeSet::new(), BTreeSet::new()),
+                })
+            } else { Err(ImagesHeld::KeyLease) });
         }
         let pages = store.list(Some(&page_directory(database_id(member))?)).await?;
         let claims = records.claims(member).await?;
@@ -481,6 +509,10 @@ impl Collector {
 
         // A database whose end released its roots keeps nothing, so every object it still stores is held.
         let mut kept = Vec::with_capacity(roots.len());
+        let mut own_versions = BTreeMap::new();
+        // Each kept root reflects the erase, so any of them tells the order of the erases before it. One of the member's own
+        // history also knows the erases of its own ledger.
+        let mut judged: Option<(bool, DbHead)> = None;
         let cache = crate::storage::page_cache(self.storage.options());
         let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
         let resolutions = self.resolutions(member, issuer, position).await?;
@@ -488,7 +520,9 @@ impl Collector {
             let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(Err(ImagesHeld::Root)) };
             let clean_from = resolved(&image, &resolutions, &closed)?;
             kept.push(Root { own: owner == member, through: at, clean_from });
+            if owner == member { own_versions.insert(at, image.head().basis.version()); }
             if clean_from.is_none() { break; }
+            if judged.as_ref().is_none_or(|(own, _)| !own) { judged = Some((owner == member, image)); }
         }
         let Some(kept) = Retained::of(&kept) else { return Ok(Err(ImagesHeld::Root)) };
         let reflected_at = kept.reflected_at();
@@ -577,7 +611,49 @@ impl Collector {
                 return Ok(Err(ImagesHeld::KeyLease));
             }
         }
-        Ok(Ok((kept.oldest().unwrap_or_default(), reflected_at, image_inventory(member, roots, names))))
+        if let Some((_, image)) = &judged && let Some((database, position)) = Box::pin(self.stored_model(member, issuer, position, image)).await? {
+            return Ok(Err(ImagesHeld::Model { database, position }));
+        }
+        Ok(Ok(KeptImages {
+            through: kept.oldest().unwrap_or_default(), oldest: oldest_version(&kept, &own_versions), reflected_at,
+            inventory: image_inventory(member, roots, names),
+        }))
+    }
+
+    /// An erase of `member`'s lineage that took a learned model before the erase at `position` of `issuer` did, by its issuer and
+    /// position, while `member` still stores the model. `image` is of a root that reflects the erase.
+    ///
+    /// A model holds values of the rows that trained it, and the later erase finds none to take. A fork that trained a model on an
+    /// inherited row takes it with an erase of its own before it records that it knows the ancestor's erase
+    /// (`WriterCore::apply_lineage_masks`), and it writes the entry first. So once a root is past that record the ledgers name
+    /// every such model, and a fork that names none holds none.
+    async fn stored_model(&self, member: Uuid, issuer: Uuid, position: u64, image: &DbHead) -> Result<Option<(Uuid, u64)>> {
+        let turn = |database: Uuid, position: u64| {
+            let id = *database.as_bytes();
+            let distance = if image.head().basis.database_id() == id { 0 } else {
+                image.ancestors().iter().position(|ancestor| ancestor.database_id == id).map_or(u64::MAX, |index| index as u64 + 1)
+            };
+            image.erase_on_history(id, position).map(|mask| super::frame_bound::EraseTurn { mask: mask.0, distance, position })
+        };
+        let Some(this) = turn(issuer, position) else { return Ok(None) };
+        let models = rtdb_index::generation::router_models_table();
+        let mut databases = self.ancestors(member).await?;
+        databases.insert(member);
+        for database in databases {
+            for at in self.storage.purge_positions(database).await?.0 {
+                if !turn(database, at).is_some_and(|other| super::frame_bound::takes_before(other, this)) { continue; }
+                let Some((entry, evidence)) = self.reviewed(database, at).await? else { continue };
+                if !entry.tables.iter().any(|(table, _)| *table == models) { continue; }
+                if evidence.frames_destroyed(member) && evidence.images_retired(member) { continue; }
+                // A member born after that erase settled owes it nothing.
+                let records = crate::settlement::ErasureRecords::new(
+                    self.storage.store().as_ref(), self.storage.domain_name(), database, self.storage.masking_marks(),
+                );
+                if records.purge_landed(at).await? { continue; }
+                return Ok(Some((database, at)));
+            }
+        }
+        Ok(None)
     }
 
     /// Every database `member` descends from, whose erase jobs reach its files: those its newest root names and those the
@@ -659,7 +735,7 @@ impl Collector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::{Version, WriterEpoch};
+    use rtdb_value::coord::WriterEpoch;
 
     const DATABASE: Uuid = Uuid::from_u128(1);
 
@@ -667,6 +743,16 @@ mod tests {
     fn equal_cut_and_count_do_not_identify_a_restored_image() {
         let inventory = |digest| image_inventory(DATABASE, &[(DATABASE, 7, digest)].into(), BTreeSet::new());
         assert_ne!(inventory([1; 32]), inventory([2; 32]));
+    }
+
+    /// An imported database whose versions stand 100 above its log positions. The copies of its ended rows are searched by
+    /// version, so the log position of its oldest root would pass over each of them.
+    #[test]
+    fn the_oldest_root_of_an_imported_member_is_named_by_its_version() {
+        let own = BTreeMap::from([(5, Version(105)), (9, Version(109))]);
+        let root = |own, through| Root { own, through, clean_from: Some(104) };
+        assert_eq!(oldest_version(&Retained::of(&[root(true, 9), root(true, 5)]).unwrap(), &own), Some(Version(105)));
+        assert_eq!(oldest_version(&Retained::of(&[root(false, 3)]).unwrap(), &BTreeMap::new()), None, "an inherited root is not its own");
     }
 
     fn claims(claimants: &[Claimant]) -> Vec<Claim> {

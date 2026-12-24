@@ -2,6 +2,8 @@
 
 #[path = "../../../rust/crates/index/src/section/blocks.rs"]
 mod blocks;
+#[path = "../../../rust/crates/index/src/section/clock.rs"]
+mod clock;
 
 mod laws;
 

@@ -70,6 +70,11 @@
           "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
           "function": "reach",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "reach",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },
@@ -103,6 +108,74 @@
         {
           "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
           "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "steppedline_changes_always_empty": {
+      "defect": "`changes` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "pub fn changes(&self) -> &[(Version, C)] { self.changes.entries() }",
+          "replace": "pub fn changes(&self) -> &[(Version, C)] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "steppedline_restate_omits_changes_restate_last_change": {
+      "defect": "`restate` omits `self.changes.restate_last(change)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "self.changes.restate_last(change);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "restate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stepped_line_new_starts_at_one": {
+      "defect": "`SteppedLine::new` answers a line from version one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "since: Version(0)",
+          "replace": "since: Version(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stepped_line_first_cut_answers_zero": {
+      "defect": "`SteppedLine::first_cut` answers version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "{ self.since }",
+          "replace": "{ Version(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "first_cut",
           "category": "postcondition not satisfied"
         }
       ]

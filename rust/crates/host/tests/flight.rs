@@ -82,9 +82,13 @@ impl Client {
         Any::decode(response[0].body.as_ref()).unwrap().unpack().unwrap().unwrap()
     }
     async fn upload<M: ProstMessageExt>(&mut self, command: M, batches: Vec<RecordBatch>) {
+        self.try_upload(command, batches).await.unwrap();
+    }
+    async fn try_upload<M: ProstMessageExt>(&mut self, command: M, batches: Vec<RecordBatch>) -> std::result::Result<(), Status> {
         let schema = batches[0].schema(); let mut data = arrow_flight::utils::batches_to_flight_data(schema.as_ref(), batches).unwrap();
         data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
-        let request = self.request(futures::stream::iter(data)); let _: Vec<_> = self.client.do_put(request).await.unwrap().into_inner().try_collect().await.unwrap();
+        let request = self.request(futures::stream::iter(data));
+        self.client.do_put(request).await?.into_inner().try_collect::<Vec<_>>().await.map(drop)
     }
 }
 fn integer(batch: &RecordBatch, column: usize, row: usize) -> i64 { batch.column(column).as_any().downcast_ref::<Int64Array>().unwrap().value(row) }
@@ -300,6 +304,8 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
         };
         handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     };
+    client.update("INSERT INTO other (_id) VALUES (1)", None).await;
+    let undefined = seat.maintenance().applied_head().await.unwrap().cut();
     submit(1, vec![define(vec![column("n", false, None)])]).await;
     submit(2, vec![put(b"a", &[("n", Value::Int64(1))]), put(b"b", &[("n", Value::Int64(2))])]).await;
     let before = seat.maintenance().applied_head().await.unwrap().cut();
@@ -341,6 +347,9 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
         for (sql, expected) in [
             ("SELECT n FROM app.notes WHERE late = 7 ORDER BY n", vec![[Some(1)], [Some(2)]]),
             ("SELECT n FROM app.notes WHERE late IS NULL", vec![]),
+            ("SELECT n FROM app.notes WHERE late = 1", vec![[Some(3)]]),
+            ("SELECT n FROM app.notes WHERE late IN (2, 8)", vec![]),
+            ("SELECT n FROM app.notes WHERE soft > 8 ORDER BY n", vec![[Some(1)], [Some(2)]]),
             ("SELECT n FROM app.notes WHERE soft IS NULL", vec![[Some(3)]]),
             ("SELECT n FROM app.notes WHERE n >= 2 AND soft = 9", vec![[Some(2)]]),
             ("SELECT CAST(SUM(late) AS BIGINT) FROM app.notes", vec![[Some(15)]]),
@@ -350,16 +359,85 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
         ] {
             assert_eq!(rows(&client.query(sql).await), expected, "{stage}: {sql}");
         }
+        for (sql, nullable, count) in [
+            ("SELECT late FROM app.notes WHERE n > 100", false, 0),
+            ("SELECT late FROM app.notes UNION ALL SELECT late FROM app.notes", false, 6),
+            ("SELECT late FROM app.notes UNION ALL SELECT soft FROM app.notes", true, 6),
+            ("SELECT b.late FROM app.notes a LEFT JOIN app.notes b ON b.n = a.n + 1", true, 3),
+        ] {
+            let info = client.info(sql, None).await;
+            let announced = info.clone().try_decode_schema().unwrap();
+            assert_eq!(announced.field(0).is_nullable(), nullable, "{stage}: {sql}");
+            let batches = client.redeem(&info).await;
+            assert!(batches.iter().all(|batch| batch.schema().as_ref() == &announced), "{stage}: {sql}");
+            assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), count, "{stage}: {sql}");
+        }
     }
     client.update("INSERT INTO copies (_id, late, soft) SELECT n, late, soft FROM app.notes", None).await;
     assert_eq!(rows(&client.query("SELECT _id, late, soft FROM copies ORDER BY _id").await), filled);
+    let first = seat.maintenance().applied_head().await.unwrap().cut();
+    let written = client.query("SELECT _system_from FROM app.notes WHERE n = 3").await;
+    let written = written[0].column(0).as_any().downcast_ref::<arrow_array::TimestampMicrosecondArray>().unwrap().value(0);
+    let written = chrono::DateTime::from_timestamp_micros(written).unwrap().format("%Y-%m-%d %H:%M:%S%.6f+00:00");
+    let past = |columns: &str| format!("SELECT {columns} FROM app.notes FOR SYSTEM_TIME AS OF TIMESTAMP '{written}' ORDER BY n");
+    assert_eq!(rows(&client.query(&past("n, late, soft")).await), filled, "no table was dropped yet");
+    let joined = |columns: &str| format!(
+        "SELECT a.n, a.late, b.late FROM app.notes a JOIN (SELECT {columns} FROM app.notes FOR SYSTEM_TIME AS OF TIMESTAMP '{written}') b ON b.n = a.n - 1 ORDER BY a.n");
+    assert_eq!(rows(&client.query(&joined("n, late")).await), [[Some(2), Some(7), Some(7)], [Some(3), Some(1), Some(7)]]);
 
-    let database: String = before.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
-    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", before.version().0).parse().unwrap());
+    submit(5, vec![define(vec![
+        column("n", true, None), column("late", true, Some(Value::Int64(7))), column("soft", true, Some(Value::Int64(9))),
+    ])]).await;
+    submit(6, vec![put(b"d", &[("n", Value::Null), ("late", Value::Null), ("soft", Value::Null)])]).await;
+    submit(7, vec![Mutation::DropTable { table: table.clone(), permit: [7; 32] }]).await;
+    submit(8, vec![define(vec![column("n", false, None)])]).await;
+    submit(9, vec![put(b"e", &[("n", Value::Int64(5))])]).await;
+    submit(10, vec![define(vec![column("n", false, None), column("late", false, Some(Value::Int64(8)))])]).await;
+    let info = client.info("SELECT n, late FROM app.notes", None).await;
+    assert!(info.clone().try_decode_schema().unwrap().fields().iter().all(|field| !field.is_nullable()));
+    assert_eq!(rows(&client.redeem(&info).await), [[Some(5), Some(8)]], "no row of the dropped table is left");
+    assert_eq!(rows(&client.query("SELECT n, late FROM app.notes FOR ALL SYSTEM_TIME").await), [[Some(5), Some(8)]]);
+    let stored = [[Some(1), None], [Some(2), None], [Some(3), Some(1)]];
+    assert_eq!(rows(&client.query(&past("n, late")).await), stored, "a row of the dropped table shows what it stores");
+
+    assert_eq!(rows(&client.query(&joined("n + 3 AS n, late")).await), [[Some(5), Some(8), None]], "each scan takes the table of its own time");
+
+    let text = || define(vec![column("n", false, None), ColumnDef { name: "late".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }]);
+    submit(11, vec![Mutation::DropTable { table: table.clone(), permit: [7; 32] }]).await;
+    submit(12, vec![text()]).await;
+    submit(13, vec![put(b"f", &[("n", Value::Int64(6)), ("late", Value::Utf8("six".into()))])]).await;
+    let second = client.query("SELECT _system_from FROM app.notes").await;
+    let second = second[0].column(0).as_any().downcast_ref::<arrow_array::TimestampMicrosecondArray>().unwrap().value(0);
+    let second = chrono::DateTime::from_timestamp_micros(second).unwrap().format("%Y-%m-%d %H:%M:%S%.6f+00:00");
+    submit(14, vec![Mutation::DropTable { table: table.clone(), permit: [7; 32] }]).await;
+    let info = client.info("SELECT * FROM app.notes", None).await;
+    let dropped = info.clone().try_decode_schema().unwrap();
+    assert!(dropped.field_with_name("late").is_ok() && dropped.field_with_name("soft").is_err(), "the columns of the last definition");
+    assert_eq!(client.redeem(&info).await.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
+    submit(15, vec![text()]).await;
+    let kept = client.query(&format!("SELECT n, late FROM app.notes FOR SYSTEM_TIME AS OF TIMESTAMP '{second}'")).await;
+    assert_eq!(kept.iter().map(RecordBatch::num_rows).sum::<usize>(), 1, "the table of that time stored the same type");
+    assert_eq!(rows(&client.query(&past("n")).await), [[Some(1)], [Some(2)], [Some(3)]]);
+    let info = client.info(&past("n, late"), None).await;
+    assert_eq!(endpoint_refusal(&mut client, &info, 0).await, "rtdb.query/dropped-column-type");
+
+    let database: String = before.basis.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
+    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", first.basis.version().0).parse().unwrap());
+    let info = client.info(all, None).await;
+    let announced = info.clone().try_decode_schema().unwrap();
+    assert_eq!(announced.fields().iter().map(|field| field.is_nullable()).collect::<Vec<_>>(), [false, false, true]);
+    assert_eq!(rows(&client.redeem(&info).await), filled, "a cut before the drop has the cells and backfills of the first table");
+    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", before.basis.version().0).parse().unwrap());
     let info = client.info(every, None).await;
     assert_eq!(info.clone().try_decode_schema().unwrap(), old_columns, "a definition later than the cut adds no column at it");
     assert_eq!(client.redeem(&info).await, old);
     let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT late FROM app.notes".into(), transaction_id: None }.as_any().encode_to_vec());
+    let request = client.request(descriptor);
+    assert!(client.client.get_flight_info(request).await.is_err());
+    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", undefined.basis.version().0).parse().unwrap());
+    let listed = client.query("SELECT table_name FROM information_schema.tables WHERE table_name IN ('notes', 'other')").await;
+    assert_eq!(listed.iter().map(RecordBatch::num_rows).sum::<usize>(), 1, "a cut before the first definition has no such table");
+    let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT * FROM app.notes".into(), transaction_id: None }.as_any().encode_to_vec());
     let request = client.request(descriptor);
     assert!(client.client.get_flight_info(request).await.is_err());
     running.stop().await;
@@ -445,9 +523,9 @@ async fn the_endpoints_of_a_query_keep_its_cut_over_writes_flushes_and_compactio
         client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
         if named {
             let cut = running.seat(DEFAULT_DATABASE).maintenance().applied_head().await.unwrap().cut();
-            let database: String = cut.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
+            let database: String = cut.basis.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
             client.update("UPDATE docs SET n = 1 WHERE _id > 30", None).await;
-            client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", cut.version().0).parse().unwrap());
+            client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", cut.basis.version().0).parse().unwrap());
         }
         let parallel = client.info("SELECT _id, n FROM docs", None).await;
         let single = client.info("SELECT _id, n FROM docs ORDER BY _id", None).await;
@@ -507,9 +585,12 @@ async fn a_write_that_changes_a_column_of_the_answer_refuses_the_later_endpoints
         client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
         let changed = client.info(sql, None).await;
         let kept = client.info("SELECT _id FROM docs", None).await;
+        let whole = client.info(&format!("{sql} ORDER BY _id"), None).await;
+        assert_eq!(whole.endpoint.len(), 1);
         let mut ids = endpoint_rows(&mut client, &kept, 0).await;
         endpoint_rows(&mut client, &changed, 0).await;
         client.update(write, None).await;
+        assert_eq!(endpoint_refusal(&mut client, &whole, 0).await, "rtdb.flight-sql/columns-changed", "{sql}");
         for endpoint in 1..4 {
             assert_eq!(endpoint_refusal(&mut client, &changed, endpoint).await, "rtdb.flight-sql/columns-changed", "{sql}");
             ids.extend(endpoint_rows(&mut client, &kept, endpoint).await);
@@ -667,7 +748,7 @@ async fn prepared_parameters_are_positional_all_batches_update_and_old_ticket_ke
     client.upload(command, vec![arguments(vec![4, 5])]).await;
     assert_eq!(integer(&client.query("SELECT count(*) AS n FROM docs").await[0], 0, 0), 5);
     let query = client.prepare("SELECT ? AS n", None).await;
-    client.upload(CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle.clone() }, vec![arguments(vec![41, 99])]).await;
+    client.upload(CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle.clone() }, vec![arguments(vec![41])]).await;
     let descriptor = FlightDescriptor::new_cmd(CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle.clone() }.as_any().encode_to_vec());
     let request = client.request(descriptor.clone()); let old = client.client.get_flight_info(request).await.unwrap().into_inner();
     client.upload(CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle }, vec![arguments(vec![42])]).await;
@@ -677,6 +758,41 @@ async fn prepared_parameters_are_positional_all_batches_update_and_old_ticket_ke
     let current = client.redeem(&current).await;
     assert_eq!(current[0].schema().as_ref(), &current_schema);
     assert_eq!(integer(&current[0], 0, 0), 42);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_bind_with_more_rows_than_the_statement_takes_is_refused_and_keeps_the_earlier_bind() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let refusal = |error: Status| rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().code;
+    let bound = |handle: &Bytes| CommandPreparedStatementQuery { prepared_statement_handle: handle.clone() };
+    let described = |handle: &Bytes| FlightDescriptor::new_cmd(bound(handle).as_any().encode_to_vec());
+
+    let query = client.prepare("SELECT ? AS n", None).await.prepared_statement_handle;
+    client.upload(bound(&query), vec![arguments(vec![]), arguments(vec![41])]).await;
+    for batches in [vec![arguments(vec![1, 2])], vec![arguments(vec![1]), arguments(vec![2])]] {
+        let error = client.try_upload(bound(&query), batches).await.unwrap_err();
+        assert_eq!(refusal(error), rtdb_columnar::arguments::ARGUMENT_ROWS);
+    }
+    let request = client.request(described(&query));
+    let info = client.client.get_flight_info(request).await.unwrap().into_inner();
+    assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 41);
+
+    let insert = client.prepare("INSERT INTO docs (_id) VALUES (?)", None).await.prepared_statement_handle;
+    let error = client.try_upload(bound(&insert), vec![arguments(vec![1]), arguments(vec![2])]).await.unwrap_err();
+    assert_eq!(refusal(error), rtdb_columnar::arguments::ARGUMENT_ROWS);
+    client.upload(bound(&insert), vec![arguments(vec![1, 2])]).await;
+    let request = client.request(described(&insert));
+    client.client.get_flight_info(request).await.unwrap();
+    assert_eq!(integer(&client.query("SELECT count(*) AS n FROM docs").await[0], 0, 0), 2);
+
+    let set = client.prepare("SET TIME ZONE ?", None).await.prepared_statement_handle;
+    let update = CommandPreparedStatementUpdate { prepared_statement_handle: set };
+    let zones = StringArray::from(vec!["Europe/Paris", "Europe/Rome"]);
+    let zones = RecordBatch::try_from_iter([("zone", Arc::new(zones) as arrow_array::ArrayRef)]).unwrap();
+    let error = client.try_upload(update, vec![zones]).await.unwrap_err();
+    assert_eq!(refusal(error), rtdb_columnar::arguments::ARGUMENT_ROWS);
     running.stop().await;
 }
 
@@ -705,7 +821,7 @@ async fn ticket_carries_its_arrow_parameters_across_rebind() {
     client.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let query = client.prepare("SELECT ? AS n FROM docs WHERE _id = 1", None).await;
     let command = CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle };
-    client.upload(command.clone(), vec![arguments(vec![41, 99])]).await;
+    client.upload(command.clone(), vec![arguments(vec![41])]).await;
     let descriptor = FlightDescriptor::new_cmd(command.as_any().encode_to_vec());
     let request = client.request(descriptor.clone());
     let info = client.client.get_flight_info(request).await.unwrap().into_inner();
@@ -1745,7 +1861,7 @@ async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspectio
     let auth = Authenticator::open(AuthConfig::InsecureLocalRoot, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
     let config = FlightTransport::default();
     let (restarted, driver, listener) = support::bind_flight(config, FlightPorts::default(), pool_sessions(&running.node), auth, Arc::new(ManualClock(AtomicI64::new(0))), None).await.unwrap();
-    let restarted_task = tokio::spawn(support::run_flight(restarted.clone(), driver, listener, Default::default()));
+    let restarted_task = tokio::spawn(support::run_flight(restarted.clone(), driver, listener, rtdb_grpc::router::GrpcPathRouter::new(rtdb_effects::system::monotonic())));
     let mut later = Client::connect(&restarted, None).await;
     assert_eq!(integer(&later.redeem(&run).await[0], 0, 0), 1, "the run ticket reads at the basis it was described at");
     let ticket = inspection.endpoint[0].ticket.clone().unwrap();
@@ -1809,8 +1925,8 @@ async fn long_reads(effects: rtdb_effects::Effects) -> (Running, Arc<fixtures::l
 }
 
 fn on_virtual_time<F: std::future::Future<Output = ()>>(test: impl FnOnce(rtdb_effects::Effects) -> F) {
-    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-    let det = DeterministicEffects::new(Seed(14), FaultPlan::empty()).unwrap();
+    use rtdb_effects::deterministic::{DEFAULT_EPOCH, DeterministicEffects, FaultPlan, Seed};
+    let det = DeterministicEffects::with_host_sockets(Seed(14), DEFAULT_EPOCH, FaultPlan::empty()).unwrap();
     let effects = det.effects();
     det.block_on(Box::pin(test(effects)));
 }
@@ -1872,7 +1988,9 @@ fn an_erase_that_runs_out_during_a_long_flight_statement_cancels_it_and_fails_it
         let (answer, ()) = tokio::join!(read, erase);
         assert!(answer.is_err(), "the statement is cancelled");
         assert!(monotonic.now().saturating_duration_since(started) < rtdb_session::HeldJudgement::UNJUDGED);
-        assert!(client.end(transaction, true).await.is_err(), "its transaction has failed");
+        let refused = client.end(transaction, true).await.err().expect("its transaction has failed");
+        let refused = rtdb_wire::grpc::decode_status_anomaly(&refused).unwrap();
+        assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::SerializationFailure)), "{refused:?}");
         drop((client, eraser));
         running.stop().await;
     });

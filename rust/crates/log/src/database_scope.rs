@@ -543,8 +543,8 @@ pub trait SegmentKeyReconciliation: Send + Sync {
 pub struct RegionCoverage {
     /// The covered version. `None` when no certified cut holds the database.
     pub covered: Option<u64>,
-    /// When the census of the cut had ended, by the recovery witness. `None` when the cell has no certified cut.
-    pub census_us: Option<u64>,
+    /// The covered cut holds whatever was committed by this time of the keepers. `None` when no certified cut holds the database.
+    pub census_us: Option<i64>,
     /// How many versions above the covered one a user write may take. `None` admits every write.
     pub limit: Option<std::num::NonZeroU64>,
 }
@@ -622,8 +622,9 @@ pub struct PoolLog {
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The pool's X-7 clock envelope, shared by every handle of the pool.
     clock_envelope: Arc<std::sync::Mutex<ClockEnvelope>>,
-    /// Who keeps what this process served from unended tails: one per process, given by [`Self::for_node`]; a pool log
-    /// built alone keeps its own served log.
+    /// Measures this host's wall clock at each round. Only a serving node sets it.
+    pub(crate) wall_gap: Option<Arc<crate::wall_gap::WallGap>>,
+    /// Who keeps what this process served from unended tails: one per process, given by [`Self::for_node`].
     claims: ClaimKeeper,
 }
 
@@ -639,7 +640,8 @@ enum LossRead {
 impl PoolLog {
     pub fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { &self.monotonic }
 
-    /// `scope`'s pool, through `log`, the pool's handle.
+    /// `scope`'s pool, through `log`, the pool's handle, for a test. It owns its node's served log alone: see [`Self::over`].
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn new(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope) -> Self {
         let keys = Arc::clone(log.segment_keys());
         let mut pool = Self::over(log.monotonic().clone(), log.clone(), keys, verifier, limits, scope);
@@ -647,7 +649,12 @@ impl PoolLog {
         pool
     }
 
-    /// Assembles separately supplied log roles with the key home that serves their segments.
+    /// Assembles separately supplied log roles with the key home that serves their segments, for a test.
+    ///
+    /// The served log is one database of the node, and its claim keeper is its only writer. This makes a keeper of its own, so
+    /// of two pool logs of one node the later one fences the earlier, whose next landed write is answered as unknown. Give
+    /// the second one the keeper of the first ([`Self::with_claims`]). A process has one keeper ([`Self::for_node`]).
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn over<L>(
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
@@ -660,6 +667,13 @@ impl PoolLog {
             Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served, Arc::clone(&verifier),
         )));
         Self::assemble(monotonic, log, segment_keys, verifier, limits, scope, claims)
+    }
+
+    /// This pool log with the claim keeper that the node's other pool logs of a test have.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn with_claims(mut self, claims: ClaimKeeper) -> Self {
+        self.claims = claims;
+        self
     }
 
     /// The host has one claim keeper across all routed pools.
@@ -700,6 +714,7 @@ impl PoolLog {
             own_keepers: None,
             cell_write_fence: None,
             clock_envelope: Arc::new(std::sync::Mutex::new(ClockEnvelope::new(limits.clock_bounds))),
+            wall_gap: None,
             claims,
         }
     }
@@ -761,6 +776,13 @@ impl PoolLog {
         self.segment_key_reconciliation = Some(port);
         self
     }
+
+    pub fn with_wall_gap(mut self, gap: Arc<crate::wall_gap::WallGap>) -> Self {
+        self.wall_gap = Some(gap);
+        self
+    }
+
+    pub fn wall_gap(&self) -> Option<&Arc<crate::wall_gap::WallGap>> { self.wall_gap.as_ref() }
 
     pub fn with_append_capacity(mut self, capacity: Arc<AppendCapacity>) -> Self {
         self.append_capacity = Some(capacity);
@@ -838,6 +860,7 @@ impl PoolLog {
             cell_write_fence: self.cell_write_fence.clone(),
             restore: None,
             clock_envelope: Arc::clone(&self.clock_envelope),
+            wall_gap: self.wall_gap.clone(),
             claims: self.claims.clone(),
         }
     }
@@ -869,6 +892,8 @@ pub struct DatabaseLog {
     restore: Option<RestoreTurn>,
     /// The pool's X-7 clock envelope, shared by every handle of the pool.
     clock_envelope: Arc<std::sync::Mutex<ClockEnvelope>>,
+    /// Measures this host's wall clock at each round. Only a serving node sets it.
+    pub(crate) wall_gap: Option<Arc<crate::wall_gap::WallGap>>,
     claims: ClaimKeeper,
 }
 
@@ -1076,11 +1101,13 @@ impl DatabaseLog {
         Ok(())
     }
 
-    /// `db` of `scope`'s pool, through `log`, the pool's handle.
+    /// `db` of `scope`'s pool, through `log`, the pool's handle, for a test ([`PoolLog::over`]).
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn open(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid) -> Self {
         PoolLog::new(log, verifier, limits, scope.clone()).database(db)
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn over<L>(
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid,
@@ -1112,6 +1139,7 @@ impl DatabaseLog {
             own_keepers: self.own_keepers.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
             clock_envelope: Arc::clone(&self.clock_envelope),
+            wall_gap: self.wall_gap.clone(),
             claims: self.claims.clone(),
         }
     }
@@ -1802,7 +1830,7 @@ impl DatabaseLog {
             return Err(crate::log_anomaly(Refusal::Corrupted));
         }
         let owner = self.scoped_heads.as_ref().map(|_| self.restore_owner()).transpose().map_err(crate::log_anomaly)?;
-        let (end, chain, certificate) = self.restore_end(segment, crate::write_anomaly).await?;
+        let (end, chain, certificate) = self.restore_end(segment, restore_fence_refused).await?;
         Ok(RestoreFence { owner, segment, end, chain, certificate })
     }
 
@@ -2371,7 +2399,7 @@ impl DatabaseLog {
     }
 
     /// The fence of the suspension that stands on `head`, which is neither moving nor ended.
-    pub async fn suspension_fence(&self, head: &Versioned<Head>) -> ReadResult<Option<rtdb_value::coord::TerminalCut>> {
+    pub async fn suspension_fence(&self, head: &Versioned<Head>) -> ReadResult<Option<rtdb_value::coord::SuspensionFence>> {
         crate::head_annex::suspension_fence(&self.control_annex(head).await?).ok_or(Refusal::Corrupted)
     }
 

@@ -29,8 +29,8 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
-          "function": "UndoneVersions::enter",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "enter",
+          "category": "assertion failed"
         }
       ]
     },
@@ -46,7 +46,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
-          "function": "UndoneVersions::reach",
+          "function": "reach",
           "category": "postcondition not satisfied"
         }
       ]
@@ -63,8 +63,59 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
-          "function": "UndoneVersions::enter",
+          "function": "enter",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "undoneversions_undid_always_true": {
+      "defect": "`undid` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "pub fn undid(&self, version: u64) -> bool { self.reach(version, version) }",
+          "replace": "pub fn undid(&self, version: u64) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "function": "undid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undoneversions_starting_below_moves_the_bound_of_span_cap_from": {
+      "defect": "`starting_below` compares `span.cap < from` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "|span: &UndoneSpan| -> bool { span.cap < from }",
+          "replace": "|span: &UndoneSpan| -> bool { span.cap <= from }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "function": "starting_below",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "undone_versions_new_holds_a_span": {
+      "defect": "`UndoneVersions::new` answers a list with a span.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "{ Self { spans: Vec::new() } }",
+          "replace": "{\n        let mut spans = Vec::new();\n        spans.push(UndoneSpan { cap: 0, marker: 0 });\n        Self { spans }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
         }
       ]
     }

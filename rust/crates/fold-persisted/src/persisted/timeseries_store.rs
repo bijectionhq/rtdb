@@ -46,6 +46,7 @@ use super::page_reader::ZoneMapPruningStats;
 mod block_dates;
 use block_dates::{Repeat, Shape, MaskRefusal, mask_refusal, origin_fits, repeat, succeeds};
 mod block_entry;
+mod root_bytes;
 #[cfg(any(test, feature = "test-support"))]
 mod catalog;
 #[cfg(any(test, feature = "test-support"))]
@@ -58,6 +59,9 @@ use owed_end::{Settled, Unsettled, ends_with, settled};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod slot_end;
 use slot_end::{SlotEnd, SlotEnds, mask_follows};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod standing_slot;
+use standing_slot::standing;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod undone;
 use undone::UndoneVersions;
@@ -2357,6 +2361,8 @@ impl InstantSeriesDelta {
     }
 }
 mod sample_retention;
+#[cfg(test)]
+mod replay_model;
 
 #[test]
 fn checkpoint_rejects_overlapping_incarnations_and_changed_block_identity() -> Result<()> {

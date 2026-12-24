@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_value::coord::Cut;
+use rtdb_value::coord::{Cut, Version};
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 use rtdb_crypto::SignatureAlgorithm;
@@ -54,7 +54,7 @@ fn bucket() -> Bucket {
 }
 
 fn eligible(bucket: &Bucket, window: Window, witnessed_now: Timestamp, restorable_floor: u64, key: DataKey) -> EligibleBucket {
-    EligibleBucket::opened(cell::LiveBucket { bucket: bucket.clone(), window, restorable_floor }, witnessed_now, key)
+    EligibleBucket::opened(cell::LiveBucket { bucket: bucket.clone(), window, restorable_floor: Version(restorable_floor) }, witnessed_now, key)
 }
 
 fn window() -> Window {
@@ -344,11 +344,27 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     assert!(confirm_shipped_cut(&active, settled.clone(), &source_sealed_partner, &authority).await.is_err(),
         "a cut the two regions do not both hold under their own generations is never confirmed");
 
+    struct Tip(Option<HeadIdentity>);
+    #[async_trait]
+    impl FamilyWitnessRead for Tip {
+        async fn read_index(&self, _: &FamilyAddress) -> Result<Option<HeadIdentity>> { Ok(self.0) }
+        async fn committed_at(&self, _: &FamilyAddress, _: u64) -> Result<HeadIdentity> { unreachable!() }
+    }
+    let same = Tip(Some(header.identity()));
+    let moved = Tip(Some(HeadIdentity { revision: 2, digest: [2; 32] }));
+    for (time, tip, kept) in [(19, &same, true), (20, &same, false), (19, &moved, false), (19, &Tip(None), false)] {
+        let confirmed = confirm_unchanged_cut(&active, settled.clone(), Timestamp(time), tip, &custody, &authority).await.unwrap();
+        assert_eq!(confirmed.map(cell::ShippedDatabaseCut::into_cut), kept.then(|| settled.clone()),
+            "an image is kept in the width of its bucket and under its family head");
+    }
+    let altered = cell::DatabaseCut { certificate_digest: [9; 32], ..settled.clone() };
+    assert!(confirm_unchanged_cut(&active, altered, Timestamp(19), &same, &custody, &authority).await.is_err());
+
     check_read_of_shipped_certificate(&active, &authority, family, header, settled, east, first.signed, sealed_base, &body).await;
 
     for (after_partner_read, expected) in [
         ((body.bucket.expires_at, body.through), NotFoundKind::KeyExpired),
-        ((body.through_time, body.through + 1), NotFoundKind::CutRetired),
+        ((body.through_time, body.through_version + 1), NotFoundKind::CutRetired),
     ] {
         let opening = Arc::new(Mutex::new((body.bucket_time, 2)));
         let authority = Authority { signer: writer_key.clone(), opening: opening.clone() };
@@ -648,14 +664,14 @@ fn a_live_recovery_bucket_cannot_offer_a_cut_below_the_signed_floor() {
     let bucket = bucket();
     let with_floor = |floor: u64, now: Timestamp| eligible(&bucket, window(), now, floor, DataKey::new([7; 32]));
     let live = with_floor(7, Timestamp(25));
-    assert!(live.check_cut(&bucket, 7).is_ok());
-    assert!(live.check_cut(&bucket, 8).is_ok());
-    assert!(live.check_cut(&bucket, 6).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    assert!(live.check_cut(&bucket, Version(7)).is_ok());
+    assert!(live.check_cut(&bucket, Version(8)).is_ok());
+    assert!(live.check_cut(&bucket, Version(6)).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
 
     let raised = with_floor(8, Timestamp(25));
-    assert!(raised.check_cut(&bucket, 7).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    assert!(raised.check_cut(&bucket, Version(7)).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
     let expired = with_floor(8, bucket.expires_at);
-    assert!(expired.check_cut(&bucket, 8).unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
+    assert!(expired.check_cut(&bucket, Version(8)).unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
 }
 
 #[test]
@@ -733,12 +749,14 @@ fn replica_reports_unavailable_regions_and_waits_for_escrow_and_material() {
 }
 
 #[tokio::test]
-async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
+async fn a_pass_certifies_only_cuts_of_its_barrier_and_names_the_databases_that_it_missed() {
     use cell::{BarrierDatabase, CellBarrier, CellManifest, CoverageJournal, DatabaseCut, ShippedDatabaseCut, publish_cell_cut};
+    use rtdb_value::error::BusyKind;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Journal {
         members: Vec<BarrierDatabase>,
+        previous: Option<CellManifest>,
         published: AtomicUsize,
     }
 
@@ -747,9 +765,12 @@ async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
         async fn barrier(&self, cell: &str, barrier: NonZeroU64) -> Result<CellBarrier> {
             Ok(CellBarrier {
                 cell: cell.into(), source_region: "east".into(), partner_region: "west".into(),
-                prefix: "recovery/east".into(), barrier, databases: self.members.clone(), parked: Default::default(),
+                prefix: "recovery/east".into(), barrier, census: Timestamp(19), databases: self.members.clone(), parked: Default::default(),
+                unread: Default::default(),
             })
         }
+
+        async fn newest(&self, _: &str) -> Result<Option<CellManifest>> { Ok(self.previous.clone()) }
 
         async fn publish(&self, manifest: &CellManifest, digest: [u8; 32]) -> Result<IssuerMark> {
             assert_eq!(manifest.digest()?, digest);
@@ -771,19 +792,43 @@ async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
         }
     };
     let (a, b) = (cut(1), cut(2));
-    let journal = Journal { members: vec![BarrierDatabase::from(&a), BarrierDatabase::from(&b)], published: AtomicUsize::new(0) };
+    let mut journal = Journal {
+        members: vec![BarrierDatabase::from(&a), BarrierDatabase::from(&b)], previous: None, published: AtomicUsize::new(0),
+    };
     let active = RecoveryActivation(());
     let barrier = NonZeroU64::new(7).unwrap();
 
-    assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone())], &journal).await.is_err());
+    let nothing = publish_cell_cut(&active, "source", barrier, Vec::new(), &journal).await.unwrap_err();
+    assert!(nothing.is(&Kind::Busy(BusyKind::UncertifiedCoverage)));
     let other = DatabaseCut { covered_position: 8, ..b.clone() };
     assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone()), ShippedDatabaseCut::for_test(other)], &journal).await.is_err());
     assert_eq!(journal.published.load(Ordering::SeqCst), 0);
 
     let manifest = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(b.clone()), ShippedDatabaseCut::for_test(a.clone())], &journal)
         .await.unwrap().manifest;
-    assert_eq!(manifest.databases, [a, b]);
+    assert_eq!(manifest.databases, [a.clone(), b.clone()]);
+    assert!(manifest.behind.is_empty());
     assert_eq!(journal.published.load(Ordering::SeqCst), 1);
+
+    // The next pass misses one database, which has no cut from before, and then one that has.
+    let alone = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone())], &journal).await.unwrap().manifest;
+    assert_eq!((alone.databases.as_slice(), &alone.behind), ([a.clone()].as_slice(), &[(b.bucket.database, None)].into()));
+    journal.previous = Some(CellManifest { barrier: NonZeroU64::new(5).unwrap(), census: Timestamp(12), ..manifest });
+    let kept = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone())], &journal).await.unwrap().manifest;
+    assert_eq!(kept.databases, [a.clone(), b.clone()]);
+    assert_eq!(kept.behind, [(b.bucket.database, Some(Timestamp(12)))].into());
+    assert_eq!(kept.census_of(b.bucket.database), Some(Timestamp(12)));
+
+    // A later pass finds both at the same commit. It certifies the cuts of the newest point again, and no other earlier one.
+    let later = NonZeroU64::new(8).unwrap();
+    let again = async |cuts: [&DatabaseCut; 2]| {
+        let shipped = cuts.map(|cut| ShippedDatabaseCut::for_test(cut.clone())).into();
+        publish_cell_cut(&active, "source", later, shipped, &journal).await
+    };
+    let unchanged = again([&a, &b]).await.unwrap().manifest;
+    assert_eq!((unchanged.databases.as_slice(), unchanged.behind.len()), ([a.clone(), b.clone()].as_slice(), 0));
+    let stale = DatabaseCut { certificate_digest: [8; 32], ..b.clone() };
+    assert!(again([&a, &stale]).await.is_err());
 }
 
 #[test]
@@ -800,11 +845,13 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
         partner_region: "west".into(),
         prefix: "recovery/east/7".into(),
         barrier: NonZeroU64::new(7).unwrap(),
+        census: Timestamp(19),
         databases: vec![DatabaseCut {
             bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, covered_position: 7, covered_version: 45, covered_time: Timestamp(19),
             bucket_time: Timestamp(19),
             certificate_locator: "recovery/east/7/1/certificate".into(), certificate_digest: [7; 32],
         }],
+        behind: Default::default(),
     };
     let digest = manifest.digest().unwrap();
     let before = IssuerMark { issuer: Uuid::from_u128(41), position: 1, chain: [1; 32] };
@@ -815,14 +862,15 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
         head,
         now: Timestamp(now),
         latest: Some(latest),
-        live_buckets: vec![LiveBucket { bucket: bucket.clone(), window: window(), restorable_floor: floor }],
+        live_buckets: vec![LiveBucket { bucket: bucket.clone(), window: window(), restorable_floor: Version(floor) }],
         writer: WriterGeneration::Serving { generation: NonZeroU64::MIN, admitted_loss: None },
     };
 
-    assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 7, digest)).is_ok());
+    assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 45, digest)).is_ok(),
+        "the floor is a version, and the cut at log position 7 has the version 45");
     let expired = verify_cell_cut(&certificate, "source", &view(40, 7, digest)).err().unwrap();
     assert!(expired.is(&Kind::NotFound(NotFoundKind::KeyExpired)), "the certified bucket expired");
-    let retired = verify_cell_cut(&certificate, "source", &view(25, 8, digest)).err().unwrap();
+    let retired = verify_cell_cut(&certificate, "source", &view(25, 46, digest)).err().unwrap();
     assert!(retired.is(&Kind::NotFound(NotFoundKind::CutRetired)), "the cut fell below the signed floor");
     assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 7, [9; 32])).is_err(), "a later publication superseded it");
     let advanced = IssuerMark { position: 3, ..head };

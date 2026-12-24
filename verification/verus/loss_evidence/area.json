@@ -83,6 +83,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "replaced_by_inverts_version_predecessor_1": {
+      "defect": "`replaced_by` compares `version - predecessor == 1` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "find": "predecessor < version && version - predecessor == 1",
+          "replace": "predecessor < version && version - predecessor != 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "function": "replaced_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

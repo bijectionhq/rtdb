@@ -40,22 +40,20 @@ pub trait TransactionBase: Clone {
     fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys;
     fn contains_table(&self, table: &TableRef) -> bool;
     /// `table`'s placement class in this base: `Home` unless a committed write declared it placed.
-    fn placement(&self, _table: &TableRef) -> PlacementClass { PlacementClass::Home }
+    fn placement(&self, table: &TableRef) -> PlacementClass;
     fn with_transaction_segments(
         &self, key: TransactionKey, segments: &BTreeMap<TableRef, Arc<LiveTable>>,
     ) -> Result<Self>;
     /// This base reading each table of `placements` as placed by its class, which the transaction declared: its reads
     /// key the table's rows as its writes do (SHARD-v1 §7).
-    fn with_transaction_placements(&self, _placements: &BTreeMap<TableRef, PlacementClass>) -> Result<Self> { Ok(self.clone()) }
+    fn with_transaction_placements(&self, placements: &BTreeMap<TableRef, PlacementClass>) -> Result<Self>;
     /// Looks up an active side-index declaration by name in this base's table catalog.
-    fn find_index_declaration(&self, _name: &str) -> Option<rtdb_format::derived::IndexDeclaration> { None }
+    fn find_index_declaration(&self, name: &str) -> Option<rtdb_format::derived::IndexDeclaration>;
     /// This base reading the side-index declaration changes (`Some` = declared, `None` = dropped) staged by this transaction.
     fn with_transaction_index_changes(
         &self,
-        _changes: &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
-    ) -> Result<Self> {
-        Ok(self.clone())
-    }
+        changes: &BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+    ) -> Result<Self>;
 }
 
 pub struct TransactionBuffer<S> {

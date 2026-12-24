@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use logkeeper_contract::{ClockBounds, SafeLowerBound};
+use logkeeper_contract::{ClockBounds, SafeLowerBound, effects::{Monotonic, Tick}};
 use rtdb_store::register::Millis;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -14,6 +14,35 @@ use serde::{Deserialize, Serialize};
 
 pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
 pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The tick that a register read has to have answered by, with the clock that it is on.
+#[derive(Clone, Copy)]
+pub struct ReadBefore<'a> {
+    clock: &'a dyn Monotonic,
+    deadline: Tick,
+}
+
+impl<'a> ReadBefore<'a> {
+    pub fn new(clock: &'a dyn Monotonic, deadline: Tick) -> Self {
+        Self { clock, deadline }
+    }
+
+    pub fn within(clock: &'a dyn Monotonic, duration: Duration) -> Self {
+        Self::new(clock, clock.now().saturating_add(duration))
+    }
+
+    pub fn clock(&self) -> &'a dyn Monotonic {
+        self.clock
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.clock.now() >= self.deadline
+    }
+
+    pub async fn elapsed(&self) {
+        self.clock.sleep_until(self.deadline).await;
+    }
+}
 
 pub fn wall_millis(wall: &dyn logkeeper_contract::effects::WallClock) -> i64 {
     wall.now().as_millis().max(0)

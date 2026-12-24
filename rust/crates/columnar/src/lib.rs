@@ -22,6 +22,8 @@ pub mod memory;
 mod read_allocation;
 mod read_check;
 mod run_ends;
+mod probe_rows;
+mod row_runs;
 pub mod arguments;
 mod schema;
 mod text;
@@ -86,8 +88,8 @@ pub fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
     }
 }
 
-pub(crate) fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(code, message.to_string())
+pub(crate) fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wording) -> Anomaly {
+    Anomaly::from_code(code, message)
 }
 
 pub fn size_error() -> Anomaly {

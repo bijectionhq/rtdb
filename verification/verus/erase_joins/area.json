@@ -181,6 +181,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "listedroot_is_readable_without_own": {
+      "defect": "`is_readable` no longer asks for `self.own`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "pub(super) fn is_readable(&self, through: u64) -> bool { self.own && self.settled && self.at <= through }",
+          "replace": "pub(super) fn is_readable(&self, through: u64) -> bool { self.settled && self.at <= through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "is_readable",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

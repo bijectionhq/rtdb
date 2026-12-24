@@ -15,13 +15,18 @@ use rtdb_reclaim_ledger::receipt_seals;
 use rtdb_history::frame_header::RestoredRecordOpening;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
-use rtdb_fold_persisted::persisted::{BasisHead, BasisRequest, first_surviving_version_at_or_after, open_basis, surviving_data_time};
+use rtdb_fold_persisted::persisted::{
+    BasisHead, BasisRequest, batch_written_at, first_surviving_version_at_or_after, open_basis, retention_version_at, surviving_data_time,
+};
 use rtdb_log::sealed_frame::{SealedBirth, SealedRestore};
 use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
+
+/// How long an answer lasts after the commit that replaced its cut. A receipt answers a repeat for as long.
+const ANSWER_LIFETIME: std::time::Duration = rtdb_value::retry_identity::RECEIPT_RETENTION;
 
 use logkeeper_contract::{Head, HeadVersion, Lsn, Next, Refusal, Sealed, SegmentRef, Versioned};
 use rtdb_log::DatabaseLog;
@@ -63,6 +68,9 @@ pub struct Restored {
     pub at: u64,
     pub root: [u8; 32],
 }
+
+mod order_step;
+use order_step::RestoreOrder;
 
 pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, committed_record};
 
@@ -257,10 +265,14 @@ mod attempt {
         }
 
         /// Returns the head to its parked base, unless the segment holds the record: that attempt stands.
-        async fn decline(self) -> Result<RestoreEnd> {
-            let segment = match self.stage {
+        ///
+        /// The writer of a reserved segment lives until the fence is taken. The log proves with it that the fence comes from
+        /// the holder; without it the keepers refuse the fence for the quiet interval. Where the fence is refused, nobody
+        /// knows whether the segment holds the record.
+        async fn decline(&self) -> Result<RestoreEnd> {
+            let segment = match &self.stage {
                 Stage::Unstarted => None,
-                Stage::Resumed(segment) => Some(segment),
+                Stage::Resumed(segment) => Some(segment.clone()),
                 Stage::Reserved { writer, .. } => Some(writer.segment().clone()),
                 Stage::Reserving if self.claim.is_none() => None,
                 // The private log answers only under this claim's turn. A seal still on its way meets the released head and
@@ -271,8 +283,8 @@ mod attempt {
                 if let Some(claim) = self.claim { claim.cancel_unstarted().await.map_err(log_anomaly)?; }
                 return Ok(RestoreEnd::Empty);
             };
-            let fence = self.log.fence_restore(&segment).await?;
-            let end = fence.settled()?;
+            let fence = self.log.fence_restore(&segment).await.map_err(Anomaly::with_prior_use_unknown)?;
+            let end = fence.settled().map_err(Anomaly::with_prior_use_unknown)?;
             if end == RestoreEnd::Empty { fence.cancel_empty().await.map_err(log_anomaly)?; }
             Ok(end)
         }
@@ -329,8 +341,16 @@ mod attempt {
 
         const RETRY: [u8; 32] = [7; 32];
 
+        /// Who ends the attempt.
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum EndedBy {
+            Holder,
+            /// A later call of the same retry, right after the writer of the segment is gone.
+            Later,
+        }
+
         /// The attempt ends as `finish` ends one whose append answered `error`, with the record in the segment when `stored`.
-        async fn ended(error: WriteError, stored: bool) -> (Anomaly, bool, bool) {
+        async fn ended(error: WriteError, stored: bool, by: EndedBy) -> (Anomaly, bool, bool) {
             let cell = Cell::new();
             let (log, mut writer, _) = restorable(&cell).await;
             let parked = writer.seat_lifecycle().park_cold().await.unwrap();
@@ -344,14 +364,21 @@ mod attempt {
             let mut attempt = RestoreAttempt::new(&private, Some(&claim), working);
             attempt.reserve(at).await.unwrap();
             let Stage::Reserved { writer, .. } = &attempt.stage else { panic!("the segment is reserved") };
-            let records = vec![KeeperRecord::plain(b"restore".to_vec().into(), [0; 32])];
+            let records = vec![KeeperRecord::plain(bytes::Bytes::from_static(b"restore"), [0; 32])];
             let expected = AppendExpectation::for_records(writer.segment().id, at, &records, None).unwrap();
             if stored { writer.append_with_ceiling(at, records, None, LeaseStart::none()).unwrap().await.unwrap(); }
             let pending = Pending::new(expected, LeaseStart::none(), Box::pin(async move { Err(error) }));
             let refused = match attempt.land(at, Started { pending, expected, ticket: None }).await {
                 Ok(_) => panic!("the append answered an error"),
                 Err(NotLanded::Unknown(error)) => error,
-                Err(NotLanded::Refused(error)) => attempt.refuse::<()>(Some(error)).await.unwrap_err(),
+                Err(NotLanded::Refused(error)) => {
+                    if by == EndedBy::Later {
+                        drop(attempt);
+                        attempt = RestoreAttempt::new(&private, Some(&claim), private.head().await.unwrap());
+                        assert!(matches!(attempt.stage, Stage::Resumed(_)));
+                    }
+                    attempt.refuse::<()>(Some(error)).await.unwrap_err()
+                }
             };
             let marked = registers.restore_state(&log.db, RETRY, epoch).await.unwrap().is_some();
             let returned = !marked && log.head().await.unwrap() == base;
@@ -360,7 +387,7 @@ mod attempt {
 
         #[tokio::test]
         async fn a_started_append_that_the_log_refuses_for_certain_returns_the_head() {
-            let (error, marked, returned) = ended(WriteError::Definite(Refusal::Unreachable), false).await;
+            let (error, marked, returned) = ended(WriteError::Definite(Refusal::Unreachable), false, EndedBy::Holder).await;
             assert!(returned && !marked, "no retry is needed to release the head");
             assert!(!error.prior_use_unknown(), "nothing was restored");
         }
@@ -368,7 +395,7 @@ mod attempt {
         #[tokio::test]
         async fn a_started_append_with_an_unknown_outcome_keeps_the_mark() {
             for stored in [false, true] {
-                let (error, marked, _) = ended(WriteError::unknown(UnknownCause::Append), stored).await;
+                let (error, marked, _) = ended(WriteError::unknown(UnknownCause::Append), stored, EndedBy::Holder).await;
                 assert!(marked, "stored: {stored}");
                 assert!(error.prior_use_unknown(), "stored: {stored}");
             }
@@ -376,9 +403,12 @@ mod attempt {
 
         #[tokio::test]
         async fn a_refusal_over_a_segment_that_holds_the_record_keeps_the_mark() {
-            let (error, marked, _) = ended(WriteError::Definite(Refusal::Unreachable), true).await;
-            assert!(marked, "the fence decides, not the refusal");
-            assert!(error.prior_use_unknown());
+            for by in [EndedBy::Holder, EndedBy::Later] {
+                let (error, marked, _) = ended(WriteError::Definite(Refusal::Unreachable), true, by).await;
+                assert!(marked, "the fence decides, not the refusal");
+                assert!(error.prior_use_unknown(), "the record is stored, whether or not the keepers took the fence");
+                assert_ne!(error.category(), rtdb_value::error::AnomalyCategory::Forbidden, "a wait on the keepers is no matter of rights");
+            }
         }
     }
 }
@@ -509,8 +539,7 @@ impl super::WriterCore {
         };
         let floor = restored.max(raised);
         if floor == 0 { return Ok(()); }
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.store)
-            .raise_held_answer_floor(self.options.database, floor).await
+        self.raise_answer_floor(floor).await
     }
 
     /// Ends the answers held at a cut that the history floor `in_force` has passed and that this head refuses to read.
@@ -525,8 +554,28 @@ impl super::WriterCore {
         if in_force == 0 || readable == Timestamp::MIN { return Ok(()); }
         let first = first_surviving_version_at_or_after(&head, &self.buffers, readable).await?
             .unwrap_or(head.cut().basis.version());
+        self.raise_answer_floor(in_force.min(first.0)).await
+    }
+
+    /// Ends the answers held at a cut that a commit replaced more than [`ANSWER_LIFETIME`] ago, by the keepers' time. An
+    /// answer that was read at the head lasts at least that long, however old the head was, because only the batch after a
+    /// cut can end it. A control record has no time of its own and ends none.
+    pub(super) async fn end_lapsed_answers(&self) -> Result<()> {
+        let now = self.keeper_time_source().ok_or_else(rtdb_log::no_writer)?.witness().await?.lower();
+        let lapsed = Timestamp(now.0.saturating_sub(ANSWER_LIFETIME.as_micros() as i64));
+        let head = self.require_prefix()?.transactions.head().clone();
+        let current = retention_version_at(&head, &self.buffers, lapsed).await?;
+        let time = surviving_data_time(&head, &self.buffers, current).await?.filter(|time| *time <= lapsed);
+        let Some(time) = time else { return Ok(()) };
+        self.raise_answer_floor(batch_written_at(&head, &self.buffers, time).await?.0.min(current.0)).await
+    }
+
+    /// Judges no guard with an answer below `floor` from here on, and then ends those answers. In the other order a repeat
+    /// could find its answer gone while an earlier send still commits with it.
+    pub(in crate::pipeline) async fn raise_answer_floor(&self, floor: u64) -> Result<()> {
+        self.answer_floor.raise(floor);
         rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.store)
-            .raise_held_answer_floor(self.options.database, in_force.min(first.0)).await
+            .raise_held_answer_floor(self.options.database, floor).await
     }
 
     /// Finishes a restore whose record this writer just made durable, through the steps a starting or recovering writer
@@ -620,6 +669,10 @@ impl Forks<'_> {
     /// A parked database restores with [`Forks::restore_cold`] instead.
     /// Refuses `rtdb/history-window` below [`ForkHistory::restorable_range`] and `rtdb/restore-unflushed`
     /// (Busy) when rows remain above the flushed head.
+    ///
+    /// The call takes no retry key, so a repeated call is a second restore. Where `time` is the recorded time of the first
+    /// cap, it writes a second marker and takes back every write made since the first. At a later time below the first
+    /// marker it is refused `cut-undone`. A caller that does not know how its call ended reads the newest restore first.
     pub async fn restore_to(&mut self, time: Timestamp) -> Result<Restored> {
         // §2.10-H.19 G10, U13: the restore holds `HOLD(lineage)` from before its first read to after its last write.
         let party = self.database.take_restore_hold_party().await?;
@@ -660,6 +713,7 @@ impl Forks<'_> {
                 Undo::Nothing(unchanged) => return Ok(unchanged),
                 Undo::Above(point) => point,
             };
+            let position = point.position;
             // Re-check head retention and basis openability after flushing (C15-10): if a concurrent
             // trim or floor raise advanced past `position`, refuse before appending `Restored`.
             {
@@ -684,7 +738,7 @@ impl Forks<'_> {
                 kept: None, scope_change: None,
                 previous_marker: previous_marker.map(|marker| marker.0),
             };
-            let census = self.database.erasure().masked(&point.head)
+            let census = self.database.erasure().masked(&point.head)?
                 .census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let stored_census = self.database.persist_census_snapshot(writer_epoch, at_lsn, &census).await?;
             let restored_section = rtdb_history::lineage::Restored {
@@ -727,13 +781,17 @@ impl Forks<'_> {
     /// The head a restore to `time` undoes, flushed and published as [`Forks::fork_point`] leaves it, with no
     /// row above its root: the only head a `Restored` is appended from.
     async fn flushed_point(&mut self, target: Version, recorded: Option<Timestamp>, asked: Timestamp) -> Result<Undo> {
-        let unchanged = self.database.fork_history().at_restore_head(target)?;
+        let order = self.database.fork_history().ordered_restore(target, false, true)?;
         let observed = self.database.require_prefix()?.stream.version(self.database.require_prefix()?.head)?;
-        if unchanged {
-            let (registered, _) = self.local_retained_root(None).await?;
-            let (at, root) = registered.identity();
-            return Ok(Undo::Nothing(Restored { cap: asked, at: at.0, root }));
-        }
+        let position = match order {
+            RestoreOrder::Rewind(cap) => cap,
+            RestoreOrder::Nothing => {
+                let (registered, _) = self.local_retained_root(None).await?;
+                let (at, root) = registered.identity();
+                return Ok(Undo::Nothing(Restored { cap: asked, at: at.0, root }));
+            }
+            RestoreOrder::Stamp | RestoreOrder::Unrooted => return Err(invalid_restore()),
+        };
         let (registered, _) = self.local_retained_root_covering(observed).await?;
         let cap = recorded.unwrap_or(Timestamp::MIN);
         let head = self.database.require_prefix()?.transactions.head().clone();
@@ -741,7 +799,7 @@ impl Forks<'_> {
             return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,
                 "Rows remain above the restore's flush; restore again"));
         }
-        Ok(Undo::Above(FlushedPoint { head, registered, cap }))
+        Ok(Undo::Above(FlushedPoint { head, registered, position, cap }))
     }
 
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
@@ -822,34 +880,53 @@ impl Forks<'_> {
             rtdb_log::HiddenRestore::Unproven { refusal, .. } => return Err(log_anomaly(refusal)),
             rtdb_log::HiddenRestore::Lost(lost) => lost,
         };
-        if self.database.seat.phase.writer().is_some() {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
-        }
-        self.database.check_quarantine(log).await?;
-        self.open_restore_base(log, &lost.base).await?;
-        let epoch = AppendAuthority::succeeding(&lost.base).ok_or_else(invalid_restore)?;
-        let publication = self.database.flush_read().publications_under(epoch)?.publication();
-        let options = &self.database.options;
-        let word = GivenUpRestore { database: *log.database().as_bytes(), retry: lost.retry };
-        // A repeat writes the same bytes, which the store accepts, and so publishes what an interrupted call left out.
-        let stored = receipt_seals::record_restore(
-            publication.store.as_ref(), &options.domain, options.database, &lost.retry, word.encode()?,
-        ).await;
-        if let Err(error) = stored {
-            let found = receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &lost.retry).await?;
-            return Err(match found {
-                Some(receipt) if !receipt.starts_with(GIVEN_UP_FORMAT) => Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
-                    "The restore that hides the head has its receipt in the bucket, so it is decided and no declared loss gives it \
-                     up. A rewind is finished from that receipt without its keepers. A stamp still needs them"),
-                _ => error,
-            });
-        }
-        publication.keys.publish().await?;
+        self.store_given_up(log, &lost.base, lost.retry).await?;
         let segment = lost.segment.id;
         lost.release().await?;
         tracing::warn!(database = %log.database(), segment = %format_args!("{:032x}", segment.0),
             "A declared loss gave up a pending restore whose own segment lost its keepers; the database is as it was before that restore");
         Ok(true)
+    }
+
+    /// Gives up the restore `retry`, which was refused for good and hides no head. Every repeat then answers
+    /// [`crate::errors::RESTORE_GIVEN_UP`]. The word takes the place of the receipt, which is written once and before a restored
+    /// head is shown. So an attempt that still runs under the same key shows nothing, and whoever settles its mark returns the
+    /// head to its base. An attempt that stored its receipt first keeps it, and this call fails.
+    ///
+    /// `false` where a restore hides the head, where the head is not parked, or without scoped heads. Nothing is written then.
+    pub async fn give_up_refused_restore(&mut self, log: &DatabaseLog, retry: [u8; 32]) -> Result<bool> {
+        if log.scoped_heads.is_none() || log.standing_retry().await?.is_some() { return Ok(false); }
+        let base = log.head().await.map_err(log_anomaly)?;
+        if !matches!(base.value, Head::Cold(_)) { return Ok(false); }
+        self.store_given_up(log, &base, retry).await?;
+        Ok(true)
+    }
+
+    /// Stores the word that `retry` was given up where its receipt would stand. `base` is the parked head it would replace.
+    async fn store_given_up(&mut self, log: &DatabaseLog, base: &Versioned<Head>, retry: [u8; 32]) -> Result<()> {
+        if self.database.seat.phase.writer().is_some() {
+            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
+        }
+        self.database.check_quarantine(log).await?;
+        self.open_restore_base(log, base).await?;
+        let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
+        let publication = self.database.flush_read().publications_under(epoch)?.publication();
+        let options = &self.database.options;
+        let word = GivenUpRestore { database: *log.database().as_bytes(), retry };
+        // A repeat writes the same bytes, which the store accepts, and so publishes what an interrupted call left out.
+        let stored = receipt_seals::record_restore(
+            publication.store.as_ref(), &options.domain, options.database, &retry, word.encode()?,
+        ).await;
+        if let Err(error) = stored {
+            let found = receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &retry).await?;
+            return Err(match found {
+                Some(receipt) if !receipt.starts_with(GIVEN_UP_FORMAT) => Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
+                    "The restore has its receipt in the bucket, so it is decided and nobody gives it up. \
+                     A rewind is finished from that receipt without its keepers. A stamp still needs them"),
+                _ => error,
+            });
+        }
+        Ok(publication.keys.publish().await?)
     }
 
     async fn finish_committed_restore(
@@ -1075,7 +1152,7 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
         self.database.erasure_work().refresh_ledgers_now().await?;
-        if !self.database.erasure_reader.mark().covers(&recorded.erased) {
+        if !self.database.erasure_reader.require_reading()?.mark().covers(&recorded.erased) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
                 "The erase ledgers read now miss an erase that this restore applied"));
         }
@@ -1215,7 +1292,9 @@ impl Forks<'_> {
             let opened = self.open_restore_base(log, base).await?;
             // The register's own refusal would come once the record is committed and the head Cold, where every retry meets it.
             let admission = self.admit_restored_head(log, placed.epoch, placed.at).await?;
-            if self.database.fork_history().at_restore_head(Version(to.position))? && let Some(cover) = custody_edep {
+            let order = self.database.fork_history()
+                .ordered_restore(Version(to.position), custody_edep.is_some(), opened.is_some())?;
+            if order == RestoreOrder::Stamp && let Some(cover) = custody_edep {
                 // A stamp undoes nothing, so it ends no suspension. Its park could not write another standing.
                 if placed.standing.is_some() { return Err(invalid_restore()); }
                 let (time, _) = self.database.fork_history().exact_restore_cut(log, to).await?;
@@ -1223,9 +1302,9 @@ impl Forks<'_> {
             }
             let Some(parked) = opened else {
                 self.database.fork_history().exact_restore_cut(log, to).await?;
-                return Ok(RestoreStep::Unchanged);
+                return if order == RestoreOrder::Nothing { Ok(RestoreStep::Unchanged) } else { Err(unrooted_restore()) };
             };
-            self.prepare_rewind(log, attempt, base, parked, placed, admission, to, custody_edep).await
+            self.prepare_rewind(log, attempt, base, parked, placed, admission, to, order, custody_edep).await
         }.await;
         Unsent::of(ended)
     }
@@ -1234,7 +1313,7 @@ impl Forks<'_> {
     async fn prepare_rewind(
         &mut self, log: &DatabaseLog, attempt: &mut RestoreAttempt<'_>, base: &Versioned<Head>,
         parked: rtdb_fold_persisted::durable_roots::RootRef, placed: Placed, admission: ParkAdmission, to: TerminalCut,
-        custody_edep: Option<u64>,
+        order: RestoreOrder, custody_edep: Option<u64>,
     ) -> Result<RestoreStep<Prepared>> {
         let Placed { scope, epoch, at, .. } = &placed;
         let (epoch, at) = (*epoch, *at);
@@ -1256,7 +1335,11 @@ impl Forks<'_> {
                 let (time, proof) = history.exact_restore_cut(log, to).await?;
                 let floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
                 self.require_restorable_lane_history(log, base, Version(to.position), floor).await?;
-                if history.at_restore_head(Version(to.position))? { return Ok(RestoreStep::Unchanged); }
+                let position = match order {
+                    RestoreOrder::Rewind(cap) => cap,
+                    RestoreOrder::Nothing => return Ok(RestoreStep::Unchanged),
+                    RestoreOrder::Stamp | RestoreOrder::Unrooted => return Err(invalid_restore()),
+                };
                 let proof = proof.ok_or_else(invalid_restore)?;
                 if log.scoped_heads.is_none() {
                     let current = log.head().await.map_err(log_anomaly)?;
@@ -1277,8 +1360,8 @@ impl Forks<'_> {
                 // ancestor can still erase: its entry stands in its own ledger, and every read and every finisher of this
                 // restore takes it from there. This database's own erase needs the head, which the mark hides.
                 self.database.erasure_work().refresh_ledgers_now().await?;
-                let erased = self.database.erasure_reader.current().latest_inherited();
-                let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head());
+                let erased = self.database.erasure_reader.require_reading()?.erasures().latest_inherited();
+                let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
                 let previous_marker = head.meta.last_restore_marker();
                 let fence = match self.database.options.census_fence_reader.as_ref() {
                     Some(reader) => reader
@@ -1288,10 +1371,10 @@ impl Forks<'_> {
                 };
                 let previous = head.meta.grant_predecessor(Some(head.cut().system_time), erased);
                 let observed = rtdb_log::KeeperTime::new(log).witness().await?.upper()
-                    .max(fence).max(head.meta.census_fold().moment_time());
+                    .max(fence).max(head.meta.census_floor());
                 let time = assign_restore_commit(previous, observed)?;
                 let restore = Restore {
-                    position: to.position, cap: cap_time, marker_commit: Some(time), at: version.0,
+                    position, cap: cap_time, marker_commit: Some(time), at: version.0,
                     through: parked.root_publish.through.0, root: parked.root_publish.root,
                     kept: None, scope_change: Some(record_scope),
                     previous_marker: previous_marker.map(|marker| marker.0),
@@ -1326,7 +1409,7 @@ impl Forks<'_> {
             .map(|dependency| dependency.0);
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
         self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
-        let erased = self.database.erasure_reader.mark();
+        let erased = self.database.erasure_reader.require_reading()?.mark().clone();
         let prepared = Prepared::Rewind(PreparedRewind {
             placed, admission, parked, accepted, restore_opening, digest, custody_edep, erased,
         });
@@ -1347,7 +1430,7 @@ impl Forks<'_> {
         use rtdb_value::schema::Framed;
 
         let time = restore.marker_commit.ok_or_else(invalid_restore)?;
-        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head());
+        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
         let record = rtdb_fold_persisted::history::RestoreRecord {
             position: restore.position, cap: restore.cap, marker_commit: restore.marker_commit,
             at: restore.at, through: restore.through, root: restore.root, kept: None,
@@ -1517,7 +1600,7 @@ impl Forks<'_> {
                 let mut stored_census = None;
                 if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
                     let mut qualified = sections.sections().to_vec();
-                    if let Some(admission) = self.database.applied_head()?.meta.inherited_birth_admission()? {
+                    if let Some(admission) = self.database.durable_transactions()?.head().meta.inherited_birth_admission()? {
                         qualified.push(rtdb_value::schema::Framed::encode(&admission)?);
                     }
                     if let Some(birth) = self.database.persist_birth_census(epoch, at).await? {
@@ -1699,7 +1782,7 @@ impl Forks<'_> {
             system_time: cap,
         };
         let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
-            &self.database.erasure().masked(self.database.require_prefix()?.transactions.head()),
+            &self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?,
             &self.database.buffers, &self.database.options.memory, cut,
         ).await?;
         Ok(Some(rtdb_row_deadlines::RestoredDeadlines { folded, cut, marker, witnessed_upper }))
@@ -1771,8 +1854,7 @@ impl Forks<'_> {
         if scope.successor_epoch != epoch.epoch.0 { return Err(invalid_restore()); }
         let last_restore = SealedRestore::decode_with_replication(&recorded.sealed_restore, log.facts(), log.verifier.replication()).map_err(restore_proof_error)?;
         let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.database.store)
-            .raise_held_answer_floor(self.database.options.database, recorded.restore.at).await?;
+        self.database.raise_answer_floor(recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         let stored = rtdb_fold_persisted::durable_roots::publication::put_cold(self.database.store.as_ref(), log.database(), epoch.epoch.0, &image).await?;
         self.database.flush_read().register_parked_root(epoch, head, admission, stored).await?;
@@ -1830,8 +1912,9 @@ const STAMPED_HEAD_FORMAT: &[u8] = b"RTDB-STAMPED-HEAD\x01";
 
 const GIVEN_UP_FORMAT: &[u8] = b"RTDB-RESTORE-GIVEN-UP\x01";
 
-/// What stands in place of a restore's receipt once a declared loss gave the restore up. It names no segment: a writer of the
-/// restore that still runs can reserve another one after this word, and a later call must be able to give that one up too.
+/// What stands in place of a restore's receipt once a declared loss or a final refusal gave the restore up. It names no
+/// segment: a writer of the restore that still runs can reserve another one after this word, and a later call must be able to
+/// give that one up too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct GivenUpRestore {
     pub(super) database: [u8; 16],
@@ -1857,7 +1940,7 @@ impl GivenUpRestore {
 /// What the key of a restore holds. It is written once.
 enum StoredReceipt {
     Saved(SavedRestore),
-    /// A declared loss gave the restore up.
+    /// A declared loss or a final refusal gave the restore up.
     GivenUp,
 }
 
@@ -1938,7 +2021,7 @@ impl HiddenReceipt {
 
 fn given_up_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_GIVEN_UP,
-        "This restore was given up in a declared loss of its log segment and undid nothing. The database is as it was before it. \
+        "This restore was refused for good, or given up in a declared loss of its log segment. It undid nothing and never will. \
          A new restore needs a new key")
 }
 
@@ -2004,9 +2087,9 @@ impl RecordedRestore {
     ///
     /// A later restore to its cut or below drops it from the head's list, and that still says that it was shown. A receipt is
     /// written only once the record is committed and its segment is fenced over it ([`attempt::Landed`]), so no later fence
-    /// finds the segment empty. A declared loss gives a restore up only by writing its own word under the same key, which is
-    /// written once ([`Forks::give_up_lost_restore`]). So no restore with a receipt was given up, and the later restore could
-    /// begin only after this one was shown.
+    /// finds the segment empty. A restore is given up only by a word under the same key, which is written once
+    /// ([`Forks::give_up_lost_restore`], [`Forks::give_up_refused_restore`]). So no restore with a receipt was given up,
+    /// and the later restore could begin only after this one was shown.
     fn shown_by(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<bool> {
         use rtdb_log::scoped_head::RestoreShown;
 
@@ -2315,9 +2398,19 @@ impl ForkHistory<'_> {
         })
     }
 
-    pub fn at_restore_head(&self, version: Version) -> Result<bool> {
+    /// The version of the head that a restore meets.
+    fn restore_head(&self) -> Result<Version> {
         let state = self.database.require_prefix()?;
-        Ok(self.unwoken_version()?.map_or_else(|| state.stream.version(state.head), Ok).is_ok_and(|head| version >= head))
+        self.unwoken_version()?.map_or_else(|| state.stream.version(state.head), Ok)
+    }
+
+    pub fn at_restore_head(&self, version: Version) -> Result<bool> {
+        Ok(order_step::at_head(version.0, self.restore_head()?.0))
+    }
+
+    /// What a restore to `cut` appends over this head. `rooted` says that a published root holds it.
+    fn ordered_restore(&self, cut: Version, custody: bool, rooted: bool) -> Result<RestoreOrder> {
+        Ok(order_step::ordered(cut.0, self.restore_head()?.0, custody, rooted))
     }
 
     pub async fn exact_restore_cut(&self, log: &DatabaseLog, to: TerminalCut) -> Result<(Option<Timestamp>, Option<RestoreCutProof>)> {
@@ -2368,7 +2461,7 @@ impl ForkHistory<'_> {
         Ok((time, proof))
     }
 
-    /// The restore that `retry` recorded. One that a declared loss gave up answers [`crate::errors::RESTORE_GIVEN_UP`].
+    /// The restore that `retry` recorded. One that was given up answers [`crate::errors::RESTORE_GIVEN_UP`].
     pub async fn recorded_restore(&self, retry: [u8; 32]) -> Result<Option<RecordedRestore>> {
         Ok(self.saved_restore(retry).await?.and_then(SavedRestore::into_rewind))
     }
@@ -2381,7 +2474,7 @@ impl ForkHistory<'_> {
         )).transpose()
     }
 
-    /// The receipt of `retry`. One that a declared loss gave up answers [`crate::errors::RESTORE_GIVEN_UP`].
+    /// The receipt of `retry`. One that was given up answers [`crate::errors::RESTORE_GIVEN_UP`].
     async fn saved_restore(&self, retry: [u8; 32]) -> Result<Option<SavedRestore>> {
         match self.stored_receipt(retry).await? {
             Some(StoredReceipt::Saved(saved)) => Ok(Some(saved)),
@@ -2451,6 +2544,8 @@ enum Undo {
 struct FlushedPoint {
     head: rtdb_fold_persisted::head::HeadState,
     registered: RegisteredRetainedRoot,
+    /// The version it goes back to, whose system time is `cap`.
+    position: u64,
     cap: Timestamp,
 }
 

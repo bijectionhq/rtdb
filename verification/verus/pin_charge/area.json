@@ -1,15 +1,34 @@
 {
   "summary": "History register charge, selected count, maximum survivor count and account/class admission.",
-  "flags": ["--no-external-by-default", "--verify-module", "budget", "--verify-module", "production"],
+  "flags": ["--no-external-by-default", "--verify-module", "budget", "--verify-module", "production", "--verify-module", "laws"],
   "foreign_contracts": ["logkeeper-count-admits-one"],
   "required_functions": {
     "proof::production::charged": "rust/crates/history/src/pin_charge.rs",
     "proof::production::count_step": "rust/crates/history/src/pin_charge.rs",
     "proof::production::surviving": "rust/crates/history/src/pin_charge.rs",
     "proof::production::default_slots": "rust/crates/history/src/pin_charge.rs",
-    "proof::production::admits": "rust/crates/history/src/pin_charge.rs"
+    "proof::production::admits": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::stands_until": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::earliest_end": "rust/crates/history/src/pin_charge.rs",
+    "proof::laws::a_later_witness_below_every_fence_never_raises_the_count": "verification/verus/pin_charge/laws.rs",
+    "proof::laws::what_the_writer_orders_the_fold_accepts": "verification/verus/pin_charge/laws.rs"
   },
   "controls": {
+    "a_refused_end_is_named_again": {
+      "defect": "The refusal of a pin names the end that the witness has reached, so the next request is refused too.",
+      "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"if passed < i64::MAX { passed + 1 } else { passed }","replace":"passed"}],
+      "expect": [{"file":"rust/crates/history/src/pin_charge.rs","function":"earliest_end","category":"postcondition not satisfied"}]
+    },
+    "the_named_end_forgets_the_witness": {
+      "defect": "The refusal of a pin names an end that the witness has passed already.",
+      "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"Some(lo) => if refused < lo { lo } else { refused }","replace":"Some(_) => refused"}],
+      "expect": [{"file":"rust/crates/history/src/pin_charge.rs","function":"earliest_end","category":"postcondition not satisfied"}]
+    },
+    "a_fence_does_not_bound_the_record": {
+      "defect": "A record carries a witness past the fence of an arming that its admission counted on.",
+      "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {\n    let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };\n    match fence { Some(fence) => if fence < first { fence } else { first }, None => first }","replace":"pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {\n    let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };\n    first"}],
+      "expect": [{"file":"rust/crates/history/src/pin_charge.rs","function":"stands_until","category":"postcondition not satisfied"}]
+    },
     "commit_arm_takes_another_release": {
       "defect": "A refusal keeps both commit arms.",
       "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"pub fn charged(live: bool, placement: bool, releases: bool) -> bool {\n    live && !(placement && releases)","replace":"pub fn charged(live: bool, placement: bool, releases: bool) -> bool {\n    live && !releases"}],
@@ -19,6 +38,57 @@
       "defect": "A full unrelated class blocks the requested class.",
       "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"if selected && charged { count + 1 }","replace":"if charged { count + 1 }"}],
       "expect": [{"file":"rust/crates/history/src/pin_charge.rs","function":"count_step","category":"postcondition not satisfied"}]
+    },
+    "default_slots_omits_durable": {
+      "defect": "`default_slots` never takes the branch of `durable`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "pub const fn default_slots(durable: bool) -> usize {\n    if durable { 192 } else { 64 }",
+          "replace": "pub const fn default_slots(durable: bool) -> usize {\n    if false && durable { 192 } else { 64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "default_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "surviving_omits_placements_releases": {
+      "defect": "`surviving` never takes the branch of `placements > releases`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "pub fn surviving(placements: usize, releases: usize) -> usize {\n    if placements > releases { placements } else { releases }",
+          "replace": "pub fn surviving(placements: usize, releases: usize) -> usize {\n    if false && placements > releases { placements } else { releases }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "surviving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admits_always_true": {
+      "defect": "`admits` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "budget::count_admits_one(count, limit)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1,0 +1,73 @@
+{
+  "summary": "Whether an answer may still leave under the admission that it was read with, and the labels that it is read under. A page leaves only while the caller has its access and its authority, the request runs and the attachment is current. Premises: the caller samples the four facts after the last wait before the page leaves, and a permit names the labels of its own chain.",
+  "caller_sources": [
+    "rust/crates/database/src/serving.rs",
+    "rust/crates/session/src/admission.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::delivery_step::may_leave": "rust/crates/database/src/serving/delivery_step.rs",
+    "proof::authority::DatabaseAdmission::reader_scope": "rust/crates/session/src/admission/authority.rs",
+    "proof::authority::DatabaseAdmission::advanced_by": "rust/crates/session/src/admission/authority.rs",
+    "proof::laws::a_withdrawn_right_ends_the_answer": "verification/verus/answer_delivery/laws.rs",
+    "proof::laws::a_replaced_attachment_delivers_nothing": "verification/verus/answer_delivery/laws.rs",
+    "proof::laws::a_kept_right_is_never_told_as_lost": "verification/verus/answer_delivery/laws.rs",
+    "proof::laws::a_configured_read_sees_its_own_labels": "verification/verus/answer_delivery/laws.rs",
+    "proof::laws::a_refused_chain_admits_nothing_more": "verification/verus/answer_delivery/laws.rs"
+  },
+  "controls": {
+    "a_page_leaves_under_a_lost_authority": {
+      "defect": "A chain is withdrawn in the middle of an answer and the rest of it still leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/delivery_step.rs",
+          "find": "(Ok(()), Err(error)) => Err(Withheld::Refused(error)),\n        (Ok(()), Ok(())) => {",
+          "replace": "(Ok(()), _) => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/delivery_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_leaves_from_a_replaced_attachment": {
+      "defect": "A database is replaced under its name and an answer of the old one still leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/delivery_step.rs",
+          "find": "            } else if !current {\n                Err(Withheld::Replaced)\n            } else {",
+          "replace": "            } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/delivery_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_chain_goes_on_as_an_account": {
+      "defect": "A chain is revoked in the middle of an answer, and the answer goes on under its labels as if a configured account read it.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/authority.rs",
+          "find": "                Err(error) => Err(error),",
+          "replace": "                Err(_) => Ok(Self::Configured(permit.reader_scope().clone())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/authority.rs",
+          "function": "advanced_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

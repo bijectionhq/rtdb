@@ -29,11 +29,12 @@ use rtdb_fold_persisted::persisted::cold_run_trie;
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::allocation::ObjectAllocator;
-use crate::key_tables::put_section_object;
+use crate::key_tables::{SectionRuns, put_section_object, store_past_limit};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_keys::StorageDomain;
 use rtdb_unit_store::keyrings::PublicationKeys;
+use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}, id::TableRef, position::{TransactionKey, TxId}};
 use tokio_util::sync::CancellationToken;
@@ -71,6 +72,16 @@ pub trait JobWriter: Send + Sync {
     /// The newest Home root the writer published, which a pass plans at.
     async fn job_root(&self) -> Result<Option<JobRoot>>;
 
+    /// When the claims end of the uploads of a job that starts now.
+    async fn upload_deadline(&self) -> Result<u64>;
+
+    /// A later end for the claims of a running job's uploads, which `root` holds to its present end. Refused where that
+    /// end is too near, where an erase was committed after the job was `planned`, and under another writer epoch.
+    async fn renew_uploads(&self, root: &JobRoot, planned: &LedgerMark) -> Result<u64>;
+
+    /// Whether claims that end at `expires` still leave the margin that a publication needs.
+    async fn uploads_held(&self, expires: u64) -> Result<bool>;
+
     /// The available Home catalog for retirement.
     async fn retirement_owners(&self) -> Result<Vec<super::RetirementOwner>>;
 
@@ -85,10 +96,7 @@ pub trait JobWriter: Send + Sync {
         root: &JobRoot,
         offload: ColdOffloadRecord,
         planned: LedgerMark,
-    ) -> Result<Decision> {
-        let _ = (root, offload, planned);
-        Ok(Decision::Empty)
-    }
+    ) -> Result<Decision>;
 
     /// Advances the ordered router lifecycle and reports whether it made progress or is still waiting on work.
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool>;
@@ -174,7 +182,8 @@ fn section_failure_is_permanent(cancelled: bool, category: AnomalyCategory) -> b
 
 /// The outcome of deriving `key`'s section of one run, hot or cold (`input`, as every reader views it): its stored runs,
 /// or the failure marker of a derivation that can never succeed. `None` where the run already records that failure and
-/// derivation failed again, so nothing new is published.
+/// derivation failed again, so nothing new is published. A run is stored as soon as the held entries pass their limit.
+/// Those of a derivation that then fails are named by nothing, and collection takes them.
 #[expect(clippy::too_many_arguments, reason = "the read's snapshot, storage and repair, the run and key, and the output store")]
 async fn section_outcome(
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot, storage: &Arc<BufferPool>, repair: Repair<'_>,
@@ -182,35 +191,33 @@ async fn section_outcome(
     cancellation: &CancellationToken,
 ) -> Result<Option<publication::index_backfill::Outcome>> {
     use publication::index_backfill::Outcome;
-    let derived: Result<Vec<Section>> = async {
-        let runs = derive_section_runs(snapshot, storage, repair, input, key, cancellation);
-        futures::pin_mut!(runs);
-        let mut sections = Vec::new();
-        while let Some(section) = runs.try_next().await? {
-            if section.is_empty() { continue; }
-            sections.push(section);
+    let mut runs = SectionRuns::derived(repair.memory);
+    runs.extend(key.clone(), Section::default())?;
+    let derived = derive_section_runs(snapshot, storage, repair, input, key, cancellation);
+    futures::pin_mut!(derived);
+    let failed = loop {
+        match derived.try_next().await {
+            Ok(Some(section)) => {
+                runs.extend(key.clone(), section)?;
+                store_past_limit(&mut [&mut runs], repair.memory, store).await?;
+            }
+            Ok(None) if cancellation.is_cancelled() => break Some(crate::closed()),
+            Ok(None) => break None,
+            Err(error) => break Some(error),
         }
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
-        Ok(sections)
-    }.await;
-    match derived {
-        Ok(sections) => {
-            let mut objects = Vec::new();
-            for section in &sections {
-                objects.push(put_section_object(store, names, section).await?);
-            }
-            if objects.is_empty() {
-                objects.push(put_section_object(store, names, &Section::default()).await?);
-            }
+    };
+    match failed {
+        None => {
+            let objects = runs.finish(store, names).await?.into_iter().filter_map(|run| run.object).collect();
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             Ok(Some(Outcome::Runs(publication::IndexRuns { objects })))
         }
-        Err(error) if !section_failure_is_permanent(cancellation.is_cancelled(), error.category()) => Err(error),
-        Err(error) => {
+        Some(error) if !section_failure_is_permanent(cancellation.is_cancelled(), error.category()) => Err(error),
+        Some(error) => {
             tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name,
                 "Building an index section failed");
             if input.index_sections().failure(key).is_some() { return Ok(None); }
-            let marker = put_section_object(store, names, &Section::default()).await?;
+            let marker = put_section_object(store, names, Section::default()).await?;
             Ok(Some(Outcome::Failure(publication::IndexBuildFailure { marker: Some(marker), error_code: Some(error.code.name.to_owned()) })))
         }
     }
@@ -291,15 +298,27 @@ impl DomainJobs {
         self
     }
 
+    pub(super) fn monotonic(&self) -> Arc<dyn Monotonic> { Arc::clone(&self.monotonic) }
+
     pub(super) fn observer(&self) -> &dyn crate::CompactionObserver { self.observer.as_ref() }
 
     /// Reports the files `error` refuses of `request`'s table and plans the table around them. A job that is no compaction
-    /// and got no usable reply waits itself. A run that the cold form cannot hold stays warm. Any other error does nothing.
+    /// and got no usable reply waits itself. A run that the cold form cannot hold stays warm. After a
+    /// refusal for memory, or of a job that ended too late to be published, the jobs of the kind and table wait. Any other
+    /// error does nothing.
     /// Every caller that asks for a job to be built hands its error here.
     pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
         let database = Uuid::from_bytes(request.database_id);
         if !matches!(request.job, JobKind::Compaction { .. }) && error.code == crate::errors::UNUSABLE_REPLY {
             self.observer.refused(&self.refusals.note_job(database, &request.job, self.monotonic.now()));
+            return;
+        }
+        if error.is_memory_exhausted() {
+            self.observer.refused(&self.refusals.note_starved(database, &request.job, self.monotonic.now()));
+            return;
+        }
+        if error.code == crate::errors::JOB_LATE {
+            self.observer.refused(&self.refusals.note_late(database, &request.job, self.monotonic.now()));
             return;
         }
         if crate::RefusedGraduation::refused_by(error) {
@@ -318,7 +337,9 @@ impl DomainJobs {
         for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
     }
 
-    /// `requests` without the jobs that wait since no worker gave a usable reply to them. Reports again those that are due.
+    /// `requests` without the jobs that wait, since no worker gave a usable reply to them, or one had no memory or
+    /// ended late.
+    /// Reports again those that are due.
     pub(super) fn askable(&self, mut requests: Vec<JobRequest>) -> Vec<JobRequest> {
         let now = self.monotonic.now();
         requests.retain(|request| {
@@ -756,14 +777,14 @@ impl DomainJobs {
     }
 
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.
-    fn publication(&self, db_id: Uuid, root: JobRoot, lineage: LineageId) -> JobPublication {
+    fn publication(&self, db_id: Uuid, root: JobRoot, lineage: LineageId, uploads: &UploadLease) -> JobPublication {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
         let tag = rtdb_unit_store::publication::UploadTag::writer_leased(
             Arc::clone(&self.store),
             db_id,
             rtdb_value::coord::WriterEpoch(root.epoch),
             root.upload_expires,
-        ).projected_at(rtdb_value::coord::Version(root.frontier()));
+        ).projected_at(rtdb_value::coord::Version(root.frontier())).under(uploads);
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 
@@ -929,7 +950,9 @@ impl DomainJobs {
 
     /// Executes `request` as one publication of its own, recording its objects' names in the publication's
     /// keyring before returning the reply the writer commits.
-    async fn execute_job(&self, db_id: Uuid, request: &JobRequest, cancellation: &CancellationToken) -> Result<JobReply> {
+    async fn execute_job(
+        &self, db_id: Uuid, request: &JobRequest, uploads: &UploadLease, cancellation: &CancellationToken,
+    ) -> Result<JobReply> {
         let root = request.root;
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(JobReply::NotOffered); };
         let job = &request.job;
@@ -939,7 +962,7 @@ impl DomainJobs {
         let chain = lineage_chain(self.store.as_ref(), db_id, meta.descent()).await?;
         let erasures = self.chain_erasures(&chain, &request.ledger).await?;
         let erased = Arc::clone(&erasures.value);
-        let publication = self.publication(db_id, root, meta.lineage_id());
+        let publication = self.publication(db_id, root, meta.lineage_id(), uploads);
         let head = HeadState::from_parts((*catalog).clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), self.lineage_keys(db_id).await?)?
             .make_resident(std::slice::from_ref(job.table())).await?
             .with_lineage_erasures(Arc::clone(&erased));
@@ -1033,10 +1056,14 @@ impl JobBuilder for DomainJobs {
     }
 
     async fn build_reply(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<JobReply> {
+        self.build_under(request, &UploadLease::until(request.root.upload_expires), cancellation).await
+    }
+
+    async fn build_under(&self, request: &JobRequest, uploads: &UploadLease, cancellation: &CancellationToken) -> Result<JobReply> {
         let db_id = Uuid::from_bytes(request.database_id);
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         // A job whose root is collected under it fails on the missing file, and the planner offers it again at a newer root.
-        self.execute_job(db_id, request, cancellation).await
+        self.execute_job(db_id, request, uploads, cancellation).await
     }
 }
 
@@ -1714,7 +1741,7 @@ mod tests {
 
         // The successor records the key's section on the run's descriptor where it lies; no run returns to the hot catalog.
         let names = store.object_allocator()?;
-        let section = put_section_object(&store, &names, &Section::default()).await?;
+        let section = put_section_object(&store, &names, Section::default()).await?;
         let planned_mark = publication::PlannedMark { ledgers: offloads[0].ledger.0.iter().map(|(issuer, newest)|
             publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect() };
         let backfill = publication::IndexBackfill {
@@ -1797,7 +1824,7 @@ mod tests {
         // A registered root whose object is missing is a fault, and never a root without work.
         let damaged = Uuid::from_u128(0xda3a6ed);
         records.write_root_register(damaged, 1, [(2, root_ref.digest)], []).await?;
-        let refused = jobs.root_catalog(damaged, root1).await.err().expect("the register still names the root");
+        let refused = disabled.root_catalog(damaged, root1).await.err().expect("the register still names the root");
         assert_eq!(refused.category(), AnomalyCategory::NotFound);
         Ok(())
     }

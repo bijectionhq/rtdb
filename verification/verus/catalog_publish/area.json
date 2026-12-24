@@ -67,11 +67,13 @@
         "find": "    if at <= erase || erase_since_plan(base, erase, at, witness) {",
         "replace": "    if erase_since_plan(base, erase, at, witness) {"
       }],
-      "expect": [{
-        "file": "rust/crates/fold-core/src/publish_step.rs",
-        "function": "erase_standing",
-        "category": "postcondition not satisfied"
-      }]
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "function": "erase_standing",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
     },
     "judges_no_input": {
       "defect": "The scan passes an input that is older than the erase and was not masked.",
@@ -137,6 +139,23 @@
         "function": "covers_cut",
         "category": "postcondition not satisfied"
       }]
+    },
+    "can_close_below_without_bound_floor": {
+      "defect": "`can_close_below` no longer asks for `bound <= floor`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "bound <= floor && bound <= flushed\n}",
+          "replace": "bound <= flushed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "function": "can_close_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

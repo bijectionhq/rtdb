@@ -33,6 +33,20 @@ pub trait Marks: Marked {
     fn is_marked(&self, place: u32) -> bool;
 }
 
+/// How many places a filter has.
+pub const PLACES: u32 = 4_194_304;
+
+/// The place that probe `probe` of a value asks for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out < PLACES))]
+fn place(hash1: i32, hash2: i32, probe: i32) -> u32 { hash1.wrapping_add(hash2.wrapping_mul(probe)) as u32 % PLACES }
+
+/// The places of a value with these two hashes. Each one is a place of the filter: a join filter indexes its dense words by
+/// them, and a bulk insert sorts them by the digits below [`PLACES`] only.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures forall|i: int| 0 <= i < 5 ==> #[trigger] out@[i] < PLACES))]
+pub fn hashes(hash1: i32, hash2: i32) -> [u32; 5] {
+    [place(hash1, hash2, 0), place(hash1, hash2, 1), place(hash1, hash2, 2), place(hash1, hash2, 3), place(hash1, hash2, 4)]
+}
+
 /// Marks every place of `places`, and unmarks none.
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures
     forall|other: u32| old(marks).holds(other) ==> #[trigger] final(marks).holds(other),

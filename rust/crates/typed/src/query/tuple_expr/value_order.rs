@@ -1,0 +1,89 @@
+//! The canonical order of two values: by rank, then instants by their number, and two values of any other rank as the
+//! parent module compares them. The Verus area is `filter_meaning`.
+
+#![allow(unexpected_cfgs)]
+
+use std::cmp::Ordering;
+
+use super::alike;
+use crate::model::Value;
+
+#[cfg(verus_keep_ghost)]
+use crate::{leaf::settled, seek::term::ordered};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The place of a value's kind. `Int64` and `Decimal` share one, because they compare by number across scales.
+pub open spec fn rank_of(value: Value) -> i64 {
+    match value {
+        Value::Null => 0,
+        Value::Bool(_) => 1,
+        Value::Int64(_) => 2,
+        Value::Decimal { .. } => 2,
+        Value::Float64(_) => 3,
+        Value::Utf8(_) => 4,
+        Value::Binary(_) => 5,
+        Value::Timestamp(_) => 6,
+        Value::Id(_) => 7,
+        Value::Vector(_) => 8,
+        Value::Point { .. } => 9,
+        Value::List(_) => 10,
+        Value::Struct(_) => 11,
+        Value::Geometry(_) => 12,
+    }
+}
+
+pub open spec fn order(left: Value, right: Value) -> Ordering {
+    if rank_of(left) != rank_of(right) { ordered(rank_of(left), rank_of(right)) } else {
+        match (left, right) {
+            (Value::Null, _) => Ordering::Equal,
+            (Value::Timestamp(left), Value::Timestamp(right)) => ordered(left, right),
+            _ => settled(left, right),
+        }
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == rank_of(*value)))]
+fn rank(value: &Value) -> i64 {
+    match value {
+        Value::Null => 0,
+        Value::Bool(_) => 1,
+        Value::Int64(_) | Value::Decimal { .. } => 2,
+        Value::Float64(_) => 3,
+        Value::Utf8(_) => 4,
+        Value::Binary(_) => 5,
+        Value::Timestamp(_) => 6,
+        Value::Id(_) => 7,
+        Value::Vector(_) => 8,
+        Value::Point { .. } => 9,
+        Value::List(_) => 10,
+        Value::Struct(_) => 11,
+        Value::Geometry(_) => 12,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ordered(left, right)))]
+fn numbers(left: i64, right: i64) -> Ordering {
+    if left < right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }
+}
+
+/// Total comparison order matching the relation IR: `Null` is lowest and equals `Null`; decimals and integers share one
+/// exact numeric rank and compare numerically across scales without rounding; floats follow `F64`'s binary64 total order
+/// (`-0 < +0 < +inf < NaN`); instants compare as their microseconds; any other two values of one variant compare by
+/// `Value::cmp`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == order(*left, *right)))]
+pub fn compare_values(left: &Value, right: &Value) -> Ordering {
+    match numbers(rank(left), rank(right)) {
+        Ordering::Equal => match (left, right) {
+            (Value::Null, _) => Ordering::Equal,
+            (Value::Timestamp(left), Value::Timestamp(right)) => numbers(*left, *right),
+            _ => alike(left, right),
+        },
+        decided => decided,
+    }
+}

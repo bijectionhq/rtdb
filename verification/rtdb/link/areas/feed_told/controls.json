@@ -21,6 +21,13 @@
     "theorem": "link_end_told"
   },
   {
+    "name": "an_edit_over_an_erased_sample_is_named",
+    "file": "rust/crates/typed/src/changes/told.rs",
+    "find": "-> bool { !altered && (stands || !erased) }",
+    "replace": "-> bool { !altered }",
+    "theorem": "link_series_named"
+  },
+  {
     "name": "a_told_marker_is_told_again",
     "file": "rust/crates/database/src/feeds/row_commit.rs",
     "find": "    match newest_erase { Some(erase) => at < erase, None => !redacted }",

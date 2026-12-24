@@ -344,9 +344,9 @@ pub(crate) fn leaves_keys(next: usize, ranges: usize, candidates: usize, limit: 
 pub(crate) enum WindowEnd {
     /// The page is the last.
     Exhausted,
-    /// Keys are left, and the page's last row says where to go on.
+    /// Keys are left, and the last key that the page looked at says where to go on.
     Partial,
-    /// Keys are left and no row marks the place, so an empty page would pass for the last.
+    /// Keys are left and no key marks the place, so an empty page would pass for the last.
     Unmarked,
 }
 

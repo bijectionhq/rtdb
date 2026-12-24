@@ -1,5 +1,5 @@
 {
-  "summary": "What a read shows of one row: each valid instant from the newest version that defines it, when a history may stop, and which archived runs may stay closed without moving a row's start. A history gathered from its sources in any order holds the newest version of every instant asked for.",
+  "summary": "What a read shows of one row: each valid instant from the newest version that defines it, when a history may stop, and which archived runs may stay closed without moving a row's start. A history gathered from its sources in any order holds the newest version of every instant asked for. A file whose last position is older than the version that settles a row holds nothing newer, and a read since a basis goes on until the versions of the basis settle the row (RTDB.Read.BelievedRead).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -13,11 +13,6 @@
     "proof::timeline::Timeline::settled": "rust/crates/index/src/derive/timeline.rs",
     "proof::start::undecided": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
     "proof::standing::may_stand": "rust/crates/catalog/src/cold_manifest/standing.rs",
-    "proof::laws::a_row_shows_its_timeline": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_settled_window_needs_no_older_version": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::one_version_shows_an_instant": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_closed_run_moves_no_start": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_settled_read_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
     "proof::window_step::WindowEdge::reach": "rust/crates/typed/src/changes/window_step.rs",
     "proof::window_step::WindowEdge::may_improve": "rust/crates/typed/src/changes/window_step.rs",
     "proof::window_step::within": "rust/crates/typed/src/changes/window_step.rs",
@@ -27,27 +22,116 @@
     "proof::window_step::latest_end": "rust/crates/typed/src/changes/window_step.rs",
     "proof::window_step::earliest_start": "rust/crates/typed/src/changes/window_step.rs",
     "proof::window_step::kept": "rust/crates/typed/src/changes/window_step.rs",
-    "proof::laws::a_closure_decides_the_window": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_closure_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::an_erase_ends_exactly_the_slices_it_refunds": "verification/verus/visible_slices/laws.rs",
     "proof::event_order::precedence": "rust/crates/value/src/time/event_order.rs",
-    "proof::laws::the_first_definer_wins": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_row_shows_its_winners": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::an_insertion_keeps_the_newest_first": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_sort_key_ranks_its_header": "verification/verus/visible_slices/laws.rs",
     "proof::gather::newer": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::wanted": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::page_may_add": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::file_may_add": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::stood_at": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::after_the_page": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::down_to_a_name": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::place": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::settles": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::gather": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::joined": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::shortened": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::event_order::is_before": "rust/crates/value/src/time/event_order.rs",
+    "proof::event_order::NewestEvent::shown": "rust/crates/value/src/time/event_order.rs",
+    "proof::event_order::NewestEvent::covers": "rust/crates/value/src/time/event_order.rs",
+    "proof::laws::a_row_shows_its_timeline": "verification/verus/visible_slices/laws.rs",
+    "proof::prior_slices::PriorSlices::new": "rust/crates/typed/src/changes/prior_slices.rs",
+    "proof::prior_slices::PriorSlices::take": "rust/crates/typed/src/changes/prior_slices.rs",
+    "proof::prior_slices::PriorSlices::settled": "rust/crates/typed/src/changes/prior_slices.rs",
+    "proof::laws::a_write_names_the_images_it_replaced": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_settled_window_needs_no_older_version": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::one_version_shows_an_instant": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_closed_run_moves_no_start": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_settled_read_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_closure_decides_the_window": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_closure_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::an_erase_ends_exactly_the_slices_it_refunds": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::the_first_definer_wins": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_row_shows_its_winners": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::an_insertion_keeps_the_newest_first": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_sort_key_ranks_its_header": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_gathered_version_loses_none": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_version_left_out_is_spare": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_gathered_history_keeps_the_newest": "verification/verus/visible_slices/laws.rs"
+    "proof::laws::a_gathered_history_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::no_offer_is_newer": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::an_offered_instant_is_held": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::two_histories_of_a_row_answer_alike": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_history_answers_as_another": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::the_newest_event_covers_each_that_was_shown": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "two_versions_without_an_order_share_an_instant": {
+      "defect": "Two versions without an order define one instant, so the source that offers its version first decides what the row shows.",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "a != b && a.defines(at) && b.defines(at) ==> a.newer(b) || b.newer(a)",
+          "replace": "a != b && a.defines(at) && b.defines(at) ==> a.newer(b) || !a.newer(b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "a_history_answers_as_another",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_replaced_image_reaches_past_the_write": {
+      "defect": "The replaced image is given past the end of the write, so a reader takes a slice from the row that still stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "find": "if self.replaced.1 < valid.1 { self.replaced.1 } else { valid.1 }",
+          "replace": "valid.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delete_replaces_an_older_image": {
+      "defect": "An older version without an image is given as one that the write replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "find": "Edit { lo, hi, shows, erases: false }",
+          "replace": "Edit { lo, hi, shows: true, erases: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_settles_before_the_write_begins": {
+      "defect": "The walk stops where the versions hold a part of what was replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "find": "self.timeline.settled(self.replaced.0, self.replaced.1)",
+          "replace": "self.timeline.settled(self.replaced.1, self.replaced.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_delete_covers_nothing": {
       "defect": "A version that shows nothing leaves its instants to an older version, so a deleted row returns.",
       "mutate": [
@@ -344,6 +428,312 @@
           "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
           "function": "gather",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erase_leaves_its_own_commit": {
+      "defect": "An erase does not cover the event of its own place in the order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "Some(newest) => !is_before(newest, event),",
+          "replace": "Some(newest) => is_before(event, newest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_erase_stays_the_newest": {
+      "defect": "A later erase of a key does not replace the earlier one, so the rows between them come back.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "if is_before(held, event) { Self(Some(event)) } else { self }",
+          "replace": "self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "newer_without_a_0_b_0": {
+      "defect": "`newer` no longer asks for `a.0 == b.0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "a.0 > b.0 || (a.0 == b.0 && (a.1.0 > b.1.0 || (a.1.0 == b.1.0 && a.1.1 > b.1.1)))\n}",
+          "replace": "a.0 > b.0 || ((a.1.0 > b.1.0 || (a.1.0 == b.1.0 && a.1.1 > b.1.1)))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "newer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timeline_settled_wants_both_of_erased_covers": {
+      "defect": "`settled` wants both sides of `self.erased || covers` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "find": "self.erased || covers",
+          "replace": "self.erased && covers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "windowedge_reach_confuses_edgeside_before": {
+      "defect": "`reach` answers `if self.from < span.0 { span.0 } else { self.from }` where it must answer `if span.1 < self.to { span.1 } else { self.to }` for `EdgeSide::Before`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "EdgeSide::Before => if span.1 < self.to { span.1 } else { self.to },",
+          "replace": "EdgeSide::Before => if self.from < span.0 { span.0 } else { self.from },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "within_without_span_0_span_1": {
+      "defect": "`within` no longer asks for `span.0 < span.1`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "span.0 < span.1 && span.0 < to && from < span.1 && from < to",
+          "replace": "span.0 < to && from < span.1 && from < to"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_before_omits_left_0_0_right_0": {
+      "defect": "`is_before` omits the check `left.0.0 != right.0.0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "if left.0.0 != right.0.0 { return left.0.0 < right.0.0; }",
+          "replace": "if false && left.0.0 != right.0.0 { return left.0.0 < right.0.0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "is_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timeline_new_answers_true": {
+      "defect": "`new` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "find": "pub fn new() -> Self { Self { covered: ValidCoverage::new(), erased: false } }",
+          "replace": "pub fn new() -> Self { Self { covered: ValidCoverage::new(), erased: true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_holds_the_instant_it_ends_at": {
+      "defect": "A version still holds the instant at which it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "if span.0 <= at && at < span.1 { return Some(k); }",
+          "replace": "if span.0 <= at && at <= span.1 { return Some(k); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "first_holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_at_the_settling_position_is_skipped": {
+      "defect": "A file whose last position is that of the settling version stays closed, though one commit can write a row twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "(Some(settled), Some(last)) => settled <= last,",
+          "replace": "(Some(settled), Some(last)) => settled < last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "file_may_add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_version_at_the_basis_does_not_count_as_standing_there": {
+      "defect": "A read since a basis passes the version written at the basis itself, so a row unchanged since then is read to its first version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "(Some(basis), Some(at)) => at <= basis,",
+          "replace": "(Some(basis), Some(at)) => at < basis,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "stood_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_at_a_delete_that_names_no_row": {
+      "defect": "A page ends at the versions that settle a deleted row, though none of them is a put, so the row has no name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "        Some(at) => Some(at + 1),",
+          "replace": "        Some(_) => Some(settled),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "down_to_a_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_without_a_put_so_far_ends": {
+      "defect": "A page ends in a source that holds only deletes of the row, so an older source that names it stays closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "        Some(at) => Some(at + 1),\n        None => None,",
+          "replace": "        Some(at) => Some(at + 1),\n        None => Some(settled),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "down_to_a_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_leaves_the_version_of_its_last_commit_out": {
+      "defect": "A page leaves out the version that its last commit wrote, so it never tells of that change.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "(Some(last), Some(at)) => !erases && at > last,",
+          "replace": "(Some(last), Some(at)) => !erases && at >= last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "after_the_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_leaves_a_later_erase_of_the_row_out": {
+      "defect": "A page leaves out an erase of the row after it, so it shows an image that the erase took away.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "(Some(last), Some(at)) => !erases && at > last,",
+          "replace": "(Some(last), Some(at)) => at > last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "after_the_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_without_a_position_ends_a_read_since_a_basis": {
+      "defect": "A version that names no position settles the row at the basis, though it may be newer, so the version that stood there is missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "(Some(_), None) => false,",
+          "replace": "(Some(_), None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "stood_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_without_a_position_is_skipped": {
+      "defect": "A file that names no last position stays closed, so the newest version in it is missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "settled <= last,\n        _ => true,",
+          "replace": "settled <= last,\n        _ => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "file_may_add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_settled_one_version_too_early": {
+      "defect": "The walk stops one version before the one that completes the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "            return Some(count);",
+          "replace": "            return Some(count - 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "settles",
+          "category": "postcondition not satisfied"
         }
       ]
     }

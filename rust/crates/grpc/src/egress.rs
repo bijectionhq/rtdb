@@ -15,10 +15,11 @@ use std::{
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
+use logkeeper_contract::effects::Monotonic;
 use rtdb_adapter_api::whole_stream::whole_answer;
 use rtdb_database::delivery::egress::{EgressGate, StreamEgress};
+use rtdb_effects::HeldSince;
 use rtdb_value::error::Anomaly;
-use tokio::time::Instant;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use tonic::{Status, body::Body};
 
@@ -53,22 +54,25 @@ impl AnswerConnection {
 /// `response` with its body fenced by `egress`: each frame enters its HTTP/2 stream only while every answer the call
 /// admitted is still live, and the body ends the stream with an error once one lapses. A client that stops reading
 /// loses the body, and then `connection`. A body that stops without the answer's status ends its stream with an error too,
-/// whatever stopped it: each answer of a listener leaves here.
-pub fn fenced(response: http::Response<Body>, egress: Arc<StreamEgress>, connection: AnswerConnection) -> http::Response<Body> {
+/// whatever stopped it: each answer of a listener leaves here. `clock` tells how long its client has pulled nothing.
+pub fn fenced(
+    response: http::Response<Body>, egress: Arc<StreamEgress>, connection: AnswerConnection, clock: Arc<dyn Monotonic>,
+) -> http::Response<Body> {
     whole_answer(response).map(|body| {
         let body = Body::new(body);
         // A client that opens its stream without a window never pulls the first frame.
-        let answer = Arc::new(Mutex::new(Answer { body: Some(body), unpulled: Some(Instant::now()) }));
-        let _watch = AbortOnDropHandle::new(tokio::spawn(drop_unread(Arc::clone(&answer), Arc::clone(&egress), connection)));
-        Body::new(EgressBody { answer, gate: EgressGate::new(egress), _watch, ended: false })
+        let answer = Arc::new(Mutex::new(Answer { body: Some(body), unpulled: Some(HeldSince::now(&clock)) }));
+        let _watch = AbortOnDropHandle::new(tokio::spawn(drop_unread(Arc::clone(&answer), Arc::clone(&egress), connection, Arc::clone(&clock))));
+        Body::new(EgressBody { answer, gate: EgressGate::new(egress), clock, _watch, ended: false })
     })
 }
 
 /// What a call's stream still has to send, which holds its cursor and the snapshot under it.
 struct Answer {
     body: Option<Body>,
-    /// When the call answered or its last frame was handed on, until the client's window asks for the next.
-    unpulled: Option<Instant>,
+    /// When the call answered or its last frame was handed on, until the client's window asks for the next. The time that
+    /// the host was suspended since then counts.
+    unpulled: Option<HeldSince>,
 }
 
 fn held(answer: &Mutex<Answer>) -> MutexGuard<'_, Answer> {
@@ -86,15 +90,18 @@ fn without_body(poisoned: PoisonError<MutexGuard<'_, Answer>>) -> MutexGuard<'_,
 struct EgressBody {
     answer: Arc<Mutex<Answer>>,
     gate: EgressGate,
+    clock: Arc<dyn Monotonic>,
     /// Drops the answer of a client that stopped reading.
     _watch: AbortOnDropHandle<()>,
     ended: bool,
 }
 
 /// Drops `answer` once its client has stopped reading, and ends `connection` if the stream outlives it.
-async fn drop_unread(answer: Arc<Mutex<Answer>>, egress: Arc<StreamEgress>, connection: AnswerConnection) {
+async fn drop_unread(
+    answer: Arc<Mutex<Answer>>, egress: Arc<StreamEgress>, connection: AnswerConnection, clock: Arc<dyn Monotonic>,
+) {
     loop {
-        tokio::time::sleep(WATCHED_EVERY).await;
+        clock.sleep(WATCHED_EVERY).await;
         // A body that is being polled has a client that reads.
         let mut held = match answer.try_lock() {
             Ok(held) => held,
@@ -102,7 +109,7 @@ async fn drop_unread(answer: Arc<Mutex<Answer>>, egress: Arc<StreamEgress>, conn
             Err(TryLockError::Poisoned(poisoned)) => without_body(poisoned),
         };
         let Some(since) = held.unpulled else { continue };
-        if since.elapsed() < UNPULLED && !egress.has_lapsed() {
+        if since.elapsed(&clock) < UNPULLED && !egress.has_lapsed() {
             continue;
         }
         egress.close();
@@ -111,7 +118,7 @@ async fn drop_unread(answer: Arc<Mutex<Answer>>, egress: Arc<StreamEgress>, conn
         drop(unread);
         break;
     }
-    tokio::time::sleep(UNSENT).await;
+    clock.sleep(UNSENT).await;
     connection.0.cancel();
 }
 
@@ -147,7 +154,7 @@ impl http_body::Body for EgressBody {
             };
             let polled = Pin::new(body).poll_frame(cx);
             if matches!(polled, Poll::Ready(Some(_))) {
-                answer.unpulled = Some(Instant::now());
+                answer.unpulled = Some(HeldSince::now(&this.clock));
             }
             polled
         };
@@ -171,9 +178,10 @@ impl http_body::Body for EgressBody {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{sync::atomic::{AtomicU64, Ordering}, time::Duration};
 
     use futures::future::poll_fn;
+    use logkeeper_contract::effects::{Pause, Tick};
     use rtdb_database::delivery::DeliveryCutoff;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
@@ -194,7 +202,9 @@ mod tests {
             );
             let cutoff = DeliveryCutoff::answer_window(Arc::clone(effects.monotonic()), Arc::clone(effects.wall()));
             answered.admit(view.unjudged_fixture().await.unwrap(), rtdb_auth::AnswerRelease::for_configured_read(), Some(cutoff)).unwrap();
-            let fenced_body = |egress| fenced(http::Response::new(Body::new(String::from("page"))), egress, AnswerConnection::default()).into_body();
+            let fenced_body = |egress| fenced(
+                http::Response::new(Body::new(String::from("page"))), egress, AnswerConnection::default(), Arc::clone(effects.monotonic()),
+            ).into_body();
             let (mut lapsing, mut other) = (fenced_body(answered), fenced_body(Arc::new(StreamEgress::default())));
 
             tokio::time::sleep(Duration::from_secs(3600)).await;
@@ -208,9 +218,12 @@ mod tests {
     #[test]
     fn a_body_that_stops_without_its_status_ends_its_stream_with_an_error() {
         let det = DeterministicEffects::new(Seed(17), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
         det.block_on(async {
             for page in [Body::empty(), Body::new(String::from("page"))] {
-                let mut body = fenced(http::Response::new(page), Arc::new(StreamEgress::default()), AnswerConnection::default()).into_body();
+                let mut body = fenced(
+                    http::Response::new(page), Arc::new(StreamEgress::default()), AnswerConnection::default(), Arc::clone(effects.monotonic()),
+                ).into_body();
                 loop {
                     assert!(!http_body::Body::is_end_stream(&body), "HTTP/2 would end the stream in order");
                     match first_frame(&mut body).await.unwrap() {
@@ -219,7 +232,10 @@ mod tests {
                     }
                 }
             }
-            let told = fenced(Status::not_found("no such table").into_http(), Arc::new(StreamEgress::default()), AnswerConnection::default());
+            let told = fenced(
+                Status::not_found("no such table").into_http(), Arc::new(StreamEgress::default()), AnswerConnection::default(),
+                Arc::clone(effects.monotonic()),
+            );
             assert!(http_body::Body::is_end_stream(told.body()), "a refusal ends with its head");
         });
     }
@@ -240,12 +256,13 @@ mod tests {
     #[test]
     fn a_client_that_never_reads_loses_the_answer_too() {
         let det = DeterministicEffects::new(Seed(13), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
         det.block_on(async {
             let held = Arc::new(());
             let cursor = Arc::downgrade(&held);
             let connection = AnswerConnection::default();
             let _body = fenced(
-                http::Response::new(Body::new(Rows(held))), Arc::new(StreamEgress::default()), connection.clone(),
+                http::Response::new(Body::new(Rows(held))), Arc::new(StreamEgress::default()), connection.clone(), Arc::clone(effects.monotonic()),
             ).into_body();
             tokio::time::sleep(UNPULLED + WATCHED_EVERY + Duration::from_secs(1)).await;
             assert!(cursor.upgrade().is_none());
@@ -254,15 +271,49 @@ mod tests {
         });
     }
 
+    /// A clock whose host can be suspended: no tick passes then, and the count through a suspend goes on.
+    struct Suspendable(Arc<dyn Monotonic>, AtomicU64);
+
+    impl Monotonic for Suspendable {
+        fn now(&self) -> Tick { self.0.now() }
+        fn sleep_until(&self, deadline: Tick) -> Pause<'_> { self.0.sleep_until(deadline) }
+        fn yield_now(&self) -> Pause<'_> { self.0.yield_now() }
+        fn cooperate(&self) -> Pause<'_> { self.0.cooperate() }
+        fn through_suspend(&self) -> Option<Duration> {
+            Some(self.0.through_suspend()? + Duration::from_secs(self.1.load(Ordering::Relaxed)))
+        }
+    }
+
+    #[test]
+    fn a_suspend_counts_as_time_in_which_the_client_pulled_nothing() {
+        let det = DeterministicEffects::new(Seed(19), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        det.block_on(async {
+            let clock = Arc::new(Suspendable(Arc::clone(effects.monotonic()), AtomicU64::new(0)));
+            let held = Arc::new(());
+            let cursor = Arc::downgrade(&held);
+            let _body = fenced(
+                http::Response::new(Body::new(Rows(held))), Arc::new(StreamEgress::default()), AnswerConnection::default(),
+                Arc::clone(&clock) as Arc<dyn Monotonic>,
+            ).into_body();
+            tokio::time::sleep(WATCHED_EVERY + Duration::from_secs(1)).await;
+            assert!(cursor.upgrade().is_some(), "its client may still read");
+            clock.1.store(UNPULLED.as_secs(), Ordering::Relaxed);
+            tokio::time::sleep(WATCHED_EVERY).await;
+            assert!(cursor.upgrade().is_none(), "the first look after the wake drops it");
+        });
+    }
+
     #[test]
     fn a_client_that_stops_reading_loses_the_answer_and_then_its_connection() {
         let det = DeterministicEffects::new(Seed(11), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
         det.block_on(async {
             let held = Arc::new(());
             let cursor = Arc::downgrade(&held);
             let connection = AnswerConnection::default();
             let mut body = fenced(
-                http::Response::new(Body::new(Rows(held))), Arc::new(StreamEgress::default()), connection.clone(),
+                http::Response::new(Body::new(Rows(held))), Arc::new(StreamEgress::default()), connection.clone(), Arc::clone(effects.monotonic()),
             ).into_body();
             for _ in 0..3 {
                 assert!(first_frame(&mut body).await.unwrap().is_ok());

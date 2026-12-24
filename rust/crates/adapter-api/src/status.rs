@@ -1,4 +1,47 @@
 //! Status details shared by the adapter codec and request admission.
+//!
+//! # Refusals that the caller can cure
+//!
+//! An `InvalidRequest` without a `Remedy` is never repeated. With one, `Remedy.repeat` says what is safe:
+//!
+//! - `AS_IT_IS`: the same request can succeed later, and to send it again does no harm.
+//! - `WITH_OTHER_VALUES`: the same request is refused each time, so change what the cause names.
+//!
+//! `rtdb.error.v1.Error` of the native service carries the same remedy. A node of an earlier build sends none.
+//!
+//! | Code | Reason and cause | Repeat | What to do |
+//! |---|---|---|---|
+//! | `rtdb/pin-expiry` | `InvalidRequest`, `PIN_END_TOO_EARLY` | with other values | Ask for an end later than `earliest_until_micros` by more than a call can take. |
+//! | `rtdb/pin-expiry` | `InvalidRequest`, `PIN_SETTLED` | as it is | Repeat: the hold was settled, and the repeat places a new one. |
+//! | `rtdb/pin-out-of-window` | `OutOfWindow` | with other values | Ask for an end from `earliest_until_micros` to `latest_until_micros`, as far as they are set. |
+//! | `rtdb.multi/floor-past-head` | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Wait until the head reaches the position, or raise to `greatest_position` at most. |
+//! | an acknowledgement of a change cursor above the head | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Acknowledge only a cut that the feed has sent. No position is told. |
+//! | `rtdb.multi/restore-target` | `InvalidRequest`, `RESTORE_PAST_HEAD` | with other values | Restore to `greatest_position` at most, under a new retry key: under a suspension the refused order is given up. |
+//! | `rtdb.multi/restore-cut` | `InvalidRequest` without a remedy | never | The cut names a time that is not its own. Read the cut again. |
+//! | `rtdb/head-moved` from a resume or a terminal seal at another cut | `HeadMoved` | with other values | Go on from `head`, if the move is one the caller accepts, under a new retry key. |
+//! | `rtdb/head-moved` from another seal that won | `Busy` with this code | as it is | The order did nothing. Send it again under the same retry key. |
+//! | `rtdb/head-moved` from an operator's restore | `InvalidRequest`, `HOLD_DECISION_OUTDATED` | with other values | Look at the legal holds again, and restore with that decision. |
+//! | `rtdb/basis-ahead` | `Busy` with this code | as it is | A read or a fork names a cut past the head. Wait until the head reaches it. |
+//! | `rtdb/page-token-expired` | native service only, `PAGE_TOKEN_EXPIRED` | with other values | Start the walk again, without the token. |
+//! | `rtdb/snapshot-before-floor` | sessions only, `CUT_BEFORE_FLOOR` | with other values | Read at `least_position` or after it. |
+//! | `rtdb.multi/receipt-skew` | `InvalidRequest`, `KEY_FROM_FUTURE` | as it is | Correct the clock that dates the retry keys. Then wait until the time of the key. Use a new key only after `EFFECT_NOT_APPLIED`: another node can have taken an earlier attempt. |
+//! | `rtdb.adapter/subscription-cursor`, and a route feed cursor ahead of the journal | `InvalidRequest`, `CURSOR_UNUSABLE` | with other values | Subscribe without the cursor, or take a new route snapshot and go on from its position. A request without a starting cut or with a malformed id has no remedy. |
+//! | `rtdb.multi/terminal-retention` | `InvalidRequest`, `RETENTION_TOO_LONG` | with other values | Ask for at most `greatest_retain_seconds`, under a new retry key. |
+//! | `rtdb.adapter/row-deadline-edit` from a firing whose writer committed meanwhile | `InvalidRequest`, `PREDECESSOR_MOVED` | as it is | Send it again. |
+//! | a reaction cursor above the head | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Wait until the head reaches it. No position is told. |
+//! | `rtdb/stale-work-bound-lowered` | native service only, `BOUND_LOWERED` | with other values | Read the bound, and name one that is not below it under a new retry key. |
+//! | `rtdb.adapter/database-end-not-current`, `rtdb.adapter/regional-head-not-current` | never on the wire: [`crate::evidence`] returns them to its caller | with other values | Ask for the statement again, with a new challenge. |
+//!
+//! # Refusals that are never repeated, on purpose
+//!
+//! | Code | Why no remedy is told |
+//! |---|---|
+//! | `rtdb.multi/loss-refuted` | Nothing was lost, and the database stands. Go on with it. |
+//! | `rtdb.adapter/clock-refused` | The time of the batch was outside the window that the request named, or the clock was at its end. The refusal is recorded under the retry key, and a repeat answers it again. |
+//! | `rtdb/fence-rebuild-conflict` | The rebuild or the member is bound to other coordinates for good. Another value could take over the work of someone else, so look at the census first. |
+//! | `rtdb/fenced` | Another holder has the fence. Only a new claim can go on, and the holder decides that. |
+//! | `rtdb.multi/standing-state` | The database has ended, or is not in the state that the order needs. A resume whose epoch has retired is refused the same way until the head moves. |
+//! | an invalid page, continuation or witness token | A token names the generation of its key in the clear, so a forger can name any. A token whose key is gone is therefore refused like a forged one. |
 
 mod anomaly;
 
@@ -8,12 +51,21 @@ use prost::Message;
 use rtdb_value::error::{Anomaly, Kind};
 use tonic::{Code, Status};
 
-use crate::data::v1::{Empty, Refusal, RefusalEffect, refusal::{self, Reason}};
+use crate::data::v1::{Refusal, RefusalEffect, refusal::{self, Reason}};
 use crate::evidence::retired_wire;
 
 pub fn invalid_request_status(message: impl Into<String>) -> Status {
-    let refusal = Refusal::new(Reason::InvalidRequest(Empty {}), RefusalEffect::NotApplied);
+    let refusal = Refusal::new(Reason::InvalidRequest(Default::default()), RefusalEffect::NotApplied);
     Status::with_details(Code::InvalidArgument, message, refusal.encode_to_vec().into())
+}
+
+/// Refuses a capability chain of more than `limit` bytes, before anything reads it. The bytes are those of the header.
+pub fn chain_too_long_status(limit: usize) -> Status {
+    let refusal = Refusal::new(Reason::LimitExceeded(refusal::LimitExceeded {
+        kind: refusal::LimitKind::CapabilityChainBytes.into(), limit: Some(limit as u64), feed_item: None,
+    }), RefusalEffect::NotApplied);
+    Status::with_details(Code::InvalidArgument, format!("The capability chain is too long: its header has more than {limit} bytes"),
+        refusal.encode_to_vec().into())
 }
 
 /// Decodes and admits a status's refusal details before exposing them to a client.
@@ -29,7 +81,7 @@ pub fn decode_refusal(status: &Status) -> Result<Option<Refusal>, Status> {
 pub(crate) fn edep_refusal(error: Anomaly) -> Status {
     let reason = match &error.kind {
         Kind::Unsupported(_) => Reason::Unsupported(refusal::Unsupported { feature: error.code.name.to_owned() }),
-        _ => Reason::InvalidRequest(Empty {}),
+        _ => Reason::InvalidRequest(Default::default()),
     };
     let status = rtdb_wire::grpc::anomaly(error);
     let refusal = Refusal::new(reason, RefusalEffect::MayHaveApplied);

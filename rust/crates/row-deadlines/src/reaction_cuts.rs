@@ -6,7 +6,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{InheritedDeadlines, InheritedReaction, KeyNamespace, RootRef, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
+use super::{InheritedDeadlines, InheritedReaction, KeyNamespace, RootRef, RowDeadlineIndex, TreeEdits, invalid, strictly_after};
 
 const FORMAT: u32 = 8;
 
@@ -67,7 +67,7 @@ impl RowDeadlineIndex<'_> {
         let mut checkpoints = BTreeSet::new();
         if let Some(root) = self.pages.root(roots.slots).await? {
             if inline_cut(&root)?.is_some() { checkpoints.extend(roots.slots); }
-            rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::ReactionCut.key()), self.memory, |row| {
+            rtdb_cow_tree::visit_prefix(&self.pages, &root, KeyNamespace::ReactionCut.key(), self.memory, |row| {
                 let _ = cut_version(&row.key)?;
                 let slots: Option<[u8; 32]> = decode_value(FORMAT, &row.value)?;
                 checkpoints.extend(slots);
@@ -211,7 +211,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let key = |i: u32| [KeyNamespace::ReactionMemberProgress.key(), i.to_be_bytes().to_vec()].concat();
-        let range = prefix_keys(KeyNamespace::ReactionMemberProgress.key());
+        let range = KeyNamespace::ReactionMemberProgress.key()..KeyNamespace::ReactionMemberProgress.end();
         let seeded: TreeEdits = (0..5000).map(|i| (key(i), Some(vec![1]))).collect();
         let checkpoint = RowDeadlineRoots { slots: index.apply(None, None, seeded, None).await.unwrap(), fired: None };
         let base = index.pages.root(checkpoint.slots).await.unwrap();
@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(source.reaction_cut_roots(trimmed).await.unwrap(), BTreeSet::from(retained));
 
         // A sweep removes what only the trimmed checkpoint reached.
-        let stored = source.list_stored().await.unwrap();
+        let stored = source.list_unreached(trimmed, None, None).await.unwrap();
         source.delete_unreached(stored, trimmed, None).await.unwrap();
         assert!(source.pages.root(initial.slots).await.is_err());
         assert_eq!(source.reaction_cut(trimmed, Version(5)).await.unwrap(), Some((Version(4), checkpoints[1])));

@@ -39,7 +39,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, RootBasis, SegmentGenesis, root_digest};
 use rtdb_fold_persisted::{
-    durable_roots::{ColdRoot, RootRef, publication::put_root, retained::RegisteredRetainedRoot},
+    durable_roots::{ColdRoot, RootRef, publication::{CertifiedRoot, put_root}, retained::RegisteredRetainedRoot},
 };
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_log::{DatabaseLog, scoped_head::HeadObservation, segment_continuity::SegmentContinuation};
@@ -105,28 +105,27 @@ impl WriterCore {
         let store = Arc::clone(&self.store);
         let records = CollectionRecords::new(store.as_ref());
         for _ in 0..DROP_ATTEMPTS {
-            let masked_under = self.erasure_reader.read_mark().ok_or_else(|| {
+            let read = self.erasure_reader.reading().ok_or_else(|| {
                 Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING, "The lineage chain's erase ledgers have not been read")
             })?;
-            self.require_boundary_masked(&masked_under)?;
+            self.require_boundary_masked(read.mark())?;
             let upload_expires = self.flush_read().upload_lease_expires().await?;
             let root = self.boundary_root(log, end, epoch.epoch.0, last_masking, upload_expires).await?;
             let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
             let checkpoint = Checkpoint::boundary(hot, &sealed, digest, last_masking, log.verifier.as_ref())
                 .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
-            if !self.require_prefix()?.consumed().admits(&checkpoint) {
-                return Err(ambiguous("The carried fence names another history than the reader consumed"));
-            }
+            let root = CertifiedRoot::of(root, checkpoint.clone(), self.require_prefix()?.consumed())?
+                .ok_or_else(|| ambiguous("The carried fence names another history than the reader consumed"))?;
 
-            let registered = (end.0, root.root_publish.root);
-            records.stage_boundary(database, epoch, registered).await?
+            let registered = (end.0, root.root().root_publish.root);
+            let staged = records.stage_boundary(database, epoch, registered).await?
                 .ok_or_else(|| ambiguous("A later publication overtook the boundary before staging"))?;
             self.options.reclaim.admit_pending(database, registered.0, registered.1).await?;
 
             // The stage holds the files from here on. A claim that still has time shows that nothing took one before it.
             if !self.flush_read().has_upload_lease_margin(upload_expires).await?
-                || !self.erasure_work().masking_current(&masked_under).await? { continue; }
-            put_root(store.as_ref(), database, epoch.epoch.0, &root, checkpoint.clone()).await?;
+                || !self.erasure_work().masking_current(read.mark()).await? { continue; }
+            put_root(store.as_ref(), &staged, &root, 0).await?;
             self.cover_boundary(registered).await?;
             records.cover_boundary(database, epoch, registered, &checkpoint).await?
                 .ok_or_else(|| ambiguous("The staged boundary was retired or overtaken before promotion"))?;
@@ -174,12 +173,12 @@ impl WriterCore {
     }
 
     /// The family erases this database was born owing and had not resolved at `through`. Each root cut there carries them.
-    pub(in crate::pipeline) fn unresolved_birth_erases(&self, through: Version) -> Vec<AppliedClosure> {
-        let masks = self.erasure_reader.current();
+    pub(in crate::pipeline) fn unresolved_birth_erases(&self, through: Version) -> Result<Vec<AppliedClosure>> {
+        let read = self.erasure_reader.require_reading()?;
         let debt = &self.seat.opening_debt;
         let resolved: Vec<_> = debt.iter()
-            .map(|owed| masks.first_resolution(owed.issuer.into_bytes(), owed.position).map(|at| at.0)).collect();
-        super::owed_step::outstanding(&resolved, through.0).into_iter().filter_map(|at| debt.get(at).cloned()).collect()
+            .map(|owed| read.erasures().first_resolution(owed.issuer.into_bytes(), owed.position).map(|at| at.0)).collect();
+        Ok(super::owed_step::outstanding(&resolved, through.0).into_iter().filter_map(|at| debt.get(at).cloned()).collect())
     }
 
     /// Refuses a projection of the state at the sealed end where the erases read at `masked_under` do not cover an erase
@@ -213,15 +212,14 @@ impl WriterCore {
     ) -> Result<RootRef> {
         let state = self.require_prefix()?;
         let version = state.stream.version(end)?;
-        let applied = self.erasure().masked(state.transactions.head());
+        let applied = self.erasure().masked(state.transactions.head())?;
         // No writer resolves a pending family erase before this root, so its files keep what the resolution must name.
         let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_typed::seek::is_units);
         let applied = applied.with_lineage_erasures(Arc::new(masks));
         let meta = Arc::clone(&applied.meta);
-        let cut = meta.head();
-        if cut.basis.version() != version {
-            return Err(ambiguous("The reader's fold is not at the sealed segment's end"));
-        }
+        // The segment can end in records that decide nothing, such as an idle Beacon, and the root covers those too.
+        let cut = state.undecided_through_head()?.filter(|cut| cut.basis.version() == version && meta.head().basis.version() <= version)
+            .ok_or_else(|| ambiguous("A record between the last decision and the sealed segment's end is not shown to decide nothing"))?;
 
         let tag = UploadTag::writer_leased(Arc::clone(&self.store), self.options.database, WriterEpoch(epoch), upload_expires);
         let projection = Projection { buffers: &self.buffers, memory: &self.catalogs.memory, units: &self.options.units, tag: &tag };
@@ -245,7 +243,7 @@ impl WriterCore {
             reader_lease_floor,
             writer_history_floor: crate::pipeline::flush::history_floor_in_force(log).await?,
         };
-        Ok(RootRef { history: self.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version) })
+        Ok(RootRef { history: self.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version)? })
     }
 
     /// Resume K4 from the very image replay opened. Listing again can select another

@@ -65,6 +65,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "drop_limit_reaches_the_floor": {
+      "defect": "`drop_limit` lets a drop reach the floor of the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "{ log_floor - 1 }",
+          "replace": "{ log_floor }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "function": "drop_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

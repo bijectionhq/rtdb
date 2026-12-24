@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
-use rtdb_fold_persisted::census::{CensusFold, predates_generation, table_id};
+use rtdb_fold_persisted::{census::{CensusFold, predates_generation, table_id}, history::DbHead};
 use rtdb_format::census::CensusRegister;
 use rtdb_keys::lineage::{ErasedPlaces, LineageKeys};
 use rtdb_value::{id::{EntityId, Iid, TableRef}, place::Selector};
@@ -127,6 +127,36 @@ impl LiveRows<'_> {
     }
 }
 
+/// The names of `counters` and `groups` whose row or place `live` shows no row of.
+fn without_live_row(
+    counters: &BTreeSet<(&str, &TableRef, BTreeMap<Iid, Ended>)>, groups: BTreeSet<(&str, &TableRef, &[u8])>, live: Option<&LiveRows<'_>>,
+) -> BTreeSet<CensusEntry> {
+    let mut named = BTreeSet::new();
+    for (name, table, iids) in counters {
+        if !live.is_some_and(|live| live.has_row(table, iids)) { named.insert(CensusEntry::Counter((*name).to_owned())); }
+    }
+    for (name, table, place) in groups {
+        if !live.is_some_and(|live| live.at_place(table, place)) { named.insert(CensusEntry::Group(name.to_owned())); }
+    }
+    named
+}
+
+/// The entries of the declarations in `head` that name the key of a row in `ended`, or one of `places`, where `head` shows no
+/// live row of it. The erase lies at `position` of the head's own database. `masks` are those that a read of `head` applies.
+/// It judges the head alone and raises nothing: an older root can keep a declaration that the head forgot.
+pub fn standing_names(
+    head: &DbHead, tables: &TableCatalog, masks: &LineageErasures, keys: &LineageKeys, position: u64, ended: &ErasedSubjects,
+    places: &ErasedPlaces,
+) -> BTreeSet<CensusEntry> {
+    let counters = erased_counters(head.census_declarations(), keys, Some(std::slice::from_ref(ended)));
+    let groups = erased_groups(head.census_declarations(), places);
+    if counters.is_empty() && groups.is_empty() { return BTreeSet::new(); }
+    let masks = head.source_erasures(masks);
+    let generation = |table: &TableRef| head.table(table).map_or(0, |table| table.generation);
+    let live = LiveRows { census: head.census_fold(), tables, masks: &masks, keys, reflected_at: position, generation: &generation };
+    without_live_row(&counters, groups, Some(&live))
+}
+
 impl Collector {
     /// The entries of the census declarations of `member`'s kept roots that name the key or the place of an erased row,
     /// where no live row has it. Each raises an incident that gives its name and not the key or the place, and the answer
@@ -156,7 +186,6 @@ impl Collector {
         if counters.is_empty() && groups.is_empty() { return Ok(None); }
 
         // A birth without a root of its own shows no newer row, so nothing it names is live.
-        let mut named = BTreeSet::new();
         let current = match cut.published.last() {
             Some(&(at, digest)) => {
                 let catalog = self.root_catalog(member, at, digest, &cache).await?;
@@ -175,12 +204,7 @@ impl Collector {
         let live = current.as_ref().zip(masks.as_ref()).map(|((catalog, image), masks)| LiveRows {
             census: image.census_fold(), tables: catalog.table_catalog(), masks, keys: &keys, reflected_at, generation: &generation,
         });
-        for (name, table, iids) in &counters {
-            if !live.as_ref().is_some_and(|live| live.has_row(table, iids)) { named.insert(CensusEntry::Counter((*name).to_owned())); }
-        }
-        for (name, table, place) in groups {
-            if !live.as_ref().is_some_and(|live| live.at_place(table, place)) { named.insert(CensusEntry::Group(name.to_owned())); }
-        }
+        let named = without_live_row(&counters, groups, live.as_ref());
         for entry in &named {
             let incident = ErasureIncident::CensusKeyErased { issuer, position, database: member, entry: entry.clone() };
             incident.raise(self.storage.incidents());

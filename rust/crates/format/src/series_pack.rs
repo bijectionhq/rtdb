@@ -1,5 +1,5 @@
 //! Shared little-endian framing and fixed-width packing for 128-row series pages.
-use crate::{field, timeseries::damaged};
+use crate::timeseries::damaged;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
@@ -11,41 +11,28 @@ mod code_frame;
 pub(crate) mod float_frame;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_codes;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod stream;
 use code_frame::{Misread, Packed, unpack};
 pub(crate) use code_frame::pack;
 pub(crate) use page_codes::{ROWS, above, apart_of, code_rows, exceptions_of, raised, rows_of, run_end, width_of};
+use stream::{CHECK, read_envelope};
+pub(crate) use stream::begin;
 
-/// The bytes of the digest that close a stream.
-const CHECK: usize = 8;
-
+/// Closes a stream with the first bytes of its digest.
 pub(crate) fn seal(mut bytes: Vec<u8>) -> Vec<u8> {
     let digest = Sha256::digest(&bytes);
     bytes.extend(digest.iter().take(CHECK));
     bytes
 }
 
+/// How many values a stream has, and its body.
 pub(crate) fn open<'a>(bytes: &'a [u8], magic: &[u8; 4]) -> Result<(usize, &'a [u8])> {
-    let Some((mut input, _, _)) = bytes
-        .split_last_chunk::<CHECK>()
-        .and_then(|(body, check)| Some((body.strip_prefix(magic)?, body, check)))
-        .filter(|(_, body, check)| Sha256::digest(body).starts_with(*check))
-    else {
-        return Err(damaged("Invalid series stream signature or checksum"));
+    let Some(stream) = read_envelope(bytes, magic).filter(|stream| Sha256::digest(stream.signed).starts_with(stream.check)) else {
+        return Err(damaged("Invalid series stream envelope or checksum"));
     };
-    let count = usize::try_from(u64::from_le_bytes(read(&mut input)?))
-        .map_err(|_| damaged("Series count exceeds address space"))?;
-    if count > isize::MAX as usize / 8 {
-        return Err(damaged("Series extent overflow"));
-    }
-    Ok((count, input))
-}
-
-pub(crate) fn take<'a>(input: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
-    field::take(input, n).ok_or_else(truncated)
-}
-
-pub(crate) fn read<const N: usize>(input: &mut &[u8]) -> Result<[u8; N]> {
-    field::array(input).ok_or_else(truncated)
+    let count = usize::try_from(stream.count).map_err(|_| damaged("Series count exceeds address space"))?;
+    Ok((count, stream.body))
 }
 
 fn truncated() -> Anomaly { damaged("Truncated series page") }

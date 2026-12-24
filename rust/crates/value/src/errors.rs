@@ -39,7 +39,6 @@ pub const INVALID_TEMPORAL_RANGE: Code = Code::new("rtdb.value/invalid-temporal-
 pub const INVALID_TIME: Code = Code::new("rtdb.value/invalid-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TIMESTAMP: Code = Code::new("rtdb/invalid-timestamp", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TIMEZONE: Code = Code::new("rtdb/invalid-timezone", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_TRIE_DEPTH: Code = Code::new("rtdb.value/invalid-trie-depth", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TYPE: Code = Code::new("rtdb.value/invalid-type", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TYPED_RANGE: Code = Code::new(crate::id::INVALID_TYPED_RANGE, Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_URI: Code = Code::new("rtdb.value/invalid-uri", Kind::Incorrect(IncorrectKind::Invalid));
@@ -65,14 +64,6 @@ pub const UNKNOWN_ARROW_EXTENSION: Code = Code::new("rtdb/unknown-arrow-extensio
 pub const VALUE_SIZE_OVERFLOW: Code = Code::new("rtdb/value-size-overflow", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const ZONE_TIME_OVERFLOW: Code = Code::new("rtdb/time-overflow", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 
-pub const INVALID_LOG_EPOCH: Code = Code::new(
-    "rtdb.budget/invalid-log-epoch",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const INVALID_LOG_OFFSET: Code = Code::new(
-    "rtdb.budget/invalid-log-offset",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const WRONG_FAMILY: Code = Code::new(
     "rtdb.history/wrong-family",
     Kind::Incorrect(IncorrectKind::Invalid),

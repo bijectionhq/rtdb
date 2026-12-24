@@ -29,8 +29,11 @@ bytes share a tag.
 Premises, all explicit: every logical edit draws a write identity that no
 earlier stored bytes carry (`WriteId::fresh`, retried against the observed
 one); the provider applies a conditional write atomically; the register is
-deleted only after a terminal decision, so stored bytes never recur while it
-exists.
+deleted only after a terminal decision. From the first two follows that a
+register never returns to bytes it held while it exists:
+`a_register_never_returns`. A register that is deleted can come back
+(`create_absent_live`), and one whose writes carry no identity can return to
+earlier bytes (`rehold_separates`).
 -/
 
 namespace RTDB.System.Multi.DurableRegister
@@ -215,5 +218,114 @@ theorem rehold_separates :
     (Command.mk (.holds (⟨0, 1⟩ : Stored Nat)) ⟨0, 0⟩).send (some ⟨0, 1⟩) = (some ⟨0, 0⟩, true) ∧
       (Command.mk (.holds (⟨2, 1⟩ : Stored Nat)) ⟨5, 0⟩).send (some ⟨4, 1⟩) = (some ⟨4, 1⟩, false) := by
   decide
+
+/-! ## A register never returns to bytes it held -/
+
+/-- What a command must have observed to apply over the bytes held so far,
+newest first. -/
+def newest : List (Stored V) → Pre V
+  | [] => .absent
+  | p :: _ => .holds p
+
+/-- The bytes that the register held, newest first, once `c` is sent. -/
+def after (h : List (Stored V)) (c : Command V) : List (Stored V) :=
+  if (c.send h.head?).2 = true then c.bytes :: h else h
+
+/-- Every order of sends, each command any number of times: a late copy is
+one more send. The register is never deleted. -/
+inductive Run (issued : Command V → Prop) : List (Stored V) → Prop where
+  | start : Run issued []
+  | sent {h : List (Stored V)} (rest : Run issued h) (c : Command V) (asked : issued c) : Run issued (after h c)
+
+/-- Each state was stored by an issued command that had observed the state
+before it. -/
+def Chain (issued : Command V → Prop) : List (Stored V) → Prop
+  | [] => True
+  | b :: rest => (∃ c, issued c ∧ c.bytes = b ∧ c.pre = newest rest) ∧ Chain issued rest
+
+theorem applied_over_newest (c : Command V) (h : List (Stored V)) (applied : (c.send h.head?).2 = true) :
+    c.pre = newest h := by
+  obtain ⟨pre, bytes⟩ := c
+  cases pre with
+  | absent =>
+    cases h with
+    | nil => rfl
+    | cons q t => simp [Command.send] at applied
+  | holds p =>
+    cases h with
+    | nil => simp [Command.send] at applied
+    | cons q t =>
+      by_cases same : q = p
+      · simp [newest, same]
+      · simp [Command.send, same] at applied
+
+theorem newest_mem {x : Stored V} {h : List (Stored V)} (top : newest h = .holds x) : x ∈ h := by
+  cases h with
+  | nil => simp [newest] at top
+  | cons p t =>
+    simp only [newest, Pre.holds.injEq] at top
+    simp [top]
+
+/-- The one command that stored given bytes observed the state just below them. -/
+theorem stored_over {issued : Command V → Prop}
+    (distinct : ∀ a b, issued a → issued b → a.bytes.write = b.bytes.write → a = b)
+    {c : Command V} (asked : issued c) (h : List (Stored V)) (chain : Chain issued h) (held : c.bytes ∈ h) :
+    ∃ front rest, h = front ++ c.bytes :: rest ∧ c.pre = newest rest := by
+  induction h with
+  | nil => simp at held
+  | cons b rest ih =>
+    simp only [Chain] at chain
+    obtain ⟨⟨d, issuedD, bytesD, preD⟩, below⟩ := chain
+    rcases List.mem_cons.mp held with top | deeper
+    · have own : d = c := distinct d c issuedD asked (by rw [bytesD, top])
+      exact ⟨[], rest, by simp [top], own ▸ preD⟩
+    · obtain ⟨front, last, whole, pre⟩ := ih below deeper
+      exact ⟨b :: front, last, by simp [whole], pre⟩
+
+theorem run_chain {issued : Command V → Prop}
+    (distinct : ∀ a b, issued a → issued b → a.bytes.write = b.bytes.write → a = b)
+    {h : List (Stored V)} (run : Run issued h) : Chain issued h ∧ h.Nodup := by
+  induction run with
+  | start => exact ⟨by simp only [Chain], List.nodup_nil⟩
+  | sent _ c asked ih =>
+    rename_i h _
+    obtain ⟨chain, nodup⟩ := ih
+    by_cases applied : (c.send h.head?).2 = true
+    · have over := applied_over_newest c h applied
+      rw [after, ite_eq_left applied]
+      refine ⟨by simp only [Chain]; exact ⟨⟨c, asked, rfl, over⟩, chain⟩, List.nodup_cons.mpr ⟨fun back => ?_, nodup⟩⟩
+      obtain ⟨front, rest, whole, pre⟩ := stored_over distinct asked h chain back
+      have same : newest rest = newest h := pre.symm.trans over
+      rw [whole] at same nodup
+      cases front with
+      | nil =>
+        simp only [List.nil_append] at same nodup
+        exact (List.nodup_cons.mp nodup).1 (newest_mem same)
+      | cons x f =>
+        simp only [List.cons_append] at same nodup
+        exact (List.nodup_cons.mp nodup).1 (by simp [newest_mem same])
+    · rw [after, ite_eq_right applied]
+      exact ⟨chain, nodup⟩
+
+/-- A register whose every write carries an identity of its own, and that is
+never deleted, holds no bytes twice, in whatever order and however often its
+commands land. -/
+theorem a_register_never_returns {issued : Command V → Prop}
+    (distinct : ∀ a b, issued a → issued b → a.bytes.write = b.bytes.write → a = b)
+    {h : List (Stored V)} (run : Run issued h) : h.Nodup :=
+  (run_chain distinct run).2
+
+/-- So a write that observed an earlier state changes nothing, however late it
+lands. -/
+theorem a_late_write_changes_nothing {issued : Command V → Prop}
+    (distinct : ∀ a b, issued a → issued b → a.bytes.write = b.bytes.write → a = b)
+    {b q : Stored V} {rest : List (Stored V)} (run : Run issued (b :: rest)) (c : Command V)
+    (observed : c.pre = .holds q) (earlier : q ∈ rest) : after (b :: rest) c = b :: rest := by
+  rw [after, ite_eq_right]
+  intro applied
+  have over := applied_over_newest c (b :: rest) applied
+  rw [observed] at over
+  simp only [newest, Pre.holds.injEq] at over
+  exact (List.nodup_cons.mp (a_register_never_returns distinct run)).1 (over ▸ earlier)
 
 end RTDB.System.Multi.DurableRegister

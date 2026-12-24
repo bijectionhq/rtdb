@@ -12,14 +12,16 @@ use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddres
 use rtdb_database::read_tokens::MAX_FAMILY_SUBJECT_CURSOR_BYTES;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_typed::changes::ChangeLimits;
-use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, id::TableRef};
+use rtdb_typed::read::AnswerWitness;
+use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, id::TableRef, timestamp::Timestamp};
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
 use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, table};
 use crate::protocol::interests::SealedInterests;
 use crate::protocol::read_step::{ReadAsks, ReadCut, ReadFault, judge};
-use crate::protocol::status::{RefusalEffect, internal_status, status_from_external, unappended_write_status, unsupported_status};
+use crate::protocol::Verb;
+use crate::protocol::status::{RefusalEffect, RefusalVerbExt as _, internal_status, status_from_external, unappended_write_status, unsupported_status};
 use rtdb_adapter_api::data::v1 as proto;
 
 /// Borrowed only for synchronous codec work. Never retain a large frame.
@@ -98,6 +100,7 @@ fn require_read_frame_budget(bytes: usize, resume_budget: usize) -> std::result:
 pub trait ReadFrame: Name + Default {
     fn check_fields(frame: &[u8]) -> std::result::Result<(), Status> { check_request_choices::<Self>(frame) }
 
+    /// The bytes that a request may carry above the envelope for its continuations: none, unless its type says otherwise.
     fn resume_budget() -> usize { 0 }
 
     fn check_frame_budget(bytes: usize) -> std::result::Result<(), Status> {
@@ -430,6 +433,8 @@ pub struct DecodedChangesOpen {
     pub owner_scope: Option<DecodedOwnerScope>,
     pub through: Option<u64>,
     pub pin_id: Option<u64>,
+    /// The opener keeps nothing from an earlier read or page.
+    pub holds_nothing: bool,
     /// What the feed's reads observed, for the refusal that ends it.
     pub work: rtdb_typed::read::ReadReport,
 }
@@ -448,6 +453,10 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         require_pair(open.pin_id.is_some(), Bound::Excludes, open.cursor_pin_id.is_some(), "a change feed binds at most one pin")?;
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
         require_pair(owner_scope.is_some(), Bound::Excludes, open.cursor_pin_id.is_some(), "an owner feed uses an already admitted named pin")?;
+        // Each of them continues an earlier feed, and an owner feed names no head at its opening.
+        require_pair(open.holds_nothing, Bound::Excludes, event.is_some(), "a reader who holds nothing resumes no event")?;
+        require_pair(open.holds_nothing, Bound::Excludes, open.cursor_pin_id.is_some(), "a reader who holds nothing enrolls no cursor")?;
+        require_pair(open.holds_nothing, Bound::Excludes, owner_scope.is_some(), "an owner feed takes no reader who holds nothing")?;
         Ok(Self {
             name: open.database.clone(),
             database,
@@ -462,6 +471,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             owner_scope,
             through: open.through,
             pin_id: open.pin_id,
+            holds_nothing: open.holds_nothing,
             work: Default::default(),
         })
     }
@@ -516,8 +526,8 @@ pub struct DecodedRead {
     pub epochs: Option<rtdb_tx::adapter::EpochExpectation>,
     /// Optional caller byte ceiling on each materialized output page.
     pub max_page_bytes: Option<u64>,
-    /// Whether the read is transactional: only then are its answers recorded and held as read witnesses.
-    pub record_answers: bool,
+    /// What the caller presents of the answers later. Only the answers of a transactional read are recorded and held.
+    pub witness: AnswerWitness,
 }
 
 impl From<ReadAt> for ReadCut {
@@ -556,12 +566,13 @@ fn read_fault(fault: ReadFault) -> Status {
         ReadFault::ScanNeedsOneCommittedQuery => "a strict scan requires one committed query",
         ReadFault::SpeculationProvesNothing => "a speculative read carries no cut evidence, staged edits or retained section cursor",
         ReadFault::EpochsOfSpeculation => "an epoch expectation requires a committed read",
+        ReadFault::ProofOfUnwitnessed => "an unwitnessed read records no answer and is no strict scan",
     })
 }
 
 impl DecodedRead {
     pub fn records_all_place_series(&self) -> bool {
-        self.record_answers && self.queries.as_ref().is_ok_and(|queries| {
+        self.witness == AnswerWitness::Recorded && self.queries.as_ref().is_ok_and(|queries| {
             queries.iter().any(|query| query.query.is_all_place_series())
         })
     }
@@ -625,7 +636,16 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
                 Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)
                     | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))),
             epochs: request.expect_epochs.is_some(),
+            recorded: request.record_answers,
+            unwitnessed: request.unwitnessed,
         }).map_err(read_fault)?;
+        let witness = if request.unwitnessed {
+            AnswerWitness::Unasked
+        } else if request.record_answers {
+            AnswerWitness::Recorded
+        } else {
+            AnswerWitness::Inline
+        };
         let signed_cut = request.signed_cut.as_ref().map(HeldSegment::try_from).transpose()?;
         let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
         require(request.max_page_bytes != Some(0), "max_page_bytes must be positive")?;
@@ -644,7 +664,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             queries: typed_wire::queries(&request.queries).map_err(|status| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
             epochs,
             max_page_bytes: request.max_page_bytes,
-            record_answers: request.record_answers,
+            witness,
         })
     }
 }
@@ -822,7 +842,8 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CensusQuery {
     pub database: DatabaseId,
-    pub expected_head_version: NonZeroU64,
+    pub expected_head_version: Option<NonZeroU64>,
+    pub final_at: Option<Timestamp>,
 }
 
 /// The batch of a census as it is admitted before the right of the caller is judged. It says nothing about the ids.
@@ -849,8 +870,8 @@ impl CensusBatch<'_> {
     pub fn refused(self, reason: &proto::refusal::Reason) -> Vec<proto::LogicalCensusEntry> {
         self.0.iter().map(|query| proto::LogicalCensusEntry {
             database_id: query.database_id.clone(),
-            outcome: Some(proto::logical_census_entry::Outcome::Refusal(proto::Refusal::new(
-                reason.clone(), crate::protocol::RefusalEffect::NotApplied,
+            outcome: Some(proto::logical_census_entry::Outcome::Refusal(proto::Refusal::for_verb(
+                Verb::LogicalCensus, reason.clone(), true,
             ))),
         }).collect()
     }
@@ -866,9 +887,9 @@ impl TryFrom<CensusBatch<'_>> for DecodedCensusRequest {
         let mut queries = Vec::with_capacity(batch.0.len());
         for query in batch.0 {
             let database = measured(&query.database_id)?;
-            let expected_head_version = NonZeroU64::new(query.expected_head_version)
-                .ok_or_else(|| invalid_request_status("a logical census names a positive head version"))?;
-            queries.push(CensusQuery { database, expected_head_version });
+            let expected_head_version = query.expected_head_version.map(|version| NonZeroU64::new(version)
+                .ok_or_else(|| invalid_request_status("a logical census names a positive head version"))).transpose()?;
+            queries.push(CensusQuery { database, expected_head_version, final_at: query.final_at_micros.map(Timestamp) });
         }
         Ok(Self(queries))
     }
@@ -1257,6 +1278,7 @@ mod tests {
             owner_scope: None,
             through: None,
             pin_id: None,
+            holds_nothing: false,
             require_seal_evidence: true,
         };
         let admitted = DecodedChangesOpen::try_from(&open).unwrap();
@@ -1295,6 +1317,29 @@ mod tests {
         assert_eq!(admitted.pin_id, Some(27));
         open.cursor_pin_id = Some(27);
         assert!(DecodedChangesOpen::try_from(&open).is_err());
+    }
+
+    #[test]
+    fn a_reader_who_holds_nothing_continues_no_earlier_feed() {
+        let open = proto::ChangesOpen {
+            database_id: Bytes::from_static(&[6; 16]), after: 12, holds_nothing: true, ..Default::default()
+        };
+        assert!(DecodedChangesOpen::try_from(&open).unwrap().holds_nothing);
+        let pages = |after| Some(proto::ChangePageOptions { after, limit_events: 9, limit_bytes: 4096 });
+        assert!(DecodedChangesOpen::try_from(&proto::ChangesOpen { event_pages: pages(None), pin_id: Some(27), ..open.clone() }).is_ok());
+        let inside = proto::ChangeEventPosition { event_key: Bytes::from_static(&[8; 32]), interest: 9 };
+        let scope = proto::OwnerScope {
+            table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+            cells: Some(proto::CellWindow { start: 5, end: Some(9) }), owner_hint: Some(2),
+        };
+        for refused in [
+            proto::ChangesOpen { event_pages: pages(Some(inside)), ..open.clone() },
+            proto::ChangesOpen { cursor_pin_id: Some(27), ..open.clone() },
+            proto::ChangesOpen { owner_scope: Some(scope), ..open },
+        ] {
+            assert!(DecodedChangesOpen::try_from(&refused).is_err());
+            assert!(DecodedChangesOpen::try_from(&proto::ChangesOpen { holds_nothing: false, ..refused }).is_ok());
+        }
     }
 
     #[test]
@@ -1410,7 +1455,7 @@ mod tests {
             databases: vec![proto::HeadQuery { database_id: zero.clone(), incarnation_name: None }],
         };
         assert_eq!(DecodedFootprintRequest::try_from(&footprints).unwrap().0, [FootprintQuery::InvalidIdentity(zero.clone())]);
-        let census = [proto::LogicalCensusQuery { database_id: zero, expected_head_version: 1 }];
+        let census = [proto::LogicalCensusQuery { database_id: zero, expected_head_version: Some(1), final_at_micros: None }];
         assert_eq!(DecodedCensusRequest::try_from(CensusBatch(&census)).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
@@ -1754,7 +1799,7 @@ mod tests {
             queries: vec![base_query.clone()],
             ..Default::default()
         };
-        assert!(!DecodedRead::try_from(&default_req).unwrap().record_answers);
+        assert_eq!(DecodedRead::try_from(&default_req).unwrap().witness, AnswerWitness::Inline);
 
         let transactional_req = proto::ReadRequest {
             queries: vec![base_query],
@@ -1762,15 +1807,15 @@ mod tests {
             ..Default::default()
         };
         let mut read = DecodedRead::try_from(&transactional_req).unwrap();
-        assert!(read.record_answers);
+        assert_eq!(read.witness, AnswerWitness::Recorded);
         assert!(!read.records_all_place_series());
         read.queries.as_mut().unwrap()[0].query.shape = rtdb_typed::query::Shape::InstantSeries {
             ids: [vec![1]].into(), prefix: None, limit: 1, after: None,
         };
         assert!(read.records_all_place_series());
-        read.record_answers = false;
+        read.witness = AnswerWitness::Inline;
         assert!(!read.records_all_place_series());
-        read.record_answers = true;
+        read.witness = AnswerWitness::Recorded;
         read.queries.as_mut().unwrap()[0].query.predicate.places.insert(vec![1]);
         assert!(!read.records_all_place_series());
 
@@ -1795,7 +1840,38 @@ mod tests {
         };
         assert_eq!(DecodedRead::try_from(&invalid_req).err().unwrap().code(), tonic::Code::InvalidArgument);
         let redeeming_req = proto::ReadRequest { record_answers: true, ..invalid_req };
-        assert!(DecodedRead::try_from(&redeeming_req).unwrap().record_answers);
+        assert_eq!(DecodedRead::try_from(&redeeming_req).unwrap().witness, AnswerWitness::Recorded);
+        let unwitnessed = proto::ReadRequest { unwitnessed: true, ..redeeming_req };
+        assert_eq!(DecodedRead::try_from(&unwitnessed).err().unwrap().code(), tonic::Code::InvalidArgument);
+        let unrecorded = proto::ReadRequest { record_answers: false, ..unwitnessed };
+        assert_eq!(DecodedRead::try_from(&unrecorded).err().unwrap().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn an_unwitnessed_read_gets_cut_evidence_only_when_it_asks_and_records_no_answer() {
+        let count = proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(proto::Table { schema: "app".into(), name: "docs".into() }),
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::CompleteCount(proto::Empty {})),
+            ..Default::default()
+        };
+        let named = proto::ReadRequest {
+            database_id: Some(Bytes::from_static(&[1; 16])),
+            selector: Some(proto::read_request::Selector::At(1)),
+            queries: vec![count],
+            ..Default::default()
+        };
+        assert!(DecodedRead::try_from(&named).unwrap().cut_evidence);
+        let unwitnessed = proto::ReadRequest { unwitnessed: true, ..named };
+        let read = DecodedRead::try_from(&unwitnessed).unwrap();
+        assert_eq!((read.witness, read.cut_evidence), (AnswerWitness::Unasked, false));
+        let proven = proto::ReadRequest { require_cut_evidence: true, ..unwitnessed.clone() };
+        let read = DecodedRead::try_from(&proven).unwrap();
+        assert_eq!((read.witness, read.cut_evidence), (AnswerWitness::Unasked, true));
+        let recorded = proto::ReadRequest { record_answers: true, ..unwitnessed };
+        assert_eq!(DecodedRead::try_from(&recorded).err().unwrap().code(), tonic::Code::InvalidArgument);
     }
 }
 

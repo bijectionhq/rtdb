@@ -6,17 +6,20 @@ mod fragment;
 mod heap_key;
 mod observation;
 mod page_metadata;
+mod page_range;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_skip;
 mod projection;
+mod scan_counts;
 mod scan_tasks;
 
-pub use observation::{DiscardingScanObservation, JoinFilterBuild, JoinFilterHeaders, JoinFilterObservation,
-    ScanCounts, ScanObservation, discarding_scan_observation};
+pub use observation::{DiscardingScanObservation, JoinFilterObservation, ScanObservation, discarding_scan_observation};
+pub use scan_counts::{JoinFilterBuild, JoinFilterHeaders, ScanCounts};
 
 pub use heap_key::{Head, OrderedHead};
-pub use scan_tasks::{PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
-pub use page_metadata::{PageTest, may_satisfy_not_null, page_temporal, summarize_headers};
+pub use page_range::PageRange;
+pub use scan_tasks::{SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
+pub use page_metadata::{PageTest, may_satisfy_not_null, summarize_headers};
 pub use projection::{gather, gather_with_funded_columns, history_column};
 
 mod source;
@@ -34,15 +37,18 @@ mod candidates;
 
 pub use candidates::{CandidateIids, IidScope};
 
+mod point_settling;
+pub use point_settling::{PointSettling, SoughtPage, resolution_order, share_a_row};
+
 pub mod visibility;
-pub use visibility::{RowVisibility, expiry_instant};
+pub use visibility::{RowVisibility, check_dropped_types, expiry_instant};
 
 mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, TextPredicate, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanPolicy,
     cold_archive_overlaps_scan, point_resolver};
 
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wording) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message)
 }
 
 mod bound_merge;

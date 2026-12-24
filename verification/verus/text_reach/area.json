@@ -82,6 +82,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "append_loses_an_item": {
+      "defect": "`append` passes over an item.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/reach.rs",
+          "find": "        all.push(&from[next]);\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/reach.rs",
+          "function": "append",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

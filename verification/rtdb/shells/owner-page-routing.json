@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "OP1 archive authorization precedes the passive owner open": "(?s)let \\(pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;\\s*let \\(mut interests, indexed\\).*?open_sealed_changes\\(reader, &pool, id\\)"
+        "OP1 archive authorization precedes the passive owner open": "(?s)let \\(admitted, pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;\\s*let \\(mut interests, indexed\\).*?open_sealed_changes\\(reader, &pool, admitted\\)"
       }
     }
   ]

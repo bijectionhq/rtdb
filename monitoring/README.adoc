@@ -123,8 +123,23 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |`keyhome_secondary_repair_stuck_total`
 |Repairs of a corrupt secondary key-home copy that were refused and await an operator, on a hosted node.
 
+|`rtdb_root_section_bytes`
+|The bytes of each section of a root, by the label `section`, in the database of this node where that section is largest. Only databases that are open to write here count, each with its newest root. No label names a database or a table. The names are `row_addresses`, `text_counts`, `instant_series`, `globals`, `owner_counters`, `erases`, `definitions`, `retention`, `tables`, `statistics` and `other`, and `rtdb_root_page_large_total` below says what makes each smaller. The deadlines of rows and the state of keyed reactions are not among them, because they lie on pages of their own.
+
+|`rtdb_key_home_secondary_silent_seconds`
+|The time since the key bucket in the recovery region last answered this node. The node asks it every 15 seconds. While it is silent no new key is confirmed, and writes stop at the next new key. A refused condition counts as an answer. `RtdbKeyHomeSecondarySilent` alerts on it.
+
+|`rtdb_key_home_secondary_failures_total`
+|Requests of this node to that bucket that failed or got no answer, since the node started. It rises alone, without silence, when reads work and writes are refused, for example after a change of a grant or of the KMS key. The same alert covers it.
+
 |`logkeeper_writer_key_rival_batches_total`
 |Repairs in which a keeper held another batch signed by the same writer key, since the node started. Any increase means that the key is in other hands.
+
+|`rtdb_destroyed_store_answered_total`
+|Answers of a keeper store that an operator recorded with `rtdb destroyed-keeper-store`, since the node started. The record was wrong, or the store came back. Declare no loss on it. If one was declared, the batches it gave up can still exist: keep that keeper's disk and compare its segments with the declared End before anything drops them. The log line names the member and the statement. Only a look at an unread segment asks the keepers, so a store that returns after the loss has ended can stay unseen. `RtdbDestroyedStoreAnswered` alerts on it.
+
+|`rtdb_host_wall_behind_seconds`, `rtdb_host_wall_ahead_seconds`
+|How far this host's wall clock is behind or ahead of the keepers' time at the last verified round. Only the part that neither the length of the round nor the keepers' allowed error can explain is told, so 0 does not prove an exact clock. A host that is behind by more than 0.5 seconds uses certificates past their end, and one that is ahead stops using them early. Repair the time service of the host. If all hosts show the same gap, look at the keepers' clocks first. A node exports neither before its first round. `RtdbHostClockOff` alerts on both.
 
 |`rtdb_seat_without_key_total`
 |Times that a node could not read, create or delete the segment keys of a database it writes and could not hand the database over, about one every 35 seconds for each database while it lasts. Check the key home and this node's right to do all three there. Only the first successor in rank is asked. If its keys do not work either, the database stays, even where a third node could take it. A node tests at most 64 databases every 5 seconds and asks and moves for 16 at a time, so with very many of them the moves and this count come late.
@@ -142,7 +157,7 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |Looks at a database whose suspension stands for longer than its history window, about one an hour for each database. The history from the fence of the suspension on is kept for as long as it stands, so that a decision over the database can still read there. Erases go on, at their deadlines, except one that reaches a key named by a census declaration that was replaced at the time of the fence. The log line names the database, the writer epoch of the suspension and the days it stands. Resume the database, restore it or drop it. A suspension that a fence rebuild began has no time of its own, and is counted from the last commit before it, so it can be told early. `RtdbSuspensionOutlastsWindow` alerts on it. The nodes of the database's pool look, so a pool without a live node tells nobody.
 
 |`rtdb_open_refused_total`
-|Databases that no writer opens because a part of their log is missing, or because the node does not read their schemas. RTDB does not serve such a database, and it leaves the head as it is. The label `code` says why: `rtdb/genesis-missing`, a segment above the newest root that no keeper supplies, `rtdb/segment-forgotten`, a segment that no quorum of keepers can fence, for which no repair tool exists, so keep the head of the database as it is and contact the developers with the log line, `rtdb.history/behind-schema`, records of a newer build, so finish the upgrade or bring back a node of that build, or `rtdb.multi/loss-uncovered`, a declared loss that would give up a segment that nobody asked about. Counted when it begins, and again every 30 minutes while somebody asks for the database. The log line names the database. Do not declare a loss, do not drop the database, and leave the disks of its keepers as they are, also of those that are stopped: the records can still be on them. Bring back every keeper that is down, and the next request opens the database if one of them holds the segment. If all of them run and it is still refused, keep everything and report the log line. `RtdbOpenRefused` alerts on it. It ends an hour after the last count, also when only nobody asks any more, so read the log before you take it as solved.
+|Databases that no writer opens. RTDB does not serve such a database and drops nothing of it. Every refusal counts, except those of a database that ended, moved, is suspended or is quarantined, and a damaged root, which has its own metric. One that passes by itself, because a head moves, something is busy or something does not answer, counts once the tries of a node have failed for five minutes. The label `code` says why: `rtdb/genesis-missing`, a segment above the newest root that no keeper supplies, `rtdb/segment-forgotten`, a segment that no quorum of keepers can fence, for which no repair tool exists, so keep the head of the database as it is and contact the developers with the log line, `rtdb.history/behind-schema`, records of a newer build, so finish the upgrade or bring back a node of that build, `rtdb/fold-encoder`, whole records of a build with another encoder, so open the database with that build or start a new one, `rtdb/multi-replay` or `rtdb/format-unsupported`, a record or an object that this build refuses, so keep everything and contact the developers with the log line, `rtdb/memory-budget-exceeded`, more than the free memory of the node, also where the root of the database alone is too large for it: then the log line gives the bytes of the root and the free bytes, nothing makes the root smaller while the database is closed, and only more memory on the node helps, `rtdb.multi/loss-uncovered`, a declared loss that would give up a segment that nobody asked about, or `rtdb/open-refused`, any other reason, with whose code the log line begins. Counted when it begins, and again every 30 minutes while somebody asks for the database. The log line names the database and, if one record was refused, its position. Do not reset or drop the database, do not declare a loss because of it, and leave the disks of its keepers as they are, also of those that are stopped: the records can still be on them. Bring back every keeper that is down, and the next request opens the database if one of them holds the segment. If all of them run and it is still refused, keep everything and report the log line. `RtdbOpenRefused` alerts on it. It ends an hour after the last count, also when only nobody asks any more, so read the log before you take it as solved. A writer that is refused when it opens itself again, in its own roll, is not counted by that: the next wake of the database counts it, so a database that nobody asks for is told late.
 
 |`rtdb_database_end_disagrees_total`
 |Questions for a signed end where the head of the database contradicts the record of its end. Nothing was signed. The log line names the database and what each of the two says. Compare the head with the records, and delete nothing because of that database until it is known which one is wrong. `RtdbDatabaseEndDisagrees` alerts on any.
@@ -151,7 +166,7 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |Lines that the process logged under `rtdb.incident` at the level `ERROR`: a quarantined database, a member that lost its place, a fork attach that nobody can finish, and every other finding that has no metric of its own or that only a control process makes. They are logged at every configured level. `RtdbIncidentLogged` alerts on any. The line says what was found and what to do. An incident can also raise a metric of its own.
 
 |`rtdb_unexplained_changes_total`
-|Records of a log that hold a change which no operation of their batch explains, by `kind`: `put`, `erase`, `drop` or `remove`. Only a build older than the check wrote one, and the database opens and replays it as before. A process counts each record once, however often it opens the database, and logs the database, the position, the tables and the kinds under `rtdb.incident`. No series names a database, and `RtdbIncidentLogged` alerts on the line.
+|Records of a log that hold a change which no operation of their batch explains, by `kind`: `put`, `erase`, `drop` or `remove`. Only a build older than the check wrote one, and the database opens and replays it as before. A process counts each record once, however often it opens the database, and logs the database, the position, the tables and the kinds under `rtdb.incident`. No series names a database, and `RtdbIncidentLogged` alerts on the line. A batch whose commit time lies before its census moment gives such a line too, without this metric: no build is known to write one, and a census that answered with a moment between the two times must be taken again before you bill by it.
 
 |`rtdb_key_births_late_total`
 |Reports of a node that it has not heard for an hour that the expired key births of the cell are deleted, one a minute from each node while it lasts. A key birth names the first database of a client's retry key and holds digests of the actor and the key. Late deletion lets no late repeat run, because an expired key is refused first. `RtdbKeyBirthsLate` alerts on it. Either no control replica answers, or its sweep cannot read or delete a row. The debug lines `Cell reclamation step was deferred` and `Principal receipt birth reclamation step was deferred` of the control replica give the error code.
@@ -169,7 +184,7 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |Births of databases whose caller chose the id, reserved it and did not come back to finish them, and the time since the first request of the oldest. Sum the first over the nodes of a pool and take the maximum of the second. A caller that still retries is normal, so nothing alerts. At seven days the birth ends unborn, its name becomes free and its id is spent, so an age of some days says that a caller gave up without telling anybody. A birth is counted from about a quarter of an hour after its request, and one that finished can stay counted for up to 21 minutes. No series names a database.
 
 |`rtdb_erase_retirement_pending`, `rtdb_erase_retirement_pending_oldest_age_seconds`
-|Databases whose next erase should have left the ledger and has not, and for how long the oldest has waited. An erase is due once the windows of `domainStorage.eraseRetirement` and its own deadline have passed. Without that setting nothing retires, and both read 0. Take the maximum of the second over the nodes of a pool. A database that moved can stay counted on its old node for up to an hour. No series names a database.
+|Databases whose next erase should have left the ledger and has not, and for how long the oldest has waited. An erase is due once the windows of `domainStorage.eraseRetirement` and its own deadline have passed. Without that setting, which is the default, nothing retires, and both read 0. Do not set it to empty a ledger: a fork cut before a retired erase, or a database restored to a cut before it, accepts the erased unit again. Take the maximum of the second over the nodes of a pool. A database that moved can stay counted on its old node for up to an hour. No series names a database.
 Erases retire in order, so one that waits holds every later one of its database. Nothing is unmasked by that, but the ledger grows to `domainStorage.eraseLedgerBytes`, where new erases are refused. `RtdbEraseRetirementPending` alerts after a day.
 What to do: find the warning `An erase stays in its ledger a day after it should have been retired` in the logs of the node. It names the `issuer`, the `position` and `held_by`. It comes once for each erase after a node starts.
 `Receipt`: the erase is not purged, or a later audit failed. Follow the other alerts about erases. `RecoveryRegion`: the erase was recorded with another recovery bucket than the node has, so compare the configuration. `NamedErase`: an erase of a parent has to retire first, so look at the parent. `Sources` or `Images`: a database of the fork family still stores or owes something, so look for a fork or a restored database that does not open, and for old backups. `Family`: a fork joined after the receipt. It has to be dropped and disposed if no pass covered it, and until then this erase and those behind it stay. `Window`: after its due time this means that the receipt does not match the entry. Keep both and report it.
@@ -220,7 +235,7 @@ The alert ends within 15 minutes of the last failure. Do not delete a due: the w
 
 |`dispose`
 |A dropped database is not destroyed, or its drop never ended its log.
-|Its data stays past the drop. Look for `rtdb_erasure_disposal_waits_total` and `rtdb_erasure_drop_unreadable_late_total`. If the error says that the head is not sealed, `RtdbDropUnfinished` says what to do. Without that alert the database is quarantined, or no drop was judged: then repeat nothing.
+|Its data stays past the drop. Look for `rtdb_erasure_disposal_waits_total` and `rtdb_erasure_drop_unreadable_late_total`. If the error says that the head is not sealed, `RtdbDropUnfinished` says what to do. Without that alert the database is quarantined, or no drop was judged: then repeat nothing. If the log says that the database has no birth record, look for the object `family/<id>` in the storage bucket and put back the same bytes from a bucket version or a backup. Do not write it by hand.
 
 |`collect`
 |Files that nothing needs any more are not removed.
@@ -264,7 +279,7 @@ The alert ends within 15 minutes of the last failure. Do not delete a due: the w
 
 |`scope_job`
 |The close of a legal hold does not reach the writer of its database.
-|The hold still stands where it was not closed, so nothing is lost. Check that the database opens and that nodes reach each other.
+|Until it does, forks of the database can be refused every write to the units under the hold, with `rtdb.error/busy-erasure-fenced`. No row is lost. Nothing else ends this while the database has no writer. If the database is quarantined, clear the quarantine or drop it. Else check that it opens and that nodes reach each other. A fork that is refused logs the warning `A legal-hold fence of an ancestor has stood for more than a minute`, which names the `issuer`.
 
 |`unbound`
 |A database that no name uses is not ended. Mostly it is the successor of a loss that was declared and refused, or not finished.
@@ -322,6 +337,25 @@ What to do: take each named digest that has a purge receipt. If the line says th
 |No worker gave a usable reply to a maintenance job. Counted at the refusal, then once a minute while a plan wants the job.
 |`RtdbJobUnusableReply`
 
+|`rtdb_job_memory_total`
+|A maintenance job was refused because the node or worker that built it had not the memory. Counted at each refusal; the jobs of that kind and table then wait a minute.
+The log line names the database and the job. A table whose compactions are refused so gathers level-0 files, and at the node's limit every write to it is refused as a compaction backlog.
+What to do: give the node or worker more memory, or less other work.
+A merge holds one page of each of its files at a time, and about nine bytes for each byte of these pages.
+With 16 level-0 files, the current file and full pages of 4 MiB these are 612 MiB, and the index entries that it holds take up to 64 MiB more.
+So a node that compacts, or a worker, needs 676 MiB of execution memory for one such merge, beside what its reads, writes and other jobs hold.
+The execution memory is the memory limit without the memory cache.
+Pages are this full only where the rows are larger than about 4 KiB on average, because a page also ends at 1,024 rows.
+A process with less still starts and warns: "The execution memory of this process is below what the largest merge may hold", with the missing bytes.
+One row with many large versions can make a page above 4 MiB, and then a merge needs more.
+|`RtdbJobMemory`
+
+|`rtdb_job_late_total`
+|A maintenance job was not published, because the claims on its uploads could not be renewed in time while it ran. Counted at each refusal; the jobs of that kind and table then wait 15 minutes.
+The log line names the database and the job. While this goes on the job is never published: a table whose compactions are late gathers level-0 files until writes to it are refused as a compaction backlog, and an index whose sections are late never becomes complete.
+What to do: look for the warnings that claims were not renewed. The builder did not reach the object store, or the writer did not reach the keepers. A worker of an older version renews no claims, so update workers together with writers.
+|`RtdbJobLate`
+
 |`rtdb_cold_run_refused_total`
 |A warm run holds a value that Parquet cannot hold, so it stays warm. Counted at the refusal, then once a minute.
 |None
@@ -359,15 +393,25 @@ The log line names the database, the erase and the descendants. The link:../dev/
 |An erase was refused before it was recorded, because the ledgers would take more than `domainStorage.eraseLedgerBytes`. The log line states the bytes to set. See "How large an erase ledger may grow" in `dev/architecture/erasure.md`.
 |`RtdbEraseLedgerFull`
 
+|`rtdb_erase_history_too_long_total`
+|An erase was refused before it was recorded, because the history of what it names takes more than the 256 MiB that one erase may read at once. No setting raises this limit, and no repeat succeeds. The log line names the database and the bytes.
+|`RtdbEraseHistoryTooLong`
+
+|`rtdb_erase_page_too_large_total`
+|An erase was refused before it was recorded, because a page of a file that it has to go through takes more than the 512 MiB that one erase may hold for such a page. Only a file written before pages were cut by their size can hold one. No setting raises this limit. A merge that rewrites the file cuts the page, and then the erase succeeds. The log line names the database and the bytes. These limits are the same on every node, so that an erase is judged alike everywhere. A node whose memory limit is below 768 MiB (the 256 MiB and the 512 MiB together) still starts and warns: "The memory limit of this node is below what the largest erase may hold", with the missing bytes. Such an erase goes beyond the limit of that node, and the operating system can then end the process. A repeat of the erase there can end it again. Raise the memory limit of the node by the missing bytes, or move the database to a larger node.
+|`RtdbErasePageTooLarge`
+
 |`rtdb_erase_parts_stalled_total`
-|An attempt to name the rows of an erase failed, or to remove copies under a legal hold whose erase never closed. The erase is the database's own, recorded in parts, or that of an ancestor, whose rows a fork names itself. The rows or copies are hidden and still stored, and the database takes no write until an attempt succeeds. The due `held_copies` tries again every minute, also when nobody asks for the database, so the alert stays while the failure lasts. The log line names the database, which of the two it is, the erase and the error code. An `Unavailable` or `Busy` code is of the log or the store: restore that service, and the next attempt succeeds. With `rtdb/index-rows-missing` no attempt succeeds, because the fork was born without the index entries of the rows it inherited: read from it, and fork its parent again. For any other code keep the database and its log and report the code. See "An erase of more rows than one record names" in `dev/architecture/erasure.md`.
+|An attempt to name the rows of an erase failed, or to remove copies under a legal hold whose erase never closed. The erase is the database's own, recorded in parts, or that of an ancestor, whose rows a fork names itself. The rows or copies are hidden and still stored, and the database takes no write until an attempt succeeds. The due `held_copies` tries again every minute, also when nobody asks for the database, so the alert stays while the failure lasts. It also counts attempts to publish the ledger entry of a committed erase, which the writer repeats by itself at least every 32 seconds. Writes are then refused with `rtdb/erase-unfinished`. The log line names the database, which of the two it is, the erase and the error code. An `Unavailable` or `Busy` code is of the log or the store: restore that service, and the next attempt succeeds. With `rtdb/index-rows-missing` no attempt succeeds, because the fork was born without the index entries of the rows it inherited: read from it, and fork its parent again. For any other code keep the database and its log and report the code. See "An erase of more rows than one record names" in `dev/architecture/erasure.md`.
 |`RtdbErasePartsStalled`
 
 |`rtdb_stored_object_damaged_total`
 |A read, a merge, an erase or the shipment to the recovery region found a data file, a metadata file or a series block that is stored and does not decode, or differs from what is recorded of it. Each read that needs the object fails with a corrupt object, and other reads are served. Each node counts an object once, not once for each read, so the end of the alert does not say that the object is whole. The log line names the object, its kind and the error code.
 A merge of a damaged file publishes nothing: its inputs stay, and the merge fails again at each pass until the file is whole.
 Restore its bytes from a version that the provider keeps, or from the recovery copy of the same name, which holds the same sealed bytes.
-The kind `recovery copy of` says that the copy is the damaged one. RTDB never replaces it: write the bytes of the serving region over it by hand. Until then, and while a damaged object has no whole copy, each collection pass of the database fails with `rtdb.erasure/recovery-point-incomplete`, whose log line names what is missing. The recovery region keeps the last complete point, and nothing of the database is collected. That lasts until seven days before the deadline of an erase that waits for the collection: then the last complete point goes, and `rtdb_erasure_recovery_point_lost_total` counts. So repair the object before. RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposal.md` says how it could.
+The kind `recovery copy of` says that the copy is the damaged one. RTDB never replaces it: write the bytes of the serving region over it by hand. Until then, and while a damaged object has no whole copy, each collection pass of the database fails with `rtdb.erasure/recovery-point-incomplete`, whose log line names what is missing. The recovery region keeps the last complete point, and nothing of the database is collected. An erase that waits for the collection waits too, also past its deadline, because a legal hold can cover what the last point names. From seven days before the deadline on, `rtdb_erasure_images_held_late_total` counts. So repair the object, first from the files that a merge read to write it.
+If the header of the object is damaged too, only its own bytes, put back under the same name, let an erase that waits for it finish: dropping the table or the database does not help, and without a whole copy anywhere there is nothing that an operator can do, so the erase stays open and `rtdb_erasure_images_held_late_total` goes on.
+RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposal.md` says how it could.
 |`RtdbStoredObjectDamaged`
 
 |`rtdb_root_object_damaged_total`
@@ -387,6 +431,26 @@ What to do: tell the owner of the database that those totals are lower bounds. T
 |The counts of a table's text indexes became larger than the first write after a fork or a restore may be able to record. Counted once for each table by each writer that writes to it. The database itself goes on, and nothing is lost.
 What to do: before somebody forks or restores this database to write there, plan to drop the text indexes of that table in the copy, because it takes no write to the table until then. Reads and searches of the copy work. The log line names the database, the table and the bytes. The size is that before compression, so a table whose rows share most of their words can be told of early.
 |`RtdbTextCountsOutgrown`
+
+|`rtdb_row_expiry_stuck_total`
+|The removal of one expired row fits no log record or no memory, even alone. Counted at most once a minute for each such row. No read shows the row, but it stays stored past its lifetime, and a bound that counted it stays charged. The sweep goes on with the other expired rows.
+What to do: the log line names the database, the table and the reason. In a fork or after a restore the reason can be the counts of the table's text indexes: drop those indexes there. If the reason is memory, give the node more.
+|`RtdbRowExpiryStuck`
+
+|`rtdb_root_page_large_total`
+|A part of the root of a database is larger than 60 MiB. Counted with each root, about once a minute while the database takes writes, and also when a root is refused because of it. The log line names the database, the part, its largest section with its bytes, and what makes that section smaller.
+Each node that opens the database holds all of it in memory. The schema page and the statistics page have a hard limit besides: above 480 MiB no root is stored any more. The count goes on then. The database opens from its last root and its log, and it takes writes until its unpublished rows fill their limit. After that it refuses every write, erases included. The registers beside the pages have no such limit.
+The stored bytes of all three count against the execution memory of the node from the opening on. Where the log line says that the node has no room for the root, the database serves on, but once it is closed it opens only on a node with room. Give the nodes more memory before the next restart, and make the named section smaller while the database is open.
+What to do, by section:
+`row_addresses`, the addresses of the changed rows of each commit since the history floor: raise the history floor (`RaiseFloor`) as far as the restores and feeds of the database allow. A raise needs no room for rows, so it also works after the database refuses writes, and once it answers the database takes writes again. A pin, a hold, a fork or a waiting reaction can keep the raise back, and its answer names what does.
+`instant_series`, each sample and edit of a series: erase units whose samples may go, which frees them at once. Nothing else frees a sample: one that is removed or trimmed keeps its place in the root until its unit is erased, and a sample without a unit stays for good. A raise of the history floor frees only the retained edits. New samples are refused with `LIMIT_KIND_SERIES_BYTES` once the series take 64 MiB, so series alone do not reach the 480 MiB. A table of instant series cannot be dropped. Move series with many samples to an ordinary table.
+`text_counts`, the counts of the text indexes, which each version of an indexed row adds to: drop the text indexes of the tables whose rows change most. A raise does not help.
+`owner_counters`: raise the history floor. `erases`: the same, and a part of it stays for good.
+`globals`: nothing makes it smaller, so set globals less often.
+`retention`, which is pins, holds, forks, restores and the summaries of archived files: release those that nobody needs.
+`definitions`, `tables` and `statistics`: drop tables that nobody needs.
+`other`: report it to the developers.
+|`RtdbRootPageLarge`
 |===
 
 An incident whose kind and code no process registered is counted in `rtdb_unregistered_incident_total`, and `RtdbIncidentUnregistered` alerts on any. The log line `incident` with `registered=false` names it. Register the kind, and give it a rule of its own.
@@ -403,11 +467,17 @@ Only the series below have an alert so far.
 |`rtdb_erasure_images_held_late_total`
 |From one margin before the deadline of an erase on, a database still stores a root, a page or an upload that the erase covers.
 The error log names the database, what holds it and who keeps the root. In `damaged` it lists each root object that does not open. Such an object ends its wait when the database cuts its next root. The collection asks for that root: it wakes a parked database, and it tells the writer of one that is awake. A fork that has not yet resolved an erase of its parent is one cause.
+A damaged object is another. Where `held` is `Retired` or `Upload` and the collection passes of the database, its parent or a fork fail with `rtdb.erasure/recovery-point-incomplete`, the erase waits for the repair, also past its deadline, because a legal hold can cover what waits. Repair the objects that the error names: first from the files that a merge read to write them, which are still stored, or from a version that the storage provider keeps. The next collection pass then ends the wait. Do not delete the waiting objects by hand.
+Two causes end only by an action of the app or its operator. The erase status names them from the first request on, in `holds`, to a caller that may read the whole database:
+`wake` with an enrollment: a reaction has not consumed its wake on a place of an erased row. Let its handler run and consume it with an `Advance`. If the handler cannot do the work, send an `Advance` alone in a submit, which ends this one wake without the work. Only a firing with effects may state `lost`, and only what its range lost. If nobody needs the reaction any more, withdraw the enrollment and give up what it owes.
+`census` with a counter or a group: the census declaration names the key or the place of an erased row. Replace the register without that entry, and raise the history floor past the edit if the erase must not wait for the floor.
+`holds` tells what stands now. An empty list does not say that nothing holds the erase, and an entry of a kind that the client does not know still holds it.
 |`RtdbErasureImagesHeldLate`
 
 |`rtdb_erasure_recovery_point_lost_total`
 |**From now on the database has no whole recovery point.** If its region is lost, its recovery history cannot give it back. Reads and writes go on, and an image that was certified before stays.
-A stored object is damaged and has no whole copy, so no new point can be completed. Either none was ever complete, or an erase came within seven days of its deadline and the last complete point still held what the erase has to remove. That point was withdrawn first, and then the erase went on.
+A stored object is damaged and has no whole copy, so no new point can be completed. None was ever complete. An erase never withdraws the last complete point today: that needs a recorded decision of the custodian of the legal holds, which no stored form carries yet.
+With such a decision a pass over the parent or a fork of the database could withdraw it too, because they share files. Then `objects` is empty, and often nothing is damaged: the next collection pass of the database makes a new point.
 What to do: the log line names the damaged objects in `objects`. For each, put its bytes back under the same name, from a version that the storage provider keeps or from any other copy of the bucket. The next collection pass then makes a new recovery point, and the series stops.
 Without any copy the rows in the file are lost. Then the only way to a new point is that the database no longer names the file: drop its table, or let the retention of the table remove the whole file. A merge does not help, because it has to read the file.
 Counted by each collection pass while it lasts.

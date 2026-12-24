@@ -9,7 +9,6 @@ use {rtdb_keys::database_keys::DatabaseKeys, rtdb_unit_store::crypt::{token_keys
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::{Limits, UnpublishedBudget};
-use rtdb_value::coord::TimedCut as Cut;
 use logkeeper_contract::{Lsn, Refusal};
 use rtdb_tx::transact::{TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
@@ -33,6 +32,7 @@ mod log_pressure;
 pub mod flush;
 pub mod floor_raise;
 mod grant;
+pub(crate) use grant::ReportedEquivocation;
 pub use grant::{Drained, EquivocationRecorder, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission, retired_suspension};
 mod lineage_masks;
 pub mod erasure;
@@ -103,7 +103,8 @@ pub struct WriterOptions {
     pub flush_max_age: Duration,
     /// The node budget the flush and the prefetched read sets charge.
     pub memory: Arc<MemoryBudget>,
-    /// The execution memory of the whole node, which pays for the ledgers the database reads under. They take none of the
+    /// The execution memory of the whole node, which pays for the ledgers the database reads under and for the root pages
+    /// that its opened heads keep. They take none of the
     /// database's fair share of it, which a node with many databases makes far smaller than the ledgers may be.
     pub ledger_memory: Arc<MemoryBudget>,
     /// The node budget the database's buffer pool, over `units`, shares with every other database's.
@@ -155,6 +156,8 @@ pub struct WriterOptions {
     /// The hosted resolver used to construct the owner database runtime.
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
+    /// Where the writer tells the sizes of each root it writes.
+    pub root_sizes: Arc<crate::root_sizes::DatabaseRootSizes>,
     /// The domain's roots, which the writer remembers fork parents' roots in for Logkeeper's `RootFetch`.
     pub parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     /// The domain's objects across every fork family, unconfined: lineage birth records and the erase ledgers of the
@@ -252,6 +255,8 @@ struct Speculation {
     writer_epoch: AppendAuthority,
     pipeline: SpeculativeHead,
     keeper_time: rtdb_log::KeeperTime,
+    /// The time that a census of the parked database promised, as the open read it. No batch of this writer is timed below.
+    census_fence: Timestamp,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
     idle_since: logkeeper_contract::effects::Tick,
     /// When the keepers last answered an append of this writer, or when it was seated.
@@ -282,6 +287,9 @@ impl sequencer::Fault {
 }
 
 impl Speculation {
+    /// The least census moment that this writer grants to its next batch.
+    fn census_floor(&self) -> Timestamp { self.pipeline.meta().census_floor().max(self.census_fence) }
+
     /// Reserves the next log position for a record that is not a decision (`Pin`, `Beacon`, …).
     fn reserve(&mut self) -> Result<Lsn> {
         let at = self.next;
@@ -351,6 +359,11 @@ pub struct WriterCore {
     /// The published root whose object a collection found damaged. While it is the newest one, a new root is due.
     damaged_root: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>,
     row_expiry: expiry::OwnerExpiry,
+    unfinished_erase: erasure::FinishPause,
+    /// Paces the attempts of the writer to record an erase of an ancestor.
+    unrecorded_erase: erasure::FinishPause,
+    /// Where the sweep of the deadline index stands.
+    deadline_pages: Arc<rtdb_row_deadlines::PageSweep>,
     bound_reclaim: bound_reclaim::BoundReclaim,
     bound_seed: bound_seed::BoundSeeding,
     recent_frames: recent_frames::RecentFrames,
@@ -359,6 +372,7 @@ pub struct WriterCore {
     #[cfg(test)]
     apply_fault: Option<Anomaly>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
+    answer_floor: rtdb_tx::transact::AnswerFloor,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     erasure_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     applied: tokio::sync::watch::Sender<Lsn>,
@@ -368,8 +382,6 @@ pub struct WriterCore {
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// Reads pinned on this database's retention.
     read_pins: Arc<read_pins::ReadPins>,
-    /// The Home reservation book.
-    turns: Arc<turns::LocalTurns>,
 }
 
 /// A census snapshot the writer stored before the log record that names it.
@@ -427,6 +439,7 @@ impl WriterCore {
             head_extension: options.head_extension,
             monotonic: Arc::clone(&options.monotonic),
             store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
+            head_memory: Arc::clone(&options.ledger_memory),
             erase_reader: Arc::clone(&erasure_reader),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
             successors: options.successors.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
@@ -435,11 +448,6 @@ impl WriterCore {
         let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
         let write_state = writer::WriteState::new(unpublished, &options.memory);
         let seat = seat::WriterState::unseated();
-        let limits = match &options.reservation_policy {
-            crate::ReservationPolicy::Fixed(limits) => limits.map(|limits| limits.turn_limits()),
-            crate::ReservationPolicy::Controlled(_) => None,
-        };
-        let turns = Arc::new(turns::LocalTurns::with_limits(limits));
         let base_protection = Arc::new(protection);
         Ok(Self {
             db_log: db_log.with_record_protection(base_protection.clone()),
@@ -457,6 +465,9 @@ impl WriterCore {
             unnamed_root: None,
             damaged_root: None,
             row_expiry: expiry::OwnerExpiry::default(),
+            unfinished_erase: erasure::FinishPause::default(),
+            unrecorded_erase: erasure::FinishPause::default(),
+            deadline_pages: Arc::default(),
             bound_reclaim: bound_reclaim::BoundReclaim::default(),
             bound_seed: bound_seed::BoundSeeding::default(),
             recent_frames: recent_frames::RecentFrames::default(),
@@ -464,12 +475,12 @@ impl WriterCore {
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
+            answer_floor: Default::default(),
             erasure_reader,
             applied: tokio::sync::watch::channel(Lsn(0)).0,
             restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             read_pins: Arc::default(),
-            turns,
         })
     }
 
@@ -639,22 +650,38 @@ impl WriterCore {
     }
 
     /// The applied head: the live index over the current catalog, and the fold metadata.
-    /// A cheap clone, read without refreshing; call `head_at` or `watch_applied` for freshness.
+    /// A cheap clone, read without refreshing; call `watch_applied` for freshness.
     /// Refuses as [`Self::require_prefix`] does while no prefix is recovered: such a database may hold rows, pins and a
     /// placed family, so it is never answered as an empty one.
     pub fn applied_head(&self) -> Result<HeadState> {
-        Ok(self.read_head(self.durable_transactions()?.head()))
+        self.read_head(self.durable_transactions()?.head())
+    }
+
+    /// The metadata of the applied head under the keeper witness that the next record carries. A replay folds that witness
+    /// before the sections of the record, so a control record that depends on time is judged over this head.
+    fn head_under_next_witness(&self) -> Result<rtdb_fold_persisted::history::DbHead> {
+        let meta = self.applied_head()?.meta.as_ref().clone();
+        // The folded and the pending bound are both widened once already. The policy floor counts in, since a stricter clock
+        // policy can be installed before the record is sealed.
+        let pending = self.db_log.seat().and_then(|seat| seat.witnessed.pending_lower_under(seat.log.policy_floor()));
+        Ok(match pending { Some(lo) => meta.witnessed(Timestamp(lo.as_micros())), None => meta })
     }
 
     /// The applied head with every stored row that a count has to hold. Held copies that no closing record keeps are among them,
     /// because the record that removes them takes them out of the count.
-    fn counted_head(&self) -> Result<HeadState> { Ok(self.erasure().masked(self.durable_transactions()?.head())) }
+    fn counted_head(&self) -> Result<HeadState> { self.erasure().masked(self.durable_transactions()?.head()) }
 
     /// `head` under the erasures as last read, for a reader: held copies that no closing record keeps yet are hidden.
-    fn read_head(&self, head: &HeadState) -> HeadState {
-        let masked = self.erasure().masked(head);
+    fn read_head(&self, head: &HeadState) -> Result<HeadState> {
+        let masked = self.erasure().masked(head)?;
         let masks = Arc::clone(masked.snapshot().lineage_erasures());
-        masked.for_readers(masks)
+        Ok(masked.for_readers(masks))
+    }
+
+    /// Reads the chain's erase ledgers where no reading stands yet, as after a root was installed without a seat.
+    pub(crate) async fn read_erases_once(&mut self) -> Result<()> {
+        if self.erasure_reader.reading().is_some() { return Ok(()); }
+        self.erasure_work().refresh_ledgers_now().await
     }
 
     /// The applied head of a database the test has opened.
@@ -662,28 +689,15 @@ impl WriterCore {
     #[track_caller]
     pub(crate) fn head(&self) -> HeadState { self.applied_head().expect("the test opened this database") }
 
-    /// The head as of `at` (§2.8): the current catalog under the system-time cap of `at`, after replaying at least to its basis.
-    pub async fn head_at(&mut self, at: Cut) -> Result<HeadState> {
-        rtdb_fold_persisted::history::require_database(self.database_id(), at.basis)?;
-        self.refresh().await?;
-        let head = self.durable_transactions()?.head();
-        if at.basis.version() > head.cut().basis.version() {
-            return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD,
-                "The requested basis has not applied"));
-        }
-        Ok(self.read_head(&HeadState::new(
-            head.snapshot().clone().with_system_time_cap(Some(at.system_time))?,
-            Arc::clone(head.catalog()),
-            Arc::clone(&head.meta),
-        )))
-    }
-
     /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first` as
     /// its first record, then raises the format floor and finishes a pending erasure.
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
-    async fn start_writer(&mut self, writer_epoch: AppendAuthority, serving: writer::Serving, first: Option<seat::FirstRecord>, birth_at: Option<Lsn>) -> Result<()> {
-        self.writes().install_writer(writer_epoch, serving)?;
+    async fn start_writer(
+        &mut self, writer_epoch: AppendAuthority, serving: writer::Serving, census_fence: Timestamp,
+        first: Option<seat::FirstRecord>, birth_at: Option<Lsn>,
+    ) -> Result<()> {
+        self.writes().install_writer(writer_epoch, serving, census_fence)?;
         let started = async {
             // Nothing precedes the first record on the segment.
             let cut_boundary = match first {
@@ -753,13 +767,14 @@ impl WriterCore {
         *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
+    /// No mirror stands while the ledgers read here lack an erase that the head folded: the cut would show the erased rows.
     fn publish_exact_mirror(&self) {
-        let next = self.seat.phase.ready().and_then(|state| {
+        let next = self.seat.phase.ready().filter(|_| self.unread_erase().is_none()).and_then(|state| {
             let applied = state.capture_basis(self.durable_transactions().ok()?.head().clone()).ok()?;
-            Some(VerifiedExactState::capture(
+            VerifiedExactState::capture(
                 self.database_id(), state.head, applied, &self.erasure_reader,
                 || self.erase_ledger(),
-            ))
+            )
         });
         let previous = std::mem::replace(&mut *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()), next);
         drop(previous);
@@ -815,6 +830,7 @@ impl WriterCore {
                 memory: self.options.memory.clone(),
                 unpublished_bytes: self.options.limits.unpublished_bytes,
                 erasure_reader: self.erasure_reader.clone(),
+                domain_objects: Arc::clone(&self.options.domain_objects),
             }),
         })
     }
@@ -840,15 +856,15 @@ impl WriterCore {
         let time = time.unwrap_or_else(|| home.meta.census_fold().time());
         let moment_time = home.meta.census_fold().moment_time();
         let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
-        let masks = self.erasure_reader.current();
+        let read = self.erasure_reader.require_reading()?;
 
-        let mut fold = match self.erasure().masked(home).birth_census(&self.buffers, &self.options.memory).await? {
+        let mut fold = match self.erasure().masked(home)?.birth_census(&self.buffers, &self.options.memory).await? {
             Some(birth) => birth.census,
             None => home.meta.census_fold().clone(),
         };
         fold.advance_at(time, moment_time)?;
         let catalog = home.snapshot().table_catalog();
-        let placed_masks = home.meta.source_erasures(&masks);
+        let placed_masks = home.meta.source_erasures(read.erasures());
         let totals = fold.aggregate_with_erases(home.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &placed_masks)?;
         aggregate.merge(&totals)?;
         Ok((aggregate, moment_time))
@@ -1041,32 +1057,15 @@ impl WriterCore {
         ).await
     }
 
-    /// Reads this database's durable census read fence, if a census fence reader is attached.
-    pub(super) async fn read_census_fence(&self) -> Result<Timestamp> {
-        let Some(reader) = self.options.census_fence_reader.as_ref() else {
-            return Ok(Timestamp::MIN);
-        };
-        let Some(seat) = self.db_log.seat() else {
-            return Ok(Timestamp::MIN);
-        };
-        let cell = rtdb_store::register::Cell::new(seat.log.db.cell.as_str());
-        let db = rtdb_store::register::Db(self.options.database);
-        Ok(reader.read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
-    }
-
-    /// The next census moment, bounded by the keeper witness, prior moments and the census read fence.
+    /// The next census moment, bounded by the keeper witness, the prior moments and witnesses of the log, and the census read fence.
     pub async fn census_moment(&self) -> Result<Timestamp> {
         let witnessed = self.keeper_time().await?.upper();
-        self.census_moment_at(witnessed).await
+        self.census_moment_at(witnessed)
     }
 
-    async fn census_moment_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
-        let fence = self.read_census_fence().await?;
-        let previous = match self.seat.phase.writer() {
-            Some(writer) => writer.pipeline.meta().census_fold().moment_time(),
-            None => self.require_prefix()?.transactions.head().meta.census_fold().moment_time(),
-        };
-        Ok(witnessed.max(fence).max(previous))
+    fn census_moment_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
+        let writer = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?;
+        Ok(witnessed.max(writer.census_floor()))
     }
 }
 
@@ -1083,10 +1082,24 @@ pub struct FollowedServices {
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub unpublished_bytes: u64,
     pub erasure_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
+    /// Where the lineage of the database is read.
+    pub domain_objects: Arc<UnitStore>,
 }
 
 impl FollowedServices {
-    pub fn masked(&self, head: &HeadState) -> HeadState {
+    /// Whether the ledgers read here hold the erase that the database's own log records at `erase`.
+    pub fn masks_own_erase(&self, erase: rtdb_value::coord::Version) -> bool {
+        self.erasure_reader.reading().is_some_and(|read| read.erasures().hold_erase_at(&[], erase.0))
+    }
+
+    /// Reads the erase ledgers of the database of `head` and of its ancestors afresh.
+    pub async fn refresh_masks(&self, head: &HeadState) -> Result<()> {
+        let database = Uuid::from_bytes(head.cut().basis.database_id());
+        let chain = rtdb_maintenance::jobs::lineage_chain(self.domain_objects.as_ref(), database, head.meta.descent());
+        self.erasure_reader.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.map(drop)
+    }
+
+    pub fn masked(&self, head: &HeadState) -> Result<HeadState> {
         erasure::mask_applied_head(head, &self.erasure_reader)
     }
 }

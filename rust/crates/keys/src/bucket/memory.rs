@@ -42,6 +42,7 @@ impl MemoryBucket {
                 versioning_never_enabled: true,
                 replication: false,
                 object_lock: false,
+                object_store: None,
             }),
             objects: Mutex::new(BTreeMap::new()),
             #[cfg(test)]

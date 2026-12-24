@@ -59,12 +59,12 @@ impl pool_watch::PoolWatch {
 impl BoundHeads {
     pub async fn reaction_debt(&self, request: DecodedReactionDebt) -> Reply<(Cleared<proto::ReactionDebtObservation>, AnswerRelease)> {
         let database = request.database.uuid();
-        let (pool, scope) = self.sealed_read_scope(database).await?;
+        let (admitted, pool, scope) = self.sealed_read_scope(database).await?;
         rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        let read = self.heads.access.reaction_debt(reader, &pool, database, &request.place).await
+        let read = self.heads.access.reaction_debt(reader, &pool, admitted, &request.place).await
             .map_err(sealed_changes::sealed_error())?;
-        if self.sealed_read_scope(database).await? != (pool, scope) { return Err(Reason::Unavailable(Empty {})); }
+        if self.sealed_read_scope(database).await? != (admitted, pool, scope) { return Err(Reason::Unavailable(Empty {})); }
         let (read, closure) = read.split();
         let cut = read.through;
         let release = self.sealed_read_release(database).await?;
@@ -82,7 +82,7 @@ impl BoundHeads {
 
     pub(super) async fn read_pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(Cleared<PendingRowDuesResponse>, AnswerRelease)> {
         let database = Uuid::from_bytes(request.database.0);
-        let (pool, reader_scope) = self.sealed_read_scope(database).await?;
+        let (admitted, pool, reader_scope) = self.sealed_read_scope(database).await?;
         let raw_progress = reader_scope == ReaderScope::Unrestricted;
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if watch.serving_pool() != pool { return Err(Reason::Unavailable(Empty {})); }
@@ -94,7 +94,7 @@ impl BoundHeads {
         };
         let scope = PendingScope { rows: selection, owner: request.owner, hashes: request.place_hash, reader: &reader_scope };
         let capture_error = |error| pending_capture_refusal(error, raw_progress);
-        let capture = self.heads.access.open_pending_row_dues(reader, &pool, database, scope).await.map_err(capture_error)?;
+        let capture = self.heads.access.open_pending_row_dues(reader, &pool, admitted, scope).await.map_err(capture_error)?;
         let tokens = capture.read_tokens();
         let selection = selection_binding(&request, &pool, self.heads.access.cell());
         let binding = Bytes::copy_from_slice(&Sha256::new_with_prefix(&selection).chain_update(capture.paging_context()).finalize());
@@ -123,13 +123,13 @@ impl BoundHeads {
             Err(PendingRowDuesError::Restored(mark)) => {
                 let restored = PendingRowDuesResponse::Restored(mark.map(|mark| (mark.cap, mark.at, mark.cap_time_micros)));
                 let restored = capture.clear(restored).await.map_err(capture_error)?;
-                if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
+                if self.sealed_read_scope(database).await? != (admitted, pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
                 let release = self.sealed_read_release(database).await?;
                 return Ok((restored, release));
             }
             Err(PendingRowDuesError::CursorExpired { last_restore }) => {
                 capture.clear(()).await.map(drop).map_err(capture_error)?;
-                if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
+                if self.sealed_read_scope(database).await? != (admitted, pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
                 return Err(cursor_expired(proto::Cut {
                     database_id, position: resumed_cut, time_micros: None,
                 },
@@ -182,7 +182,7 @@ impl BoundHeads {
             frame, inherited,
         });
         let page = capture.clear(page).await.map_err(capture_error)?;
-        if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
+        if self.sealed_read_scope(database).await? != (admitted, pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
         let release = self.sealed_read_release(database).await?;
         Ok((page, release))
     }
@@ -227,8 +227,8 @@ impl CapabilityGate<'_> {
     async fn reads(&mut self, db: Db) -> rtdb_value::error::Result<bool> {
         if let Some(&known) = self.readable.get(&db) { return Ok(known); }
         let birth_key = self.access.admitted_birth_feed_key(db.0, self.member).await?;
-        let reads = match birth_key.as_deref() {
-            Some(birth_key) => self.capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, self.now)?.contains(Right::Read),
+        let reads = match &birth_key {
+            Some((_, birth_key)) => self.capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, self.now)?.contains(Right::Read),
             None => false,
         };
         self.readable.insert(db, reads);
@@ -251,7 +251,7 @@ impl BoundHeads {
     fn admit_deadline_discovery(&self, pool: &Pool) -> Reply<(&pool_watch::PoolWatch, &AdmittedCapability)> {
         if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        if pool.as_str() != watch.serving_pool() { return Err(Reason::InvalidRequest(Empty {})); }
+        if pool.as_str() != watch.serving_pool() { return Err(Reason::InvalidRequest(Default::default())); }
         let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
         if capability.cell().as_str() != self.heads.access.cell() || capability.pool().as_str() != pool.as_str()
             || !capability.rights().contains(Right::Read)
@@ -268,12 +268,12 @@ impl BoundHeads {
     ) -> Reply<AnswerRelease> {
         let mut births = Vec::new();
         for database in databases {
-            let key = self.heads.access.admitted_birth_feed_key(database, self.principal.tenant_member())
+            let (_, key) = self.heads.access.admitted_birth_feed_key(database, self.principal.tenant_member())
                 .await.map_err(|error| refusal(&error))?.ok_or(Reason::Forbidden(Empty {}))?;
             births.push((*database.as_bytes(), key));
         }
-        let (watch, capability) = self.admit_deadline_discovery(pool)?;
-        watch.release_directory(&self.heads, capability, DirectoryRead::Deadlines { pool: pool.as_str(), births: &births })
+        let (watch, _) = self.admit_deadline_discovery(pool)?;
+        watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Deadlines { pool: pool.as_str(), births: &births })
     }
 
     /// One page of the pool's armed row deadlines, selected by due time, table, row-key prefix and purpose.
@@ -494,7 +494,7 @@ fn decode_cursor(bytes: &[u8], binding: &Bytes) -> Reply<PendingRowPosition> {
 }
 
 fn invalid_cursor() -> Reason {
-    Reason::InvalidRequest(Empty {})
+    Reason::InvalidRequest(Default::default())
 }
 
 #[cfg(test)]

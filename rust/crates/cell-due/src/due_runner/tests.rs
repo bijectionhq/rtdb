@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
 use super::*;
+use crate::due_kind::FAILING_AFTER;
 use crate::due_queue::RefusedDatabases;
 use rtdb_row_deadlines::EventTimer;
 use rtdb_value::{coord::Lsn, id::TableRef};
@@ -851,6 +852,10 @@ async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_
     }
 }
 
+async fn apply_report(runner: &DueRunner, db: Db, position: ReportPosition, set: DueSet) -> Result<ApplyReportOutcome> {
+    report_due(&runner.registers, &runner.cell, &runner.pool, runner.node.as_str(), db, position, set).await
+}
+
 #[tokio::test]
 async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_after_it() {
     let exec = Arc::new(MockExecutor::default());
@@ -858,7 +863,7 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(90));
     let collect = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
-    runner.apply_report(db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
     let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
@@ -871,8 +876,8 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
         _ = &mut firing => panic!("the held fire finished early"),
         _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
     }
-    runner.apply_report(db, ReportPosition::sealed(2, Lsn(6)), collect.clone()).await.unwrap();
-    runner.apply_report(db, ReportPosition::sealed(3, Lsn(7)), collect).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(2, Lsn(6)), collect.clone()).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(3, Lsn(7)), collect).await.unwrap();
     assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().len(), 1, "one chain while the claim runs");
 
     drop(gate);
@@ -880,6 +885,30 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
     let after = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
     assert_eq!(after.len(), 1, "the reports the claim absorbed fire again, as one item");
     assert_eq!(registers.timers().invitation(&after[0]).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
+}
+
+/// A roll that lost its writer armed it. While every open is refused the tries grow apart, and the first writer ends it.
+#[tokio::test]
+async fn the_due_of_a_lost_writer_backs_off_while_its_open_is_refused_and_ends_with_a_writer() {
+    let exec = Arc::new(MockExecutor::default());
+    *exec.outcome.lock() = FireOutcome::Failed { error: "refused".into() };
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let db = Db(Uuid::from_u128(96));
+    let mut marker = DueMarker::of_db(pool.clone(), 0, DueKind::Awake, db);
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
+    let now = || rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
+    let mut waits = Vec::new();
+    for _ in 0..4 {
+        let before = now();
+        marker = fired_once(&registers, &runner, &marker).await;
+        waits.push(marker.at - before);
+    }
+    assert!(waits[0] > 0 && waits[3] >= 4 * waits[0], "{waits:?}");
+    *exec.outcome.lock() = FireOutcome::Done;
+    let work = registers.timers().due(&pool, &marker.prefix(), Millis::MAX, 64).await.unwrap().pop().unwrap();
+    runner.fire_work(&work, false).await.unwrap();
+    assert!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -890,14 +919,14 @@ async fn a_failing_item_backs_off_as_one_chain_whatever_the_report_rate() {
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(91));
     let collect = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
-    runner.apply_report(db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
+    apply_report(&runner, db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
     let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
     runner.fire_work(&work, false).await.unwrap();
     let backed_off = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
     for version in 2..10 {
-        runner.apply_report(db, ReportPosition::sealed(version, Lsn(version + 4)), collect.clone()).await.unwrap();
+        apply_report(&runner, db, ReportPosition::sealed(version, Lsn(version + 4)), collect.clone()).await.unwrap();
     }
     assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap(), backed_off, "reports neither add a chain nor re-time the back-off");
     assert_eq!(*exec.purposes.lock(), vec![db]);
@@ -2032,6 +2061,7 @@ impl rtdb_blob::BlobStore for RefusedQueue {
     async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
     async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 /// The pool of the database does not take the due. An erase has alerts of its own, but only from its runs, and this one

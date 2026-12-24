@@ -70,6 +70,27 @@ pub fn open_units<'a, U, E, C: Fn(&U) -> bool, L: Fn(&U) -> Result<bool, E>>(
         if closing(unit) { return Err(Barred::Closed(unit)); }
         next += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(closed) }
+    let judged = open_in_ledger(units, ledger);
+    judged
+}
+
+/// Admits `units` where the ledger closes none of them. The ledger of a decision may count its own erases as closed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(closed): Ghost<Closes<U>>
+    requires
+        forall|unit: &U| #[trigger] call_requires(ledger, (unit,)),
+        forall|unit: &U, held: Result<bool, E>| #[trigger] call_ensures(ledger, (unit,), held) && held is Ok
+            ==> held->Ok_0 == closed(*unit),
+    ensures
+        match out {
+            Ok(()) => forall|i: int| 0 <= i < units@.len() ==> !barred(false, closed(#[trigger] units@[i])),
+            Err(Barred::Closed(unit)) => units@.contains(*unit) && barred(false, closed(*unit)),
+            Err(Barred::Unread(_)) => true,
+        },
+))]
+pub fn open_in_ledger<'a, U, E, L: Fn(&U) -> Result<bool, E>>(units: &'a [U], ledger: L) -> Result<(), Barred<'a, U, E>> {
     let mut next = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -77,7 +98,6 @@ pub fn open_units<'a, U, E, C: Fn(&U) -> bool, L: Fn(&U) -> Result<bool, E>>(
             forall|unit: &U| #[trigger] call_requires(ledger, (unit,)),
             forall|unit: &U, held: Result<bool, E>| #[trigger] call_ensures(ledger, (unit,), held) && held is Ok
                 ==> held->Ok_0 == closed(*unit),
-            forall|i: int| 0 <= i < units@.len() ==> !closes(#[trigger] units@[i]),
             forall|i: int| 0 <= i < next ==> !closed(#[trigger] units@[i]),
         decreases units@.len() - next,
     ))]
@@ -113,5 +133,17 @@ mod tests {
         assert_eq!(judge(&[1, 9], 0, 0), Err(None));
         assert_eq!(judge(&[1, 2, 3], 0, 0), Ok(()));
         assert_eq!(judge(&[], 1, 1), Ok(()));
+    }
+
+    #[test]
+    fn the_ledger_alone_names_the_first_closed_unit() {
+        let judge = |units: &[u8]| match open_in_ledger(units, |unit| if *unit == 9 { Err(()) } else { Ok(*unit > 5) }) {
+            Ok(()) => Ok(()),
+            Err(Barred::Closed(unit)) => Err(Some(*unit)),
+            Err(Barred::Unread(())) => Err(None),
+        };
+        assert_eq!(judge(&[1, 7, 6]), Err(Some(7)));
+        assert_eq!(judge(&[1, 9, 6]), Err(None));
+        assert_eq!(judge(&[1, 2]), Ok(()));
     }
 }

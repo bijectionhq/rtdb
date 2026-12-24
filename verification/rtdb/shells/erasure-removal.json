@@ -85,7 +85,7 @@
       ],
       "require": {
         "a merge carries no unmaintained section past a closed unit (K11)": "\\.filter\\(\\|key\\| carry_step::carries\\(\\s*maintained\\.contains\\(key\\), routers\\.contains\\(&key\\.identity\\), closes, rtdb_index::occupancy::is_occupancy\\(key\\),",
-        "a carried section names no erased version": "Some\\(mask\\) => unerased\\(&merged, &key, mask\\)\\?,",
+        "a carried section names no erased version": "Some\\(mask\\) => unerased\\(&section, &key, mask\\)\\?,",
         "a compaction output writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(\\&self\\.store,\\ reserved\\.unit_set,\\ \\&unit_set\\)\\.await\\?;",
         "a compaction descriptor names its unit set (K11)": "unit_set,\\s*unit_count,"
       }
@@ -150,8 +150,22 @@
         "rust/crates/catalog/src/pressure.rs"
       ],
       "require": {
-        "a write is refused while the database's removal is throttled (K11)": "self\\.refuse_while_throttled\\(\\)\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ self\\.admit_erasing\\(batch,\\ max_l0\\)",
-        "an erase is admitted whatever the removal's standing (K11)": "pub\\ fn\\ admit_erasing\\(self:\\ \\&Arc<Self>,\\ batch:\\ u64,\\ max_l0:\\ u32\\)\\ \\->\\ Result<Admission>\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ live\\ =\\ self\\.live\\.lock\\(\\);"
+        "a write is refused while the database's removal is throttled (K11)": "self\\.refuse_while_throttled\\(\\)\\?;\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ live\\ =\\ self\\.live\\.lock\\(\\);",
+        "an erase is admitted whatever the removal's standing and however much it reads (K11)": "let\\ mut\\ written\\ =\\ self\\.reserve\\(0\\)\\?;\\n\\ \\ \\ \\ \\ \\ \\ \\ self\\.grow\\(\\&mut\\ written,\\ batch\\)\\?;\\n\\ \\ \\ \\ \\ \\ \\ \\ Ok\\(Admission\\ \\{\\ scope:\\ Scope::Erasing\\ \\{\\ budget:\\ Arc::clone\\(self\\),\\ written\\ \\},\\ \\.\\.Admission::read\\(\\&memory\\.overdraft\\(\\)\\)\\?\\ \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/budget/src/memory.rs"
+      ],
+      "require": {
+        "one overdraft at a time holds bytes beyond the memory of the node": "if\\ beyond\\.turn\\.is_none\\(\\)\\ \\{\\ beyond\\.turn\\ =\\ beyond\\.lent\\.upgrade\\(\\)\\.or_else\\(\\|\\|\\ self\\.reserve_turn\\(\\)\\);\\ \\}\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ if\\ beyond\\.turn\\.is_none\\(\\)\\ \\{",
+        "an overdraft pays its excess before it gives room back": "if\\ let\\ Some\\(parent\\)\\ =\\ \\&self\\.parent\\ \\{\\ parent\\.release\\(bytes\\ \\-\\ repaid\\);\\ \\}",
+        "the reads of one erase have the same limit on every node": "pub\\ fn\\ overdraft\\(self:\\ \\&Arc<Self>\\)\\ \\->\\ Arc<Self>\\ \\{\\ self\\.overdraft_within\\(ERASE_READ_BYTES,\\ Beyond::default\\(\\)\\)\\ \\}",
+        "the large pages of an erase have one limit on every node and use its turn": "let turn = beyond\\.turn\\.clone\\(\\)\\.or_else\\(\\|\\| erase\\.reserve_turn\\(\\)\\)[\\s\\S]*?node\\.overdraft_within\\(ERASE_PAGE_BYTES, Beyond \\{ keeps_turn: true, turn: Some\\(turn\\), for_pages: true",
+        "a node has one turn beyond its memory": "Arc::new\\(Semaphore::new\\(1\\)\\)",
+        "a replay that waited for its turn is refused nothing": "self\\.overdraft_within\\(usize::MAX,\\ Beyond\\ \\{\\ keeps_turn:\\ turn\\.is_some\\(\\),\\ turn,\\ \\.\\.Beyond::default\\(\\)\\ \\}\\)",
+        "an overdraft gives its turn back with its excess": "if\\ !overdraft::keeps_turn\\(beyond\\.bytes,\\ beyond\\.keeps_turn\\)\\ \\{\\ beyond\\.turn\\ =\\ None;\\ \\}"
       }
     },
     {
@@ -167,7 +181,8 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "a request that erases is never throttled, whether or not it also writes (K11)": "if\\ request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\ submit\\)\\|\\ submit\\.erases\\(\\)\\)\\ \\{\\ Self::Never\\ \\}\\ else\\ \\{\\ Self::Always\\ \\}"
+        "a request that erases is never throttled, whether or not it also writes (K11)": "if\\ request\\.uses_erasure\\(\\)\\ \\{\\ Self::Never\\ \\}\\ else\\ \\{\\ Self::Always\\ \\}",
+        "an erase without unpublished room flushes in its own turn and is decided again": "if\\ Box::pin\\(async\\ \\{\\ database\\.flush_writer\\(\\)\\.flush\\(\\)\\.await\\ \\}\\)\\.await\\.is_ok\\(\\)\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ resolved\\ =\\ Box::pin\\(database\\.apply_serial_transaction\\("
       }
     },
     {
@@ -175,8 +190,9 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "a never-throttled admission reaches the erasing gate (K11)": "Throttle::Never\\ =>\\ self\\.database\\.write_state\\.unpublished\\.admit_erasing\\(bytes,\\ max_l0\\),",
-        "a family erase resolution waits neither for the removal throttle nor for room under the unpublished limit (K11)": "(?s)fn admit_resolution\\(&self\\) -> Result<Admission> \\{(?:(?!\\n    \\}).)*Admission::read\\(&self\\.database\\.options\\.memory\\)\\n    \\}"
+        "a never-throttled admission reaches the erasing gate (K11)": "Throttle::Never\\ =>\\ self\\.database\\.write_state\\.unpublished\\.admit_erasing\\(bytes,\\ \\&self\\.database\\.options\\.memory\\),",
+        "an erase that reads too much is answered as a fault of the server, with an incident": "if let Some\\(refused\\) = self\\.erase_over_memory\\(&error\\) \\{ return Err\\(refused\\); \\}",
+        "a family erase resolution waits neither for the removal throttle nor for room under the unpublished limit nor for memory (K11)": "(?s)fn admit_resolution\\(&self\\) -> Result<Admission> \\{(?:(?!\\n    \\}).)*Admission::read\\(&self\\.database\\.options\\.memory\\.overdraft\\(\\)\\)\\n    \\}"
       }
     },
     {

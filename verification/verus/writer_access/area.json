@@ -129,8 +129,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/data/writer_step.rs",
-          "find": "        (Grant::Erase, WriterPurpose::Serving) if suspended",
-          "replace": "        (Grant::Erase | Grant::Write, WriterPurpose::Serving) if suspended"
+          "find": "        (Grant::Erase, WriterPurpose::Serving) if suspended && !at_epoch => Some(WriterPurpose::Erasure),",
+          "replace": "        (Grant::Erase, WriterPurpose::Serving) if suspended && !at_epoch => Some(WriterPurpose::Erasure),\n        (Grant::Write, WriterPurpose::Serving) if suspended && !at_epoch => Some(WriterPurpose::Erasure),"
         }
       ],
       "expect": [
@@ -205,6 +205,23 @@
         {
           "file": "verification/verus/writer_access/laws.rs",
           "function": "holds_and_handoff_are_for_the_whole_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_handoff_is_told_as_a_place": {
+      "defect": "A handoff takes the policy of a call that writes no control, so its refusal is told as that of a place.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "find": "WriterVerb::Handoff => Verb::Handoff,",
+          "replace": "WriterVerb::Handoff => Verb::Place,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "only_the_handoff_asks_to_move_the_writer",
           "category": "assertion failed"
         }
       ]

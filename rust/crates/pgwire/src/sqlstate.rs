@@ -48,10 +48,10 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             IncorrectKind::InvalidArgText => SqlState("22P02"),
             IncorrectKind::InvalidArgBinary => SqlState("22P03"),
             IncorrectKind::ReservedColumn => SqlState("42939"),
-            IncorrectKind::LimitExceeded(LimitKind::MemoryBudget) => SqlState("XX000"),
             IncorrectKind::LimitExceeded(LimitKind::Configuration) => SqlState("53400"),
             IncorrectKind::LimitExceeded(
-                LimitKind::Program
+                LimitKind::MemoryBudget
+                | LimitKind::Program
                 | LimitKind::MessageSize
                 | LimitKind::RequestSize
                 | LimitKind::QuerySpill
@@ -60,6 +60,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
                 | LimitKind::RowCount
                 | LimitKind::RecordSize
                 | LimitKind::RowDeadlines
+                | LimitKind::SeriesBytes
                 | LimitKind::PinRead
                 | LimitKind::PinDurable
                 | LimitKind::PinSystem
@@ -135,7 +136,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::BirthEndedUnborn
             | ConflictKind::BirthPoolUncovered
             | ConflictKind::RestoreGivenUp
-            | ConflictKind::ReadFenceAdvanced
             | ConflictKind::LedgerOvertaken
             | ConflictKind::ClockRefused
             | ConflictKind::SuccessorMoved
@@ -177,9 +177,9 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         },
         Kind::Unavailable(leaf) => match leaf {
             UnavailableKind::ReadRestartsExhausted => SqlState("40001"),
+            UnavailableKind::Stopping => SqlState("57P01"),
             UnavailableKind::VectorUncalibrated
             | UnavailableKind::Unavailable
-            | UnavailableKind::Stopping
             | UnavailableKind::PeerIo
             | UnavailableKind::TerminalUnsealed
             | UnavailableKind::KeyMissing
@@ -286,6 +286,7 @@ mod tests {
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::Moved { pool: "b".into(), generation: 2 })), SqlState("08004"));
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::NotHere { redirect: None })), SqlState("57P01"));
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::WriterClosing)), SqlState("57P01"));
+        assert_eq!(sqlstate(&Kind::Unavailable(UnavailableKind::Stopping)), SqlState("57P01"));
     }
 
     #[test]
@@ -293,7 +294,7 @@ mod tests {
         for leaf in [IncorrectKind::InvalidPredicate, IncorrectKind::PinConflict, IncorrectKind::OutOfWindow, IncorrectKind::MemberIpv4] {
             assert_eq!(sqlstate(&Kind::Incorrect(leaf)), sqlstate(&Kind::Incorrect(IncorrectKind::Invalid)));
         }
-        for limit in [LimitKind::RowDeadlines] {
+        for limit in [LimitKind::MemoryBudget, LimitKind::RowDeadlines, LimitKind::SeriesBytes] {
             assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(limit))), SqlState("54000"));
         }
         for leaf in [NotFoundKind::KeyExpired, NotFoundKind::CutRetired, NotFoundKind::NotRetained, NotFoundKind::CutUnsealable, NotFoundKind::IncompleteHistory] {
@@ -310,7 +311,7 @@ mod tests {
             ConflictKind::BirthEndedUnborn,
             ConflictKind::BirthPoolUncovered,
             ConflictKind::RestoreGivenUp,
-            ConflictKind::ReadFenceAdvanced, ConflictKind::LedgerOvertaken,
+            ConflictKind::LedgerOvertaken,
             ConflictKind::ClockRefused, ConflictKind::SuccessorMoved, ConflictKind::LossRefuted, ConflictKind::StandingState,
             ConflictKind::Erased { unit: b"u".to_vec() },
             ConflictKind::Expired,

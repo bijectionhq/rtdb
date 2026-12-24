@@ -5,18 +5,13 @@ use num_traits::ToPrimitive;
 use regex::Regex;
 use rtdb_value::{
     error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
     logical::{IntervalUnit, LogicalType, ScalarType},
     numeric::integer,
     temporal_text::interval_parts,
     value::Value,
 };
 
-use crate::{EvalContext, IntervalField as F, IntervalQualifier, errors};
-
-fn interval_overflow() -> Anomaly {
-    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
-}
+use crate::{EvalContext, IntervalField as F, IntervalQualifier, errors::{self, overflow}};
 
 #[derive(Clone, Copy)]
 struct IntervalParts {
@@ -40,7 +35,7 @@ pub(crate) fn cast(
     };
     let parts = if let Value::Utf8(text) = value {
         let scratch = context.allocation.scratch();
-        scratch.reserve(text.len().checked_mul(8).ok_or_else(interval_overflow)?)?;
+        scratch.reserve(text.len().checked_mul(8).ok_or_else(overflow)?)?;
         if qualifier.end.is_some() {
             multi(text, qualifier)?
         } else {
@@ -48,7 +43,7 @@ pub(crate) fn cast(
         }
     } else if let Some(value) = integer(value) {
         integer_interval(
-            i64::try_from(value).map_err(|_| interval_overflow())?,
+            i64::try_from(value).map_err(|_| overflow())?,
             qualifier.start,
         )?
     } else if let Value::Duration { value, unit } = value {
@@ -62,7 +57,7 @@ pub(crate) fn cast(
             IntervalParts {
                 months: 0,
                 days: 0,
-                nanos: i64::try_from(nanos).map_err(|_| interval_overflow())?,
+                nanos: i64::try_from(nanos).map_err(|_| overflow())?,
             },
             qualifier,
         )?
@@ -111,12 +106,12 @@ fn integer_interval(value: i64, field: F) -> Result<IntervalParts> {
     match field {
         F::Year => {
             result.months = i32::try_from(value)
-                .map_err(|_| interval_overflow())?
+                .map_err(|_| overflow())?
                 .checked_mul(12)
-                .ok_or_else(interval_overflow)?
+                .ok_or_else(overflow)?
         }
-        F::Month => result.months = i32::try_from(value).map_err(|_| interval_overflow())?,
-        F::Day => result.days = i32::try_from(value).map_err(|_| interval_overflow())?,
+        F::Month => result.months = i32::try_from(value).map_err(|_| overflow())?,
+        F::Day => result.days = i32::try_from(value).map_err(|_| overflow())?,
         F::Hour | F::Minute | F::Second => {
             result.nanos = i64::try_from(
                 i128::from(value)
@@ -127,7 +122,7 @@ fn integer_interval(value: i64, field: F) -> Result<IntervalParts> {
                         _ => 1,
                     },
             )
-            .map_err(|_| interval_overflow())?
+            .map_err(|_| overflow())?
         }
     }
     Ok(result)
@@ -152,14 +147,14 @@ fn single(text: &str, field: F) -> Result<IntervalParts> {
         0
     } else {
         if scale < -10 {
-            return Err(interval_overflow());
+            return Err(overflow());
         }
         decimal
             .with_scale_round(9, RoundingMode::Down)
             .into_bigint_and_exponent()
             .0
             .to_i64()
-            .ok_or_else(interval_overflow)?
+            .ok_or_else(overflow)?
     };
     Ok(IntervalParts {
         months: 0,
@@ -195,7 +190,7 @@ fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<Inte
             nanos,
             qualifier
                 .fractional_precision
-                .ok_or_else(interval_overflow)?,
+                .ok_or_else(overflow)?,
         )
     };
     let (days, nanos) = match (qualifier.start, qualifier.end) {
@@ -220,8 +215,8 @@ fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<Inte
     };
     Ok(IntervalParts {
         months: 0,
-        days: i32::try_from(days).map_err(|_| interval_overflow())?,
-        nanos: i64::try_from(nanos).map_err(|_| interval_overflow())?,
+        days: i32::try_from(days).map_err(|_| overflow())?,
+        nanos: i64::try_from(nanos).map_err(|_| overflow())?,
     })
 }
 
@@ -261,7 +256,7 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
             .as_str()
             .parse::<i32>()
             .map(i128::from)
-            .map_err(|_| interval_overflow())
+            .map_err(|_| overflow())
     };
     let sign = if captures.get(1).is_some_and(|sign| sign.as_str() == "-") { -1i128 } else { 1 };
     let (months, days, seconds, fraction): (i128, i128, i128, Option<regex::Match<'_>>) =
@@ -289,7 +284,7 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
         let precision = crate::fractional_precision(
             qualifier
                 .fractional_precision
-                .ok_or_else(interval_overflow)?,
+                .ok_or_else(overflow)?,
             true,
         )?;
         let digits = fraction.as_str();
@@ -302,12 +297,12 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
     } else {
         0
     };
-    let nanos = i64::try_from(seconds * SECOND + fraction).map_err(|_| interval_overflow())?;
+    let nanos = i64::try_from(seconds * SECOND + fraction).map_err(|_| overflow())?;
     Ok(IntervalParts {
-        months: i32::try_from(sign * months).map_err(|_| interval_overflow())?,
-        days: i32::try_from(sign * days).map_err(|_| interval_overflow())?,
+        months: i32::try_from(sign * months).map_err(|_| overflow())?,
+        days: i32::try_from(sign * days).map_err(|_| overflow())?,
         nanos: if sign < 0 {
-            nanos.checked_neg().ok_or_else(interval_overflow)?
+            nanos.checked_neg().ok_or_else(overflow)?
         } else {
             nanos
         },

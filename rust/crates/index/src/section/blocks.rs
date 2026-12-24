@@ -275,6 +275,12 @@ pub(super) fn live_width(from: i64, to: i64, window_from: i64, window_to: i64, n
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Reach {
     /// The bounds of no entry.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            forall|at: u64| !#[trigger] out.holds(at),
+            forall|system: i64, from: i64, to: i64, expiry: i64|
+                from <= to ==> !#[trigger] out.holds_slice(system, from, to, expiry),
+    ))]
     pub(super) fn nothing() -> Self {
         Self { first_at: u64::MAX, last_at: 0, first_system: i64::MAX, from: i64::MAX, to: i64::MIN, last_expiry: i64::MIN }
     }

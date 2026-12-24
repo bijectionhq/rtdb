@@ -197,7 +197,9 @@ impl CellLogs {
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
+        let claims = self.keepers.claims(log.log_node(), self.storage.parent_roots());
         rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
+            .with_claims(claims)
             .with_own_keepers(self.keepers.own_keepers(OBSERVER))
             .database(db_id)
     }
@@ -286,6 +288,17 @@ impl CellLogs {
             current = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, end)).await.map_err(write_anomaly)?.into_head();
         }
         rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current.value))
+    }
+
+    /// Lets what is left of `lost` go, as the custodian's decision that no legal hold can cover it does.
+    pub async fn free_loss(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<()> {
+        use rtdb_reclaim_ledger::collection::{CollectionRecords, LossHoldDecision, LossNamed};
+        let records = CollectionRecords::new(self.store.as_ref());
+        let line = rtdb_history::frame_header::FrameCoordinates::default();
+        records.open_loss_holds(lost, line, 0).await?;
+        let decided = records.decide_loss_holds(LossNamed::of(lost, line)?, LossHoldDecision::NoInstallation, 0).await?;
+        assert!(decided.is_some_and(|decided| decided.is_ok_and(|holds| holds.settled())));
+        Ok(())
     }
 
     /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a

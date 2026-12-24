@@ -41,6 +41,8 @@ The passive OTLP delivery function retries only through the original bound port 
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.
 `AdmittedCapability::observed_roots` returns a capability-bound observation with the resolved leaf-root generation and both register positions from one freshness-validated snapshot.
 A root observation is fresh for `ROOT_SET_REFRESH` after its read began, counted through a host suspend (`rtdb_effects::HeldSince`), so a host that wakes later admits and signs nothing until it reads the roots again.
+A write also passes a fence of data at its decision: `FiringAuthority::require_current` refuses a Permit that was given under an earlier root set than the writer's node observes then.
+Lean `RTDB.Trust.RootStaleness` states both bounds.
 Rotation, removal and supersession are visible at the positions of their respective registers, while freshness and leaf expiry limit the use of an observation.
 `rtdb-value::principal_revocation` owns the passive cell-scoped terminal principal fold shared by Control observations and ordered admission.
 The fold identifies new rows at the deciding predecessor in principal order and refuses conflicting row identities.
@@ -64,6 +66,22 @@ The verified signed issuance time also bounds proof age.
 The same token cannot renew beyond its existing cutoff.
 Verified login results keep their renewable proof through configured admission, capability admission and watch subscription renewal.
 A capability that carries an OIDC account revalidates the account proof as well as the chain.
+A head read, a page of a watch, a reply to a write and a page of a publication ask for the account again once the answer is ready, as a data read does.
+`protocol::renewed::Renewed` is the only way to a release of the directory, of a feed and of a sealed page, and one release spends it.
+RTDB hears of an account that its provider withdrew only when it renews the proof, so the last page leaves at most `maxProofAgeSeconds` and 30 seconds after the withdrawal.
+The 30 seconds are the window of an answer that was already released.
+The setting has no default and takes 1 to 86400 seconds, so up to 24 hours can be set.
+All that came from one login shares its proof: many subscriptions make one request to the provider, and a refusal of that proof says nothing of a later login.
+A refused renewal ends the answer at once.
+A provider that gives no answer is not a withdrawal: a read is refused as unavailable, and a watch keeps its page back and asks once a second for up to two minutes, then ends as unavailable.
+No page leaves in that time on any path, a retry or a new connection included.
+A chain without an account behind it depends on its own expiry and on the roots alone.
+No link names an account, so whoever holds a chain and its key can present it with an account or without one, and an issuer cannot require one.
+Without the account the caller is another member: the audience is asked for the first delegated key, and receipts and fence lineages are those of that key.
+So a caller whose account was withdrawn can come back with the chain alone where the audience is open, where it names that key too, and in the calls that ask no audience.
+A held leaf then lasts at most five minutes.
+The holder of a delegated key signs new leaves until the earliest delegation of the chain ends, and RTDB sets no upper limit for a delegation.
+[Chains that need their account](account-bound-chains-proposal.md) is a proposal to close this, and nothing in it is built.
 Trust owns the byte encoding of receipt namespaces.
 Authentication supplies the configured identity or the verified capability and keeps the namespace stable for retained receipts.
 A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_namespace::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
@@ -86,8 +104,8 @@ Client admission also checks the database attachment's tenant policy.
 The immutable birth or ordered first publication owns the tenant audience.
 An attachment holds the resolved tenant fact as an immutable value for its lifetime.
 A missing or hidden tenant fact denies admission.
-A key-only chain matches its cell and the stable member key proved by chain verification.
-An account-bound chain matches its proved account.
+A chain presented without an account matches its cell and the stable member key proved by chain verification.
+A chain presented with a proved account matches that account. The caller chooses which, because no chain is bound to an account.
 The tenant check intersects the configured name grant or the capability's coverage, rights and validity.
 Trust checks database capability uses against the attachment's exact birth key, database id and logical pool, with all requested rights required together.
 Session admission and Data binding use that same check.
@@ -222,6 +240,8 @@ A leafless `Prefix` carries one to seven delegations under a cell root as `[cell
 A link's `parent_digest` is SHA-256 of the parent's signing domain, a zero byte and its deterministic CBOR content, so it does not depend on how many signatures the parent carries.
 A leaf binds the SHA-256 of the client key's DER SubjectPublicKeyInfo, and a chain presented on a connection that proved another key, or none, is refused.
 A leaf admits only while it expires within `MAX_LEAF_MICROS` (5 minutes) of the admitting node's clock, so authority is the cell root, then delegations bound to the live tenure, then a per-use leaf.
+`capability/narrowing.rs` decides whether a link narrows its parent and whether a leaf admits a target, with one function for both, because a target is the coverage that it needs.
+The Verus area `capability_narrowing` states that a leaf admits nothing that a link above it does not admit, for a chain of any length.
 A link names its cell and signs a logical pool ceiling in signing domains `capability-delegation/v3` and `capability-leaf/v3`.
 The ceiling encodes cell-wide coverage as `[0]` and a nonempty sorted unique pool name set as `[1, [name, ...]]`.
 A child can preserve or narrow its signed ceiling, and a leaf is verified under the roots of the logical pool where it will be used.
@@ -267,6 +287,7 @@ Do not list `assignment` for the sake of one client: every leaf below that root 
 
 A caller with the right to footprints is refused `Unauthorized { outside_footprint_audience }` for a database outside its audience, for one that its grant does not cover and for one that does not exist.
 `RetainedFootprint` and `LogicalCensus` answer one entry for each named database, in request order, so a refused database is told and no partial sum passes for the whole.
+A database that the grant covers in a pool outside its pool ceiling is refused `Unauthorized { outside_pool_ceiling }`, and the pool is not named.
 
 ## Whole-cell route grants
 
@@ -321,6 +342,26 @@ The control process's operator listener admits only operator certificates of its
 The receipt and audit principal is `operator.<cell>.<name>`.
 The terminal revocation digest is SHA-256 over `rtdb.authz/operator/v1`, one zero byte, the eight-byte big-endian cell length, the cell bytes and the name bytes.
 Revocation follows the name across key changes and certificate renewals.
+
+### What a revocation stops
+
+`RevokePrincipal` is no switch that shuts a caller out.
+It records one digest for good, and each check compares its own kind of digest:
+
+| Digest | Made by | What is refused |
+|---|---|---|
+| Submit principal ID | `receipt_namespace::of` | Typed submissions that write or claim a fence |
+| Actor | `actor::digest(TerminalRevocation)` | New keys and key lookups of that actor for native and SQL writes, its lifecycle orders, copy exports, and the reactions to events that it wrote |
+| Credential or grant | `actor::authority_revocation` | Lifecycle orders and copy exports under it, and the reactions to events written under it |
+| Operator | `OperatorActor::revocation_principal` | Every call of that operator |
+
+It never refuses a login, a read, a watch or a submission without a fence.
+No call tells an operator these digests, except that of a fence actor, which is none of them, and the reply does not say whether the digest names anybody.
+
+What works at once against the holder of a chain is `RemoveGrantRoot`, or a rotation of the root.
+Every node follows within 30 seconds, and an answer that was already released has 30 seconds more.
+It ends every chain of that root, whoever holds it.
+Against an account it is the identity provider, within `maxProofAgeSeconds`, and only where the account is presented.
 Control members stop being operators: a control-pool certificate reaches only the peer plane.
 The `rtdb` operator verbs present an operator certificate and call `rtdb.operator.v1`.
 

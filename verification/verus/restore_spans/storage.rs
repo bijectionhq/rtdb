@@ -386,7 +386,7 @@ spec fn initial(
     &&& evidence::remaining(raw).len() >= 4
     &&& slot > 0 && stored.record(previous)
     &&& marks::represents(
-        rows, marks::payload(raw), evidence::length(evidence::remaining(raw)) as usize,
+        rows, marks::payload(raw), crate::head_word::value32(evidence::remaining(raw)) as usize,
         previous.unwrap_or(0), stored.cap.0,
     )
 }

@@ -301,13 +301,21 @@ The seek still uses key bounds to determine which pages can nominate an addition
 A bounded binary row window uses the snapshot's live key directory and the same authenticated file bounds for forward storage-key seeks.
 Every nominated identity counts against the window, including one with no surviving version at the cut.
 Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages via IID bounds and authenticated per-leaf membership blocks, and resolve directly from history pages newest-first across runs without decoding a nomination pass.
+A read at an older cut leaves out each page whose oldest system time is after the cut, and examines no live header that the cut does not admit, so the versions written since cost it nothing of its allowance.
 Live nominations, retained history versions, and examined live history headers each have a limit of the page size plus one default trie block.
-Before decoding a new persisted block body the reader charges its Arrow row count to a separate persisted-block allowance scaled to the page limit and clamped across IID-partitioned leaf blocks, returning `rtdb.read/row-page-unbounded` if a layout or history exceeds either allowance.
+The rows of each persisted block read count toward a separate allowance, scaled to the page limit and clamped across IID-partitioned leaf blocks.
+A window whose allowance is spent ends after a key that it gave out, and does not refuse.
+If it gave none it reads on until one settles, with a bounded number of waiting keys: it gives up the last ones, and the next window finds them again.
+That can take one pass over the blocks of the range, so the read cooperates with its deadline between blocks.
 `typed.primary-rows` opts into `Query.primary_rows`, which uses the same evaluator for embedded and hosted reads.
 It reads explicit places in storage-key order or considers the table's entire key interval as one range.
 Its resume is a binary storage key with an extra valid start for a valid-time table.
 The resume is exclusive and independent of the retained cut, so an exact read can repeat the sweep basis and a head read can advance it.
-The evaluator considers at most the requested number of identities and one lookahead; when a sparse read cannot return an admitted continuation it refuses, unless `PrimaryRows.resume_empty_window` (`typed.primary-rows-empty-window`) opts into resuming from the settled frontier key (with `i64::MAX` as the valid start on valid-time tables) as a partial empty page with no answer witness.
+The evaluator considers at most the requested number of identities and one lookahead.
+A page that ends early resumes after the last key that it looked at, with `i64::MAX` as the valid start on valid-time tables (`typed.rows-end-early`).
+Its recorded answer (`through_cursor`) is the whole answer over the ids up to that key, so a client that walks several pages can guard each of them.
+It is offered for one named place: a page over several places, or one that ends inside a row's timeline, has none.
+It can be empty, so an empty page with a cursor means go on, and only an answer without a cursor is the last one.
 `PrimaryRows.include_system_from` (`typed.primary-rows-system-from`) appends `_system_from` (`Timestamp(Microsecond, "UTC")`, nullable and null for staged rows) after `_origin_database` in the answered Arrow IPC stream and carries no recorded answer witness.
 Each owner seeks its own bounded window under the read's one pinned cut, with its own page allowance, so the work is the range's owners times one window.
 
@@ -316,7 +324,7 @@ Ordinary `Rows` uses its compatible declared projection or the bounded primary s
 Hosted and embedded reads use the same typed-page plan to select an operator under the admitted definitions and visibility.
 Both engines use `ReadResult::record_pages` to capture a query or its fused components under the answering cut and scope.
 Embedded `read` and `read_bounded` retain observations by default.
-Embedded `read_with_options` can omit them, matching hosted `record_answers = false` without changing the page or its continuation.
+Embedded `read_with_options` takes an `AnswerWitness`: `Inline` omits them, matching hosted `record_answers = false` without changing the page or its continuation, and `Unasked` also seals no witness, matching hosted `unwitnessed`.
 For single-place id order in either direction it uses the same storage-key cursor as `PrimaryRows`.
 The seek includes the boundary key only when the cursor can continue within that row's valid slices.
 Valid starts within a storage key are ascending in either direction.
@@ -443,6 +451,7 @@ The estimate precedes staging, residuals and deduplication.
 It can stop at zero or discard a losing subtotal after merging all signs of a range.
 An empty committed window still leaves staged additions to evaluate.
 Section opens consume ordinary read admission, and one enclosing window can include unrelated prefixes.
+Text, exact vector and spatial searches open only the ranges that they sought, all in one opening.
 Scoped scalar reads keep the static choice.
 Ordered pages choose without row statistics and can refine a compatible order with extra singleton pins.
 For example, given `(rank)` before `(part, rank)`, ordering by rank and id with `part = 'p'` uses the second index, while two alternative parts retain the first to avoid extra runs.
@@ -637,6 +646,10 @@ An oversized witness retries with neighboring candidate ranges merged within the
 The sealer then tries whole candidate places before returning the unsealed place scope.
 Coarsening preserves section generations, place boundaries, exact text statistics and the sealed authority.
 An index-served answer carries either `ReadFootprint.derived` or `ReadFootprint.place_wide`.
+In a read with `ReadRequest.unwitnessed` (`typed.unwitnessed-read`) each footprint says `ReadFootprint.unwitnessed` instead, because `place_wide` invites the client to guard the whole place.
+Such a read serves a caller that presents nothing of it, as an old cut is read: no query is refused because its witness cannot be made, neither the summary over places whose dependency is too large nor the fused search with a membership selector.
+It carries the frame and the Exact seal of its cut only if `require_cut_evidence` is set, because they prove the position and not the answers.
+Every check of erasure, labels, epochs and the history window is the same as in another read.
 A typed mutation submits the opaque bytes through `Guard.witnessed`.
 The writer opens the seal and checks its scope, restore incarnation and retained cut at the ordered predecessor.
 It seeks the changed keys at the selected places, reconstructs the signed commits from the retained versions with the apply deriver, and uses the shared matcher to decide the guard.
@@ -801,6 +814,7 @@ A point with H pieces costs one source resolution and O(H log(H+1)) grouping com
 A long single-key run therefore groups once, while an alternating eviction pattern can still cost a whole timeline per batch.
 Charge cold blocks and source scratch on each miss, and account separately for posting traversal, residuals, row bytes, admission charges and the ranked window.
 An interrupted page, continuation or rewind starts cold.
+A recorded answer collects the versions and units of every row at its places through `SectionSource::row_units`, which holds no column of them.
 The memory source and durable `seek_rank_rows` apply visibility and expiry to resolved winners, including empty histories.
 A missing group or wrong row key refuses the batch.
 A partial retraction can leave two pieces of the same version with equal score and different continuation positions.
@@ -892,6 +906,10 @@ A `rtdb.v1` change page closes a row that expired before the batch, without an i
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
 The ledger preserves each erase's issuer and source version.
 The feed reads its own history prefix directly and emits other ledger erases at the receiving version that first reflected them.
+A page reads each row that it names from the newest version down to those that stood before its first commit (`Reader::page_histories`), so its cost does not grow with the history behind it.
+Below a delete it goes on to the newest put, which names the row.
+It judges the versions after its last commit by their headers alone, so a feed that lies far behind an often-written row still visits the pages in between.
+A page over a range that the owner signed no addresses for finds its rows by the headers of the files in reach of its window.
 Range repairs and surviving images use the declarations and row versions of that receiving cut.
 An expired Changes cursor reports the first version that satisfies both the position and time floors.
 The floor of a feed that ends always lies after the refused cursor (`rtdb_typed::changes::floor_after`), so a follower that takes a new read there does not meet the same end again.
@@ -992,6 +1010,15 @@ An indexed min-heap also selects clock-due witnesses when no rows changed.
 Router transitions select the affected table and place and the evaluator seeks the lifecycle records for that table.
 An uncertain activity window calls for the ordinary witness judgment at the held cut.
 Each witness keeps its own judgment and any pending invalidation drains through the required row cursor.
+
+### A feed whose opener holds nothing
+
+An opener that keeps no row, sample or answer from an earlier read or page says so with `ChangesOpen.holds_nothing`.
+The server then fixes the head that is applied at the opening, and no erase at or below it ends the feed.
+Each page is read at that head or a later one, so it shows nothing that such an erase took.
+An erase above that head ends the feed as before, and a cursor below the retained floor still expires.
+A reader that opens again with rows of an earlier feed leaves the field out.
+The embedded engine has the same feed as `changes_holding_nothing`, where the caller keeps the opening head.
 
 ### Cursor pins and witnessed changes
 
@@ -1292,6 +1319,9 @@ Repartition changes the layout generation and count in the same Publish decision
 A lane with unequal constituent frontiers seeks each hash window at its own cursor before merging the receipts.
 LookupReactionLayout returns the enroller's layout and a witnessed guard from one committed root, including before the first posting.
 LookupReactionLane joins the exact pending UUID with the current generation, lane start, revision and frontiers.
+For a reaction without a key it takes the cursor of the host and answers a `ReactionMemberStart` (`writer/src/pipeline/writer/member_start.rs`): after which version every owed change lies, that the host consumed ahead of its cursor, or nothing beyond its own cursor.
+It finds the commit that armed the wake by the event id, among at most 256 commits that the head names as changes of the place, and reads the slot and the consumed position from the reaction checkpoint before that commit.
+The firing gate uses the same proof, so a firing after a long quiet time states no lost history.
 A sealed layout witness also guards an unchanged-count deployment.
 A stale old-generation firing is converted on demand at its exact place, including through the durable fired-index sweep.
 Conversion seeks each new window independently and coalesces into any current wake, preserving its event UUID.
@@ -1364,6 +1394,15 @@ A caller-bounded or writer-certified pool read may be served from a followed han
 The replica waits on the database's log for a record past the position it applied, folds the log through the one replay fold, and publishes an `AppliedHead` Monitor with the database's erase masks applied; no reader drives it.
 A read naming the least cut it must see (`ReadRequest.min_cut`) is answered at the follower's admitted cut, its applied head once that head is at or above the min cut, and a read naming an exact position (`ReadRequest.at`) at that position once the replica has applied it; either waits at most the read's `wait_millis` (30 s at most), and is never answered below its cut: a follower still behind refuses `rtdb/basis-ahead`, answered `Unavailable`, to be retried.
 The follower folds the same head a writer does, visibility history included, so it serves every database.
+An erase stages no event for its rows, and the masks hide them only once its ledger entry is there, which the writer writes after the commit.
+So a replica that folded an erase of its database publishes no new head before its masks hold that erase, and reads the ledgers for it itself.
+Until then readers get the last cut before the erase: right, only older, for milliseconds as a rule and for as long as the writer cannot reach the ledger.
+A read that asks for a later cut waits, and is then refused `rtdb/basis-ahead`.
+A follower's reported lag stays true, because it compares the writer's head with the cut that answers.
+The older cut holds rows that an erase took, so it lasts at most ten minutes.
+Then the replica ends and drops its rows, and every read of the database at a follower is refused `rtdb/follower-unavailable` until the entry is there, because a new replica opens over the erase and has no cut before it.
+Reads at the writer are refused for the same time.
+A cut view and a dormant fork member read a seat without a writer, and refuse with `rtdb/erase-unfinished` at once.
 `rtdb-cell::followers::Followers` (Monitor Object) holds a process's followed databases, one replica per database shared by its readers, at most `AdmissionOptions::max_followed`, dropping the least recently read first.
 A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on a parked database, it ends, and the next read follows the database afresh from its current head.
 `rtdb-cell::pool_reads::PoolReads` (Passive Object) is a pool member's reads of databases it may not write: the name's `name/` binding or the database's id, the tenant's provisioned access, the birth feed key a capability must cover, and the `Followers` that serve them.
@@ -1656,6 +1695,7 @@ The same byte limit bounds the sealed answer recipe, including its authenticatio
 An ordinary sibling still selects a bounded prefix in `answer_at`, even when the same probe also appears inside fusion.
 Zero `max_page_bytes` is refused `InvalidRequest`.
 When a single indivisible hit or page metadata exceeds `max_page_bytes`, the engine refuses `LimitExceeded(PageBytes)` carrying only the caller's own ceiling before copying the oversized row, without disclosing hidden row sizes.
+A page of rows refused for its first row also says how many bytes that row needs (`first_row_exceeds_page`): the reader may see the row, and can raise the ceiling once.
 The materialized estimates fund selection and early refusal.
 At live `DataService::read` and sealed `sealed_snapshot_read`, `bounded_read_page` also compares the completed protobuf `ReadPage` against the same ceiling.
 This includes all queries, IPC bodies, cursor tokens, observations, recipes, definitions, work, audit and clock evidence together, excluding the reply envelope and transport framing.
@@ -1739,7 +1779,8 @@ A hosted scan carries its table and scope's union of filter and requested fields
 The decoder skips unrelated virtual defaults and reserves selected backfills against the scan's memory budget before copying them.
 An older image reads a selected backfill, while a sparse cell written after the column was added remains null.
 Typed reads, guards, indexes, this feed, SQL and XTQL read a backfill.
-The `rtdb.v1` feed gives the stored cells, so a version older than the column has no value there.
+The `rtdb.v1` feed shows it too, by the definition at the cut that its page reaches (`ChangeSource::show_backfills`).
+That feed has no schema event, so a follower reads the table again after a definition that adds a column with a backfill.
 [How SQL reads it](sql-backfill-proposal.md) says where the definitions come from and what a filter costs.
 A full scan still reads every declared field and retained history can be wider than the decoded images.
 While building a hosted page, interests on one admitted touch share each projected slice by original image identity and exact demand.
@@ -1791,15 +1832,17 @@ Unavailable required files, missing table or routing metadata for retained files
 A selection of exact places on a single-owner history reads the owner's signed postings first.
 Every put and delete of a typed row signs a keyed route with its place digest and storage IID, so the postings name each row of the place changed in the window.
 The reader opens only those histories, and a page costs the changed rows and their retained versions instead of every row the places hold.
+An erase names its rows itself, and it can take their postings along, so the reader also opens each row that an erase after the cursor named.
 When every interest of a place pins row ids by a conjunct of its filter, the page still walks the place's postings in the window, but opens only the pinned histories and ends only by their receipts.
-The ids come from the interest index, so one interest that can select another row restores every row of the place.
+When every interest of a place tests the row id in another way, such as a prefix, the reader looks up the key of each named row in the versions that stand of it, and leaves out a row that no filter can select.
+The ids and the filters come from the interest index, so one interest that does not test the id restores every changed row of the place, and so do more than 64 interests that do not all pin ids.
 The request still names the whole place, because an unnamed erase takes its receipt from the range: a cursor stopped inside a commit stays valid when a registration changes which rows are pinned.
 A positioned page takes its end from the same postings, so changes to other places or tables neither shorten it nor make the server project the window again.
 Without exact places the slots still name their table, and only the requested table's slots count.
-An erase, restore or floor raise above the cursor, an inherited fork prefix, a placed history or a head without the address schema keeps the whole range read.
-An erase needs it because a ledger entry can change a row that no route names, and a range erase sends the surviving rows again.
-Families and whole tables keep it because no posting namespace covers them.
-Work counters report this read as `signed`.
+A restore or floor raise above the cursor, an inherited fork prefix, a placed history or a head without the address schema has no postings for the window, and no posting namespace covers families and whole tables.
+There the reader finds the changed rows by the headers in the window, and leaves closed each file whose last commit lies before it.
+A page reads its whole ranges only when it tells of an erase whose row shows no key any more, because that erase ends the range and sends every surviving row again.
+Work counters report these reads as `signed`, `changed` and `range`.
 
 A narrow walk requests predicate and delivery fields plus identity, place, units, expiry, written basis, mask inputs and visibility columns from all retained definitions.
 The reader limits owned values again on borrowed live and persisted rows. It probes applicable masks before copying a put payload.
@@ -1912,7 +1955,7 @@ Only an explicitly snapshot-less read uses `plan_without_snapshot`, with committ
 Remote multiway join-order planning executes the exact same `rtdb_typed::planning::plan_join_order_from_source` planner inside `HostedDatabase::plan_join_order` over unary `rtdb.data.v1.Data/PlanJoinOrder` (capability `typed.plan-join-order`, 64 KiB pre-decode receive ceiling, `Route::Read` admission, read-index / bounded replica routing, custody `edep_evidence`, and `AdapterReadDelivery` + `AnswerRelease` + `GATEWAY_RELAY_WITNESS_HEADER` protected delivery).
 Requests carry only structural relationship metadata (never raw sketches or client-supplied table counts), disclosure and reader-scope checks precede historical cut staleness, active pre-compaction erasure masks fail closed on snapshot statistics, untrusted `Materialized` counts require unrestricted authority and strict cardinality invariants, and both server and client validate permutation bijection, parent/barrier precedence, and receipt consistency without downgrading transport, admission, authority, or malformed-reply refusals into static fallback.
 
-`rtdb_typed::planning::join_strategy` compares search costs over the exact lengths and order of two admitted key vectors: direct comparison (`Nested`), binary search of an ordered right vector (`Seek`), one cursor while ordered left keys ascend (`Merge`), or sorting the right ordinals when the workspace fits (`Sorted`).
+`rtdb_typed::planning::plan_join_strategy` compares search costs over the exact lengths and order of two admitted key vectors: direct comparison (`Nested`), binary search of an ordered right vector (`Seek`), one cursor while ordered left keys ascend (`Merge`), or sorting the right ordinals when the workspace fits (`Sorted`).
 These are planning units only, and emission costs up to left times right pairs for every strategy.
 No strategy enters a cursor, so every resumed window chooses again from its own inputs.
 
@@ -1934,7 +1977,13 @@ A row page charges the cursor keys it selects by and its projected copy of each 
 A row counts as `Row::held_bytes`, the memory it occupies, and never as the smaller measure of its submit envelope.
 A typed read's fetched rows and its operator state are held at once, so `rtdb_catalog::pressure::Admission::typed_read` adds them.
 A fetched row moves into the answer uncharged when it is shown once, and each further valid-time slice charges its copy.
-A refused charge is `ResourceExhausted`, distinct from the declared group bound and from logical work, and its message names no size.
+A refused charge is `ResourceExhausted`, distinct from the declared group bound and from logical work, and work inside the read may answer it with a cheaper plan.
+At the end of the read `rtdb_budget::memory::end_of_read` turns it into `rtdb/read-over-memory`, a lasting `LimitExceeded`, if the read alone needs more than its budget ever gives.
+Each hosted typed read holds its bytes in a scope of its own (`MemoryBudget::scope_of_read`), so its need is the sum of what it holds and not the size of the last reservation.
+Only an unrestricted typed read is told the two sizes, since decoded sections also hold entries that a scoped reader may not see.
+An opening and maintenance keep the retryable refusal, and so does a write that finds the memory of its node full.
+A write whose own reads and staged rows are above the limit of unpublished bytes ends with the same code through `end_of_write`, between its decision and its append (`WriterCore::answer_decided`).
+No receipt records that refusal, because the limit is a setting of the node.
 A replay at ordering uses an account that never refuses: its inputs are already held, and its verdict may not depend on capacity.
 
 ### Several relationships
@@ -2109,14 +2158,15 @@ Hosted `read_typed_at_mode_inner` calls `require_read_owner` before selecting fa
 Embedded `read_at` opens the retained basis and uses current erasure and incarnation evidence.
 `answer_at` unions explicit places with admitted destinations from the places index or resolved membership.
 `RankedAccess::scope` restricts structural labels before opening sections and leaves per-version labels for point admission.
-`HeldRanked` borrows that ordered set for an enclosing read or pairs each borrowed place with its successful restricted opening.
+`Sought` holds the sections of exactly the sought ranges of all admitted places, from one opening, and refuses an entry in them whose bounds in time cannot be read.
 The operation has no second set of owners to synchronize and no empty success hook for ownership.
-A failed opening drops the partial collection.
 An empty text expression needs no posting range, but still goes through admission and cursor validation.
-`HeldRanked::sources` binds each selected place to the same pinned `ReadSections::read` used for statistics and scoring.
+`Sought::at` binds each selected place to the same pinned `ReadSections::read` used for statistics and scoring.
 A restricted window outside its selected place refuses even when no posting could prompt a point lookup.
 A flat vector probe takes its place from the selection and a routed cell takes it from its generation scope.
 `SignedRanks::sections` reads the sections of the one owner at the requested predecessor.
+A guard on a recorded page in index order goes the same way: `RecordedAnswer::replays` calls `ordered_answer`, the code that served the page, at the assigned time.
+A row without a live version then costs it no more than its index entries, and of a row in the page only the versions that stand are read (`ReadKey::Believed`).
 The pin cannot be inferred from the first reply.
 `file_sections` drops a damaged advertised prefix and derives the entire file from row groups or propagates failure.
 

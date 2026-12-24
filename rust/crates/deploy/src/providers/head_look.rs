@@ -1,8 +1,7 @@
 //! The look at one head with the caller's own AWS credentials.
 
 use logkeeper_net::S3Objects;
-use rtdb_cell::head_look::{AskedHead, Looked, look};
-use rtdb_cell_records::told_end::NamedPlace;
+use rtdb_head_look::{AskedHead, Looked, look, told_end::NamedPlace};
 use rtdb_effects::Effects;
 use rtdb_identity_aws::network::{AwsService, AwsSettings, sdk_config};
 use rtdb_value::error::Result;

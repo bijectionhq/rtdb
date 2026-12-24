@@ -152,7 +152,7 @@ async fn documents(head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<Mem
     };
     if let Some(entry) = head.snapshot().table_entry(table) {
         let cancellation = CancellationToken::new();
-        let mut tries = head.snapshot().trie_entries(table);
+        let mut tries = head.snapshot().trie_entries(table).unwrap();
         tries.sort_by_key(|trie| trie.key.through());
         for trie in tries {
             visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {

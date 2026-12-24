@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{cell::Cell, error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId};
+use crate::{cell::Cell, codec::{image, read_image}, error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -47,25 +47,18 @@ pub fn unit_id_too_short() -> Anomaly {
         "An erasure unit id must contain at least eight bytes")
 }
 
-/// One generation of a caller-assigned protection identity.
-/// The byte representation is injective and travels in the ordinary row unit set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GenerationUnit {
-    pub protection: [u8; 32],
-    pub generation: u64,
-}
+mod generation;
+pub use generation::GenerationUnit;
 
 impl GenerationUnit {
     const DOMAIN: &[u8] = b"rtdb.generation-unit.v1\0";
 
     pub fn to_unit(self) -> Vec<u8> {
-        [Self::DOMAIN, &self.protection, &self.generation.to_be_bytes()].concat()
+        [Self::DOMAIN, &image(&self)].concat()
     }
 
     pub fn from_unit(unit: &[u8]) -> Option<Self> {
-        let body: &[u8; 40] = unit.strip_prefix(Self::DOMAIN)?.try_into().ok()?;
-        let (protection, generation) = body.split_at(32);
-        Some(Self { protection: protection.try_into().ok()?, generation: u64::from_be_bytes(generation.try_into().ok()?) })
+        read_image(unit.strip_prefix(Self::DOMAIN)?).ok()
     }
 }
 
@@ -202,6 +195,16 @@ impl ProtectedUnits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_generation_unit_has_one_form_and_every_other_is_refused() {
+        let unit = GenerationUnit { protection: [7; 32], generation: 0x0102_0304_0506_0708 };
+        let bytes = unit.to_unit();
+        assert_eq!(bytes, [&b"rtdb.generation-unit.v1\0"[..], &[7; 32], &[1, 2, 3, 4, 5, 6, 7, 8]].concat());
+        assert_eq!(GenerationUnit::from_unit(&bytes), Some(unit));
+        for end in 0..bytes.len() { assert_eq!(GenerationUnit::from_unit(&bytes[..end]), None, "{end}"); }
+        assert_eq!(GenerationUnit::from_unit(&[&bytes[..], &[0]].concat()), None);
+    }
 
     #[test]
     fn home_unit_prefix_decodes_to_home_and_others_stay_numeric() {

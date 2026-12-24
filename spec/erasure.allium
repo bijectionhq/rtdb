@@ -185,6 +185,11 @@ entity EraseStatusAnswer {
     -- A missing object or a retired cut keeps its own refusal and never reads as NoDecision.
     -- Beside a pending, purged or retired erase the answer tells what the erase took from the holds, the same at every read. The commit's own answer and its retry tell nothing of it.
     -- A hold's id in that list is for the service that erases, never for the caller of the commit or an app.
+    -- Beside a pending erase alone the answer also names what stands in the issuer's head now and can hold the purge: the enrollment of a reaction's wake on an erased place, and a census counter or group that names an erased row or place without a live row.
+    -- Neither the pending statement nor any other signature covers that list, and it is not what the erase job has established. An empty list never says that nothing holds the erase.
+    -- It lists at most 32 and reads at most 16 pages of the erase's ledger entry and 4096 deadline slots. Where a bound or a failed read left something out it says that more can stand, and the status answers all the same.
+    -- It names no row key and no place. A caller who may erase but not read the whole database learns the kinds alone.
+    -- It does not look for a wake that only an older checkpoint keeps, a kept root, an upload, a key lease, a log frame, or what another member of the family holds.
     erased_at: history/Version
     covered: Boolean
     recovery_copies_punctured: Boolean
@@ -251,6 +256,7 @@ rule EraseByUnit {
     -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
     -- Where several erases of one submit reach a row, a later one names it only for a version or a unit that none before it named. The record keeps every erase with its permit, and each has its own answer.
     -- The issuer and each descendant remove the named event contributions from their census timelines, including future valid-time slices of those events.
+    -- The totals of a group then count the rows that stay. Its moment, from which use over time is measured, keeps what the erased version used from its write to its erase, as it does for a deleted row (census GroupTotals.transition). The size of the version follows from that number and the two times, if no other row of the group changed. No value of a column follows, except that of a counter field, and the counter of an erased row holds the purge (PurgeWaitsForCensusKeys).
     -- The unit index, marker and ledger use the same domain-separated digest, which suffices to seek a unit's rows without its plaintext.
     -- The erase ends unit index entries and records a change at each reached row's place, so guards conflict only there.
     -- The selected erase reads the existing valid-time slices at each generated sys.held destination at its deciding predecessor before replacing that slice.
@@ -520,6 +526,9 @@ rule ImageDigestHidesItsObject {
 -- A fork inherits the flags of its ancestors.
 -- Authenticated ledger entries and masking registers with unknown fields are refused.
 -- Concurrent refreshes cannot shorten the cached committed prefix.
+-- A refresh answers with the ledger of every database of its own chain, whatever a refresh that overlaps it read or dropped meanwhile.
+-- Of two readings of one ledger the one that reaches further stays (RTDB.System.Compose.HeldLedger.the_later_reading_holds_both).
+-- The shared reading follows the chain of the refresh that began last, so one that began earlier takes no ledger out of it.
 -- Before deciding a write a member refreshes other issuers' marks and reads the ledgers whose marks moved.
 -- Fresh closure checks use the committed prefix and the exact digest set of each entry.
 -- Each issuer's recorded in-flight deadline constrains an earlier capture that missed its boundary, even without a local resolution or when issuer positions share a number.
@@ -567,7 +576,11 @@ rule MemberResolvesFamilyEraseInOrder {
     -- The legal deadline of every part is that of the first record. A part that lands after it is due at once.
     -- An issuer owes its own erase a resolution where the erase left its rows to later records (IssuerErasesInParts).
     -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
-    -- The resolution is charged to the node's memory and never waits for room under the unpublished limit, because only a flush makes that room and a flush resolves first.
+    -- The resolution is counted in the node's memory and never waits for room under the unpublished limit, because only a flush makes that room and a flush resolves first.
+    -- A part goes through about 64 MiB of versions, and the rows that it did not reach are the next part's.
+    -- Of one row it holds only as many of the oldest versions as one record can name, and of the newer ones the units, so no length of a history holds a resolution back.
+    -- The versions that a part named are hidden from the next one by its ledger entry, so each part starts where the last one ended, also after an open.
+    -- A part that named nothing yet reads on, and one that read too much at once is tried again row by row.
     -- Flush applies the resolution before freezing rows, including on park and on recovery of an open cut.
     -- Before admitting uploaded files it refreshes the family closure and uploads again under the new mask if a resolution tainted a table.
     -- A compaction or other derived file is published only after the member resolved every family erase, because a file built under the family mask leaves out the closed rows and their units.
@@ -576,8 +589,13 @@ rule MemberResolvesFamilyEraseInOrder {
     -- A member records an inherited mask only for erases it has resolved, read in one capture of the ledgers, because an image review takes the mask as proof that later roots hold none of their rows.
     -- A member resolves on its next write or flush without an erase-specific wake.
     -- A maintenance pass over an awake member records the inherited mask before it flushes, so a member that never parks reflects each erase of its ancestors within one pass of its next write.
+    -- A writer that decided a write under an erase that no record of the member names records it behind the answer of that write, once no write is in flight and no checkpoint is uploading, so a refused write needs no maintenance pass.
+    -- It makes at most one such record in a turn of writes. Erases that take several are recorded by as many turns, and waiting writes go between.
+    -- Until the record the erase has no position in the member, and a guard over its rows fails at every basis as basis-retired. So a caller that plans again at once can be refused a second time.
+    -- A failed attempt is made again by a write after a pause of 1 to 32 seconds, or by the next pass.
     -- For a quiet member the visit of the erase asks for that pass, or wakes a parked one, within 13 hours, and a failed visit comes again until the member's newest root shows the erase.
     -- A burst that meets the erase while its earlier writes are in flight refuses the new group Busy, and the resolution takes its position once those writes landed.
+    -- A write or flush that meets a failed attempt is refused as family-erase-unresolved with the code of the cause and nothing more, because the text of the cause can tell of rows. The incident has the whole cause.
     -- Until then the writer takes no further group, so the resolution waits for at most the writes that were in flight when it was met. The drained writer resolves it without waiting for another write or a flush.
     when: FamilyEraseResolved(member)
     requires: member.unresolved_family_erase
@@ -686,7 +704,7 @@ rule FamilyReadAdmitsCommittedErase {
 
 ---- Read-time family admission
 
--- Every answer capture admits the committed family closure through one admission (DatabaseHandle::admit_replica_read, or admit_speculative_read for the speculative suffix) and masks the captured head with it.
+-- Every answer capture admits the committed family closure through one admission (DatabaseHandle::admit_head, or admit_speculative_read for the speculative suffix) and masks the captured head with it.
 -- A source hands its head on unopened (UnopenedHead): the head gives its cut, registers and catalog, and only an admission opens it to rows.
 -- A local write cut is opened without an admission only when the database has neither a fork ancestor nor a lost predecessor.
 -- Each path that hands on an answer captured under one closure judges the closure again before the answer leaves, in exactly one of five ways.
@@ -784,15 +802,20 @@ rule FamilyReadAdmitsCommittedErase {
 -- A retained receipt row of rtdb$receipts carries its erasure dependencies as its _units attachment, which the leader binds from the decision's read set and written effects (tx ResolvedTransact::bind_receipt_units).
 -- The transaction record carries the set as TransactionRecord.receipt_units, so every replica writes the same receipt row and fold.
 -- A dependency is one of these entries (fold-core erasure::dependency):
--- a unit, for every row its transaction writes and every row version its decision read or counted;
+-- a unit, for every row its transaction writes and every row version whose content went into the decision: the state at the basis of a guard, the state now, and each change since that basis which the judge looked at;
 -- a subject, the digest of a table and row IID, for every row its decision read, counted or looked for, so an erase that names the row without a unit of it reaches the receipt;
--- an aggregate, the digest of a table, where the decision read a fold over that table whose contributing rows no bounded read lists: a bound's ledger rows, a constraint group's shared count, a total clearance, or a count of occupied places;
+-- an aggregate, the digest of a table, where the decision read a fold over that table whose contributing rows no bounded read lists: a bound's ledger rows, a constraint group's shared count, or a count of occupied places;
 -- the unresolved entry, beside every aggregate, since an inherited erase does not name a table of the member until the member resolves it;
 -- the lineage-wide entry, for a fold whose carrier does not name its table, which is a bound's lent block;
 -- the withheld entry, for an answer no retry may read.
+-- A version that is loaded and never judged adds no unit, and a read that loads fewer of them leaves its units out.
+-- A verdict about a superseded version judged that version, so its units stay.
+-- An erase by the unit of a superseded version still redacts the receipt while that version is retained, because the erase names the row, and the subject entry of the row does not tell its versions apart.
+-- Replay takes the set from the record and never forms it again, so a record of an earlier build keeps the units it has.
 -- The read half covers the guards, bounds, selected branch and refusal causes the decision judged.
 -- A count is a read of the rows it counts: a count guard, a grouped constraint, a unique-holder count and an ordered-prefix holder count add every row they counted (fold-persisted ReadSet counted).
 -- An erased router model is named by its row, so the subject entry covers the exact-version erase that a training unit digest selects.
+-- The record of an erase of a row by its id names each model of the places where the row stood in the same way (index.allium). A record from before this rule names none, and it replays unchanged.
 -- The record of an erase by unit names each such model after the rows of its batch, beside the taint of its lifecycle row. Replay accepts there no other row that the batch does not name.
 -- A committed router whose training units include any unit closed by the lineage erase ledger is masked immediately on read and maintenance, including across forks and restores before the fork records its own model-row erase mark.
 -- While a family unit erase remains unresolved on a member, witnesses over unit-bearing tables, router-dependent vector footprints, and inherited-masked text epochs invalidate rather than certifying silence.
@@ -893,6 +916,51 @@ entity ReceiptOfAnErase {
 -- A deadline bound is a premise, not evidence: X20's legal deadline is met only under rtdb.allium Premise ledger X-17 (the scheduler runs deadline-driven removal), X-8 and X-9 (the object store and both key-home buckets delete what a settled tombstone names within the provider's stated window) and X-14 (copies outside them).
 -- A status that reports family_masked reports that the erase is hidden; only purged reports physical destruction, and neither implies the other's evidence.
 
+invariant MasksHoldEveryPatchRead {
+    -- The masks of a read are taken when it is admitted, and the files of a table are followed to their successors later, one after another.
+    -- An erase committed in between can have patched one file and not yet another, so an older version would show again, or a count be wrong.
+    -- So each successor names the erase whose patch it is, by issuer and position, and a read uses a file only when its masks hold each erase that the file is read through (`Snapshot::check_patches_held`).
+    -- That is one check for the rows, the index sections and the counts of hot files and cold runs. A reader that uses only names or sizes of files is outside it.
+    -- A caller that shows masked rows again, to apply the masks itself, is judged by the masks it was admitted under.
+    -- A head that no masks were admitted to, as a replay folds it, is outside it.
+    -- A read that fails the check refuses `rtdb/erased-since-basis`. While nothing of its answer was delivered, the server runs it once more under a fresh admission. A read of an open transaction that keeps its snapshot has no fresh admission: it is refused SerializationFailure at once, and the client begins a new transaction (transaction.allium). After that, or in a later part of an answer, the client opens the read again.
+    -- A writer follows the successors and reads the ledgers anew, and decides once more.
+    -- A pass folds a chain of 32 patches or more of one file to a link that names only the last of them. An erase whose patch lies behind that link is not judged.
+    -- A read misses such an erase only if it was admitted before that erase was acknowledged, holds the erase of each link that it follows, and opens the file after both the patch and a fold. The erase of the last patch was then acknowledged earlier and patched the file later, which takes two passes over the file out of the order of their erases.
+    -- Such a read can count one row too few or show a version that ended.
+    for read in Reads:
+        for patch in read.patches_followed:
+            patch.erase in read.admitted_masks
+}
+
+invariant MasksFollowTheHead {
+    -- A merge leaves out the versions that an erase hides, in every section that it writes. A retraction of such a version can stay in a file that the merge did not read.
+    -- No file says so, so a read under masks older than the merge would count the retraction alone.
+    -- So the masks of a read are taken after its head: `DatabaseHandle::admit_head` takes the head that it admits. A bounded read is refused below the floor before it waits for its head, and reads its masks after the wait.
+    -- A database applies its own ledger whole when it merges, also an entry that the masking mark has not reached. It publishes the merged files only after its mark reached the newest erase (`FlushWriter::publish_derived`), and an ancestor's entry counts for a merge only below that ancestor's mark.
+    -- So every erase that a file of the head was written under is in the masks.
+    for read in Reads:
+        for file in read.head.files:
+            file.masked_under in read.admitted_masks
+}
+
+invariant NoCutShowsWhatItsEraseTook {
+    -- No cut that includes an erase is answered, or decided over, with the rows that the erase took.
+    -- An erase stages no event for those rows. Only the masks hide them, and the masks come from the ledger entry, which is written after the record commits. Until then the state holds the erase and the masks do not.
+    -- The rule compares the two positions: the newest erase of the own log that the state folded, and how far the masks that are read hold that log. It asks no flag that a failure would have to set, so it also holds for a writer that opens over such an erase.
+    -- A writer decides nothing fresh in between, single or in a group. `ErasureWork::hold_family_closure` first publishes the erase, and refuses with `rtdb/erase-unfinished` where it cannot. That refusal is Busy and says that nothing was applied.
+    -- It asks the masks of its own pipeline. The ledger reader is shared, and a read on another task can take the entry before the pipeline does.
+    -- A status, a retry of a recorded write and the publication itself are not refused by it.
+    -- A failed publication is repeated by the next decision or by the writer itself, after a pause that doubles from 1 to 32 seconds. Each failed attempt counts rtdb_erase_parts_stalled_total.
+    -- A confirmed or leased read at the writer publishes the erase first (`settle_confirmed_read`). An exact mirror and a speculative head are not shown in between (`publish_exact_mirror`, `publish_snapshot`).
+    -- No root covers an erase whose mark did not rise (`ErasureView::told_through`), so the next owner folds the erase from the log and finishes it before it decides.
+    -- A followed replica cannot publish the entry. It goes on answering at its last cut before the erase, where the rows stood, and reads the ledgers again after a pause that doubles from 50 milliseconds to 5 seconds. A read that asks for a later cut waits for it or is refused with `rtdb/basis-ahead`, as for any lag.
+    -- That cut gets no younger, so after ten minutes the replica ends and drops its rows, as one that cannot read its log. The next one opens over the erase and has no cut before it: it answers no read, with `rtdb/follower-unavailable`, until the entry is there.
+    -- A seat without a writer, such as a cut view, has no earlier cut either, and refuses its head with `rtdb/erase-unfinished`.
+    for state in States where state.answers or state.decides:
+        state.newest_own_erase = null or state.masks.own_ledger_through >= state.newest_own_erase
+}
+
 invariant DisposalKeepsOwedErases {
     -- An obligation of the reclaim code (reclamation.DestroyDisposedGenerationSeries), on which the settlement of every erase rests.
     -- No database, erase ledger or masking mark is destroyed, and no mark is closed for good below an erase, while an erase it owes has no durable record outside it.
@@ -921,8 +989,9 @@ invariant ReplacedRegionIsOutstanding {
     -- A drop in a replacement destroys the copies of this storage domain only and does not wait. Each pass of its disposal raises the same incident before it destroys anything, so the drop's deadline is never taken as kept in the lost region.
     -- RTDB checks who took the statement and cannot check that it is true. The purge receipt names every lost region with the statement's digest, and is never dated before it.
     -- Lean: RTDB.Erase.ReplacedRegion. Rust: erasure settlement/source_region.rs and settlement/lost_regions.rs, lineage_secrets.rs (inherit_birth, region_destruction, record_region_destruction), cell-records founder_authority.rs (sign_destroyed_region, ControlStatementCheck), keys family_head/recovery/replaced.rs.
-    -- The birth root of a replacement asks for no masking mark, and the certified image does not state how far the source's had come. So the newest erase of the image may never have been published to the source's descendants, and the replacement holds no notice of it.
-    -- RecoveryActivation must not admit an import before that is repaired: either the certificate states the mark and the image is refused above it, or the birth owes that erase as it owes a family erase that the source had not applied.
+    -- The source's ledger and masking mark are lost with its region, so a recovered descendant learns an erase of the source from the family head alone.
+    -- An import refuses an image whose records above its base root hold an erase that the source issued and the family head does not hold with every unit it closed (rtdb.writer/recovery-erase-unsealed). It writes nothing, no row and no birth.
+    -- Not covered: an erase below the base root, and one above the certified cut. RecoveryActivation must not admit an import before the E4 seal puts every acknowledged erase into the family head.
     for replacement in RegionalReplacements:
         for lost in replacement.lost_regions:
             for erase in replacement.erases:
@@ -976,6 +1045,7 @@ invariant ReplacedRegionIsOutstanding {
 -- Its own instances neither gate nor require settlement of its streams.
 -- A transaction writing a held unit, a restore, and a version erase of unknown units refuse ErasureFenced while the relevant instance stands.
 -- A gated frame writing a unit that an ancestor closed under a mark above the frame's own read is refused.
+-- The gate compares only the units that the frame writes, and not those of the rows that its guards read. Where an erase of such a unit is acknowledged between the frame's read and its append, the result equals the one of the frame committed just before the erase.
 
 -- Each gated physical stream holds a lease for its writer tenure, and the append path does no unit-store I/O while the lease is current.
 -- A lease announces Opening before it reads the slot, then reads each strict ancestor's mark of the member's birth chain, in that order and never in parallel, and admits no gated append until Open.
@@ -1025,6 +1095,13 @@ invariant ReplacedRegionIsOutstanding {
 -- Every mask publication gates all units in a Publishing instance until the writer settles strict-descendant streams, publishes the mask and verifies the mark (HG6).
 -- A committed hold's Granted{v} instance becomes Publishing{v} by one CAS before its mask publishes, by its coordinator or by its issuer's due, and a refused or void one is removed by its full identity.
 -- The same request can resume at the same writer epoch.
+-- The issuer stores the timer of that due before it adds the instance, so an issuer that stops is woken without a request.
+-- It adds the instance only while the slot is at the version that it read before it stored the timer, and a firing advances that version before it looks for instances.
+-- So a writer that stalls until its timer is spent adds no instance.
+-- An erase that was stored and could not be applied is answered as an unknown outcome.
+-- Its instance stays until the due settles it, because the erase may stand without its mark.
+-- A fork's writer whose write an ancestor's fence refuses logs the issuer once the fence has stood for a minute, and the refusal itself does not name it.
+-- An issuer that no writer can open, such as a quarantined one, leaves its instance standing until an operator clears the quarantine or the issuer ends and its masking mark is closed.
 -- A successor promotes a stopped writer's committed hold to publication or removes an uncommitted instance before publishing the owed mask.
 
 -- Capture scans retained primary history under each version's retained table generation and source visibility rule.
@@ -1061,8 +1138,10 @@ invariant ReplacedRegionIsOutstanding {
 -- An erase that names the subject's held unit too closes that unit for every hold. It removes each standing copy of a version that carries the subject, and no later erase makes one. The caller decides which of the two an erase names.
 -- Such an erase names each held unit beside the unit it is derived from and carries no hold, or it is refused. So no ledger forgets a unit before its held unit.
 -- An erase under a hold makes no copy of a version whose held unit is closed, whether an earlier erase or another erase of the same decision closed it, and in either order there. The erase itself goes on.
--- Each erase counts, by hold, the versions that it closed under its hold without a copy and the standing copies that it ended. A lift ends its own hold's copies, which is no loss.
+-- Each erase counts, by hold, the versions that it closed under its hold without a copy and the standing copies that it ended. A copy of which the decision leaves a version standing, or that stood no more before it, is not counted. A lift ends its own hold's copies, which is no loss.
+-- A client's Delete of a copy in sys.held is not counted as a loss either: it is an ordinary write, and only erases are counted.
 -- It also counts the copies it made, those that records before it wrote included, and each of them once.
+-- Two erases of one batch that reach the same version under one hold write one copy of it.
 -- The counts are fixed at the erase's own decision, and its log record, ledger entry and stored receipt carry them. Kinds that were not counted are told as such, and a list that the bound cut tells how many lines it left out.
 -- Where erases retire, a fork cut before an erase and a database restored to a cut before it forget both units together. A domain enables retirement only if its producers never use a unit again.
 -- The hold unit is derived from the hold ID in the RTDB legal-hold unit domain.
@@ -1124,6 +1203,7 @@ invariant ReplacedRegionIsOutstanding {
 -- A frozen staged proposal parks under the same bound as Submit without publishing a part, a receipt or a binding refusal.
 -- The install shares the order point with its anchor checks and the custodian receives the only directory edit.
 -- A settled proposal closure at either check returns BindingClosed for the first closed reference in part order, primary arm followed by fallback.
+-- A closed unit that no binding reference of the part names, such as one that a staged row carries itself, returns Erased and names the unit.
 -- Unary and paged Publish rejudge the selected binding at the ordered cut before settling the staged parts.
 -- A local unit closure and its staged-carrier stock release are one ordered record.
 -- The staged directory accounts for each removed part once even when several unit custody entries name it.
@@ -1279,6 +1359,7 @@ rule PurgeWaitsForDeadlineCopies {
     -- A row deadline is stored in more places than its slot: the timer's payload, the fired entries, and every index page and reaction checkpoint superseded since.
     -- The commit that erases the row, or that applies an ancestor's mask, ends the slot. The copies outlive it.
     -- So a member retires its images only after its copies are cleared: the timers and fired entries its committed slots do not name, the application rows of every reaction checkpoint at or below its oldest kept root, and every index object its head does not reach.
+    -- A checkpoint is named by a version, so the oldest kept root counts by its version and not by its log position. The two differ in a database that was imported from another region.
     -- The index is swept behind a head move: an object listed before the move that the moved head does not reach was staged for a version that can no longer be published.
     -- A superseded root of the index that does not open stays alone: every other unreached object goes, each review reports the root by name, and no erase waits for it, because a root names a page and no row.
     -- A disposal clears every copy before it destroys anything, and a pool move removes the source pool's index with its timers.
@@ -1289,7 +1370,8 @@ rule PurgeWaitsForDeadlineCopies {
     -- The issuer's entry names the rows of its own history. For an erase by unit the member's own resolution names those of the member's, except the rows it inherited from a fork between it and the issuer: that fork's resolution already hides them, and names them alone. So the entries of the whole chain are read, and they name every row the erase ended there (RTDB.Erase.NamingEntries). A row that another erase had ended before is named by the entry of that erase, which holds its own review. While the member has not resolved the erase, and does not share it with its issuer, every wake at or before the erase holds.
     -- The wake is a promise to the handler and is never dropped: the handler consumes it, or an operator withdraws the enrollment. A place an enrollment selects by name is the enroller's configuration.
     -- Copies still held near the deadline page like any other stored state (ImagesHeldLate).
-    -- A recovery point that a damaged object keeps incomplete holds the collection only until that margin. Then the older points are withdrawn, and what falls under the erase goes after them.
+    -- A recovery point that a damaged object keeps incomplete holds the collection, and with it the erase, until the object is repaired, also past the deadline. A legal hold can cover what the older points name. Only a recorded decision of the custodian of the holds would withdraw them inside that margin, and none can be recorded yet.
+    -- The last complete point of a relative holds the objects that it names in the same way until the relative completes a newer point, whether or not an object is damaged. The incident of a withdrawal names the relative.
     -- Where a kept root is what holds the erase, that alert names what keeps the root: the root register, which a park narrows to one root, an open fork edge by its child, an inherited root by its owner, or that it is the newest root (RootHolder).
     -- A history pin, a scoped hold, the fence of a suspension and the restore window hold no erase, because the erase rewrites the files below them and an old root object holds no row. The erase stays owed until an operator releases it or it lapses.
     when: MemberImagesRetired(member, erase)
@@ -1307,7 +1389,7 @@ rule PurgeWaitsForCensusKeys {
     -- Bijection does: it declares two groups whose names, tables and places are constants of its code, declares no counter and never edits the register.
     -- A row is reached whole or by single versions, as every erase by unit does. The versions are those the same ledger entries name. While the member has not resolved the erase, every counter is taken as reached.
     -- The operator replaces the register without the entry, once. The replaced declaration leaves the head as the read floor passes the edit, and every root cut after that is without it (history.allium CensusForgetsReplacedDeclarations). RaiseFloor to a commit after the edit does it at once.
-    -- The fence of a suspension can hold the floor at an edit of the same time. That is the one place where a suspension holds an erase. No RaiseFloor is admitted there, so the end of the suspension ends it.
+    -- So whatever holds the read floor at or before the edit holds such an erase too: a pin, a reaction lane with a pending wake, or the fence of a suspension from the time of the edit. A suspension holds an erase nowhere else. No RaiseFloor is admitted there, so the end of the suspension ends it.
     -- A key or place that live data has does not hold: it belongs to that data. The newest root has to show the row, at a version no erase of the member's ledger chain covers, read after the root.
     -- A counter's row reached whole has to be written after the erase. One that lost single versions is live by any version left, since the erase names each version it ended. A deleted row that keeps such a version is not live, so it holds.
     -- A group's place has to have a live row, whenever it was written.
@@ -1344,8 +1426,15 @@ rule PurgeWaitsForTurns {
 }
 
 -- A restore or raised history floor advances the redemption floor for held answer addresses.
+-- A cut that a commit replaced more than 24 hours ago is below that floor too, by the time of the keepers.
+-- The answers of the newest cut stay for as long as no commit replaces it.
+-- The writer refuses a guard with an answer below that floor before it stores the floor, also one that a request opened earlier. So no send of a request commits with an answer that a repeat of it no longer finds.
+-- A read that asks for a recorded answer below the floor is refused as InvalidReadWitness, and its text says that a newer cut is needed.
 -- Collection retires older held answers through its object retirement authority.
+-- The disposal of a database takes the held answers that are left.
+-- An object whose name is never closed, such as a register or a held answer, is deleted by collection only once the tombstone of its database stands or its own record permits it.
 -- The name of a held answer is keyed by the lineage secret over the digest of its body, so whoever only lists the bucket cannot test a guess of an answer against it. The cut in the name is plain, because a floor retires by cut.
+-- The body of a held answer names the units and the places of the rows that the answer read, so it is stored under a key of the lineage, bound to its name. A body that does not open there is no answer: a read refuses it as InvalidReadWitness, and the next purge or floor pass retires it. That holds of a body that an earlier build stored without a key.
 -- The name goes with the object: at the purge of an erase that reaches it, or at the first collection after a restore, an explicit raise or the history window passes its cut.
 -- The window ends an answer only where the head already refuses its cut to every read and guard. The floor in force can lead that read floor, and an answer that ended between the two could refuse a repeat while an earlier send of the same request still applies.
 -- Family purge uses the same authority to retire reached answer ranges and recognized records issued under the obsolete held-image attachment premise.
@@ -1407,6 +1496,7 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- The rewrite removes all carrying versions under the mask and builds the output set from the remaining rows.
     -- The candidate verdict applies to the reached window and compaction under that mask also removes carrying versions.
     -- When an erase reaches a live fork still reading an inherited condemned file, the pass arms a RewriteCondemned follow-up before it records coverage.
+    -- A reader without a root still owes that rewrite until its birth is refused, its disposal is admitted or its final retirement is recorded.
     -- The follow-up belongs to the reader's current placement and names the issuer and exact erase position.
     -- It is due at the legal deadline less the rewrite margin.
     -- It remains owed until the reader's registered catalog has no inherited file condemned by that erase.
@@ -1420,6 +1510,19 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- A projection at the rate that the removal was measured to reach only warns, and never refuses a write.
     -- The throttle belongs to the database's unpublished-bytes admission, so it leaves admissions to sibling databases, pools and cells independent.
     -- Erase, family erase resolution and router maintenance bypass it.
+    -- A transaction that erases bypasses it whichever way it names the rows, by an id or by a unit.
+    -- What an erase reads does not count as unpublished, and neither its size nor a backlog of compactions refuses the erase.
+    -- It is counted in the node's memory, and one erase or replay at a time may go beyond that memory. Another erase waits for it, for one second at most, because its own database decides no write meanwhile. Then it is refused as busy and can be repeated.
+    -- Limit for now: one erase reads at most 256 MiB on any node, whatever its settings, so the replay of its record reads no more.
+    -- A page of a file that does not fit beside what the erase holds is read alone, beside that limit and up to 512 MiB, in the same turn of the node. A larger page is refused as page-too-large.
+    -- A node whose memory limit is below both limits together says so when it starts.
+    -- An erase gives its reads back before its record is stored, so the recovery of its own database never waits for it.
+    -- An erase that would read more is refused as history-too-long: nothing applied, the request is not at fault, no repeat succeeds, and an incident names the database and the bytes.
+    -- The limit ends when an erase no longer reads whole histories. The later parts of an erase, the resolutions of a family member and an erase by id no longer do.
+    -- An erase by id reads what stands of its row, and of the older versions only the labels under which they were shown and the place where they stood. One mark hides them all.
+    -- The first record of an erase by unit reads the names of versions alone, and of a row that nothing else in the batch changes no more than one record names. The later records find the rest.
+    -- Two reads stay whole: the versions of an erase under a hold, which copies their images, and an erase by id in a SQL table that is placed by a column and has a text index.
+    -- The rows that an erase writes count as unpublished like any others, so a database whose limit is full flushes in the turn of the erase and then takes it, before any later write.
     when: ErasePassReached(erase)
     ensures:
         erase.closed_units_removed_by_legal_deadline = true
@@ -1605,9 +1708,23 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The embedded decision closes the same digests for every family member before acknowledgement.
 -- Embedded purge rewrites retained snapshots, change images and derived sections while preserving uncovered history and erased-version tombstones.
 -- Its receipt settles after every reached member has purged or released its copies and uses the common receipt projection and wire codec.
+-- A key of a row is erased content too, and the embedded engine keeps it while it still tells of the erase: in the row history of each retained cut, and in the feed and the erased addresses of the commit that erased the row.
+-- So an erase that reached a version of a row stays pending with its mask acknowledged, also past its legal deadline, until the retained floor of the issuer, and of each reached member that is still open, has reached the commit that erased the row there.
+-- The floor tells a commit that erased rows to nobody any more: its feed and its erased addresses go, a cursor inside it has expired, and a cursor at its end goes on.
+-- With it go the rows that show no image and have no later change, in every retained cut, and their entries by unit, by version, by place and by expiry. The erase is dated at the newest time the engine had seen then.
+-- The host has to call reclaim, and no further commit is needed.
+-- What holds the floor below the erase, or keeps its commit told: a pin, an open fork of the database from before the erase, and a keyed reaction with a pending wake whose lane has not read past it, which the erase itself wakes where it concerns the lane.
+-- A host that raises the floor only by an age of history, and not at a checkpoint, leaves the erase pending for that age.
+-- Known limit: a fork or a pin that lives long delays the purge for as long. The erase settles at the first reclaim after it ends.
+-- The answer purged is about the memory of the engine, and it is not final before the files are clean. An older checkpoint, with the log after it, brings the key back, and the engine that opens it answers pending again.
+-- So the host stores a checkpoint after that answer, removes the older checkpoints and every log record from before it, and only then counts the erase as purged.
+-- A row that is written again under another unit states its key again, and so do a deadline and a delete that name the key later. Such a key belongs to the later write.
+-- A receipt that lists the deadlines which its write ended names their rows, so it depends on the units of those rows. An erase of one of them takes the answer of the receipt with it, as in a hosted database (ReceiptsRedactWhatErasureCovers).
+-- An erase that reached only samples of instant series, or nothing, keeps no key and settles.
 -- Volatile copies report deletion without a pool seal.
 -- A hosted receipt covers stored copies only. RTDB.Erase.PlaintextPlaces names the places in a running process and which of them have a bound.
 -- A followed replica that ended, or that could not read its log for ten minutes, leaves memory at once, because it applies no later erase.
+-- The time that its host was suspended counts towards those ten minutes, so a follower that wakes from a longer suspend drops its rows within five seconds.
 -- A held writer whose head no read found on this node for ten minutes is ended and drops its rows, and the next wake opens afresh.
 -- A decoded catalog page stays in a process for at most ten minutes, however often it is used, because no erase waits for it.
 -- Past the in-flight deadline of an erase a running process holds the value for at most fifteen more minutes, except in freed memory, which the host bounds.
@@ -1623,6 +1740,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The hosted and collection setters and the eligibility check require that authority.
 -- A deployment retiring closed digests mints every incarnation once and admits reused units only with positive liveness.
 -- Its policy bounds must cover all outstanding witnesses and leases, including those admitted under earlier settings.
+-- A window that is too short makes a guard, a witness or a feed from before a retired erase read again. It never lets one pass over the rows that the erase took.
 
 ---- CU0 family subject discovery
 
@@ -1733,6 +1851,11 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A completed Replica shares the object settlement and puncture count.
 -- Observation cannot precede the erase, and omission of a zero-work line is incomplete evidence.
 -- A hosted purge archive is create-only at the issuer and exact erase cut.
+-- A receipt states where the keys lay whose punctures it rests on: two attested buckets, or files on one disk.
+-- The key home that the settling store opened states it of itself. It states attested buckets only after it read of its own two buckets that they lie in two regions of an object store and are never versioned, replicated or locked, and it does not open where a setting shows otherwise.
+-- The kind is stamped when the erase settles, is stored with the proposal and lies under the seal. No later reading fills it in or changes it.
+-- It holds for the time of the opening, not for a setting that somebody changes later. It does not speak for the key home of a lost region, which the statement of that region covers.
+-- A key home that claims nothing, such as one in memory, states nothing. The verifier takes attested buckets alone unless its caller chooses otherwise.
 -- Admission requires an authenticated family-mask digest, durable issuer settlement and every applicable surface settled.
 -- Reopening preserves the first complete receipt's observation time, evidence and exact member discharges.
 -- Incident paging starts with each distinct stored issuer position above the stable retirement frontier and through the sampled masking mark.
@@ -1869,6 +1992,8 @@ rule FamilyEraseCompletesInTwoPhases {
 
 ---- Target retirement (E1/E2/E4 FamilyHead, gated)
 
+-- This section is a target. No writer records dated mint evidence and no retirement reads it yet, so no guarantee rests on it.
+-- The retirement that runs rests on the mint time inside each unit, on binding liveness and on the producers that its policy declares.
 -- E1 requires an authenticated dated admission for every fresh use of erasable work covered by the retirement rule.
 -- First mint evidence binds the exact written unit digest, founder, ordered origin and fixed class expiry to the committed transaction's R127 system time.
 -- Opening a committed transaction verifies the recorded origin and unit and preserves the original expiry.
@@ -1880,6 +2005,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An authorized original committed retry opens that outcome before fresh-work admission.
 -- A class or founder bound raise does not extend an existing admission's expiry.
 -- In PC-D10 the source registration and closure frontier share the founder head.
+-- No shipped build prepares or commits an erase seal, because `EraseActivation` always refuses.
 -- Upon the joint E4 cutover, the family head alone authorizes the erase seal and source registration.
 -- An ordinary group seals at a quorum-confirmed head read after checking the exact group, current target scope, retirement floor and registered tenure custody.
 -- A source-backed group checks the target and each source scope and prepares its registrations from the same committed head.
@@ -1935,7 +2061,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- With both regions available, the qualified settlement bound is the recovery window plus bucket width and deletion latency.
 -- A partial result identifies each unavailable region and the start of its outage after available regions settle.
 -- Partial settlement cannot discharge Replica or change bucket expiry or the signed restore floor.
--- Certificate preparation, publication retry and restore compare the covered position with the signed restorable floor from the live bucket opening.
+-- Certificate preparation, publication retry and restore compare the covered version with the signed restorable floor from the live bucket opening.
+-- The floor is a version of the database's own line. The log position of the cut is another number after a restore in place and in a replacement, so it is never compared with the floor.
 -- A cut at the floor is eligible only while the bucket is live.
 -- A cut below the floor refuses before regional object I/O, and reopening the bucket after a certificate read rechecks the floor before decoding.
 -- ReadRecoveryCertificate routes to the exact named database and positive writer epoch under current unrestricted Read.
@@ -2048,6 +2175,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A block summary cannot establish which individual samples survive.
 -- A physical rewrite keeps the original creation version and projects the compacted base and every later retraction through the same surviving slot order.
 -- The same closure removes payloads from retained change delivery and from every embedded snapshot.
+-- A series without a sample is absent from the state of an embedded cut, because an erase finds the address of a series only by its samples.
 -- An embedded purge takes the address from each retained edit of an instant series that put or removed an erased sample, as the persisted rewrite does.
 -- Such an edit keeps an address only where it ended a sample that stands, and otherwise it names its table alone.
 -- A removal in the oldest retained cut can have removed an erased sample that no cut shows, so there too it keeps its address only for a sample that stands.

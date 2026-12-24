@@ -5,7 +5,7 @@ use rtdb_index_witness::witness::DerivedFootprint;
 use rtdb_value::{
     coord::{TimedCut, Version},
     error::{Anomaly, ForbiddenKind, Kind, Result},
-    index_key::KeyRange,
+    index_key::{KeyRange, KeyRanges},
     labels::ReaderScope,
 };
 
@@ -39,7 +39,7 @@ pub(super) async fn answer<S: SectionSource>(
         .ok_or_else(|| invalid_predicate("An empty-range bound is not orderable"));
     let range = (bound(lower)?, bound(upper)?);
     source.admit_empty_range_history(&key, &range, after).await?;
-    let sections = source.sections(&key, &range, &[], budget).await?;
+    let sections = source.sections(&key, &KeyRanges::from(&range), &[], budget).await?;
     let first_occupied = first_occupied(&sections.read(), &range, first, budget)?;
     let footprint = first_occupied.is_none().then(|| ReadFootprint {
         derived: Some(DerivedFootprint::summary(key, vec![range], SummaryWitness::EmptyRange { after })),

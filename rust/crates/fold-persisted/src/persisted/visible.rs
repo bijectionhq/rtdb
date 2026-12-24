@@ -9,9 +9,11 @@
 use std::borrow::Borrow;
 
 use rtdb_format::event::StoredEvent;
+use rtdb_value::coord::Version;
 use rtdb_value::time::{EventHeader, EventOp, Interval};
 use rtdb_value::timestamp::Timestamp;
 
+mod believed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod gather;
 mod receipt;
@@ -21,7 +23,19 @@ mod start;
 
 pub use receipt::ReceiptVersion;
 pub(super) use receipt::selected_receipt;
+pub(super) use believed::{BelievedHistory, Window, believed, changed_since, is_whole};
 pub(super) use gather::page_may_add;
+
+/// Whether a page whose newest version has the system time `newest` may hold a version no older than `stop`, the version at
+/// which the read of a row stops.
+pub fn page_reaches(stop: Option<EventHeader>, newest: Option<Timestamp>) -> bool {
+    gather::page_may_add(stop.map(|stop| stop.system_from.0), newest.map(|newest| newest.0))
+}
+
+/// Whether a file whose last position is `last` may hold a version no older than `stop`.
+pub fn file_reaches(stop: Option<EventHeader>, last: Option<Version>) -> bool {
+    gather::file_may_add(stop.and_then(believed::position), last.map(|last| last.0))
+}
 
 /// Select the newest event covering the requested valid time before
 /// the first erase at this system cut. Omit the system bound for a
@@ -133,6 +147,15 @@ impl<E: HistoryEvent> VisibleHistory<E> {
     }
 }
 
+/// The versions of `events`, one key's admitted versions, that a read over `window` at the cut sees, newest first.
+pub(super) fn seen(events: Vec<StoredEvent>, window: rtdb_typed::changes::HistoryWindow) -> Vec<StoredEvent> {
+    let mut history = VisibleHistory::within(window);
+    for event in events {
+        if history.wants(&event.header()) { history.insert(event); }
+    }
+    history.into_events()
+}
+
 fn offer_of<E: HistoryEvent>(event: &E) -> gather::Offer { offered(event.header()) }
 
 /// A version as [`gather`] orders it.
@@ -183,8 +206,7 @@ pub(super) fn by_valid(headers: &[EventHeader]) -> rtdb_typed::changes::ScannedV
 
 /// A stored interval as the typed model spells it.
 fn valid_time(valid: Interval) -> rtdb_typed::model::ValidTime {
-    let to = valid.upper().0;
-    rtdb_typed::model::ValidTime { from: valid.lower().0, to: (to != i64::MAX).then_some(to) }
+    rtdb_typed::model::ValidTime::stored(valid.lower().0, valid.upper().0)
 }
 
 #[cfg(test)]

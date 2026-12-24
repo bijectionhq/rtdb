@@ -12,14 +12,13 @@
 //! Immutable facts (family revisions, barriers, manifests) are create-only items that never change once written. A barrier or
 //! manifest of a large Cell exceeds one item and is stored in parts ([`create_immutable`]).
 //! Witness time is the local wall clock read after the strongly consistent read returns, raised by the configured
-//! clock-error bound and never below the newest time written into the record it read.
+//! clock-error bound. No record holds it, so a host clock that runs fast refuses only what its own process asks.
 //! Witness time admits no reader: a recovery reader is admitted only on a fresh keeper round
-//! ([`super::cell::WriterFence::admit_reader`]). Its remaining uses stamp records (`written_at`), order observations and
-//! refuse a loss decision or fence whose reader grant it reads as expired: refuse-only and liveness-only.
+//! ([`super::cell::ReaderGrant::admit_reader`]). It only refuses: a cut whose bucket it reads as expired, and a
+//! loss decision or fence whose reader grant it reads as expired. What another process reads later comes from a keeper round:
+//! the time of a census ([`super::cell::CellBarrier::census`]) and the bucket time of a park.
 //! It destroys nothing either: a bucket's keys go only on a keeper round past its expiry ([`super::buckets::ExpiredBucket`]),
 //! and only such a round rules out the newest publication of a database.
-//! One host clock that runs fast still raises the record's witness time for every later reader, so coverage is refused until
-//! true time has caught up.
 
 use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc, time::Duration};
 
@@ -28,6 +27,7 @@ use futures::{StreamExt, TryStreamExt, stream};
 use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds, effects::WallClock};
 use rtdb_value::{
     algebra::join::reaches,
+    coord::Version,
     error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
@@ -41,17 +41,21 @@ use super::{
     buckets::DestroyedBucket,
     cell::{
         AdmittedLoss, BarrierDatabase, CellBarrier, CellCertificate, CellCoverageRead, CellManifest, CellRecoveryRead,
-        CellRecoveryView, CoverageJournal, DatabaseCut, LiveBucket, RegionLoss, ShippedDatabaseCut, WriterFence,
+        CellRecoveryView, CoverageJournal, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, ShippedDatabaseCut, WriterFence,
         WriterGeneration, WriterJournal,
     },
+    verified::{live_end, one_lives},
 };
-use record_step::{ExposureStep, GrantStep, PageStep, next_version, put_landed};
+use record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, next_version, put_landed};
 use crate::{
+    StorageDomain,
     errors::KEY_HOME,
     family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity, retired_floor::{expired, raised}},
 };
 
 pub mod authority;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod key;
 #[cfg(any(test, feature = "test-support"))]
 pub mod memory;
 mod record_step;
@@ -73,14 +77,7 @@ pub struct WitnessKey(String);
 
 impl WitnessKey {
     fn new(kind: &'static str, parts: &[&[u8]]) -> Self {
-        let mut key = String::from(kind);
-        for part in parts {
-            key.push('/');
-            for byte in *part {
-                key.push_str(&format!("{byte:02x}"));
-            }
-        }
-        Self(key)
+        Self(key::spell(kind, parts))
     }
 
     pub fn as_str(&self) -> &str {
@@ -177,9 +174,8 @@ impl WitnessTime {
         Self { clock, error_bound }
     }
 
-    /// Never below `written`, the newest time committed into the item this observation read.
-    fn after_read(&self, written: Timestamp) -> Timestamp {
-        Timestamp(self.clock.now().saturating_add(self.error_bound).as_micros()).max(written)
+    fn now(&self) -> Timestamp {
+        Timestamp(self.clock.now().saturating_add(self.error_bound).as_micros())
     }
 }
 
@@ -348,7 +344,7 @@ impl LiveRecord {
     }
 
     fn live(&self) -> LiveBucket {
-        LiveBucket { bucket: self.bucket.clone(), window: self.window(), restorable_floor: self.restorable_floor }
+        LiveBucket { bucket: self.bucket.clone(), window: self.window(), restorable_floor: Version(self.restorable_floor) }
     }
 }
 
@@ -404,7 +400,7 @@ struct AdmittedRecord {
 #[serde(deny_unknown_fields)]
 enum WriterRecord {
     Serving { generation: NonZeroU64, admitted: Option<AdmittedRecord> },
-    Retired(WriterFence),
+    Retired(ReaderGrant),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -414,19 +410,20 @@ struct CellRecord {
     head: IssuerMark,
     latest: Option<PublicationRecord>,
     writer: WriterRecord,
-    written_at: Timestamp,
+    /// How many barriers were numbered. No clock numbers them, so none can hold back the ones after it.
+    barriers: u64,
 }
 
 #[derive(Serialize)]
 enum CellChange<'a> {
     AdmitLoss(&'a AdmittedRecord),
     RenewReader(&'a AdmittedRecord),
-    Retire(&'a WriterFence),
+    Retire(&'a ReaderGrant),
 }
 
 impl CellRecord {
     /// Append one non-publication change to the issuer chain and to the latest publication's successors.
-    fn link(&mut self, change: &CellChange<'_>, now: Timestamp) -> Result<()> {
+    fn link(&mut self, change: &CellChange<'_>) -> Result<()> {
         let effect = Sha256::digest(canonical(CHANGE, change)?).into();
         let position = self.head.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
         let link = ClosureLink { before: self.head, position, effect };
@@ -434,7 +431,6 @@ impl CellRecord {
         if let Some(latest) = &mut self.latest {
             latest.successors.push(LinkRecord { before: link.before, position, effect });
         }
-        self.written_at = self.written_at.max(now);
         Ok(())
     }
 
@@ -446,7 +442,7 @@ impl CellRecord {
                     loss: admitted.loss.clone(), reader_expires_at: admitted.reader_expires_at,
                 }),
             },
-            WriterRecord::Retired(fence) => WriterGeneration::Retired(fence.clone()),
+            WriterRecord::Retired(grant) => WriterGeneration::Retired(grant.clone()),
         }
     }
 
@@ -475,6 +471,7 @@ pub struct ParkBinding {
 enum BarrierEntry {
     Serving { database: Uuid, writer_epoch: NonZeroU64, position: u64, recorded_time: Timestamp },
     Parked(Box<DatabaseCut>),
+    Unread { database: Uuid },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -485,6 +482,7 @@ struct BarrierRecord {
     partner_region: String,
     prefix: String,
     barrier: NonZeroU64,
+    census: Timestamp,
     databases: Vec<BarrierEntry>,
 }
 
@@ -496,12 +494,13 @@ impl From<&CellBarrier> for BarrierRecord {
             partner_region: barrier.partner_region.clone(),
             prefix: barrier.prefix.clone(),
             barrier: barrier.barrier,
+            census: barrier.census,
             databases: barrier.databases.iter().map(|at| match barrier.parked.get(&at.database) {
                 Some(cut) => BarrierEntry::Parked(Box::new(cut.clone())),
                 None => BarrierEntry::Serving {
                     database: at.database, writer_epoch: at.writer_epoch, position: at.position, recorded_time: at.recorded_time,
                 },
-            }).collect(),
+            }).chain(barrier.unread.iter().map(|database| BarrierEntry::Unread { database: *database })).collect(),
         }
     }
 }
@@ -509,23 +508,30 @@ impl From<&CellBarrier> for BarrierRecord {
 impl From<BarrierRecord> for CellBarrier {
     fn from(record: BarrierRecord) -> Self {
         let mut parked = std::collections::BTreeMap::new();
-        let databases = record.databases.into_iter().map(|entry| match entry {
-            BarrierEntry::Serving { database, writer_epoch, position, recorded_time } =>
-                BarrierDatabase { database, writer_epoch, position, recorded_time },
-            BarrierEntry::Parked(cut) => {
-                let at = BarrierDatabase::from(cut.as_ref());
-                parked.insert(at.database, *cut);
-                at
+        let mut unread = BTreeSet::new();
+        let mut databases = Vec::with_capacity(record.databases.len());
+        for entry in record.databases {
+            match entry {
+                BarrierEntry::Serving { database, writer_epoch, position, recorded_time } =>
+                    databases.push(BarrierDatabase { database, writer_epoch, position, recorded_time }),
+                BarrierEntry::Parked(cut) => {
+                    let at = BarrierDatabase::from(cut.as_ref());
+                    parked.insert(at.database, *cut);
+                    databases.push(at);
+                }
+                BarrierEntry::Unread { database } => { unread.insert(database); }
             }
-        }).collect();
+        }
         Self {
             cell: record.cell,
             source_region: record.source_region,
             partner_region: record.partner_region,
             prefix: record.prefix,
             barrier: record.barrier,
+            census: record.census,
             databases,
             parked,
+            unread,
         }
     }
 }
@@ -548,6 +554,14 @@ struct FamilyTipRecord {
 struct NewestPublicationRecord {
     revision: NonZeroU64,
     cut: DatabaseCut,
+}
+
+/// The certified image of one parked checkpoint, and the family head that its certificate names.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ParkedRecord {
+    cut: DatabaseCut,
+    certified: HeadIdentity,
 }
 
 /// The recovery witness over its registers and clock. It holds no activation: the protocol steps that consume
@@ -573,8 +587,7 @@ impl RecoveryWitness {
         if record.cell != cell {
             return Err(fault("The Cell witness record names another Cell"));
         }
-        let now = self.time.after_read(record.written_at);
-        Ok(Some((record, now)))
+        Ok(Some((record, self.time.now())))
     }
 
     async fn enrolled_cell(&self, cell: &str) -> Result<(CellRecord, Timestamp)> {
@@ -596,8 +609,7 @@ impl RecoveryWitness {
             if let Some(outcome) = done(&record) {
                 return Ok(Step::Done(outcome));
             }
-            let now = time.after_read(record.written_at);
-            let outcome = decide(&mut record, now)?;
+            let outcome = decide(&mut record, time.now())?;
             Ok(Step::Write(record, outcome))
         }).await
     }
@@ -641,14 +653,13 @@ impl RecoveryWitness {
         if cell.is_empty() || issuer.is_nil() {
             return Err(fault("Invalid Cell witness enrollment"));
         }
-        let now = self.time.after_read(Timestamp::MIN);
         update(self.registers(), &WitnessKey::cell(cell), |record: Option<CellRecord>| match record {
             None => Ok(Step::Write(CellRecord {
                 cell: cell.to_owned(),
                 head: IssuerMark { issuer, position: 0, chain: [0; 32] },
                 latest: None,
                 writer: WriterRecord::Serving { generation, admitted: None },
-                written_at: now,
+                barriers: 0,
             }, ())),
             Some(record) if record.cell == cell && record.head.issuer == issuer => Ok(Step::Done(())),
             Some(_) => Err(fault("The Cell is enrolled under another issuer")),
@@ -657,11 +668,11 @@ impl RecoveryWitness {
 
     /// Register one live bucket generation with its immutable class window and initial restorable floor. The caller created
     /// its keys before, which the key home refuses for a generation that was ever destroyed.
-    pub async fn register_bucket(&self, cell: &str, bucket: &Bucket, window: Window, floor: u64) -> Result<()> {
+    pub async fn register_bucket(&self, cell: &str, bucket: &Bucket, window: Window, floor: Version) -> Result<()> {
         bucket.check(window, bucket.start)?;
         let entry = LiveRecord {
             bucket: bucket.clone(), width_micros: window.width_micros, window_micros: window.window_micros,
-            restorable_floor: floor,
+            restorable_floor: floor.0,
         };
         self.enrolled_cell(cell).await?;
         self.change_page(cell, bucket.database, |page| {
@@ -681,13 +692,13 @@ impl RecoveryWitness {
     }
 
     /// Raise a live bucket's restorable floor. A lower or equal floor is already applied.
-    pub async fn advance_floor(&self, cell: &str, bucket: &Bucket, floor: u64) -> Result<()> {
+    pub async fn advance_floor(&self, cell: &str, bucket: &Bucket, floor: Version) -> Result<()> {
         self.change_page(cell, bucket.database, |page| {
             let live = page.live.iter_mut().find(|live| live.bucket == *bucket);
-            match (record_step::bucket_floor(live.as_ref().map(|live| live.restorable_floor), floor), live) {
+            match (record_step::bucket_floor(live.as_ref().map(|live| live.restorable_floor), floor.0), live) {
                 (PageStep::Keep, _) => Ok(false),
                 (PageStep::Write, Some(live)) => {
-                    live.restorable_floor = floor;
+                    live.restorable_floor = floor.0;
                     Ok(true)
                 }
                 (PageStep::Refuse, _) | (PageStep::Write, None) => {
@@ -718,7 +729,7 @@ impl RecoveryWitness {
     /// Record the confirmed shipment before the writer may fence and publish the Cold head. An
     /// abandoned candidate is selectable only if a Cold head actually commits this segment and root.
     pub async fn record_parked(&self, cell: &str, park: &ParkBinding, cut: ShippedDatabaseCut) -> Result<()> {
-        let cut = cut.into_cut();
+        let (cut, certified) = cut.into_parts();
         if cut.bucket.database != park.database || cut.covered_position != park.through {
             return Err(fault("The recovery certificate disagrees with its park"));
         }
@@ -729,27 +740,44 @@ impl RecoveryWitness {
         let page = self.read_page(cell, bucket_page(cut.bucket.database)).await?;
         let live = page.live_bucket(&cut.bucket).ok_or_else(|| fault("The park certificate has no live bucket"))?;
         cut.check_live(&live.live(), now)?;
-        update(self.registers(), &WitnessKey::parked(cell, park), |held: Option<DatabaseCut>| match held {
-            Some(held) if held.bucket == cut.bucket && held.covered_position == park.through => Ok(Step::Done(())),
-            Some(held) if held.bucket.epoch >= cut.bucket.epoch => Err(fault("A park certificate must advance its bucket")),
-            _ => Ok(Step::Write(cut.clone(), ())),
+        update(self.registers(), &WitnessKey::parked(cell, park), |held: Option<ParkedRecord>| match held {
+            Some(held) if held.cut.bucket == cut.bucket && held.certified == certified => Ok(Step::Done(())),
+            Some(held) if held.cut.bucket.epoch > cut.bucket.epoch || held.certified.revision > certified.revision
+                || held.cut.bucket.epoch == cut.bucket.epoch && held.certified.revision == certified.revision =>
+                Err(fault("A park certificate must advance its bucket or its family head")),
+            _ => Ok(Step::Write(ParkedRecord { cut: cut.clone(), certified }, ())),
         }).await
     }
 
     /// The publication bound to this exact Cold checkpoint. Its live eligibility is checked by the census.
+    /// `None` also if the family head moved since its certificate, because a restore refuses an image without the effects
+    /// that a later head retired.
     pub async fn parked_cut(&self, cell: &str, park: &ParkBinding) -> Result<Option<DatabaseCut>> {
         let stored = self.registers.get(&WitnessKey::parked(cell, park)).await?;
-        let cut = stored.map(|stored| decode::<DatabaseCut>(&stored.value)).transpose()?;
-        if cut.as_ref().is_some_and(|cut| cut.bucket.database != park.database || cut.covered_position != park.through)
-        {
+        let Some(stored) = stored else { return Ok(None) };
+        let ParkedRecord { cut, certified } = decode(&stored.value)?;
+        if cut.bucket.database != park.database || cut.covered_position != park.through {
             return Err(fault("The witnessed park certificate disagrees with the Cold checkpoint"));
         }
-        Ok(cut)
+        let family = FamilyAddress { domain: StorageDomain::new(cut.bucket.domain.as_str())?, founder: cut.bucket.founder };
+        let unmoved = FamilyWitnessRead::read_index(self, &family).await? == Some(certified);
+        Ok(unmoved.then_some(cut))
     }
 
-    /// Reserve a consistent-cut barrier with its complete ordered census. The item is immutable once written.
+    /// The number of the next pass. Each call gives a higher one, so a pass that never published leaves a gap.
+    pub async fn next_barrier(&self, cell: &str) -> Result<NonZeroU64> {
+        self.change_cell(cell, |record, _| {
+            let next = record.barriers.checked_add(1).and_then(NonZeroU64::new)
+                .ok_or_else(|| fault("Cell barrier numbers exhausted"))?;
+            record.barriers = next.get();
+            Ok(next)
+        }, |_| None).await
+    }
+
+    /// Reserve a barrier with its complete ordered census. The item is immutable once written.
     pub async fn reserve_barrier(&self, barrier: &CellBarrier) -> Result<()> {
         if barrier.cell.is_empty() || !barrier.databases.is_sorted_by(|a, b| a.database < b.database)
+            || barrier.databases.iter().any(|at| barrier.unread.contains(&at.database))
             || barrier.parked.iter().any(|(database, cut)| {
                 barrier.databases.binary_search_by_key(database, |at| at.database).ok()
                     .and_then(|index| barrier.databases.get(index))
@@ -765,22 +793,21 @@ impl RecoveryWitness {
 
     /// Record a database's newest certificate publication for its family and writer generation.
     /// Every later publication keeps the bucket class and never moves the fixed expiry or covered position back, so
-    /// an expired newest publication rules out every older one.
+    /// an expired newest publication rules out every older one. A database without a new commit gets a new image in a new
+    /// bucket, or when its family head moved, at the position that it had.
     pub async fn record_publication(&self, family: &FamilyAddress, cut: &DatabaseCut) -> Result<NonZeroU64> {
         require_bucket_family(family, &cut.bucket)?;
         let key = WitnessKey::publication(family, cut.bucket.database, cut.writer_epoch);
         update(self.registers(), &key, |record: Option<NewestPublicationRecord>| match record {
             None => Ok(Step::Write(NewestPublicationRecord { revision: NonZeroU64::MIN, cut: cut.clone() }, NonZeroU64::MIN)),
-            Some(newest) if newest.cut.bucket == cut.bucket
-                && BarrierDatabase::from(&newest.cut) == BarrierDatabase::from(cut)
-                && newest.cut.covered_version == cut.covered_version => Ok(Step::Done(newest.revision)),
+            Some(newest) if newest.cut == *cut => Ok(Step::Done(newest.revision)),
             Some(newest) => {
                 let previous = &newest.cut;
                 if !record_step::publication_advances(
                     previous.bucket.class == cut.bucket.class,
                     (previous.bucket.expires_at.0, previous.covered_position), (cut.bucket.expires_at.0, cut.covered_position),
                 ) {
-                    return Err(fault("A recovery publication does not advance its database's newest publication"));
+                    return Err(fault("A recovery publication goes back behind its database's newest publication"));
                 }
                 let revision = newest.revision.checked_add(1).ok_or_else(|| fault("Recovery publication revision exhausted"))?;
                 Ok(Step::Write(NewestPublicationRecord { revision, cut: cut.clone() }, revision))
@@ -816,7 +843,7 @@ impl RecoveryWitness {
     /// The live bucket generation and the witness time of one fresh observation of its page.
     pub async fn live_bucket(&self, cell: &str, bucket: &Bucket) -> Result<(LiveBucket, Timestamp)> {
         let page = self.read_page(cell, bucket_page(bucket.database)).await?;
-        let now = self.time.after_read(page.closed_through);
+        let now = self.time.now();
         let live = page.live_bucket(bucket).ok_or_else(|| Anomaly::from_code(
             Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket generation is not live",
         ))?;
@@ -842,6 +869,17 @@ impl RecoveryWitness {
             return Err(fault("The family witness journal holds a misplaced revision"));
         }
         Ok(Some(record.identity))
+    }
+
+    /// The manifest of a publication, by its digest.
+    async fn published_manifest(&self, cell: &str, digest: [u8; 32]) -> Result<CellManifest> {
+        let value = read_immutable(self.registers(), cell, &WitnessKey::manifest(cell, digest)).await?
+            .ok_or_else(|| fault("The latest Cell publication has no manifest"))?;
+        let manifest = decode::<CellManifest>(&value)?;
+        if manifest.digest()? != digest {
+            return Err(fault("The Cell manifest disagrees with its publication digest"));
+        }
+        Ok(manifest)
     }
 
     async fn advance_family_tip(&self, family: &FamilyAddress, revision: u64) -> Result<()> {
@@ -921,29 +959,44 @@ impl WriterJournal for RecoveryWitness {
     }
 
     /// Record Control's admitted loss decision against the serving generation, with its still-live reader grant.
-    /// While the writer still serves, the same loss may renew its grant to a strictly later expiry; a grant no later
-    /// than the recorded one is already covered. Once the fence settles, no renewal applies.
+    /// The same loss may renew its grant to a strictly later expiry, before its fence settles and after it. A grant no later
+    /// than the recorded one is already covered. The settled fence itself never changes.
+    /// The loss names the newest certified cut, and no later one is published over an admitted loss: an import reads only the newest
+    /// cut, so a fence that names an older one would bring back nothing.
     async fn admit_loss(&self, admitted: &AdmittedLoss) -> Result<()> {
         let AdmittedLoss { loss, reader_expires_at } = admitted;
         let reader_expires_at = *reader_expires_at;
         let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at };
         self.change_cell(&loss.source_cell, |record, now| {
-            let WriterRecord::Serving { generation, admitted: held } = &record.writer else { return Err(writer_fenced()) };
-            let held = held.as_ref().map(|current| (current.loss == *loss, current.reader_expires_at.0));
+            // A settled fence took the generation that its loss expected.
+            let (generation, held) = match &record.writer {
+                WriterRecord::Serving { generation, admitted } =>
+                    (*generation, admitted.as_ref().map(|current| (current.loss == *loss, current.reader_expires_at.0))),
+                WriterRecord::Retired(ReaderGrant { fence, expires_at }) =>
+                    (fence.loss.expected_writer_generation, Some((fence.loss == *loss, expires_at.0))),
+            };
+            let newest = record.latest.as_ref().is_some_and(|latest| latest.digest == loss.manifest_digest);
             let change = match record_step::grant_step(
-                generation.get(), loss.expected_writer_generation.get(), held, reader_expires_at.0, now.0,
+                generation.get(), loss.expected_writer_generation.get(), held, newest, reader_expires_at.0, now.0,
             ) {
                 GrantStep::Admit => CellChange::AdmitLoss(&admitted),
                 GrantStep::Renew => CellChange::RenewReader(&admitted),
+                GrantStep::Outdated => return Err(Anomaly::from_code(
+                    Kind::Conflict(ConflictKind::Conflict).code(),
+                    "The declared loss does not name the newest certified cut of the Cell. Read the cut again",
+                )),
                 GrantStep::Refuse => return Err(writer_fenced()),
             };
-            record.writer = WriterRecord::Serving { generation: loss.expected_writer_generation, admitted: Some(admitted.clone()) };
-            record.link(&change, now)?;
+            match &mut record.writer {
+                WriterRecord::Serving { admitted: held, .. } => *held = Some(admitted.clone()),
+                WriterRecord::Retired(grant) => grant.expires_at = reader_expires_at,
+            }
+            record.link(&change)?;
             Ok(())
         }, |record| match &record.writer {
             WriterRecord::Serving { admitted: Some(current), .. }
                 if current.loss == *loss && current.reader_expires_at >= reader_expires_at => Some(()),
-            WriterRecord::Retired(fence) if fence.loss == *loss && fence.reader_expires_at >= reader_expires_at => Some(()),
+            WriterRecord::Retired(grant) if grant.fence.loss == *loss && grant.expires_at >= reader_expires_at => Some(()),
             _ => None,
         }).await
     }
@@ -951,24 +1004,24 @@ impl WriterJournal for RecoveryWitness {
     /// The lost writer's single retirement: the serving generation is exactly the loss's expected generation,
     /// the admitted decision and reader grant are exactly the receipt's, the grant is still live, and the
     /// receipt's generation is the expected one plus one. Only one compare from that serving state can apply.
-    async fn compare_and_retire(&self, receipt: &WriterFence) -> Result<()> {
-        let loss = &receipt.loss;
-        if !record_step::revision_follows(Some(loss.expected_writer_generation.get()), receipt.generation.get()) {
+    async fn compare_and_retire(&self, receipt: &ReaderGrant) -> Result<()> {
+        let loss = &receipt.fence.loss;
+        if !record_step::revision_follows(Some(loss.expected_writer_generation.get()), receipt.fence.generation.get()) {
             return Err(writer_fenced());
         }
-        let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at: receipt.reader_expires_at };
+        let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at: receipt.expires_at };
         self.change_cell(&loss.source_cell, |record, now| {
             match &record.writer {
                 WriterRecord::Serving { generation, admitted: Some(current) } if record_step::retires(
                     generation.get(), loss.expected_writer_generation.get(), *current == admitted,
-                    receipt.reader_expires_at.0, now.0,
+                    receipt.expires_at.0, now.0,
                 ) => {}
                 _ => return Err(writer_fenced()),
             }
             record.writer = WriterRecord::Retired(receipt.clone());
-            record.link(&CellChange::Retire(receipt), now)?;
+            record.link(&CellChange::Retire(receipt))?;
             Ok(())
-        }, |record| matches!(&record.writer, WriterRecord::Retired(fence) if fence == receipt).then_some(())).await
+        }, |record| matches!(&record.writer, WriterRecord::Retired(grant) if grant.fence == receipt.fence).then_some(())).await
     }
 }
 
@@ -984,40 +1037,55 @@ impl CoverageJournal for RecoveryWitness {
         Ok(record.into())
     }
 
+    async fn newest(&self, cell: &str) -> Result<Option<CellManifest>> {
+        match self.enrolled_cell(cell).await?.0.latest {
+            Some(latest) => Ok(Some(self.published_manifest(cell, latest.digest).await?)),
+            None => Ok(None),
+        }
+    }
+
     async fn publish(&self, manifest: &CellManifest, digest: [u8; 32]) -> Result<IssuerMark> {
         if manifest.digest()? != digest {
             return Err(fault("The Cell manifest digest does not check"));
         }
         let barrier = self.barrier(&manifest.cell, manifest.barrier).await?;
-        if barrier.source_region != manifest.source_region || barrier.partner_region != manifest.partner_region
-            || barrier.prefix != manifest.prefix
-            || !barrier.admits(&manifest.databases)
-        {
-            return Err(fault("The Cell manifest disagrees with its witnessed barrier"));
+        let previous = self.enrolled_cell(&manifest.cell).await?.0.latest;
+        if let Some(latest) = previous.as_ref().filter(|latest| latest.digest == digest) {
+            return Ok(latest.before);
+        }
+        let over = previous.map(|latest| latest.digest);
+        let previous = match over {
+            Some(digest) => Some(self.published_manifest(&manifest.cell, digest).await?),
+            None => None,
+        };
+        if barrier.point(manifest.certified_here().cloned().collect(), previous.as_ref())? != *manifest {
+            return Err(fault("The Cell manifest is not the pass of its witnessed barrier over the newest point"));
         }
         create_immutable(
             self.registers(), &manifest.cell, &WitnessKey::manifest(&manifest.cell, digest), &encode(manifest)?,
         ).await?;
-        // A bucket that closes after this read leaves a publication that names it, which every reader then refuses.
+        // A bucket that closes after this read leaves a publication that names it, and every reader then refuses that database.
         let live = self.live_buckets_of(&manifest.cell, covered_databases(manifest)).await?;
         let live = super::cell::buckets_by_database(&live);
         self.change_cell(&manifest.cell, |record, now| {
-            if !record_step::barrier_advances(record.latest.as_ref().map(|latest| latest.barrier.get()), manifest.barrier.get()) {
-                return Err(fault("The Cell manifest does not advance the current publication"));
+            let lost = !matches!(record.writer, WriterRecord::Serving { admitted: None, .. });
+            let latest = record.latest.as_ref().map(|latest| latest.barrier.get());
+            match record_step::publication_step(lost, latest, manifest.barrier.get()) {
+                PublicationStep::Publish => {}
+                PublicationStep::Stale => return Err(fault("The Cell manifest does not advance the current publication")),
+                PublicationStep::Lost => return Err(writer_fenced()),
             }
-            if !matches!(record.writer, WriterRecord::Serving { .. }) {
-                return Err(writer_fenced());
+            if record.latest.as_ref().map(|latest| latest.digest) != over {
+                return Err(Anomaly::from_code(
+                    Kind::Conflict(ConflictKind::Conflict).code(), "The newest point of the Cell changed under this publication",
+                ));
             }
-            for cut in &manifest.databases {
-                let live = live.get(&cut.bucket.database).into_iter().flatten().find(|live| live.bucket == cut.bucket)
-                    .ok_or_else(|| fault("The manifest names an unavailable bucket"))?;
-                cut.check_live(live, now)?;
-            }
+            let judged: Vec<_> = manifest.certified_here().map(|cut| live_end(cut, &live, now)).collect();
+            one_lives(&judged)?;
             let before = record.head;
             let position = before.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
             record.head = ClosureLink { before, position, effect: digest }.after()?;
             record.latest = Some(PublicationRecord { digest, barrier: manifest.barrier, before, successors: Vec::new() });
-            record.written_at = record.written_at.max(now);
             Ok(before)
         }, |record| record.latest.as_ref().filter(|latest| latest.digest == digest).map(|latest| latest.before)).await
     }
@@ -1030,12 +1098,7 @@ impl CellCoverageRead for RecoveryWitness {
     async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
         let Some((record, now)) = self.read_cell(cell).await? else { return Ok(None) };
         let Some(latest) = &record.latest else { return Ok(None) };
-        let value = read_immutable(self.registers(), cell, &WitnessKey::manifest(cell, latest.digest)).await?
-            .ok_or_else(|| fault("The latest Cell publication has no manifest"))?;
-        let manifest = decode::<CellManifest>(&value)?;
-        if manifest.digest()? != latest.digest {
-            return Err(fault("The Cell manifest disagrees with its publication digest"));
-        }
+        let manifest = self.published_manifest(cell, latest.digest).await?;
         let live = self.live_buckets_of(cell, covered_databases(&manifest)).await?;
         let certificate = CellCertificate {
             manifest,

@@ -36,7 +36,7 @@ class ProtocolsShellTests(ShellCase):
     def test_ffi_retained_release_mutants(self):
         for law, original, mutant in (
             ("C row and schema publication claim retained delivery after preparing the output",
-             "grant.check()?;\n        let accepted = accept", "let accepted = accept"),
+             "grant.check()?;\n        Ok(accept(", "Ok(accept("),
             ("cursor schema cannot write Arrow output outside the cursor claim",
              "cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)",
              "*out = arrow::export_schema(cursor.schema(), cursor.region.memory())?; Ok(())"),
@@ -109,7 +109,7 @@ class ProtocolsShellTests(ShellCase):
              "let actor = principal.stable_actor(&realm).ok_or_else(deny)?;",
              "let actor = principal.stable_actor(&admitted_cell).ok_or_else(deny)?;"),
             ("Admin Create and Delete both obtain their lifecycle and actor through admission",
-             "self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation })?",
+             "self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation }).map_err(before)?",
              "(self.0.lifecycle.clone().unwrap(), fallback_actor)"),
             ("both lifecycle verbs settle under the same current exact actor",
              "self.api.require_current_installation_actor(actor).await?;\n        response\n    }\n\n    async fn delete_installation",
@@ -130,16 +130,20 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_published_audience_mutants(self):
         for law, original, mutant in (
             ("a capability route proves published membership before matching its coverage",
-             "self.heads.access.route(db, |access| access.admits(member), |_| Ok(true), covers(capability, db, now))",
-             "self.heads.access.route(db, |_| true, |_| Ok(true), covers(capability, db, now))"),
+             "self.heads.access.route(db, |access| access.admits(member), |_| Ok(true), covers_key(capability, db, now))",
+             "self.heads.access.route(db, |_| true, |_| Ok(true), covers_key(capability, db, now))"),
             ("a capability route proves published membership before matching its coverage",
-             "|_| Ok(true), covers(capability, db, now))", "|_| Ok(true), |_, _| Ok(true))"),
+             "|_| Ok(true), covers_key(capability, db, now))", "|_| Ok(true), |_, _| Ok(true))"),
             ("a capability feed obtains the birth key only for its proved member",
              "node.access.admitted_birth_feed_key(db, principal.tenant_member()).await",
              "node.access.birth_feed_key(db).await"),
             ("a capability feed obtains the birth key only for its proved member",
-             "let key = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;",
+             "let (_, key) = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;",
              "let key = node.access.birth_feed_key(db).await?.ok_or_else(forbidden)?;"),
+            ("only an audience check makes the proof that a read of the cell demands",
+             "pub struct AdmittedDatabase(Uuid);", "pub struct AdmittedDatabase(pub Uuid);"),
+            ("only an audience check makes the proof that a read of the cell demands",
+             "    #[cfg(any(test, feature = \"test-support\"))]\n", ""),
             ("a move disclosure checks tenant membership before reading departure evidence",
              "if named.access.is_hidden() || !admits(&named.access) { return Ok(None); }",
              "if named.access.is_hidden() { return Ok(None); }"),
@@ -177,7 +181,7 @@ class ProtocolsShellTests(ShellCase):
             ("Control judges the chain of a placed birth before it records anything",
              "self.desk.require_placed_caller(placed, &order, &request.audience, proof, self.chain_judge(pool)).await?;", ""),
             ("Control judges the chain of an inherited attach before it takes its audience",
-             "self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;", ""),
+             "self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;", "PoolCeiling::CellWide;"),
             ("assigned lifecycle receipts bind both the stable member and exact actor",
              ".chain_update(member).chain_update(digest(Purpose::ReceiptOwner, actor))", ".chain_update(member)"),
         ):
@@ -297,8 +301,8 @@ class ProtocolsShellTests(ShellCase):
     def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
         self.check_rejected_replacements(
             "change-feed", "a later feed hold deadline is passed to the pin append",
-            "self.pin_from(name, held.time, expires, Some(after), class, terms).await?;",
-            ("self.pin_from(name, held.time, held.expires, Some(after), class, terms).await?;", "",),
+            "self.pin_from(name, held.time, expires, Some(after), class, terms).await?,",
+            ("self.pin_from(name, held.time, held.expires, Some(after), class, terms).await?,", "",),
         )
 
     def test_feed_renewal_must_select_the_later_requested_expiry(self):
@@ -381,9 +385,13 @@ class ProtocolsShellTests(ShellCase):
             ("erase status dispatches on the decoded database",
              "at_bound(bound, Some(request.database), || status(request))", ("at_bound(bound, Some(bound), || status(request))",)),
             ("a port gets only a request that names the bound database",
-             "if named == Some(bound) { (port().await, true) }", ("if true { (port().await, true) }",)),
+             "if named == Some(bound) { (port().await, true) } else { (Err(rebound(bound)), false) }",
+             ("if true { (port().await, true) } else { (Err(rebound(bound)), false) }",)),
+            ("a writing port gets only a request that names the bound database",
+             "if named == Some(bound) { (port().await, true) } else { (Err(WriteRefused::settled(rebound(bound))), false) }",
+             ("if true { (port().await, true) } else { (Err(WriteRefused::settled(rebound(bound))), false) }",)),
             ("erase status checks writer scope and reads the decoded erasure position",
-             "let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;",
+             "let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(Default::default()))?;",
              ("let (position, ordinal) = (rtdb_value::coord::Version(1), 0);",)),
             ("erase status checks writer scope and reads the decoded erasure position",
              "erasure: rtdb_typed::submit::erasure_id(position, ordinal), erased, requested_at, observed, target, erase_by, evidence,",
@@ -396,6 +404,14 @@ class ProtocolsShellTests(ShellCase):
              ("self.erase_status_bound(request).await",)),
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
+
+    def test_a_write_refusal_keeps_what_its_error_says_of_the_write(self):
+        self.check_rejected_replacements(
+            "adapter-controls", "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open",
+            "open: error.prior_use_unknown()", ("open: false",))
+        self.check_rejected_replacements(
+            "adapter-controls", "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open",
+            "fn from(reason: Reason) -> Self { Self { reason, open: true } }", ("fn from(reason: Reason) -> Self { Self { reason, open: false } }",))
 
     def test_raise_floor_dispatches_and_checks_the_same_requested_cut(self):
         for law, original, mutants in (
@@ -584,10 +600,6 @@ class ProtocolsShellTests(ShellCase):
             "let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;",
             ("let verified = unverified_seal(seal);",),
         )
-        self.check_rejected_replacements(
-            "seal-evidence", "a custody seal when present is exact and holds the cut",
-            "exact_custody_seal(sealed, at).map(|_| ())", ("Ok(())",),
-        )
 
     def test_cold_park_keeps_exact_evidence_before_fencing_and_refuses_a_moved_end(self):
         law = "parking keeps the exact fenced segment before exposing the park"
@@ -759,10 +771,6 @@ class ProtocolsShellTests(ShellCase):
 
     def test_fenced_receipts_bind_the_certified_cut_and_keep_batch_evidence_separate(self):
         for law, original, replacement in (
-            ("a terminal fence check uses the receipt database and the decision's epoch cut and chain",
-             "cut.database_id == receipt.database_id && cut.position > 0", "true"),
-            ("a terminal fence check uses the receipt database and the decision's epoch cut and chain",
-             "cut.position, &receipt.fenced_chain", "cut.position, &[]"),
             ("a parked fence check uses the observed scope cut chain and basis",
              "scope.writer_epoch <= head.version", "true"),
             ("a parked fence check uses the observed scope cut chain and basis",
@@ -1103,9 +1111,10 @@ class ProtocolsShellTests(ShellCase):
             ("replay checks the declared segment and placement before using a covering root", "(cp.genesis().id(), cp.through)", "(segment.id, image.through)"),
             ("replay checks the declared segment and placement before using a covering root", "segment.genesis.last_allowed, image.through, owner", "image.through, image.through, owner"),
             ("replay checks the declared segment and placement before using a covering root", "check_fenced_image(log, &segment.genesis, image)?;", ""),
-            ("the reader preserves the declared writer and segment before deriving the recorded cut", "if writer != genesis.writer { return Err(rtdb_log::no_writer()); }", ""),
-            ("the reader preserves the declared writer and segment before deriving the recorded cut", "let segment = logkeeper_contract::SegmentRef { id, genesis };",
-             "let segment = logkeeper_contract::SegmentRef::new(genesis);"),
+            ("the reader preserves the declared writer and segment before deriving the recorded cut", "if writer != genesis.writer { return Err(rtdb_log::no_writer()); }\n                let segment = logkeeper_contract::SegmentRef { id, genesis };\n                let (root, tail) = match read_head {",
+             "let segment = logkeeper_contract::SegmentRef { id, genesis };\n                let (root, tail) = match read_head {"),
+            ("the reader preserves the declared writer and segment before deriving the recorded cut", "let segment = logkeeper_contract::SegmentRef { id, genesis };\n                let (root, tail) = match read_head {",
+             "let segment = logkeeper_contract::SegmentRef::new(genesis);\n                let (root, tail) = match read_head {"),
             ("history links the next batch from the certified predecessor and held seal", history, history.replace("Some(before)", "None")),
             ("quarantine requires a head continuing the exact held batch", quarantine, quarantine.replace("Some(held)", "None")),
             ("quarantine checks fresh and retained successors at the selected revision",
@@ -1232,7 +1241,7 @@ class ProtocolsShellTests(ShellCase):
             ("the feed grant must cover the childs birth key and database",
              "capability.rights_on(target, self.wall.now())?.contains(Right::Read).then_some(interval)", "Some(interval)"),
             ("a filter opening revalidates its authorized pool before delivery",
-             "if self.fork_filter_pool(id).await? != pool {", "if false {"),
+             "if self.fork_filter_pool(id).await?.1 != pool {", "if false {"),
             ("custody checks the signed birth before opening its filter digest",
              "if !opening.verifies(digest).map_err(|_| SealRefused::Malformed)? {", "if false {"),
             ("the split receipt copies the ordered child digests and explicit source",
@@ -1365,7 +1374,7 @@ class ProtocolsShellTests(ShellCase):
              ("let region = rtdb_log::DatabaseLog::require_region(None)?;",)),
             ("the live family probe shares read admission and checks again without a local apply",
              "let masks = self.handle.observe_family_mask().await?;",
-             ("let masks = self.handle.admit_replica_read(None).await?.family_closure().clone();",)),
+             ("let masks = LineageErasures::none();",)),
             ("the live family probe shares read admission and checks again without a local apply",
              "if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {",
              ("if false {",)),
@@ -1395,7 +1404,7 @@ class ProtocolsShellTests(ShellCase):
             ("event_count >= event_limit", "event_count > event_limit"),
             ("bytes.saturating_add(charge) > byte_limit", "bytes > byte_limit"),
             ("NonZeroU64::new(ordinal).expect(\"one-based event ordinal\")", "NonZeroU64::new(event_count as u64 + 1).unwrap()"),
-            ("return ended();", "continue;"),
+            ("stored, scope, starts_empty) {\n                return ended();", "stored, scope, starts_empty) {\n                continue;"),
             ("self.expired_feed(cursor, self.head)", "self.expired_feed(cursor, after)"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
@@ -1414,7 +1423,7 @@ class ProtocolsShellTests(ShellCase):
             "change-feed", law, "held.covers_acknowledgement(cursor.version())", ("false",),
         )
         self.check_rejected_replacements(
-            "change-feed", law, "self.cursor_pin_cut(cursor)?;\n                pin.cursor = cursor;",
+            "change-feed", law, "self.cursor_pin_cut(cursor)?;\n                self.retention.stand(&pin.name, cursor);\n                pin.cursor = cursor;",
             ("pin.cursor = cursor;", "self.cursor_pin_cut(cursor)?;"),
         )
 
@@ -1518,6 +1527,10 @@ class ProtocolsShellTests(ShellCase):
              "event.writer_receipt.is_none() || !event.place.is_empty()", "!event.place.is_empty()"),
             ("the erased address wire shape requires its receipt and carries only its table",
              "|| !event.id.is_empty() || !event.before.is_empty()", "|| !event.id.is_empty()"),
+            ("the erased address wire shape requires its receipt and carries only its table",
+             "if event.rows_named_later { HostedChange::ErasedUnnamed { table } }", "if !event.rows_named_later { HostedChange::ErasedUnnamed { table } }"),
+            ("only an erase that names its rows later is told as one",
+             "AdapterChange::ErasedSample => HostedChange::ErasedAddress", "AdapterChange::ErasedSample => HostedChange::ErasedUnnamed"),
             ("positioned erased images reuse their receipt after interest and visibility admission",
              "touch.visible.then(|| (change.clone(), Replaced::NotStated))",
              "Some((change.clone(), Replaced::NotStated))"),
@@ -1682,8 +1695,8 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "service.check_query_delivery(&call, &database)?;\n                service.check_attachment(&call, &database)?;",
-            ("service.check_attachment(&call, &database)?;", "service.check_query_delivery(&call, &database)?;"),
+            "service.renew_caller(&call).await?;\n                let release = service.check_query_delivery(&call, &database)?;",
+            ("service.renew_caller(&call).await?;", "let release = service.check_query_delivery(&call, &database)?;"),
         )
         for indent, frame in (
             (12, "schema_frame"), (16, "restored_frame(through.database_id(), mark)"),
@@ -2009,19 +2022,19 @@ class ProtocolsShellTests(ShellCase):
             ("a followed replica refuses a head read, which only the writer confirms",
              "        }\n        self.confirm_linearizable().await\n    }",
              ("        }\n        Ok(())\n    }",)),
-            ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             "let head = self.handle.confirm_head_read_captured().await?;\n                let admission",
-             ("let head = self.handle.applied_head().await?;\n                let admission",)),
-            ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             "let admission = self.handle.admit_replica_read(None).await?;\n                Ok((admission, Some(head)))",
-             ("let admission = unmasked_admission;\n                Ok((admission, Some(head)))",)),
-            ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
+            ("a read takes its head before its masks: the confirmed one, or one that holds its cut, and a cut below the floor is refused before the wait",
+             "let head = self.handle.confirm_head_read_captured().await?;\n                (self",
+             ("let head = self.handle.applied_head().await?;\n                (self",)),
+            ("a read takes its head before its masks: the confirmed one, or one that holds its cut, and a cut below the floor is refused before the wait",
+             "        Ok((self.handle.admit_head(floor, &head).await?, head))\n",
+             ("        Ok((self.handle.admit_head(floor, &head).await?, self.handle.applied_head().await?))\n",)),
+            ("a read takes its head before its masks: the confirmed one, or one that holds its cut, and a cut below the floor is refused before the wait",
              "TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {",
              ("TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {",)),
-            ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             "let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;", ("let admission = unchecked;",)),
-            ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             "                let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;\n", ("",)),
+            ("a read takes its head before its masks: the confirmed one, or one that holds its cut, and a cut below the floor is refused before the wait",
+             "let floor = self.handle.read_floor(Some(min_cut.position)).await?;", ("let floor = self.handle.read_floor(None).await?;",)),
+            ("a read takes its head before its masks: the confirmed one, or one that holds its cut, and a cut below the floor is refused before the wait",
+             "(floor, self.handle.admitted_head(min_cut.position, min_cut.until).await?)", ("(floor, self.handle.applied_head().await?)",)),
             ("an exact cut is selected as named and a min cut only on a head that holds it",
              "            | Self::CertifiedApplied(MinCut { position, .. }) => Ok(Some(position)),",
              ("            | Self::CertifiedApplied(MinCut { position, .. }) => Ok(None),",)),
@@ -2166,13 +2179,13 @@ class ProtocolsShellTests(ShellCase):
              "answer.0.track_release_check_until([0; 32], release, cutoff)?;", ("",)),
             ("a speculative read admits its position and family closure and passes the generation to delivery",
              "self.handle.admit_speculative_read(generation, position, epoch, pool).await?;",
-             ("self.handle.admit_replica_read(None).await?;", "self.handle.admit_speculative_read(generation, 0, epoch, pool).await?;")),
+             ("self.handle.admit_replica_read(&head, None).await?;", "self.handle.admit_speculative_read(generation, 0, epoch, pool).await?;")),
             ("a speculative read admits its position and family closure and passes the generation to delivery",
-             "self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), None,",
-             ("self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, None, None,",)),
+             "self.handle.protected_answer(Arc::clone(&self.memory), &admission, UnopenedHead::from(head), Some(release), None,",
+             ("self.handle.protected_answer(Arc::clone(&self.memory), &admission, UnopenedHead::from(head), None, None,",)),
             ("a speculative read admits its position and family closure and passes the generation to delivery",
-             "read_typed_at(&head, &storage, &queries, cut, register, scope, options, None, work)",
-             ("read_typed_at(&head, &storage, &queries, cut, register, &ReaderScope::Unrestricted, options, None, work)",)),
+             "read_typed_at(&head, &storage, queries, cut, register, scope, options, None, work)",
+             ("read_typed_at(&head, &storage, queries, cut, register, &ReaderScope::Unrestricted, options, None, work)",)),
             ("speculative release re-admits the same position and compares the masks the answer held",
              "admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref())",
              ("admit_speculative_read(self.generation, 0, self.epoch, self.pool.as_deref())",)),
@@ -2186,8 +2199,8 @@ class ProtocolsShellTests(ShellCase):
              "snapshot.decision.mark.generation == generation && snapshot.decision.is_live()",
              ("snapshot.decision.is_live()",)),
             ("speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue",
-             "snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh)",
-             ("snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased)",)),
+             "snapshot.erasures.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh)",
+             ("snapshot.erasures.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased)",)),
             ("speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue",
              ("self.check_snapshot_scope(&snapshot, epoch, pool).await?;\n"
               "        let region = self.require_region()?;\n"
@@ -2203,6 +2216,31 @@ class ProtocolsShellTests(ShellCase):
             "                    Err(relay_read_deadline())?;",
         ):
             self.check_rejected_replacements("certified-read-index", law, original, ("",))
+
+    def test_an_operators_drop_names_the_quarantine_that_stands(self):
+        for law, original, replacements in (
+            ("an operator's drop is judged against the quarantine that stands",
+             "DropScope::ordered(db, &view, holds_read_after_quarantine)?,", ("DropScope::Ordinary,",)),
+            ("only the digest of the quarantine that stands opens a quarantined head to a drop",
+             "Some(named)) if named == evidence_digest => Ok(scope),", ("_) => Ok(scope),",)),
+        ):
+            self.check_rejected_replacements("drop-deadline", law, original, replacements)
+
+    def test_the_parked_head_answers_only_an_admitted_head_read_under_a_suspension(self):
+        for law, original, replacements in (
+            ("only a head read without a writer epoch that a suspension refused is answered from the parked head",
+             "route.seat == ReadSeat::Certified && route.writer_epoch.is_none();", ("route.seat == ReadSeat::Certified;",)),
+            ("only a head read without a writer epoch that a suspension refused is answered from the parked head",
+             "Err(refused) if parked && names_suspension(&refused) => refused,", ("Err(refused) if parked => refused,",)),
+            ("the reader of a suspended database admits its caller and reads the confirmed head",
+             "let (handle, head) = reads.suspended_read(db_id).await?;",
+             ("let (handle, head) = reads.follow(db_id).await?;",)),
+            ("a head without a serving scope is read only under a suspension",
+             "None => scope.suspended_head().await?,", ("None => scope.log.head().await?,",)),
+            ("the head of a suspended database is refused under a quarantine and once the suspension is lifted",
+             "if !standing.is_suspended() {", ("if false {",)),
+        ):
+            self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
     def test_a_pool_head_read_obtains_a_peer_certificate_and_stays_within_its_placement(self):
         for law, original, replacements in (
@@ -2427,7 +2465,7 @@ class ProtocolsShellTests(ShellCase):
             ("let floor = archive.floor();\n        if after < floor.position {",
              "if archive.home().placed_from().is_none() { return Err(invalid_owner_feed()); }"),
             ("home.check_not_undone(request.after).map_err(|error| refusal(&error))?;",
-             "if home.shard_placement().mark_fold_state().placed_from() == 0 { return Err(Reason::InvalidRequest(Empty {})); }"),
+             "if home.shard_placement().mark_fold_state().placed_from() == 0 { return Err(Reason::InvalidRequest(Default::default())); }"),
             ("let limit = through.min(home.cut().basis.version());",
              "if home.meta.placed_from().is_none() { return Err(missing()); }"),
         ):
@@ -2454,8 +2492,10 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_ingress_pool_authority_is_bound_to_the_certificate(self):
         self.check_rejected_replacements(
             "cell-ingress", "a request is authorized only for a live certificate's granted pool",
-            "if now >= self.not_after || !self.pools.contains(target) {",
-            ("if now >= self.not_after {", "if !self.pools.contains(target) {"),
+            "if WallTime::from_system_time(now) >= certificate_cutoff(WallTime::from_system_time(self.not_after))\n"
+            "            || !self.pools.contains(target)\n        {",
+            ("if WallTime::from_system_time(now) >= certificate_cutoff(WallTime::from_system_time(self.not_after)) {",
+             "if now >= self.not_after || !self.pools.contains(target) {", "if !self.pools.contains(target) {"),
         )
 
     def test_cell_ingress_peer_requires_the_ingress_certificate_and_bound_request_origin(self):
@@ -2497,7 +2537,7 @@ class ProtocolsShellTests(ShellCase):
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
              "self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;", "let _ = fence;"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
-             "Ok(rtdb_grpc::egress::fenced(response, fence, connection))", "Ok(rtdb_grpc::egress::fenced(response, Arc::default(), connection))"),
+             "Ok(rtdb_grpc::egress::fenced(response, fence, connection, clock))", "Ok(rtdb_grpc::egress::fenced(response, Arc::default(), connection, clock))"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
              "ingress.forward(request, client, hint, remote, Arc::clone(&fence), Arc::clone(&sent)).await;",
              "ingress.forward(request, client, hint, remote, Arc::default(), Arc::clone(&sent)).await;"),
@@ -2611,11 +2651,11 @@ class ProtocolsShellTests(ShellCase):
             ("every answer of a listener ends in order only after its status",
              "whole_answer(response).map(|body| {", "response.map(|body| {"),
             ("the listener takes a request for whole only where its client ended it",
-             "arrived(whole_request(request))", "arrived(request)"),
+             "arrived(whole_request(request), clock.as_ref())", "arrived(request, clock.as_ref())"),
             ("the cell ingress hands on only whole requests and answers",
              "whole_request(request.map(Body::new))", "request.map(Body::new)"),
             ("the cell ingress hands on only whole requests and answers",
-             "Ok(rtdb_grpc::egress::fenced(response, fence, connection))", "Ok(response)"),
+             "Ok(rtdb_grpc::egress::fenced(response, fence, connection, clock))", "Ok(response)"),
             ("the bodies decide by the verified steps",
              "answer_step(this.read, part)", "(this.read, Given::Part)"),
         ):

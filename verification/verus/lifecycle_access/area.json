@@ -23,7 +23,9 @@
     "proof::access_step::orders_databases": "rust/crates/trust/src/access_step.rs",
     "proof::access_step::lifecycle_holds": "rust/crates/trust/src/access_step.rs",
     "proof::laws::the_right_to_retire_a_pool_orders_nothing_of_a_database": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::any_other_right_leaves_the_access_to_decide": "verification/verus/lifecycle_access/laws.rs"
+    "proof::laws::any_other_right_leaves_the_access_to_decide": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::only_its_own_bit_decides_about_a_loss": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::the_right_to_decide_about_a_loss_gives_nothing_else": "verification/verus/lifecycle_access/laws.rs"
   },
   "controls": {
     "a_name_that_only_ends_like_the_owner": {
@@ -191,6 +193,40 @@
           "file": "rust/crates/trust/src/access_step.rs",
           "find": "        Reach::Cell => !is_act(verb) && admits(bits, verb),",
           "replace": "        Reach::Cell => admits(bits, verb),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "lifecycle_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recover_decides_about_a_loss": {
+      "defect": "A chain that may create and fork databases also decides that no legal hold covers what is left of a lost one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0,",
+          "replace": "        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0 || bits & RECOVER != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_over_the_cell_decides_about_every_loss": {
+      "defect": "A chain over the whole cell decides about the loss of any database.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "        Reach::Cell => !is_act(verb) && admits(bits, verb),",
+          "replace": "        Reach::Cell => (!is_act(verb) || matches!(verb, AccessVerb::DecideLossHolds)) && admits(bits, verb),"
         }
       ],
       "expect": [

@@ -1,5 +1,5 @@
 {
-  "summary": "What one member of a decision group is decided on. append_may_witness and window_check say when the append alone may witness its time, append_ceiling the latest keeper reading that still lies by the time it was granted, holds_to_horizon when its retry key still holds, brings_forward which prepared reads the head can use, evidence_charge what they cost, and smaller_part and fewer_rows how a record that was too large is tried again. The clock bounds themselves, the staged suffix that brings the reads forward and the grant are facts of the caller.",
+  "summary": "What one member of a decision group is decided on. append_may_witness and window_check say when the append alone may witness its time, append_ceiling the latest keeper reading that still lies by the time it was granted, ceiling_before the latest keeper reading that still lies before the claim on its objects ends, holds_to_horizon when its retry key still holds, brings_forward which prepared reads the head can use, evidence_charge what they cost, and smaller_part and fewer_rows how a record that was too large is tried again. The clock bounds themselves, the staged suffix that brings the reads forward and the grant are facts of the caller.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/decisions.rs"
   ],
@@ -11,11 +11,13 @@
     "proof::member_step::window_check": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::holds_to_horizon": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::append_ceiling": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::ceiling_before": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::brings_forward": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::evidence_charge": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::smaller_part": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::fewer_rows": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::laws::an_accepted_append_lies_by_its_assigned_time": "verification/verus/group_member/laws.rs",
+    "proof::laws::an_accepted_record_lies_within_its_claim": "verification/verus/group_member/laws.rs",
     "proof::laws::a_member_that_may_erase_takes_a_round": "verification/verus/group_member/laws.rs",
     "proof::laws::a_lower_bound_takes_a_round": "verification/verus/group_member/laws.rs",
     "proof::laws::unchanged_reads_belong_to_the_head": "verification/verus/group_member/laws.rs",
@@ -73,6 +75,23 @@
         }
       ]
     },
+    "a_record_at_the_end_of_its_claim": {
+      "defect": "A keeper takes a record at the instant from which a collector may take its objects.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "{ end - behind - 1 }",
+          "replace": "{ end - behind }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "ceiling_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reads_of_another_branch": {
       "defect": "Reads of another cut at the same position are used although nothing was staged since.",
       "mutate": [
@@ -120,6 +139,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
           "function": "fewer_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "holds_to_horizon_without_lower_i64_min": {
+      "defect": "`holds_to_horizon` no longer asks for `lower > i64::MIN`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "lower > i64::MIN && assigned < horizon\n}",
+          "replace": "assigned < horizon\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "holds_to_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_charge_omits_same_cut": {
+      "defect": "`evidence_charge` never takes the branch of `same_cut`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "if same_cut && reserved > bytes { reserved } else { bytes }",
+          "replace": "if false && same_cut && reserved > bytes { reserved } else { bytes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "evidence_charge",
           "category": "postcondition not satisfied"
         }
       ]

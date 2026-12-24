@@ -82,7 +82,7 @@ mod tests {
 
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_host::{assemble::assemble, memory::MemoryMedia};
-    use rtdb_session::{HeldJudgement, StatementOptions, session::TransactionStatus};
+    use rtdb_session::{HeldJudgement, StatementOptions, restart::Snapshot, session::TransactionStatus};
 
     use super::*;
 
@@ -136,7 +136,9 @@ mod tests {
             let transaction = Arc::new(SessionState::new(Some(session)));
             held.keep_session(&transaction, watch);
             let mut reader = open();
-            let (cursor, token) = (CursorState::open(reader.query_sql("SELECT v FROM docs", Vec::new()).await.unwrap().into()), CancellationToken::new());
+            let (cursor, token) = (CursorState::open(reader.query_sql("SELECT v FROM docs", Vec::new()).await.unwrap().into(), Snapshot::Renewed), CancellationToken::new());
+            let of_transaction = CursorState::open(reader.query_sql("SELECT v FROM docs", Vec::new()).await.unwrap().into(), Snapshot::Kept);
+            held.keep_cursor(&of_transaction, CancellationToken::new());
             held.keep_cursor(&cursor, token.clone());
 
             write(&mut eraser, "ERASE FROM docs WHERE _id = 1").await;
@@ -150,9 +152,22 @@ mod tests {
             assert!(token.is_cancelled());
             let refusal = cursor.lock().as_ref().err().cloned().expect("the cursor let its rows go");
             assert_eq!(refusal.code.name, "rtdb/erased-since-basis");
+            assert_eq!(of_transaction.lock().as_ref().err().unwrap().code, rtdb_session::errors::SERIALIZATION_FAILURE);
             clock.sleep(HeldJudgement::EVERY * 2).await;
             assert_eq!(cursor.lock().as_ref().err().unwrap().code, refusal.code, "it keeps its first reason");
 
+            {
+                let mut session = transaction.lock().await;
+                let session = session.as_mut().unwrap();
+                assert_eq!(session.require_told().unwrap_err().code, rtdb_session::errors::SERIALIZATION_FAILURE, "no SHOW is answered first");
+                for _ in 0..2 {
+                    assert_eq!(session.state_mut().read_basis().await.unwrap_err().code, rtdb_session::errors::SERIALIZATION_FAILURE);
+                }
+                assert_eq!(session.state_mut().commit_tx(None).await.unwrap_err().code, rtdb_session::errors::SERIALIZATION_FAILURE);
+                session.state_mut().begin().unwrap();
+                drop(session.query_sql("SELECT v FROM docs", Vec::new()).await.unwrap());
+                assert_eq!(session.state().status(), TransactionStatus::Reading, "a new transaction reads on");
+            }
             judges.abort();
             drop((transaction, cursor, reader, eraser, server, attachment));
             node.shutdown();

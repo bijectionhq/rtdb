@@ -10,35 +10,17 @@ verus! {
 
 pub type Range = (Seq<u8>, Seq<u8>);
 
-/// `low < mid <= high`.
-proof fn past(low: Seq<u8>, mid: Seq<u8>, high: Seq<u8>)
-    requires lex::before(low, mid), !lex::before(high, mid),
-    ensures lex::before(low, high),
-{
-    lex::order(high, mid);
-    if high != mid { lex::transitive(low, mid, high); }
-}
-
-/// `low <= mid < high`.
-proof fn under(low: Seq<u8>, mid: Seq<u8>, high: Seq<u8>)
-    requires !lex::before(mid, low), lex::before(mid, high),
-    ensures lex::before(low, high),
-{
-    lex::order(low, mid);
-    if low != mid { lex::transitive(low, mid, high); }
-}
-
 // LAW PRIMARY-WALK-1. The walk meets every key of a range before any key of a range apart from it.
 pub proof fn ranges_apart_order_their_keys(reverse: bool, first: Range, second: Range, a: Seq<u8>, b: Seq<u8>)
     requires apart(reverse, first, second), holds(first, a), holds(second, b),
     ensures leads(reverse, a, b),
 {
     if reverse {
-        past(b, second.1, first.0);
-        past(b, first.0, a);
+        lex::leads(b, second.1, first.0);
+        lex::leads(b, first.0, a);
     } else {
-        past(a, first.1, second.0);
-        past(a, second.0, b);
+        lex::leads(a, first.1, second.0);
+        lex::leads(a, second.0, b);
     }
 }
 
@@ -62,8 +44,8 @@ pub proof fn neighbours_apart_are_all_apart(reverse: bool, ranges: Seq<Range>, i
         assert(nonempty(middle));
         let (low, high) = if reverse { (ranges[j].1, ranges[i].0) } else { (ranges[i].1, ranges[j].0) };
         assert(lex::before(middle.0, middle.1));
-        under(low, middle.0, middle.1);
-        past(low, middle.1, high);
+        lex::trails(low, middle.0, middle.1);
+        lex::leads(low, middle.1, high);
         lex::order(low, high);
     }
 }
@@ -128,14 +110,14 @@ pub proof fn a_settled_key_precedes_both_layers(
         let first = pages[0]->Some_0;
         let page = pages[i]->Some_0;
         if reverse {
-            under(page.1, first.1, cut(key));
+            lex::trails(page.1, first.1, cut(key));
         } else {
-            past(cut(key), first.0, page.0);
+            lex::leads(cut(key), first.0, page.0);
         }
         trailing_page_holds_later_keys(reverse, key, page, held);
     }
     assert forall|i: int| 0 <= i < live.len() implies leads(reverse, key, #[trigger] live[i]) by {
-        if reverse { under(live[i], live[0], key); } else { past(key, live[0], live[i]); }
+        if reverse { lex::trails(live[i], live[0], key); } else { lex::leads(key, live[0], live[i]); }
     }
 }
 
@@ -261,6 +243,17 @@ pub open spec fn reads_page(before: Seek, after: Seek) -> bool {
         && after == (Seek { pages: before.pages.drop_first(), waiting: before.waiting.union(before.pages[0].keys), ..before })
 }
 
+/// A page whose keys all wait can leave without being read. That is the move of a page that was read. All versions of one
+/// row have one key, so this holds for a page of one row whose key waits.
+pub proof fn a_page_of_a_named_row_is_read_unopened(before: Seek, after: Seek)
+    requires
+        before.pages.len() > 0, before.pages[0].keys.subset_of(before.waiting),
+        after == (Seek { pages: before.pages.drop_first(), ..before }),
+    ensures reads_page(before, after),
+{
+    assert(before.waiting.union(before.pages[0].keys) =~= before.waiting);
+}
+
 pub open spec fn resolves_into(reverse: bool, before: Seek, batch: Set<Seq<u8>>, after: Seek) -> bool {
     resolves(reverse, before, batch)
         && after == (Seek { waiting: before.waiting.difference(batch), seen: before.seen.union(batch), ..before })
@@ -300,10 +293,10 @@ proof fn only_the_first_moves(before: Seek, after: Seek, key: Seq<u8>)
 }
 
 proof fn a_settled_candidate_leads(
-    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, seek: Seek, batch: Set<Seq<u8>>, a: Seq<u8>, b: Seq<u8>,
+    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, seek: Seek, a: Seq<u8>, b: Seq<u8>,
 )
     requires
-        sound(reverse, stored, seek), resolves(reverse, seek, batch), batch.contains(a),
+        sound(reverse, stored, seek), settles(reverse, a, bounds(seek.pages), seek.live),
         on_page(seek.pages, b) || seek.live.contains(b),
     ensures leads(reverse, a, b),
 {
@@ -370,7 +363,7 @@ pub proof fn a_step_keeps_every_key(reverse: bool, stored: spec_fn(Seq<u8>) -> b
             if !before.seen.contains(a) {
                 assert(batch.contains(a));
                 if on_page(before.pages, b) || before.live.contains(b) {
-                    a_settled_candidate_leads(reverse, stored, before, batch, a, b);
+                    a_settled_candidate_leads(reverse, stored, before, a, b);
                 }
             }
         }
@@ -401,6 +394,50 @@ pub proof fn a_stopped_seek_reports_its_prefix(
     requires sound(reverse, stored, seek), seek.seen.contains(frontier), stored(key), !leads(reverse, frontier, key),
     ensures seek.seen.contains(key),
 {}
+
+/// The stored keys that come before `end`.
+pub open spec fn stored_before(reverse: bool, stored: spec_fn(Seq<u8>) -> bool, end: Seq<u8>) -> spec_fn(Seq<u8>) -> bool {
+    |key: Seq<u8>| stored(key) && leads(reverse, key, end)
+}
+
+// LAW PRIMARY-WALK-23. A walk may give up waiting keys. Up to the first of them it loses no stored key, and reports none out
+// of turn. With law 9 that holds for each later step, so a report that ends before `end` is that of a stopped seek.
+pub proof fn a_walk_that_gives_keys_up_is_sound_before_them(
+    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, before: Seek, after: Seek, end: Seq<u8>,
+)
+    requires
+        sound(reverse, stored, before),
+        after == (Seek { waiting: after.waiting, ..before }),
+        after.waiting.subset_of(before.waiting),
+        forall|key: Seq<u8>| #[trigger] before.waiting.contains(key) && leads(reverse, key, end) ==> after.waiting.contains(key),
+    ensures sound(reverse, stored_before(reverse, stored, end), after),
+{
+    let near = stored_before(reverse, stored, end);
+    assert forall|key: Seq<u8>| #[trigger] near(key) implies after.seen.contains(key) || left(after, key) by {
+        assert(stored(key));
+        assert(before.seen.contains(key) || left(before, key));
+    }
+    assert forall|a: Seq<u8>, b: Seq<u8>| #[trigger] after.seen.contains(a) && #[trigger] left(after, b)
+        implies leads(reverse, a, b) by {
+        assert(left(before, b));
+    }
+}
+
+// LAW PRIMARY-WALK-24. A key whose row shows nothing ends a page where no unread page, live key or waiting key can come
+// before it: `stored` are the keys whose rows show, and the seek has reported each one up to it.
+pub proof fn a_key_that_shows_nothing_ends_a_page(
+    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, seek: Seek, end: Seq<u8>, key: Seq<u8>,
+)
+    requires
+        sound(reverse, stored, seek), settles(reverse, end, bounds(seek.pages), seek.live),
+        forall|waits: Seq<u8>| #[trigger] seek.waiting.contains(waits) ==> leads(reverse, end, waits),
+        stored(key), !leads(reverse, end, key),
+    ensures seek.seen.contains(key),
+{
+    if on_page(seek.pages, key) || seek.live.contains(key) {
+        a_settled_candidate_leads(reverse, stored, seek, end, key);
+    }
+}
 
 /// What the shell knows when `walk_step` answers `Drained`: no page is unread, the least live key was not taken though
 /// there was room for it, and no candidate is settled.
@@ -483,32 +520,11 @@ pub proof fn a_comparison_is_its_key_range(key: Seq<u8>, held: Seq<u8>)
     lex::order(held, key);
 }
 
-proof fn a_shared_front_keeps_order(front: Seq<u8>, a: Seq<u8>, b: Seq<u8>)
-    requires lex::before(a, b),
-    ensures lex::before(front + a, front + b),
-{
-    let i = choose|i: int| #[trigger] lex::shared(a, b, i) && lex::smaller(a, b, i);
-    let (p, q) = (front + a, front + b);
-    let n = front.len() + i;
-    assert forall|k: int| 0 <= k < n implies p[k] == q[k] by {
-        if k >= front.len() { assert(a[k - front.len()] == b[k - front.len()]); }
-    }
-    assert(lex::shared(p, q, n));
-    if i < a.len() { assert(p[n] == a[i] && q[n] == b[i]); }
-    assert(lex::smaller(p, q, n));
-}
-
 // LAW PRIMARY-WALK-15. The storage keys of one place order as its ids do. `front` is the place's part of the key.
 pub proof fn keys_of_a_place_order_as_its_ids(front: Seq<u8>, a: Seq<u8>, b: Seq<u8>)
     ensures lex::before(front + a, front + b) == lex::before(a, b),
 {
-    lex::order(a, b);
-    lex::order(front + a, front + b);
-    if lex::before(a, b) {
-        a_shared_front_keeps_order(front, a, b);
-    } else if a != b {
-        a_shared_front_keeps_order(front, b, a);
-    }
+    lex::shifted(front, a, b);
 }
 
 // LAW PRIMARY-WALK-19. A condition on the id is the same condition on the storage key, for every row of the place. So the
@@ -614,7 +630,7 @@ proof fn last_entries_ascend(
         assert(reports_window(range, stored, cursor_of(start, windows, n), windows[n]));
         assert(windows[n].seen.contains(high));
         assert(lex::before(mid, high));
-        under(low, mid, high);
+        lex::trails(low, mid, high);
         lex::order(high, low);
     }
 }
@@ -631,7 +647,7 @@ pub proof fn no_two_windows_report_an_entry(
     assert(reports_window(range, stored, cursor_of(start, windows, m), windows[m]));
     assert(reports_window(range, stored, cursor_of(start, windows, n), windows[n]));
     last_entries_ascend(range, stored, start, windows, m, n - 1);
-    under(windows[m].last->Some_0, windows[n - 1].last->Some_0, key);
+    lex::trails(windows[m].last->Some_0, windows[n - 1].last->Some_0, key);
 }
 
 // LAW PRIMARY-WALK-22. An entry of the unit is in the unit's range and names its own row, and no entry is of two units.

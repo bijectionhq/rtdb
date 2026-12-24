@@ -1,0 +1,68 @@
+{
+  "summary": "Which rows of a typed table show the backfill of a column: those written before the definition that added it, and not those of a dropped table of the name. The scan compares the big-endian version in the written basis with two bounds, and the bytes stand as the versions do. That a comparison of two byte strings in SQL is the order lex::before is OrderKey::sql_cmp.",
+  "caller_sources": [
+    "rust/crates/plan/src/backfill.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::backfill_span::the_lower_version_comes_first": "rust/crates/plan/src/backfill_span.rs",
+    "proof::backfill_span::versions_stand_as_their_bytes": "rust/crates/plan/src/backfill_span.rs",
+    "proof::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
+    "proof::laws::a_written_basis_shows_the_backfill_of_its_version": "verification/verus/backfill_span/laws.rs"
+  },
+  "controls": {
+    "a_row_of_a_dropped_table_is_filled": {
+      "defect": "A row of a dropped table shows the backfill of the table that followed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "Some(dropped) => Some(big_endian::encode(dropped)), None => None };",
+          "replace": "Some(_) => None, None => None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "function": "bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_span_ends_after_the_definition": {
+      "defect": "A row that the definition or a later write stored without the cell shows the backfill in place of null.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "added: big_endian::encode(self.added) };",
+          "replace": "added: big_endian::encode(self.added | 1) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "function": "bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_version_is_read_with_a_byte_of_the_database": {
+      "defect": "The scan compares the last byte of the database id as the first of the version.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "WRITTEN_VERSION: i64 = 17;",
+          "replace": "WRITTEN_VERSION: i64 = 16;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/backfill_span/laws.rs",
+          "function": "a_written_basis_shows_the_backfill_of_its_version",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

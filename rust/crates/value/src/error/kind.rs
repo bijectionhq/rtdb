@@ -75,6 +75,8 @@ pub enum LimitKind {
     RecordSize,
     /// A row carries more row deadlines than its head holds.
     RowDeadlines,
+    /// The instant series of the database take as much of its root as they may, and the write puts more samples.
+    SeriesBytes,
     PinRead,
     PinDurable,
     PinSystem,
@@ -257,8 +259,6 @@ pub enum ConflictKind {
     BirthPoolUncovered,
     /// A declared loss gave up this restore. It undid nothing and never will. The caller restores under a new key.
     RestoreGivenUp,
-    /// The census read fence advanced past a batch's commit time: the writer resolves the batch again.
-    ReadFenceAdvanced,
     /// A derived publication was planned before an entry an erase ledger of its lineage chain now holds: it is planned
     /// again.
     LedgerOvertaken,
@@ -402,8 +402,8 @@ pub enum FaultKind {
     DisposedMarkLost,
     /// An erasure pass missed erasure deadlines: the incident is raised.
     ErasureIncident,
-    /// The writer's own check refuses the record of a decision that it had just made, before any append. Nothing of it applied,
-    /// and the request is not at fault: the incident is raised.
+    /// The writer cannot record a decision, before any append: its own check refuses the record, or an erase reads more than one
+    /// may. Nothing of it applied, and the request is not at fault: the incident is raised.
     UnrecordableDecision,
 }
 
@@ -480,7 +480,7 @@ impl Kind {
         ||| self.only_a_receipt_settles()
         ||| self matches Kind::Fault(fault) && !(fault is UnrecordableDecision)
         ||| self matches Kind::Unavailable(unavailable) && !(unavailable is VectorUncalibrated)
-        ||| self matches Kind::Conflict(conflict) && conflict is RetryHistoryLost
+        ||| self matches Kind::Conflict(conflict) && (conflict is RetryHistoryLost || conflict is BirthPoolUncovered)
         ||| self matches Kind::Interrupted(interrupted) && interrupted is Equivocated
     }
 }
@@ -557,7 +557,6 @@ impl Kind {
                 | ConflictKind::BirthEndedUnborn
                 | ConflictKind::BirthPoolUncovered
                 | ConflictKind::RestoreGivenUp
-                | ConflictKind::ReadFenceAdvanced
                 | ConflictKind::LedgerOvertaken
                 | ConflictKind::ClockRefused
                 | ConflictKind::SuccessorMoved
@@ -635,28 +634,211 @@ impl Kind {
         }
     }
 
-    /// An attempt that only its receipt can settle may have applied, and so may one that a fault ended, except where the fault
-    /// is that its decision could not be appended.
+    /// What a refusal of this kind says of its own attempt, where the attempt itself adds nothing. Every kind is listed, so a
+    /// new one is judged here. A site that refuses after a hand-off, or for a key that an earlier attempt used, adds that the
+    /// attempt may have applied. Nothing takes it away again.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is MayHaveApplied <==> self.may_have_applied(),
     ))]
     pub fn effect(&self) -> OutcomeEffect {
         match self {
-            Self::Unavailable(UnavailableKind::VectorUncalibrated) | Self::Fault(FaultKind::UnrecordableDecision) => OutcomeEffect::NotApplied,
+            // The receipt that would settle the attempt is lost, unreadable or elsewhere, or an earlier birth may stand.
+            Self::Conflict(
+                ConflictKind::RetryUnverifiable { .. }
+                | ConflictKind::RetryHistoryLost
+                | ConflictKind::RetryAnotherPlace
+                | ConflictKind::BirthPoolUncovered,
+            ) => OutcomeEffect::MayHaveApplied,
+            // The decision refused the request, or lost its compare to another one, before it changed anything.
+            Self::Conflict(
+                ConflictKind::Conflict
+                | ConflictKind::OptimisticConflict
+                | ConflictKind::SerializationFailure
+                | ConflictKind::AssertFailed
+                | ConflictKind::PreparedQueryOutOfDate
+                | ConflictKind::RankedContinuationStale
+                | ConflictKind::FusionImageConflict
+                | ConflictKind::ReadExpired
+                | ConflictKind::KeyConflict
+                | ConflictKind::PublicationMoved { .. }
+                | ConflictKind::PublicationAbandoned { .. }
+                | ConflictKind::StagedErased { .. }
+                | ConflictKind::StagedRestored { .. }
+                | ConflictKind::RetryBirthRebound
+                | ConflictKind::Suspended
+                | ConflictKind::HeadMoved
+                | ConflictKind::CutUndone
+                | ConflictKind::Fenced
+                | ConflictKind::WriterEpochStale
+                | ConflictKind::Quarantined
+                | ConflictKind::NameTaken
+                | ConflictKind::ForkNeverAdmitted
+                | ConflictKind::ForkAttachSelected
+                | ConflictKind::ForkDiscardSelected
+                | ConflictKind::ForkIdSpent
+                | ConflictKind::BirthEndedUnborn
+                | ConflictKind::RestoreGivenUp
+                | ConflictKind::LedgerOvertaken
+                | ConflictKind::ClockRefused
+                | ConflictKind::SuccessorMoved
+                | ConflictKind::LossRefuted
+                | ConflictKind::StandingState
+                | ConflictKind::Erased { .. }
+                | ConflictKind::GenerationBelowFloor
+                | ConflictKind::UnitErasedSinceDecision
+                | ConflictKind::EraseRetired
+                | ConflictKind::Expired
+                | ConflictKind::RowAbsent
+                | ConflictKind::Duplicate
+                | ConflictKind::CapacityExceeded
+                | ConflictKind::ReservationStockExhausted(_)
+                | ConflictKind::GenerationEnded
+                | ConflictKind::PoolNotEmpty
+                | ConflictKind::PoolClosed
+                | ConflictKind::GrantRootRotationStale
+                | ConflictKind::ShardLate
+                | ConflictKind::FenceValueChanged
+                | ConflictKind::FencesUnconfirmed
+                | ConflictKind::IncarnationChanged
+                | ConflictKind::FenceLineageSuperseded
+                | ConflictKind::GlobalChanged
+                | ConflictKind::ReactionFiringNotPending
+                | ConflictKind::ReactionSourcesRetired
+                | ConflictKind::LayoutGenerationStale
+                | ConflictKind::HoldGated
+                | ConflictKind::FenceRebuildConflict,
+            ) => OutcomeEffect::NotApplied,
             // An equivocated append's own batch may be held: Logkeeper's definite form stored nothing of it, but its
             // positions may hold the other signer's records, and its unknown form may hold the batch itself.
-            Self::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated) | Self::Unavailable(_) | Self::Fault(_)
-            | Self::Conflict(ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => {
-                OutcomeEffect::MayHaveApplied
+            Self::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated) => OutcomeEffect::MayHaveApplied,
+            Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded) => {
+                OutcomeEffect::NotApplied
             }
-            Self::Incorrect(_)
-            | Self::Unsupported(_)
-            | Self::NotFound(_)
-            | Self::Forbidden(_)
-            | Self::Conflict(_)
-            | Self::Busy(_)
-            | Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded)
-            | Self::Route(_) => OutcomeEffect::NotApplied,
+            // The answer is missing, and the attempt may have landed.
+            Self::Unavailable(
+                UnavailableKind::Unavailable
+                | UnavailableKind::Stopping
+                | UnavailableKind::PeerIo
+                | UnavailableKind::TerminalUnsealed
+                | UnavailableKind::ReadRestartsExhausted
+                | UnavailableKind::KeyMissing
+                | UnavailableKind::OutcomeUnknown
+                | UnavailableKind::LogUnavailable
+                | UnavailableKind::SegmentExpired,
+            ) => OutcomeEffect::MayHaveApplied,
+            // Only a read is ranked by a vector index.
+            Self::Unavailable(UnavailableKind::VectorUncalibrated) => OutcomeEffect::NotApplied,
+            Self::Fault(
+                FaultKind::Internal
+                | FaultKind::CorruptObject
+                | FaultKind::KeyLost
+                | FaultKind::Regressed
+                | FaultKind::PlainCommitment
+                | FaultKind::NonEraseRecord
+                | FaultKind::DisposedMarkLost
+                | FaultKind::ErasureIncident,
+            ) => OutcomeEffect::MayHaveApplied,
+            Self::Fault(FaultKind::UnrecordableDecision) => OutcomeEffect::NotApplied,
+            // An admission limit or a wait refused the request before its decision.
+            Self::Busy(
+                BusyKind::Busy
+                | BusyKind::Overloaded(_)
+                | BusyKind::ResourceExhausted
+                | BusyKind::StagingExhausted
+                | BusyKind::BasisAhead
+                | BusyKind::ErasurePending
+                | BusyKind::ErasureBehind
+                | BusyKind::EraseStagingHeld
+                | BusyKind::ErasureFenced
+                | BusyKind::FlushPressure
+                | BusyKind::LogFull
+                | BusyKind::NeedReads
+                | BusyKind::UncertifiedCoverage
+                | BusyKind::ParkUnsettled
+                | BusyKind::FencesUnenrolled
+                | BusyKind::FenceRegistersUnavailable
+                | BusyKind::FenceRegisterBehind
+                | BusyKind::FenceRegisterRebuilt
+                | BusyKind::FenceCensusUnsettled
+                | BusyKind::SpanBusy
+                | BusyKind::NoBirthPool,
+            ) => OutcomeEffect::NotApplied,
+            // The addressed node took nothing.
+            Self::Route(
+                RouteRefusal::Gone
+                | RouteRefusal::Moved { .. }
+                | RouteRefusal::NotHere { .. }
+                | RouteRefusal::WriterClosing
+                | RouteRefusal::NoWriter
+                | RouteRefusal::NotSeat,
+            ) => OutcomeEffect::NotApplied,
+            // What the request names is absent. A dropped receipt of the key is told by the site that finds the drop.
+            Self::NotFound(
+                NotFoundKind::NotFound
+                | NotFoundKind::FounderUndeclared
+                | NotFoundKind::FenceRebuildUnknown
+                | NotFoundKind::Database
+                | NotFoundKind::Table
+                | NotFoundKind::MissingObject
+                | NotFoundKind::KeyExpired
+                | NotFoundKind::CutRetired
+                | NotFoundKind::NotRetained
+                | NotFoundKind::CutUnsealable
+                | NotFoundKind::IncompleteHistory
+                | NotFoundKind::NoHead,
+            ) => OutcomeEffect::NotApplied,
+            // The request or its caller is refused, whatever it asks for.
+            Self::Forbidden(
+                ForbiddenKind::PermissionDenied
+                | ForbiddenKind::AuthenticationFailed
+                | ForbiddenKind::NoMatchingRule
+                | ForbiddenKind::OutOfScope
+                | ForbiddenKind::IdTaken
+                | ForbiddenKind::LedgerClass
+                | ForbiddenKind::NotOwner
+                | ForbiddenKind::GrantRootRotationNotAuthorized
+                | ForbiddenKind::ProtectedRowUnreadable
+                | ForbiddenKind::ConstraintAboveWriter
+                | ForbiddenKind::FenceEnrolledCellMove
+                | ForbiddenKind::ReactionAuthorityRevoked
+                | ForbiddenKind::NoStableActor
+                | ForbiddenKind::ConfigurationDrift,
+            )
+            | Self::Unsupported(
+                UnsupportedKind::Unsupported
+                | UnsupportedKind::BehindSchema
+                | UnsupportedKind::ReservationDisabled,
+            )
+            | Self::Incorrect(
+                IncorrectKind::Invalid
+                | IncorrectKind::ProtocolViolation
+                | IncorrectKind::TransactionCharacteristicsFixed
+                | IncorrectKind::NumericValueOutOfRange
+                | IncorrectKind::InputOutOfOrder
+                | IncorrectKind::InvalidEntityId
+                | IncorrectKind::UnindexedTx
+                | IncorrectKind::InvalidArgText
+                | IncorrectKind::InvalidArgBinary
+                | IncorrectKind::UnknownBasis
+                | IncorrectKind::LimitExceeded(_)
+                | IncorrectKind::InvalidPredicate
+                | IncorrectKind::InvalidReadWitness
+                | IncorrectKind::ErasedAggregateField
+                | IncorrectKind::PinConflict
+                | IncorrectKind::OutOfWindow
+                | IncorrectKind::NotDisposed
+                | IncorrectKind::NotEnded
+                | IncorrectKind::UnitIdTooShort
+                | IncorrectKind::MemberIpv4
+                | IncorrectKind::KeyColumnChanged
+                | IncorrectKind::ReservedColumn
+                | IncorrectKind::PublicationWrongDatabase
+                | IncorrectKind::StaleWorkBoundLowered
+                | IncorrectKind::FounderAuthorityIntegrity
+                | IncorrectKind::NotAFounder
+                | IncorrectKind::ClientAdmissionTagInvalid
+                | IncorrectKind::ClientAdmissionTagTooLarge,
+            ) => OutcomeEffect::NotApplied,
         }
     }
 
@@ -673,5 +855,12 @@ impl Kind {
             Self::Busy(BusyKind::ResourceExhausted) => Some(LimitKind::MemoryBudget),
             _ => None,
         }
+    }
+
+    /// Whether a memory budget had no room. Work that can do without the memory, or with less of it, goes on; every
+    /// other refusal ends it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == Kind::Busy(BusyKind::ResourceExhausted))))]
+    pub fn is_memory_exhausted(&self) -> bool {
+        matches!(self, Self::Busy(BusyKind::ResourceExhausted))
     }
 }

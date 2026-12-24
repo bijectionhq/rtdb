@@ -620,7 +620,7 @@ mod tests {
             assert_eq!(
                 proto::Refusal::decode(refusal.details()).unwrap(),
                 proto::Refusal::new(
-                    proto::refusal::Reason::InvalidRequest(proto::Empty {}),
+                    proto::refusal::Reason::InvalidRequest(Default::default()),
                     proto::RefusalEffect::NotApplied,
                 ),
             );

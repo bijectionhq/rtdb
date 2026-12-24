@@ -33,6 +33,9 @@ verus! {
 impl Line {
     pub(crate) open spec fn is_set_by(self, time: i64) -> bool { self.set matches Some(set) ==> set <= time }
 
+    /// A read that resolves to this definition shows a row written at `version`.
+    pub(crate) open spec fn shows_row(self, version: u64) -> bool { !self.dropped && self.generation <= version }
+
     pub(crate) open spec fn is_over(self, floor: i64) -> bool { self.set matches Some(set) && set < floor }
 }
 
@@ -112,7 +115,11 @@ impl Line {
         match self.set { Some(set) => set < floor, None => false }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.position <= position)))]
+    /// Whether a read at `position` has reached this definition. It resolves to no other.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == Asked::Position(position).has_reached(self),
+        forall|lines: Seq<Line>, k: int| #[trigger] shown_to(lines, position, k) && lines[k] == self ==> out,
+    ))]
     pub(crate) fn reached_by(self, position: u64) -> bool {
         self.position <= position
     }
@@ -121,14 +128,14 @@ impl Line {
     /// while the name is dropped.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         self.dropped ==> out == u64::MAX,
-        forall|version: u64| version < u64::MAX ==> (out <= version <==> !self.dropped && self.generation <= version),
+        forall|version: u64| version < u64::MAX ==> (out <= version <==> #[trigger] self.shows_row(version)),
     ))]
     pub(crate) fn rows_from(self) -> u64 {
         if self.dropped { u64::MAX } else { self.generation }
     }
 
     /// Whether a read that resolves to this definition shows a row written at `version`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!self.dropped && self.generation <= version)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.shows_row(version)))]
     pub(crate) fn shows(self, version: u64) -> bool {
         !self.dropped && self.generation <= version
     }
@@ -175,6 +182,47 @@ pub(crate) fn newest<'a, E: 'a, Place: Fn(&'a E) -> Line>(
         }
     }
     None
+}
+
+/// The first version whose rows a read at `position` shows. It is 0 where the read resolves to no definition, and the last
+/// version, which no row has, while the name is dropped.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires placed(defined@, place, lines@),
+    ensures
+        (forall|k: int| 0 <= k < lines@.len() ==> position < (#[trigger] lines@[k]).position) ==> out == 0,
+        forall|k: int, version: u64| #[trigger] shown_to(lines@, position, k) && version < u64::MAX
+            ==> (out <= version <==> #[trigger] lines@[k].shows_row(version)),
+))]
+pub(crate) fn shown_from<'a, E: 'a, Place: Fn(&'a E) -> Line + Copy>(
+    defined: &'a [E], position: u64, place: Place,
+    #[cfg(verus_keep_ghost)] lines: Ghost<Seq<Line>>,
+) -> u64 {
+    let asked = Asked::Position(position);
+    let found = match newest(defined, asked, place, #[cfg(verus_keep_ghost)] lines) {
+        Some(found) => found,
+        None => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|k: int| !#[trigger] shown_to(lines@, position, k) by {
+                    if shown_to(lines@, position, k) { assert(asked.has_reached(lines@[k])); }
+                }
+            }
+            return 0;
+        }
+    };
+    let line = place(found);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let at = choose|at: int| #[trigger] asked.resolves(lines@, at) && *found == defined@[at];
+        assert(shown_to(lines@, position, at));
+        assert(call_ensures(place, (&defined@[at],), line));
+        assert(line == lines@[at]);
+        assert forall|k: int| #[trigger] shown_to(lines@, position, k) implies k == at by {
+            if k < at { assert(position < lines@[at].position); }
+            if at < k { assert(position < lines@[k].position); }
+        }
+    }
+    line.rows_from()
 }
 
 /// The definition that a read at `time` resolves to.
@@ -278,6 +326,9 @@ mod tests {
         assert_eq!(found(Asked::Time(50)), Some((7, false)));
         assert_eq!(found(Asked::Time(19)), None);
         assert_eq!(lines.map(Line::rows_from), [0, u64::MAX, 5, 5]);
+        let from = |position| shown_from(&lines[..2], position, |line| *line);
+        assert_eq!([1, 4, 5, 9].map(from), [0, 0, u64::MAX, u64::MAX]);
+        assert_eq!(shown_from(&lines, 5, |line| *line), 5);
     }
 
     #[test]

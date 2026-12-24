@@ -242,6 +242,8 @@ pub(crate) struct LogkeeperLogs {
     recovery: Option<SegmentShipper>,
     /// Asks the keepers of the node's own pool to release dropped segments.
     own_keepers: Arc<dyn logkeeper::KeeperPort>,
+    /// This host's wall clock against the keepers of every pool it addresses.
+    wall_gap: Arc<rtdb_log::wall_gap::WallGap>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The held tail reads and head reads every pool-feed subscriber on this node shares.
     advances: advance_reads::AdvanceReads,
@@ -531,6 +533,7 @@ impl LogkeeperLogs {
             ).with_burst_capacity(scale.burst_capacity)),
             recovery,
             own_keepers,
+            wall_gap: Arc::new(rtdb_log::wall_gap::WallGap::new(Arc::clone(effects.wall()))),
             cell_write_fence,
             advances: advance_reads::AdvanceReads::new(),
             claims,
@@ -558,7 +561,8 @@ impl PoolLogs for LogkeeperLogs {
             log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone(),
         )
             .with_scoped_heads(self.tier.scoped_heads())
-            .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation));
+            .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation))
+            .with_wall_gap(Arc::clone(&self.wall_gap));
         let log = match &self.recovery {
             Some(shipper) => log.with_recovery_history(shipper.clone()),
             _ => log,

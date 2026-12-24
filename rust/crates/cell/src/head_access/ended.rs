@@ -2,14 +2,13 @@
 
 use logkeeper_contract::{EndCause, Head, Refusal, Versioned};
 use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropRecord, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
-use rtdb_cell_records::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
+use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
 use rtdb_domain::tenant::TenantMember;
 use rtdb_log::{DatabaseLog, head_annex::ControlKind};
 use rtdb_value::error::{Anomaly, Code, Result};
 use uuid::Uuid;
 
 use super::{Db, HeadAccess, Pool, keeper_refusal};
-use crate::head_evidence;
 use crate::lifecycle::acts::DropEvidence;
 
 /// Heads whose End contradicts what a record says of the end.
@@ -73,7 +72,7 @@ impl StatedEnd {
 /// the same successor.
 fn continued_end(head: &Head, loss: Option<&LossRecord>) -> Option<DatabaseEnd> {
     let Head::End { cause, .. } = head else { return None };
-    match (head_evidence::end_of(head), cause) {
+    match (rtdb_head_look::end_of(head), cause) {
         (EndRead::Ended, _) => Some(DatabaseEnd::Ended),
         (EndRead::Lost, EndCause::Lost { successor: Some((_, successor)) }) => {
             let successor = Db(Uuid::from_u128(successor.0));
@@ -224,7 +223,7 @@ impl HeadAccess {
             Some(OwnHead::Unborn) => (HeadLook::Unborn, through.pool()),
             Some(OwnHead::Settled(settled)) => {
                 let SettledHead { pool, head, .. } = &**settled;
-                let look = match head_evidence::end_of(&head.value) {
+                let look = match rtdb_head_look::end_of(&head.value) {
                     EndRead::Dropped => match selected_drop(settled).await {
                         Ok(drop) => {
                             stated = Some(StatedEnd::of(pool, DatabaseEnd::Dropped, head, drop.as_ref()));
@@ -270,7 +269,7 @@ mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{DbId, HeadVersion, Lsn, RootBasis};
     use rtdb_cell_records::records::{DropHolds, DropOrigin, EndedAccess, SurvivingCut};
-    use rtdb_cell_records::told_end::SignedCause;
+    use rtdb_head_look::told_end::SignedCause;
     use rtdb_database::serving::AttachmentAccess;
 
     use super::*;

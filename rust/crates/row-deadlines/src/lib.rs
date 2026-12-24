@@ -6,13 +6,17 @@ pub mod errors;
 
 pub mod enrollments;
 mod lanes;
-pub use lanes::StagedReactionLanes;
+pub use lanes::{LaneCursors, LaneHistory, StagedReactionLanes};
 mod member;
 pub use member::GatedLane;
 mod reaction_cuts;
 mod reaction_debt;
 mod ended_copies;
-pub use ended_copies::StoredIndex;
+pub use ended_copies::{StandingWakes, StoredIndex, Unreached};
+mod lost_page;
+mod stored;
+mod page_sweep;
+pub use page_sweep::PageSweep;
 mod store;
 pub use store::{DeadlineStore, EventTimer, NamedSlot, TimerId, TimerNames};
 pub use rtdb_keys::lineage::ErasedPlaces;
@@ -25,7 +29,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_keys::{database_secret::{DatabaseSecrets, DatabaseSubkeys, SecretRecord}, lineage::LineageKeys};
-use rtdb_log::deadline::RowDeadlineRoots;
+use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots};
+use logkeeper_contract::HeadVersion;
 use rtdb_typed::submit::reaction::{ReactionAddress, ReactionDebtChange};
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
@@ -74,12 +79,6 @@ impl ExpiryDeadline {
 
 fn automatic_prefix(key: Vec<u8>) -> Vec<u8> {
     KeyNamespace::AutomaticByRow.retag(key)
-}
-
-fn prefix_keys(prefix: Vec<u8>) -> Range<Vec<u8>> {
-    let mut end = prefix.clone();
-    if let Some(last) = end.last_mut() { *last += 1; }
-    prefix..end
 }
 
 /// Where the pool routes a row deadline when it fires (SHARD-v2 R4, R11, R12): the database armed it under is always
@@ -349,10 +348,17 @@ const INDEX_PAGES: RegisterFamily = RegisterFamily::new(
 struct DeadlinePages<'a> {
     objects: &'a RegisterStore,
     secrets: Option<&'a DatabaseSecrets>,
+    /// The head that the roots are read from, where the reader names it.
+    head: Option<(&'a DatabaseLog, HeadVersion)>,
     database: Uuid,
     prefix: String,
     allocation: Uuid,
     next: AtomicU64,
+}
+
+fn page_missing(key: &str) -> Anomaly {
+    Anomaly::from_code(errors::PAGE_MISSING, "A page of the deadline index is not stored. Read the head again")
+        .with_context("key", key.to_owned().into())
 }
 
 impl<'a> DeadlinePages<'a> {
@@ -360,7 +366,7 @@ impl<'a> DeadlinePages<'a> {
     fn new(store: &'a DeadlineStore, cell: &str, database: Db) -> Self {
         let prefix = INDEX_PAGES.key(cell, &[&database.to_string()]).expect("a cell's name is a register scope").into_string();
         Self {
-            objects: store.objects(), secrets: store.secrets(), database: database.0, prefix,
+            objects: store.objects(), secrets: store.secrets(), head: None, database: database.0, prefix,
             allocation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), next: AtomicU64::new(0),
         }
     }
@@ -401,17 +407,19 @@ impl<'a> DeadlinePages<'a> {
     }
 
     async fn get(&self, key: &str) -> Result<Bytes> {
-        self.objects.get_tagged(key).await?
-            .map(|(bytes, _)| bytes)
-            .ok_or_else(|| invalid("The deadline index page is missing"))
+        if let Some((bytes, _)) = self.objects.get_tagged(key).await? { return Ok(bytes); }
+        let missing = page_missing(key);
+        Err(match self.head {
+            Some((log, seen)) => lost_page::judged(missing, log, seen).await,
+            None => missing,
+        })
     }
 
     async fn create(&self, key: &str, bytes: Bytes) -> Result<()> {
-        if self.objects.create(key, bytes.clone()).await?.applied().is_none()
-            && self.get(key).await? != bytes
-        {
-            return Err(invalid("The deadline index page differs from its address"));
-        }
+        if self.objects.create(key, bytes.clone()).await?.applied().is_some() { return Ok(()); }
+        // The head need not name this object yet, so a sweep can have taken it since.
+        let (stored, _) = self.objects.get_tagged(key).await?.ok_or_else(|| page_missing(key))?;
+        if stored != bytes { return Err(invalid("The deadline index page differs from its address")); }
         Ok(())
     }
 
@@ -500,6 +508,13 @@ impl<'a> RowDeadlineIndex<'a> {
     /// (`RTDB.Erase.DeadlineSweep.content_names_lose_a_live_page` is what a name taken from the bytes would allow).
     pub fn new(store: &'a DeadlineStore, memory: &'a Arc<MemoryBudget>, cell: &str, database: Db) -> Self {
         Self { pages: DeadlinePages::new(store, cell, database), memory, lineage: None }
+    }
+
+    /// The index over roots that were read from `log`'s head at `seen`. It tells a lost page ([`errors::PAGE_LOST`]) from one that a
+    /// sweep took.
+    pub fn over(mut self, log: &'a DatabaseLog, seen: HeadVersion) -> Self {
+        self.pages.head = Some((log, seen));
+        self
     }
 
     /// The names of this index's timers. The index stands, since something names a deadline of it.
@@ -604,7 +619,7 @@ impl<'a> RowDeadlineIndex<'a> {
     pub async fn automatic_expiry_rows(&self, roots: RowDeadlineRoots, table: &TableRef) -> Result<Vec<RowAddress>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         let mut rows = Vec::new();
-        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(automatic_prefix(table_prefix(table))), self.memory, |row| {
+        rtdb_cow_tree::visit_prefix(&self.pages, &root, automatic_prefix(table_prefix(table)), self.memory, |row| {
             let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
             rows.push(deadline.row);
             Ok(true)
@@ -797,7 +812,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// What this database took of its parent's deadlines; `None` for one born of no parent.
     pub async fn birth(&self, roots: RowDeadlineRoots) -> Result<Option<DeadlineBirth>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None) };
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::Birth.key()), self.memory).await?;
+        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, KeyNamespace::Birth.key(), self.memory).await?;
         rows.first().map(|row| decode_value(BIRTH_FORMAT, &row.value)).transpose()
     }
 
@@ -853,7 +868,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// The event of every arming an inherited lineage mask ended in `roots`.
     async fn masked_armings(&self, roots: RowDeadlineRoots) -> Result<BTreeSet<Uuid>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()) };
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::MaskedArming.key()), self.memory).await?;
+        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, KeyNamespace::MaskedArming.key(), self.memory).await?;
         rows.iter().map(|row| {
             row.key.strip_prefix(&[KeyNamespace::MaskedArming.byte()]).and_then(|event| Uuid::from_slice(event).ok())
                 .ok_or_else(|| invalid("Invalid masked arming key"))
@@ -881,8 +896,7 @@ impl<'a> RowDeadlineIndex<'a> {
             let prefixes = removals.tables.iter().map(table_prefix)
                 .chain(removals.rows.iter().filter(|row| !removals.tables.contains(&row.table)).map(row_prefix));
             for prefix in prefixes {
-                let keys = prefix_keys(automatic_prefix(prefix));
-                rtdb_cow_tree::visit(&self.pages, root, keys, self.memory, |row| {
+                rtdb_cow_tree::visit_prefix(&self.pages, root, automatic_prefix(prefix), self.memory, |row| {
                     let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
                     if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
                     edits.insert(row.key, None);
@@ -953,7 +967,7 @@ impl<'a> RowDeadlineIndex<'a> {
     ) -> Result<BTreeSet<ExpiryDeadline>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()); };
         let mut deadlines = BTreeSet::new();
-        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::AutomaticByRow.key()), self.memory, |row| {
+        rtdb_cow_tree::visit_prefix(&self.pages, &root, KeyNamespace::AutomaticByRow.key(), self.memory, |row| {
             let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
             if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
             if moved(&deadline) { deadlines.insert(deadline); }
@@ -966,7 +980,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// An absent marker means the owner still needs its initial projection.
     pub async fn automatic_expiry_coverage(&self, roots: RowDeadlineRoots) -> Result<Option<u64>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::AutomaticCoverage.key()), self.memory).await?;
+        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, KeyNamespace::AutomaticCoverage.key(), self.memory).await?;
         rows.first().map(|row| decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)).transpose()
     }
 

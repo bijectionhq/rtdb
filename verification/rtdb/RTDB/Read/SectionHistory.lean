@@ -24,6 +24,8 @@ has the entry of each event that it owns. This file shows that each step that ma
   `catalog_publish` proves its `erase_follows_plan` equal to `Repr.Catalog.eraseFollowsPlan`.
 * A merge under an erase carries no entry of an erased version, and the count of every other version stays
   (`a_carried_section_names_no_erased_version`, `a_carry_keeps_each_count`).
+* What such a merge leaves out changes no read beside the files that it did not read, where the mask of the read covers
+  the mask of the merge (`a_merge_beside_unread_files_reads_alike`).
 * Where each run has the section or predates the generation, no read is refused (`a_covered_index_is_served`). An
   activation asks for this (`an_activated_index_is_served`), but a wrong answer to it costs a repair and never a row.
 * A read takes the newest router of a place that was activated at or below its cut (`the_newest_router_is_chosen`,
@@ -284,6 +286,36 @@ theorem a_carry_keeps_each_count [DecidableEq Version] (erased : Version → Boo
         exact Bool.noConfusion kept
       simp [kept, net, other, later]
 
+/-- **A merge beside files that it does not read.** The merge reads `merged` under one mask, and `unread` are the entries of
+every other file. A read whose mask covers the mask of the merge gets the same entries as if the merge had left nothing
+out: a retraction that went names a version that the read hides in the unread files too, and one that stayed alone there
+is hidden with its version. -/
+theorem a_merge_beside_unread_files_reads_alike {erased later : Version → Bool} {closed shut : Entry Version → Bool}
+    (follows : ∀ version, erased version = true → later version = true) (shuts : ∀ entry, closed entry = true → shut entry = true)
+    (merged unread : List (Entry Version)) :
+    unerased later shut (unerased erased closed merged ++ unread) = unerased later shut (merged ++ unread) := by
+  have same : unerased later shut (unerased erased closed merged) = unerased later shut merged := by
+    unfold unerased
+    rw [List.filter_filter]
+    apply List.filter_congr
+    intro entry _
+    have masks := follows entry.version
+    have closes := shuts entry
+    cases first : erased entry.version <;> cases second : closed entry <;>
+      cases third : later entry.version <;> cases fourth : shut entry <;> simp_all [keepsEntry]
+  unfold unerased at same ⊢
+  rw [List.filter_append, List.filter_append, same]
+
+/-- Why the mask of a read must cover that of the merge. The merge left out the erased version 1 and its assertion, and the
+unread file has its retraction. A read under no mask counts that retraction alone. -/
+theorem an_older_mask_counts_an_orphan :
+    let merged : List (Entry Nat) := [⟨1, 1, true⟩, ⟨2, 2, true⟩]
+    let unread : List (Entry Nat) := [⟨1, 2, false⟩]
+    let erased : Nat → Bool := fun version => decide (version = 1)
+    total 2 (merged ++ unread) = 1 ∧ total 2 (unerased erased (fun _ => false) merged ++ unread) = 0 := by
+  intro merged unread erased
+  constructor <;> rfl
+
 /-- What an activation asks for: where no run lacks the section, no read is refused. -/
 theorem a_covered_index_is_served {generation : Nat} : ∀ runs : List (Run Version),
     (∀ run ∈ runs, SectionStatus.status run.advertised run.lastWritten generation ≠ .missing) →
@@ -406,6 +438,38 @@ theorem the_newest_router_is_chosen (cut : Nat) : ∀ (routers : List (Option Na
           exact ⟨last, by simpa using is, Nat.le_trans kept above⟩
     · exact the_newest_router_is_chosen cut rest _ at_ later below
 
+/-! ## Which erase takes a learned model -/
+
+/-- Whether an erase takes a model. Rust `activation_step::takes_model`, by link area `section_activation`. -/
+def takesModel (byUnit lostRow sameGeneration samePlace : Bool) : Bool :=
+  byUnit || (lostRow && (!sameGeneration || samePlace))
+
+/-- Whether a model can hold a row that the history no longer keeps, below the floor that was `raised` or the one that the
+window `reached`. Rust `activation_step::outlives_rows`. -/
+def outlivesRows (staged raised reached : Nat) (changed : Bool) : Bool :=
+  changed && (decide (staged < raised) || decide (staged < reached))
+
+/-- A model staged before the removal of a row is taken once either history floor has reached the removal. -/
+theorem no_model_outlives_a_removed_row {staged removed raised reached : Nat} (before : staged < removed)
+    (passed : removed ≤ raised ∨ removed ≤ reached) : outlivesRows staged raised reached true = true := by
+  simp [outlivesRows]
+  omega
+
+/-- Whether a place is trained again. Rust `activation_step::trains_again`. -/
+def trainsAgain (now : Int) (taken : Option Int) (pause : Nat) : Bool :=
+  match taken with
+  | some at_ => decide ((pause : Int) ≤ now ∧ at_ ≤ now - pause)
+  | none => true
+
+/-- A row that an erase takes whole and that was a sample of a model. A model of the
+standing definition took its samples at its place. For one of an earlier definition the place of the row is not known. -/
+theorem no_erased_sample_keeps_its_model {byUnit lostRow sameGeneration samePlace : Bool} (lost : lostRow = true)
+    (sampled : sameGeneration = true → samePlace = true) : takesModel byUnit lostRow sameGeneration samePlace = true := by
+  subst lost
+  cases sameGeneration
+  · simp [takesModel]
+  · simp [takesModel, sampled rfl]
+
 /-- How many runs lack the section. -/
 def lacking (generation : Nat) : List (Run Version) → Nat
   | [] => 0
@@ -462,6 +526,8 @@ theorem a_backfill_with_an_older_mask_is_refused :
 #print axioms a_served_section_holds_each_row_of_its_cut
 #print axioms a_covered_index_is_served
 #print axioms an_activated_index_is_served
+#print axioms no_erased_sample_keeps_its_model
+#print axioms no_model_outlives_a_removed_row
 #print axioms the_chosen_serves
 #print axioms the_newest_router_is_chosen
 

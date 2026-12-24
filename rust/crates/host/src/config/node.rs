@@ -103,6 +103,7 @@ impl NodeConfiguration {
     }
 
     /// Builds the validated `FlightTransport` carrying `AnalyticalMode`, live + static analytical endpoints, and slice count.
+    #[cfg(feature = "servers")]
     pub(crate) fn flight_transport(
         &self,
         flight_settings: &FlightSettings,
@@ -164,6 +165,20 @@ pub(crate) fn require_page_schema(execution_memory_bytes: usize) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// The bytes that are missing to a node of `allocation_limit_bytes` for the largest reads of one erase. An erase is refused at the
+/// same sizes on every node, so a smaller node starts, and it goes beyond its limit for such an erase.
+pub(crate) fn erase_reserve_shortage(allocation_limit_bytes: usize) -> Option<usize> {
+    use rtdb_budget::memory::{ERASE_PAGE_BYTES, ERASE_READ_BYTES};
+    (ERASE_READ_BYTES + ERASE_PAGE_BYTES).checked_sub(allocation_limit_bytes).filter(|missing| *missing != 0)
+}
+
+#[test]
+fn a_node_with_less_memory_than_the_largest_erase_knows_what_is_missing() {
+    let most = rtdb_budget::memory::ERASE_READ_BYTES + rtdb_budget::memory::ERASE_PAGE_BYTES;
+    assert_eq!((erase_reserve_shortage(most), erase_reserve_shortage(usize::MAX)), (None, None));
+    assert_eq!(erase_reserve_shortage(most - 1), Some(1));
 }
 
 #[test]

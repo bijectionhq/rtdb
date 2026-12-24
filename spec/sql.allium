@@ -11,6 +11,7 @@
 
 -- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.
 -- Unevaluated clock and snapshot time expressions validate scalar names, arities and literals without resolving operand overloads.
+-- A query takes one row of arguments and refuses more.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- Splitting an ordered input into Arrow batches preserves the arrival order of tied Top-K survivors and the multiplicity and order of primitive join matches.
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
@@ -48,9 +49,10 @@
 -- Preparation and execution use the same rule for aggregate arguments.
 -- NULLIF applies that coercion to its second argument when its first argument is temporal.
 -- GREATEST and LEAST evaluate every argument, skip the null ones as MAX and MIN do, and yield null only when every argument is null.
+-- Their type is the common type of the arguments that are not the literal NULL.
 -- LIKE_REGEX reads literal flags, evaluates nonliteral flag controls, and compiles selected patterns before consuming matching inputs.
 -- Common value operands of SQL predicates need parentheses around boolean predicates.
--- SQL expression parsing and binding respect the parser budget independently of the calling thread stack.
+-- SQL expression parsing, binding, folding and evaluation respect the parser budget independently of the calling thread stack.
 -- Every production that can reach itself again takes a level of that budget, and a chain of operators, set operations or joins is bounded in length.
 -- A JSON parameter is bounded in nesting as SQL expressions are, so no text a client sends can exhaust the stack and abort the process.
 -- Resolving expression operands preserves lexical parameter order on the same admitted syntax regardless of the calling thread stack.
@@ -72,6 +74,17 @@
 -- The types of the two operands decide it: where one can hold an integer and the other a REAL, every REAL of the two is computed as a DOUBLE.
 -- XTQL arithmetic yields a REAL for a REAL with an integer of at most 32 bits.
 -- EXP, LN, LOG, LOG10, POWER and the trigonometric and hyperbolic functions give the same bits on every platform, so a stored result equals the one that another node computes.
+-- In SQL, SQRT, EXP, LN, LOG, LOG10, POWER, SIN, COS, TAN, ASIN and ACOS refuse an argument outside their domain and a finite argument whose result a DOUBLE does not hold. A NaN or an infinity comes only from one in the arguments.
+-- EXP and POWER also refuse a result other than zero that a DOUBLE holds only as zero. XTQL answers NaN, an infinity or zero in these cases.
+-- SQL TRIM, LTRIM, RTRIM and BTRIM without characters strip spaces and no other white space. XTQL strips all white space.
+-- SQL ARRAY_LENGTH, ARRAY_UPPER and ARRAY_LOWER of an empty array are null, and CARDINALITY is 0. XTQL gives 0, 0 and 1.
+-- SQL TRIM_ARRAY refuses a negative count, as it refuses one above the length. XTQL makes the array longer by nulls.
+-- SQL REPLACE finds an empty text nowhere, so the text stays as it is. XTQL finds it between all characters.
+-- SQL OVERLAY is the text before the start, the new text, and the old text from start plus length on, so a negative length repeats characters. A start below one is refused.
+-- SQL DATE_BIN gives the last instant at or before the source that lies a whole number of strides from the origin, before the origin too. A day of the stride is 24 hours.
+-- It refuses a stride that is not above zero or that names months. The bins of XTQL are counted toward the origin, so an instant before the origin gets the bin after it.
+-- EXTRACT of SECOND and EPOCH gives a decimal in SQL with six digits after the point, or nine for a timestamp of nanoseconds. XTQL cuts the fraction off.
+-- EXTRACT of TIMEZONE_HOUR and TIMEZONE_MINUTE is refused in SQL for a date and a local timestamp, which have no offset.
 
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.
 -- A timestamp cast of a date with an explicit offset resolves midnight in that offset and carries the target timezone.
@@ -81,14 +94,18 @@
 -- An XTQL cast of a decimal to an integer type gives its exact whole part, truncated toward zero, and overflows only when that part is out of range.
 -- A cast to REAL rounds the exact value of a BIGINT or a decimal once, so it can differ from a cast to DOUBLE and then to REAL.
 -- An SQL cast to REAL refuses a finite value that REAL holds only as an infinity, and a value other than zero that it holds only as zero. A REAL parameter written as text, and a list of doubles bound as REAL[], are refused alike. An XTQL cast gives the infinity or the zero.
+-- SQL writes an infinity as Infinity or -Infinity, in a cast to text, CONCAT, STR and FORMAT, as a client reads it. XTQL writes inf and -inf.
 -- The negation and ABS of a decimal are exact and keep its precision and scale.
 -- A number of seconds cast to a duration is taken to the nearest nanosecond before the unit of the duration truncates it.
 -- That number is the shortest decimal that reads back as the REAL or DOUBLE.
+-- SQL ROUND of a REAL or DOUBLE without a scale takes a half to the even number, so 2.5 gives 2 and 3.5 gives 4. With a scale, and over a decimal, a half goes away from zero.
+-- A null scale gives null for every value, also for a NaN and an infinity. XTQL ROUND takes a half away from zero, and leaves an infinity as it is under a null scale.
 -- ROUND at a scale past the last digit of a floating value returns the value, also where the scaled value is past the integers that a double holds.
 -- An SQL cast to TIME(n), TIMESTAMP(n) or DURATION(n) cuts every source off at n digits of a second: an instant and a time at the last such tick that is not after it, a duration toward zero. It does not round, so no instant moves past the end of a period that held it.
 -- An n above nine is refused when the statement is bound, whatever the source is. An XTQL cast applies n to a text alone.
 -- A timestamp taken to a coarser unit, by a cast, a period, CONTAINS or RANGE_BINS, becomes the last tick that is not after it, before 1970 too.
 -- A bound of a period and the instant that CONTAINS tests are placed in the session zone when they are a date or a local timestamp.
+-- A period predicate compares the bounds of its periods, an open start before every instant and an open end after every instant. It is unknown where a period is NULL.
 -- Timestamp arithmetic applies duration offsets to elapsed time.
 -- Interval months and days shift a timestamp in its recorded timezone before applying the subday offset.
 -- Timestamp differences use the finer operand unit and require both timestamps to agree on whether a timezone is present.
@@ -97,6 +114,7 @@
 -- The clock of an AGE whose end is before its start is zero or negative, also where it falls short of a day by less than a second.
 -- FORMAT writes the text of an argument of any type, %L quotes it as a literal, and a null argument is NULL for %L and nothing for %s and %I.
 -- SPLIT_PART with an empty delimiter takes the whole text as its only field.
+-- STRING_TO_ARRAY with a null delimiter splits the text into its characters.
 -- STRING_TO_ARRAY gives null for each field equal to its third argument, whatever the delimiter is, and refuses a third argument that is not text.
 -- A call with more arguments than its function reads is refused when the statement is bound, so no argument is dropped.
 -- EXTRACT of a decade is the year divided by ten, rounded down before year 0 too.
@@ -114,7 +132,8 @@
 -- SQL single-candidate scalar membership takes the SQL equality result type, including a null-only result.
 -- Two through eight finite scalar candidates take the Boolean OR result type over the candidate equalities.
 -- Longer finite scalar lists, finite row constructors and genuine quantified relational membership yield nullable Boolean.
--- A parenthesized singleton scalar subquery supplies its nullable column to SQL equality and raises a cardinality error if it returns more than one row.
+-- IN with one parenthesized subquery is membership in its rows, however many parentheses it has: false over no rows, and no error over several.
+-- A scalar subquery supplies its nullable column and raises a cardinality error if it returns more than one row.
 -- A join over such a subquery passes no filter of its keys into the subquery, so a second row is refused also where the join would drop the outer row.
 -- A correlated subquery that runs as a join computes its outputs, group keys and aggregate arguments only over rows that its own selections keep, so a value that would fail on an excluded row raises nothing.
 -- A restored PostgreSQL named statement describes its admitted result type before the client binds and executes it.
@@ -122,10 +141,14 @@
 
 ---- Aggregates
 
+-- A SELECT with an aggregate or a HAVING and without GROUP BY groups by the input columns that SELECT and HAVING read outside aggregates. Where they read none, it has exactly one group, also over no rows.
+-- An integer in GROUP BY is the position of a selected expression, counted from one. A position out of range, or one at or after a wildcard, is refused.
+-- An expression of SELECT, HAVING or ORDER BY takes the value of a grouping expression only if both have the same tokens. White space inside a literal or a quoted name is part of its token.
 -- Numeric SUM, AVG and the variance sums fold the read subsystem's exact linear measure of their non-null inputs, so row order, batching, grouping strategy and demotion cannot change an answer or its refusal.
 -- An INTEGER or BIGINT SUM keeps signed intermediate differences exact and reports overflow only if its final value is out of the result range.
 -- A correlated aggregate that runs as a grouped join may total groups that no outer row asks for, and a SUM that overflows in such a group may refuse the statement.
 -- A DOUBLE SUM is the exact sum rounded once; a REAL SUM rounds each input to REAL and the exact sum once to DOUBLE and then to REAL.
+-- An SQL SUM refuses a finite total outside the range of its floating type, so an infinite total means an infinite input. XTQL gives the infinity.
 -- An exact zero sum is positive zero, a NaN input gives NaN, and opposite infinities give NaN.
 -- A numeric AVG is the exact sum divided by the count of non-null inputs, rounded once to DOUBLE, on every execution path.
 -- A variance is computed from the exact sum and the exact sum of squares, integers unrounded, and rounded once to DOUBLE, so a small spread around a large mean is kept; a standard deviation is the square root of that DOUBLE.
@@ -140,6 +163,7 @@
 -- An SQL SUM over DECIMAL(p, s) declares DECIMAL(38, s) at 128 bits and DECIMAL(76, s) at 256 bits, so a total that has more digits than its inputs can be compared, cast, put in a list and sent back.
 -- An XTQL sum keeps the precision of its input.
 -- A SUM or AVG over no non-null input is null, for DECIMAL as for every other number.
+-- A percentile orders numbers by their exact values, as ORDER BY does, also decimals and decimals beside other numbers.
 -- A percentile orders intervals as the comparison does: by days and nanoseconds without a bound, and it refuses to order an interval with months, positive or negative.
 -- EVERY and ANY are the conjunction and disjunction of their non-null inputs, null over none; an argument that may hold a value other than a boolean or null is refused when the statement is bound, and no such value is ever counted.
 
@@ -155,10 +179,12 @@
 -- NaN is the greatest number and equals itself, and every NaN bit pattern is one value.
 -- NULL stays apart: it makes a comparison unknown, and only `IS NOT DISTINCT FROM`, a group, a set operation or a window partition puts two NULLs together, at any depth inside a list or struct.
 -- Every value is therefore in one group with itself, and `IS DISTINCT FROM` is never unknown.
+-- The unqualified common name of a USING or NATURAL join is never null because its row is unmatched: it is the left column of an inner or LEFT join, the right column of a RIGHT join, and the first of both that is not null in a FULL join.
 -- A join key written `=` never pairs a NULL with a NULL, in an outer join as in an inner one; only `IS NOT DISTINCT FROM` does.
 -- GROUP BY, DISTINCT, set operations, window partitions and distinct aggregates put two values together when SQL equality does and both are of one kind.
 -- A timestamp with a time zone is of another kind than a local timestamp or a date, at any depth inside a value.
 -- The groups of a column that mixes the kinds therefore do not depend on row order, batches, spilling or partitions.
+-- Grouping by parallel workers changes nothing before the merge has its memory, and a batch that the workers have no memory for goes to the serial pass, which can spill.
 -- A filter, a join or a membership test on such a column still compares instants in the session zone.
 -- A sort places a local and a zoned value by instant as well, so a mixed pair at one instant are peers, and later keys or the input order decide between them.
 -- MIN and MAX refuse a column that mixes the kinds when the statement is bound.
@@ -176,10 +202,19 @@
 -- SQL and XTQL show the backfill of a typed column in every version written before the definition that added the column, and the stored cell, null included, in every later one.
 -- The definitions are those at the cut of the statement, so a definition later than the cut fills nothing.
 -- A typed table has the columns, types and nullability of its definition at the cut, whether or not a version stores them, so the columns of an answer at one cut stay the same.
+-- A required column is never declared nullable, also at a cut before the definition that relaxed it. A scan that names a system time can reach the rows of an earlier table of the name that was dropped, and declares every column nullable.
+-- Such a scan shows a backfill only in the versions from the drop on. A row of a dropped table shows what it stores, and null for a column that it does not store.
+-- It is refused with `rtdb.query/dropped-column-type` where its system time shows the rows of an earlier table of the name and it reads a column that this table stored with another type than the definition of the statement gives. A read at a cut before the drop is not.
+-- A typed table is unknown at a cut before its first definition, and no catalog lists it there.
+-- A typed table that is dropped at the cut has the columns of its last definition and no rows, and a scan of an earlier system time still reads its rows.
+-- Once the history floor is past the drop, a rewrite can take its last definition as well. The table then has the columns of every write that the node has applied and still no rows, because the same floor refuses each scan of a time before the drop. No value is read by another type than its own.
+-- A Flight SQL answer has the names, types and nullability that its ticket was announced with, or it is refused before its first batch.
+-- A batch with a null in a column, or in a field of a struct, list, map or union in it, that the schema declares without nulls is refused, and is neither sent nor exported. A cell that no row shows does not count.
 -- A name that an earlier table of the same name stored with another type has both types, and a table without a definition at the cut has the columns of every write that the node has applied.
 -- Filters, joins, aggregates and INSERT ... SELECT read the same value, and a backfilled column that no version stores yet is a column of its table.
 -- A backfilled column that its definition requires has a type without null.
--- A test of a backfilled column skips no page, and EXPLAIN names such columns.
+-- A comparison of a backfilled column with constants skips a page only where no stored value of it passes, and either the backfill fails the comparison or the counts of the page say that no row lacks a stored value. Any other test of it skips no page.
+-- EXPLAIN names such columns.
 -- Two dates, two local timestamps, or a date and a local timestamp compare as stored everywhere.
 -- Only a date or local timestamp beside a zoned one is placed in the session zone, and for that pair page bounds are wide enough for every zone offset.
 -- A list and a fixed-size list are equal when their elements are, in filters, joins, membership tests and set operations alike; a set never equals a list.
@@ -190,6 +225,7 @@
 -- XTQL and typed reads compare two such kinds as signed bytes.
 -- No page bound is read for a comparison of two such kinds under either rule.
 -- A URI equals its other spellings, so its bytes exclude nothing.
+-- Two URIs compare under `<` and in a sort by the same normal form that decides whether they are equal.
 -- An infinite value is recorded as a bound, and a column has no numeric bound on a page only if it has no such value there.
 -- The key filter of a join covers byte values only and excludes no page holding another kind.
 -- A join filters its own probe side only when a probe row that matches nothing gives no row.
@@ -221,6 +257,7 @@
 -- A required read failure survives slicing, including when a successful read would yield no disclosed rows.
 -- Selection may cross a projection, rename or extension of direct copies by substituting the source slots and keeping inherited extension columns.
 -- Every retained output must be a copy, including siblings the predicate never mentions.
+-- The list of an UNNEST belongs to the UNNEST, so a selection on the columns that it expands runs before the list is computed.
 -- Native join pruning and forwarding a remaining-order bound stop at computed outputs too.
 -- A copy-only extension permits the same ordered slice fusion as a positional projection.
 -- Grouping resolved occurrences by active slot preserves counts, not arrival order.
@@ -228,3 +265,5 @@
 -- No limit on raw nominations substitutes for the visible prefix, and projection alone never certifies IID provenance.
 -- Opening retains input, offset and fetch error precedence and the sort prefix saturates at the signed row-count ceiling.
 -- Each physical plan remains subject to memory admission, cancellation and deadline, independently of the visible row count.
+-- The execution of a query that alone needs more memory than its budget ever gives ends in LimitExceeded of MemoryBudget, which no retry repairs.
+-- The query of a write, a preparation and a binding of arguments end in ResourceExhausted in every case.

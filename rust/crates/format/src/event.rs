@@ -315,6 +315,8 @@ impl StoredEvent {
     }
 }
 
+/// A document without its null fields. A page holds one set of columns for all its rows, so a field that a row never had
+/// reads back as null once a merge puts the row beside one that has it.
 struct FingerprintDocument<'a>(&'a StructFields<Value>);
 
 impl serde::Serialize for FingerprintDocument<'_> {
@@ -324,7 +326,7 @@ impl serde::Serialize for FingerprintDocument<'_> {
         let mut map = serializer.serialize_map(None)?;
         for (name, value) in self.0.sorted() {
             match value {
-                Value::Undefined => (),
+                Value::Undefined | Value::Null => (),
                 Value::Struct(_) | Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) | Value::Map { .. } => {
                     let mut value = value.clone();
                     order_document_fields(&mut value);
@@ -368,7 +370,7 @@ pub(crate) fn history_fingerprint(
 }
 
 fn order_document(document: &mut StructFields<Value>) {
-    document.retain(|_, value| !matches!(value, Value::Undefined));
+    document.retain(|_, value| !matches!(value, Value::Undefined | Value::Null));
     document.sort_keys();
     document.values_mut().for_each(order_document_fields);
 }
@@ -661,6 +663,15 @@ impl PageEvent {
             _ => 0,
         };
         Ok(*self.bytes.get_or_init(|| bytes))
+    }
+    /// The bytes that the event takes on a page.
+    pub fn stored_bytes(&self) -> Result<usize> {
+        let document = match (&self.page.put, self.op) {
+            (Some((array, _)), EventOp::Put) => crate::page_limit::cell_bytes(array, self.offset)?,
+            _ => 0,
+        };
+        let beside: usize = [self.entity_key(), self.admission_bytes(), self.delete_units()].into_iter().flatten().map(<[u8]>::len).sum();
+        document.checked_add(crate::page_limit::HEADER_BYTES).and_then(|bytes| bytes.checked_add(beside)).ok_or_else(event_size)
     }
     fn put_ref(&self) -> Option<PutRef<'_>> {
         let (Some((array, types)), EventOp::Put) = (&self.page.put, self.op) else { return None; };

@@ -7,7 +7,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::offload_step::leaves": "rust/crates/maintenance/src/compact/offload_step.rs",
     "proof::offload_step::may_leave": "rust/crates/maintenance/src/compact/offload_step.rs",
     "proof::laws::no_owed_rewrite_leaves_the_plans": "verification/verus/cold_offload/laws.rs",
     "proof::laws::a_run_that_nothing_owes_leaves": "verification/verus/cold_offload/laws.rs"

@@ -73,7 +73,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "the ordered generation decision uses a live clock observation": "\\} else if request\\.has_generation_lease\\(\\) \\{\\s*Box::pin\\(self\\.database\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\)\\.await\\?\\s*\\} else \\{\\s*self\\.database\\.census_moment_at\\(witnessed\\.upper\\(\\)\\)\\.await\\?\\s*\\};[\\s\\S]*?grant\\.frame\\(\\)\\.with_witnessed_lower\\(witnessed\\.lower\\(\\)\\)\\.with_witnessed_upper\\(witnessed\\.upper\\(\\)\\)\\s*\\.with_census_moment\\(census_moment\\), now,"
+        "the ordered generation decision uses a live clock observation": "\\} else if request\\.has_generation_lease\\(\\) \\{\\s*self\\.database\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\?\\s*\\} else \\{\\s*self\\.database\\.census_moment_at\\(witnessed\\.upper\\(\\)\\)\\?\\s*\\};[\\s\\S]*?grant\\.frame\\(\\)\\.with_witnessed_lower\\(witnessed\\.lower\\(\\)\\)\\.with_witnessed_upper\\(witnessed\\.upper\\(\\)\\)\\s*\\.with_census_moment\\(census_moment\\), now,"
       }
     },
     {

@@ -6,6 +6,10 @@ pub const CANDIDATE_IID: Code = Code::new(
     "rtdb.query/candidate-iid",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const DROPPED_COLUMN_TYPE: Code = Code::new(
+    "rtdb.query/dropped-column-type",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const EVENT_SCHEMA: Code = Code::new(
     "rtdb.query/event-schema",
     Kind::Incorrect(IncorrectKind::Invalid),

@@ -191,6 +191,12 @@ Start with a fresh key domain.
 RKX1 retirement is terminal.
 RTDB writes and destroys both copies itself: keyhome writes the primary first and then follows the secondary, and `BucketKeyService` writes and tombstones both buckets.
 A keyhome operation succeeds only once the secondary holds the primary's revision of what it changed, or found already changed, so a retried puncture or retirement finishes a follow an earlier attempt left undone; RTDB writes no keyring into either bucket directly (`PoolLineageKms` writes the pool KEKs it wraps lineage keys under into both buckets itself).
+So a healthy cell stops writing soon after its recovery region is out of reach.
+No new key is confirmed then, and a writer needs one after 4,096 log records of a database, for each new segment (at its start and after 24 hours) and for each flush.
+Records under the keys it already has go on, and so do reads on running nodes.
+A node that restarts does not start until the recovery region answers, because opening the key home asks both buckets how they are set up.
+`rtdb_key_home_secondary_silent_seconds` shows it, and `RtdbKeyHomeSecondarySilent` pages.
+[second-region-outage-proposal.md](second-region-outage-proposal.md) compares other choices.
 Each pool has numbered generations of the KEK that wraps its log segments' data keys: the first at `kek/<pool>` and later ones at `kek/<pool>/g<generation>`.
 A node seals under the newest one, and an operator creates the next with `rotate_pool_kek` ([control plane](control-plane.md)).
 A node that cached the old generation seals under it for up to `L_KEY` (30 s) more.
@@ -210,6 +216,8 @@ Both key buckets are unversioned, and their policies deny versioning, Object Loc
 The deployment decides which key service a process may open, and no setting waives it.
 A cloud deployment opens `BucketKeyService::open`, which reads the posture of both buckets and both domain keys before it makes any key, and refuses `rtdb.crypt/key-media-drift` on a bucket that keeps versions, replicates, locks objects or shares the other's region, and on keys that are not enabled replicas of one multi-Region key.
 The posture is read at open only; the bucket policies keep it from changing afterwards.
+Nobody is denied `s3:PutBucketPolicy` or `s3:DeleteBucketPolicy` on a key bucket, and either right can remove those denials.
+Premise X-9 therefore covers every principal that holds one of them, not only the role that applies the module.
 A local deployment opens `BucketKeyService::files` on one disk, and its processes listen on loopback only.
 Its keys last as long as that disk, and the disk may keep a readable copy of a destroyed key, so premise X-9 does not hold there and an erasure settled in a local cell is no evidence of physical erasure.
 
@@ -255,28 +263,69 @@ The root object goes last, so a recovery point whose root is there is complete.
 A pass therefore starts from the newest root that is there whole (`held_by_last_point`) and sends only what that root's own pages do not name.
 Where an object is damaged, gone or has another copy, the pass ships the rest, sends no root and refuses `rtdb.erasure/recovery-point-incomplete`, whose context names what is missing.
 It then collects nothing, so the last complete point keeps what it names while an operator repairs the object.
-An erase does not wait for that past its deadline. Inside the margin in which `rtdb_erasure_images_held_late_total` is raised, the pass takes what falls under the erase (`let_late_erases_go`): what a root before the oldest kept one named, and ended uploads that no root names.
+An erase waits for that too, also past its deadline. The objects that wait can be the last readable copy of the rows in the damaged one, and a legal hold can cover those rows. RTDB does not know the holds, so nothing goes while nobody knows.
+From the margin of the deadline on, `rtdb_erasure_images_held_late_total` pages. The way out is to repair the damaged object, first from the files that a merge read to write it, which are still there because nothing went. The next pass then completes a point and the erase goes on.
+
+**What would let an erase go before the repair.** A recorded decision of the custodian of the holds for this database, which names the position up to which it read the holds. No stored form carries it yet, so `released_by_custody` answers no and the rest of this paragraph does not happen today. The record of a declared loss (`LossHolds`) cannot carry it: it is decided once, for a log that has ended, and a living database can get a hold afterwards.
+With the decision, and inside the margin, the pass takes what falls under the erase (`let_late_erases_go`): what a root before the oldest kept one named, and ended uploads that no root names.
 Where the last complete point needs one of these objects, the pass first withdraws it: it replaces the copy of each older root object with a tombstone, the last complete point last. Only then do objects go.
 The tombstone is the one record of that step, so a pass that follows a crash finds no complete point and goes on.
 Where the last complete point needs none of them, it stays.
 An outage of the recovery region is no damage. The pass fails there before it takes anything, and the receipt of the erase needs both regions in any case.
 An object whose header is damaged too hides which objects replaced it. Then nothing is taken, and the erase raises its own incident.
 While no complete point stands, each pass raises `rtdb_erasure_recovery_point_lost_total`.
+
+**The points of the relatives.** A fork shares files with its parent, and a pass over either can take a file that no current root of the family names. The last complete point of the other can still name it: its newer root is published, and the point of that root is not complete yet, because its own pass has not run or because an object is damaged.
+So before an object goes, the pass asks the points of each member that its search for a reader visited (`Reclamation::outlives_points`). An object that one of them names stays, with its record or claim. It goes with the first pass after that member completed a newer point.
+An erase that waits for the pass waits for that newer point, also past its deadline. Only with the decision of the custodian about the relative, and inside the margin, are the relative's older points withdrawn first and the object goes after them. The incident names the relative.
+The pass reads the claims of a member once (`recovery_claims`), and again only when the reading behind a decision shows a newer root of it. What a claimed root names is read once too, because a root has the digest of its content in its name (`RootNames`).
+For a family of 50 that is about 400 requests and one walk of each claimed catalog in a pass, whether it deletes ten objects or ten thousand.
+
+**Why the two sides cannot miss each other.** A sender announces its root object, then reads that its root is still the newest, and only then sends. A pass that deletes reads the root register first and the announcements after it.
+So a point that the answer lacks is of a root that was the newest at that time or later. The decision to delete read the same newest root, so it saw what that root names. A root published later can name an object that nobody reads only after a claim on it, and then the name of the object does not close.
+`RTDB.Reclaim.PointAnnouncement` proves this for a sender and a pass that stop after any step. It rests on two registers and one listing:
+
+| What | Written | Read |
+|---|---|---|
+| The root register of the database (`CollectionKey::RootRegister`) | by its writer, with a compare-and-set | by both sides with `read_root_register`. It is one tagged `GET` to the provider, and no copy answers it |
+| The announcement, which is the `Bucket` target in the permanent admission of the root object's name | by the sender with `announce_recovery_point`, a compare-and-set that has succeeded before the sender goes on | by the pass with one tagged `GET` for each admission |
+| Which admissions exist | before the root object is stored, so before its root is published | by the pass with `unsettled_names`, a listing that starts after its read of the register |
+
+Both rest on the premise X-24 of `spec/rtdb.allium`: a read or a listing that begins after a write was acknowledged observes it.
+A write whose answer is lost never counts as done. Where the announcement is unclear, the sender stops and sends nothing, and an announcement that lands late only adds a claim. Where the shipment is unclear, it was announced before, so it is counted already. Where the withdrawal of a copy is unclear, the pass reads until it sees the tombstone or fails, and no object goes in between.
+
+**What ends an announcement.** An announced root counts like a complete one until one of two things ends it: that database has a newer complete point, or its copy is withdrawn. The tombstone then refuses a shipment that arrives late. Nobody takes back the announcement itself.
+
+| What happened to the sender | What ends its claim |
+|---|---|
+| It stopped, and its root is still the newest | Nothing has to. The newest root is a reader, so the announcement keeps nothing more. The next pass of that database announces and sends again |
+| It stopped, and the root was replaced | The next complete point of that database. An erase that waits for the pass withdraws it inside its margin only once the custodian of the holds let it go |
+| The database publishes no root any more | The same as in the first row: its newest root stays a reader |
+| The database is suspended. Its passes then ship nothing | The first complete point after the resume, or the withdrawal by an erase that the custodian of the holds let go |
+| The database was dropped | Its final retirement: from then on its points claim nothing. Before that, the withdrawal by an erase that the custodian of the holds let go |
+| The announced root does not open, so it could name any object | The same as for one that opens. The withdrawal takes it by its name and does not read it |
+| Its root object was retired | Its admission is closed then and claims nothing |
+
+The withdrawal needs neither the writer nor the keepers of that database. It needs the recovery region, and without that the erase has no receipt anyway.
+So an erase waits for a dead announcement until its margin at the longest. Without an erase, the shared objects that only this root names stay until that database has a complete point. This costs storage, and no limit of time ends it.
+
+**During an upgrade.** A build from before the announcement reads the register first and announces with the shipment, and it does not ask for the announcements of others. So the two sides can miss each other while a node of either kind runs.
+A pass can then delete an object of a point that arrives later. The point says that it is complete and is not. Nothing refuses this order, and no read of the serving region is affected. Only a recovery from that point after the loss of the serving region would miss the object.
+Upgrade all nodes of a cell that run passes before the serving region may be given up. After the last one, each database with a fork or a parent has to complete one more point: its next flush publishes a root, and the pass after it ships it. No node goes back to an older build after that.
+
 A new point becomes complete once the bytes are put back, or once the newest root no longer names the object: its table is dropped, or retention removes the whole file. A merge or a rewrite cannot leave the object out, because it has to read it.
 A process remembers up to 65,536 copies that it saw arrive, so the passes over an incomplete point do not send the whole database each time. After a restart they do once.
 
-**A finer rule, not built.** The pass above treats a damaged object as if every superseded object could matter to it. A rule for each object would keep only what helps to repair that one: the files that a merge read to write it. Such a file still holds the rows, so the damaged one could be written again from it, and everything else could go at once. This needs a recorded link from each merged file to its inputs, which no stored form has today: a retirement record names what one root left, and not which file took its rows. An erase would still win over the link, because an input that holds an erased row has to go by the deadline.
+**A finer rule, not built.** The pass above treats a damaged object as if every superseded object could matter to it. A rule for each object would keep only what helps to repair that one: the files that a merge read to write it. Such a file still holds the rows, so the damaged one could be written again from it, and everything else could go at once. This needs a recorded link from each merged file to its inputs, which no stored form has today: a retirement record names what one root left, and not which file took its rows. An erase would not win over the link by itself: an input that a legal hold can cover stays until the custodian of the holds decided.
 
 **A point that names its loss, not built.** Where the damaged object holds rows that nobody can read any more, a point with a list of what it misses is better than none. It would also make the withdrawal needless, since the newest root could be shipped at once. It is a new stored form that each reader of a point has to understand, so it needs a decision first.
 
 **What each pass sends again.** The names that an erase puts in place of others are in no page of the root, so the last complete point does not cover them. A pass of a process that has not seen them arrive reads each once and sends it once. That is at most the live patches and replacement files of the erases since each file was last merged: for one file no more than one patch for each erase that reached it. A merge ends it for its inputs.
 
 **A scrub, not built.** The passes check an object once, when they send it. Nothing reads it again until a query, a merge or an erase needs it, so damage that comes later is found late, in either region.
-A scrub would read each stored object once in a period and compare it with what its root records. For a database of 1 TB it reads 1 TB in the serving region, and as much again across regions if it reads the copies too. Over 30 days that is 0.4 MB/s for each region, plus one request for each object.
-It would find a damaged file while its copy is whole, and a damaged copy while the file is whole. Both can be repaired then, and later perhaps not.
-It would also find a unit filter that leaves out a unit its file holds. An erase asks the filter first and would skip such a file, and its receipt would be false. The audit of the erase asks the same filter, so it does not find this. A merge compares the filter of each input with its rows (`rtdb.maintenance/units-missed`), but a file at the last level that nothing overlaps is never an input again, and the archived runs that a merge writes are not compared after they are written.
-So a scrub has to open each file without asking its filter, check the digest of the data first, and then compare the filter and the exact unit set with the rows.
-It needs a place to go on from after a restart: a stored cursor, or a position that follows from the time and the name of the object.
+[How stored objects are read again to find damage](object-scrub-proposal.md) says who would compare each object with its record, how often and at what cost.
+A unit filter that leaves out a unit its file holds is another fault. An erase asks the filter first and would skip such a file, and its receipt would be false. The audit of the erase asks the same filter, so it does not find this. A merge compares the filter of each input with its rows (`rtdb.maintenance/units-missed`), and an erase compares it with the pages that it patches, but a file at the last level that nothing overlaps is never an input again, and the archived runs that a merge writes are not compared after they are written.
+The writer of a file would have to make that comparison before it publishes, which is not built either.
 A segment drop retires the segment's copy at once, and the root that covers it is shipped by a later pass. No recovery sees that gap.
 A replacement reads the certified image, which keeps its own copies under the certificate's prefix, and never the segment copies or the shipped checkpoints.
 Today no code reads those two after a loss: only an erase ledger entry is restored from this history, in the serving region.
@@ -343,14 +392,17 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
 
 ### What a region recovery promises
 
-- A replacement holds every commit of its source at or below the certified cut, and none above it. The cuts of one Cell belong to one barrier.
+**No shipped build runs any of this, because `RecoveryActivation` is closed.** This section and the ones after it on regional recovery say what the code does once the owner opens the gate. Today the loss of a region loses its Cells.
+
+- A replacement holds every commit of its source at or below the certified cut, and none above it.
+- Each database has its own cut. One that the newest pass did not certify keeps the cut it had, and the manifest names it with the census time of that cut (`CellManifest::behind`). So a loss can bring two databases of one Cell back at different times. The cuts of one pass are not of one instant either, since its census reads the heads one after another.
 - A commit above the cut is lost, also one that was acknowledged. An acknowledgement waits for the keepers of the serving region and never for the partner region.
   What a loss costs one database now is the distance from the covered version to its newest acknowledged version. RTDB's own records take versions too, so the distance never understates the commits.
-  An operator sees it for every database that a node writes (`rtdb_region_uncovered_commits`), with the time of the newest certified cut (`rtdb_region_covered_timestamp_seconds`). `RtdbRegionCoverageStale` and `RtdbRegionUncovered` page on both.
+  An operator sees it for every database that a node writes (`rtdb_region_uncovered_commits`), with a time of the keepers by which its cut holds every commit (`rtdb_region_covered_timestamp_seconds`). `RtdbRegionCoverageStale` and `RtdbRegionUncovered` page on both.
   A caller reads the covered version, the time of the cut and the time it was read in `recovery_coverage` of `ServingScope` and `ConfirmScopes`, and compares it with the version of its newest receipt.
 - By default nothing bounds that distance: a cell whose shipping stops goes on acknowledging. `recoveryShipping.maxUncoveredCommits` bounds it for each database. The writer then refuses the user write whose version would lie further above the covered one (`rtdb/region-uncovered`, busy, nothing written) until a newer image covers more. So a loss costs at most that many user commits.
   Every node reads the newest cut every ten seconds, and an older reading only refuses more. An erase-only write is never refused, and a retry of an accepted write is still answered.
-  The limit turns a fault of the shipping into refused writes. One database that cannot be certified stops the image of the whole Cell, and then every database of the Cell reaches its limit. Set it well above the versions that the busiest database takes in one shipping period and one pass.
+  The limit turns a fault of the shipping into refused writes. A database that cannot be certified reaches its limit, and the others do not. Set it well above the versions that the busiest database takes in one shipping period and one pass.
   Leave it off in a replacement Cell whose recovery region is the lost one: no image can be certified there, so every write would soon be refused. A database that no image holds yet counts from the version its birth inherited, and an imported one from zero.
 - A caller learns before a loss what would survive it: `recovery_coverage` names the covered position and version. An effect outside the database must wait until its cause is covered.
 - A caller learns after a loss what did not survive: the replacement is another database in another Cell, and its signed birth names the source and the certified cut. A commit of the source with a later version is not in it.
@@ -374,23 +426,54 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
 - A second loss forgets nothing. The certified image carries the lost regions of its own source, and the import adds the source to them. Each needs its own statement.
   The image also carries the statements that the source's Control had taken. The importing Control signs each for its own Cell and records it before the birth (`ImportedHistory::take_over_destroyed`). A statement that the source took after the image was made is not carried, and the operator repeats it.
 
-Not built, and each blocks the activation of regional recovery:
+Not built, and it blocks the activation of regional recovery:
 
-- The birth root of a replacement asks for no masking mark, unlike every other root, and the certificate does not state how far the source's mark had come.
-  So the newest erase of the image may never have been published to the source's descendants, and nobody publishes it after the import. Either the certificate states the mark and the image is refused above it, or the birth owes that erase.
+- An erase can be acknowledged and stand in no family head, and then a recovered descendant of its issuer shows the erased rows.
+  The descendant normally learns the erase from the issuer's ledger and masking mark, and both are lost with the source region. After a recovery it learns erases from the family head alone. Only the E4 erase seal writes them there, and its gate (`EraseActivation`) is closed too.
+  The import refuses an image whose log records above its base root hold an erase that the family head lacks (`rtdb.writer/recovery-erase-unsealed`), and writes nothing. That covers only what one image shows. It does not see an erase below the base root, and it does not see one above the certified cut. The descendant's own image shows neither.
+  So the order of the gates decides. Proposed: `RecoveryActivation` opens only after the E4 seal runs for every erase before its acknowledgement, and after the family head holds each older erase that a descendant still owes. The owner decides this.
+- The family head holds only erases by unit. An erase of whole rows has no family effect, so an image with one above its base root is always refused, until a newer base root covers it.
+  Either such an erase gets a family effect, or a database that has descendants refuses it once recovery runs. This is a stored form and also the owner's.
+
+### Where the way back can stop
+
+**No shipped build runs this, because `RecoveryActivation` is closed.**
+
+The way is: the barrier, an image of each database in both regions, the manifest, the declared loss with its fence, the import, and the first write of the replacement.
+What comes back is the newest published manifest alone, and a pass takes no database's cut away (`RTDB.System.RegionReturn`).
+The test `after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_comes_back_and_takes_writes` in `cell/src/lifecycle/region_recovery/whole_way.rs` runs the way over the production objects.
+
+| Where | What stops it | What ends it, and who sees it |
+| --- | --- | --- |
+| The whole way | This build runs none of it (`RecoveryActivation`). | A deployment that configures recovery logs an error at the start. |
+| The images | One database gives none: its seat moved, an object of it is damaged and has no whole copy, it has no route, or its buckets are not there. It keeps the cut it had, and the others go on. | A moved seat is over with the next pass. A damaged object stays until its bytes are put back. The log names each such database, and `RtdbRegionCoverageStale` pages. |
+| The restorable floor | A caller of `RaiseFloor` raises the floor of a database above its cut. A loss before the next pass brings nothing of that database back. The others do not notice. | The next pass. |
+| A parked database | Its image cannot be made again. It goes on with the old one until that one expires, and then nothing of it comes back. | The log names the database on each pass. |
+| The space for the images | Nothing deletes an image, so each pass adds one of each database that was written to. | The owner decides who may delete them ([cost](second-region-outage-proposal.md#what-the-images-cost)). That is a condition of `RecoveryActivation`. |
+| The end of the images | An image ends with its bucket, `windowSeconds` after the start of that bucket. | See below. |
+| The import of one database | Its copy in the recovery region is damaged. | Only this database does not come back. The others do. |
+| A ledger database | It is never imported. | Nothing. Its records do not come back. |
+
+**A loss has a deadline.** Nobody makes a new image for a lost Cell, so all of its data ends with the buckets of its last cut. Counted from that cut this is at least `windowSeconds` less `widthSeconds` for a database that is served. With 4 hours and 1 hour that is 3 hours.
+Every database has to be imported before. The window is short on purpose, since an image outlives an erase by no more than it.
+`ReadCellRecovery` shows the buckets of the last cut, each with the time at which it ends. Choose `windowSeconds` by the time that people need to declare a loss and import every database of the Cell.
 
 ### What a rebuilt cell receives
+
+**No shipped build runs this, because `RecoveryActivation` is closed.**
 
 A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
 `ReadCellRecovery` obtains the latest certificate and its live key-home view on the surviving Control operator connection.
-The view carries the Cell writer generation from the same observation: the serving generation, which a declared loss must name as its expected generation, with any loss already admitted against it and that loss's current reader expiry, or the settled fence.
+The view carries the Cell writer generation from the same observation: the serving generation, which a declared loss must name as its expected generation, with any loss already admitted against it and that loss's current reader expiry, or the settled fence with the current expiry of its grant.
 Control reads the expected generation there; no operator supplies it.
-`FenceRegionLoss` carries Control's admitted loss decision with the expiry of its partner-region reader grant; the writer authority records that decision in the writer journal against exactly the generation the loss expects (`WriterJournal::admit_loss`), then compares the admitted loss and the enrolled Cell-wide writer generation.
-While the writer still serves, the same admitted loss may renew its reader grant: a `FenceRegionLoss` naming a strictly later, still-live expiry records the renewal (`CellChange::RenewReader`) and fences with it, so a grant that expired before the compare no longer strands the loss.
-Renewal is monotone and retry-stable: a retry naming the recorded expiry is applied, an earlier expiry never lowers it and fences only under the recorded one, and once the fence settles a later expiry is fenced, as is any other loss.
-The committed receipt permanently retires the lost Cell's writer generation and binds the exact manifest and expiring partner reader.
+`FenceRegionLoss` carries Control's admitted loss decision with the expiry of its partner-region reader grant; the writer authority records that decision in the writer journal against exactly the generation the loss expects (`WriterJournal::admit_loss`), and only if the loss names the newest certified cut, then compares the admitted loss and the enrolled Cell-wide writer generation.
+The same admitted loss may renew its reader grant, before its fence settles and after it: a `FenceRegionLoss` naming a strictly later, still-live expiry records the renewal (`CellChange::RenewReader`). So a grant that ended strands neither the loss nor a database that is still to be imported.
+The fence itself (`WriterFence`) carries no expiry and never changes, so a birth, an import record and an exposure that name it stay valid across a renewal. The end of the grant is in the witness alone (`ReaderGrant`), and each reader takes it from there.
+An import reads only the newest cut, and only if the loss names it. So a loss that names an older one is refused with a conflict, and the caller reads the certificate again. Once a loss is admitted, the source Cell publishes no further cut, even while it still runs. Lean `RTDB.System.RegionReturn` proves from the two that a fenced Cell always brings back its newest point.
+Renewal is monotone and retry-stable: a retry naming the recorded expiry is applied, an earlier expiry never lowers it and fences only under the recorded one, and any other loss is fenced.
+The committed receipt permanently retires the lost Cell's writer generation and binds the exact manifest.
 Enrolled writers read the same authority before sending and before returning an acknowledgement.
 A keeper acknowledgement received across a failed authority check has an indeterminate outcome.
 
@@ -405,12 +488,12 @@ The operator read answers unavailable while E2 is disabled.
 The reader grants only exact object reads under the manifest prefix in the partner bucket.
 Reader admission is a keeper judgement, never a host-clock one (Phase 20 G20).
 The designated recovery node takes a fresh cell-clock round of its own pool's keepers (`rtdb_cell` `PoolKeeperClock` over `rtdb_log::KeeperTime::scope_round`).
-`WriterFence::admit_reader` (`rtdb-keys` `reader_live`) then judges the grant's expiry with Logkeeper's `judge_witness`, and only `NotYet` admits: the round's ceiling lies strictly before the expiry.
+`ReaderGrant::admit_reader` (`rtdb-keys` `reader_live`) then judges the grant's expiry with Logkeeper's `judge_witness`, and only `NotYet` admits: the round's ceiling lies strictly before the expiry.
 It judges at opening, at exposure (`RecoveryExposure.now`), at the lineage hand-off (`inherited_lineage`), and before and after every object read (`ScopedReader`).
 The judgement that admits each act is the one on a round begun after the act completed, and the act's result is discarded on refusal: the regional opening, the exposure's image, the lineage key and each object read (Logkeeper `Lease.use_precedes_end` covers only an act at or before the admitting round's start).
 The round before an act only refuses early; an exposure registration that a later round refuses stays recorded, which over-states custody and never under-states it.
 Control, which has no keepers, keeps only the structural checks (`verify_fenced_database_cut` judges no time).
-The recovery witness's own time (`WitnessTime`, wall clock plus `clock_error_bound_ms`) still stamps its records and refuses a loss decision or fence whose grant it reads as expired: refuse-only.
+The recovery witness's own time (`WitnessTime`, wall clock plus `clock_error_bound_ms`) stands in no record. It refuses a cut whose bucket, and a loss decision or fence whose grant, it reads as expired: refuse-only.
 The family witness and committed tenure evidence come from independent key-home ports.
 The family chain opener holds read ports for the independent witness and the partner material.
 Before decrypting an object, the import checks the exact surviving bucket generation again.
@@ -467,6 +550,7 @@ The committed birth digest is the digest of the birth root's bytes, which the he
 Replay opens an `Imported` birth with `roots::open_imported_birth` and continues at position one on the aligned stream.
 Collection walks the imported catalog as the replacement's current root, and erasure reaches every imported object through it, until a root of the replacement's own supersedes it.
 A boundary root recovered without a writer from a replacement's history carries what is still unresolved as `RootRef::owed`, and a child born on that root as `ForkRoot::owed` ([erasure](erasure.md)).
+The root register keeps the imported catalog at position zero from the first wake on, and `RootRegister::published_objects` leaves that entry out, so a replacement without a root of its own counts as unflushed for a declared loss, a disposal, an erase and a recovery copy.
 An in-Cell loss successor of a replacement that never flushed inherits its imported root, naming the replacement as `lost` and reading its catalog through a birth root reference.
 Exporting a replacement's image before its first root of its own stays refused, as for any database.
 An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.
@@ -478,6 +562,8 @@ It opens only its own domain's buckets and only their two regional generations, 
 A regional replacement inherits the source lineage, so `RecoveryKeys::source_lineage` also opens the source fork family's lineage key from the recovery-region key replica for the replacement to re-wrap under its own key home; `WitnessRecoveryAuthority::source_lineage` hands it out only behind a settled writer fence with a live reader grant and a live bucket.
 
 ### Recovery witness
+
+**No shipped build runs this, because `RecoveryActivation` is closed.** A node opens no witness table until then.
 
 Every quorum-confirmed fact of whole-Cell recovery lives in one recovery witness, `rtdb_keys::family_head::recovery::witness::RecoveryWitness`.
 It implements the family witness, the Cell writer journal, the coverage journal, the Cell coverage and recovery reads, the certificate publication journal and the exposure registrations over one narrow port, `WitnessRegisters`: a strongly consistent single-item get and a version-conditioned single-item put.
@@ -515,18 +601,22 @@ It is the only principal outside the lost Cell that may put there: its identity 
 An exposure registration is keyed by the loss operation and source database, binds exactly one replacement, and counts only if the family head read before and after the registration is the observed revision.
 The partner's designated node registers it in the lost Cell's recovery-region replica, and is the only principal outside the lost Cell that may put there besides the partner Control: its identity policy (`recovery_node.tf` `RegisterSourceRestoreExposures`) and the replica's resource policy (`recovery_partners.tf`) both condition `dynamodb:PutItem` on every `dynamodb:LeadingKeys` matching `exposure/` and the lost Cell name's hex followed by `/`, so the designated node never writes the Cell record, a fence or another Cell's exposure, and every other partner node role stays read-only.
 
-Witness time is the process's wall clock read after the strongly consistent read returns, raised by the deployment's `recoveryWitness.clockErrorBoundMs`, and never below the newest time committed into the item it read.
+Witness time is the process's wall clock read after the strongly consistent read returns, raised by the deployment's `recoveryWitness.clockErrorBoundMs`.
+No item of the witness holds it, so a host clock that runs past its bound refuses only what its own process asks.
 No reader is admitted on witness time: the partner reader is judged on keeper rounds, as above.
 Witness time's bucket-liveness checks (`check_live_bucket`, `reusable`, `rotation_due`) only refuse: a certificate opens only under generations the destruction journal still holds, so no read follows a bucket's tombstone whatever the clock reads.
 That no publication is eligible is an affirmative answer, so `newest_eligible` judges the expiry on a fresh keeper round, and a round that straddles it answers unavailable.
 Witness time destroys nothing: a bucket's generations are tombstoned only on an online keeper round that lies wholly at or past its expiry (`rtdb_keys` `family_head::recovery::buckets::ExpiredBucket`), and the witness closes only a bucket that was destroyed so (`DestroyedBucket`).
-A host clock that runs past its bound still refuses coverage: each change stores its reading, and every later reading of that item is at least as late until true time catches up.
-The barrier reservation's witness time is an ordering token that only grows (it is raised to the newest committed time it read), not a deadline judgement.
+The witness counts the barriers in the Cell record (`next_barrier`), so no clock orders them.
+A pass takes its number before its census, so one that is overtaken cannot put older cuts over newer ones.
+The census time that a manifest carries is the floor of a keeper round that ended before the census began.
 Each process uses the replica in its own region, through an AWS scope that admits only that region's DynamoDB origin.
 A node mounts its writer enrollment and coverage read from the witness only once `RecoveryActivation` opens; until then it mounts nothing.
 The declared-loss source assumes the admitted loss's dedicated `rtdb-loss` reader role with a session policy that grants only `s3:GetObject` and the prefix-conditioned `s3:ListBucket` under the manifest prefix and `kms:Decrypt` through S3 for that bucket, all before the reader expiry.
 
 ## Family-head commit protocol
+
+**No shipped build commits a family head, because `RecoveryActivation` and `EraseActivation` are closed.**
 
 `rtdb-keys` supplies the passive family-head protocol over the recovery witness and two independent regional material ports.
 The material ports prepare the candidate and keep its referenced content in custody while its compare can still win.
@@ -543,7 +633,8 @@ The production state root and regional material live in `rtdb-keys` `family_head
 `FamilyState` uses canonical CBOR under `rtdb/recovery/family-state/v2`.
 It holds every issuer's newest mark, the retirement effects the revision introduces, the closures it applied and the optional prepared source effects digest for that revision.
 Each closure continues its issuer's chain from the predecessor, and the header's state root is the domain-separated SHA-256 of that state.
-The gated E4 erase seal commits the published issuer ledger's family erase by unit as a `FamilyEraseEffect` in this state before the seal settles.
+No shipped build prepares or commits an erase seal, because `EraseActivation` always refuses.
+The E4 erase seal would commit the published issuer ledger's family erase by unit as a `FamilyEraseEffect` in this state before the seal settles.
 `RegionalFamilyMaterial` is the production `FamilyMaterial` and `FamilyMaterialRead` over one region's medium (`RegionalMedium`, a create-only object bucket): the header under its digest, the state under its root and each closure under its issuer and resulting mark.
 `prepare` refuses a header whose state was not staged in that region, a read checks the state custody behind the header, and `settle` reclaims nothing because the material is immutable and content-addressed.
 `FamilyHeads` is the family-head owner over the recovery witness: it founds a family at revision one with the genesis state and advances it by closures and retirements, staging the state in both regions before the compare.
@@ -562,13 +653,18 @@ A selector that already names the replacement Cell admitted no one at the source
 A database's certificate is signed by the writer tenure holding its cut, so only the node holding that database's writer seat captures, seals and publishes it: `HeldImages` (`rtdb-cell` `lifecycle/region_recovery/shipping.rs`), on every serving node of a shipping Cell, is the caller.
 It ships one database of a witnessed barrier at exactly its barrier cut, through `WriterImageSource`, only when the Cell's designated recovery node asks (`peer::Request::ShipRecoveryImage`, which a node admits only from a member of the designated pool), and refuses before writing anything when it holds no seat at the barrier's writer epoch.
 The designated node's `ImageShipper` coordinates each pass: it reserves a witness barrier, asks the holder of every barrier database to ship it (`PeerImageHolders`, which finds the holder from the database's route and `Hot` head through `HomeRoute::peer_of`), confirms each returned cut by reading its certificate back from both regions under the tenure the witness recorded for it (`confirm_shipped_cut`), then publishes the Cell manifest.
-A database whose seat moved during the pass is refused by every node, so the pass publishes nothing and the next barrier certifies it under its new writer; no node ever signs for a seat it does not hold.
+A database whose seat moved during the pass is refused by every node, so it keeps the cut it had and the next barrier certifies it under its new writer; no node ever signs for a seat it does not hold.
+A serving database without a commit since its cut in the newest point gets no new image (`confirm_unchanged_cut`): the node asks no holder and certifies that cut again.
+It makes a new image when the bucket of the old one no longer covers the census time, when the family head moved, or when a region does not give the certificate back.
+The check reads the certificate and not the objects it names, so an object lost from a region is noticed only with the next image.
+A new image goes into the bucket of the census time, so a database that is never written to keeps a live image.
 Its period must satisfy `2 · period < window − width` for every certified bucket, so the newest coverage stays live between passes.
 `RecoveryBuckets` (`region_recovery/buckets.rs`) owns the buckets those passes certify into and is the witness's only `register_bucket`, `advance_floor` and `close_bucket` caller.
 A database's buckets of one class follow each other every class width (`rtdb_keys` `family_head::recovery::buckets::BucketSchedule`): epoch `e` covers witnessed times `[(e − 1) · width, e · width)` and expires one window after its start.
 Each bucket owns three generations in the domain's key home, one per region of the sorted pair and one escrow, in a generation space of its own per database, disjoint from the token-key series; epoch `e` owns the dense numbers `3e − 2`, `3e − 1` and `3e`.
 Each pass, for every database of the barrier census, creates the generations of the bucket covering the pass's keeper round and of its successor through `BucketGenerations` and registers both with the class window and the database's restorable floor, so a capture at a width boundary always finds a live bucket.
 It raises each live bucket's floor to the head annex's restorable floor as the writer raises it, so no certificate offers a cut below retained history.
+The floor is a version of the database's own line, and a cut is held to it by its covered version, never by its log position.
 A bucket whose fixed expiry the pass's keeper round lies wholly at or past has its three generations tombstoned in both key buckets and is then closed in the witness, so a retried pass finishes an interrupted destruction and a closed epoch never returns.
 The lifecycle runs more often than once per width, and its construction refuses a shipper period that breaks the cadence rule.
 `WitnessBarriers` (`region_recovery/barrier.rs`) is the production `BarrierReservation` and the witness's only `reserve_barrier` caller.
@@ -579,24 +675,24 @@ An enrolled routed database parks by stopping admission, settling and flushing i
 The park exports that root's durable catalog closure as a complete base with an empty suffix.
 It records the keeper's tenure evidence and signs, seals and publishes that base in both regions before fencing.
 A certification failure before the fence leaves the writer available to retry the park.
-The witness binds the publication to the database, sealed segment, exact root digest and physical position.
+The witness binds the publication to the database, sealed segment, exact root digest and physical position, and keeps the family head that its certificate names.
 A candidate from an interrupted park is selectable only when a checked Cold checkpoint matches those coordinates.
 The census pins that exact publication in the barrier while its bucket is eligible, and the coordinator confirms both copies under the original tenure.
 A wake changes the head to Hot, which removes the previous park from future censuses, and the next park binds the new segment and root.
 Park publications live under `<root>/<cell>/park` while serving shipments have their own barrier prefixes.
 The manifest binds the common Cell history root, and the declared-loss session admits only the selected database certificate's parent prefix.
-When the successor bucket becomes current, the designated node asks a member of the routed pool to wake the exact Cold version and run a certified park under the same lifecycle turn.
+When the successor bucket becomes current, or the family head is no longer the one that the certificate names, the designated node asks a member of the routed pool to wake the exact Cold version and run a certified park under the same lifecycle turn.
 The new writer appends a beacon if its segment is empty, giving its own tenure a committed record at the final cut even when the last logical write time predates the new bucket.
-The signed bucket time is the witness time of the park capture and preserves the actual recorded cut time separately.
+The signed bucket time is the floor of a keeper round at the park capture and preserves the actual recorded cut time separately.
 A routed Cold head with no matching eligible certificate takes the same refresh path.
 If a refresh fails, the census rereads the routed head and may reuse an eligible certificate only when the head is still Cold at a matching checkpoint.
-Each serving database enters at its committed cut from durable state (`DatabaseOpener::committed_cut`), read through its log in the pool its route names (`CellDatabaseLogs`), so the holder's export at that cut reaches it exactly under the same writer epoch, and the barrier is the witness time of a fresh Cell observation, so every later barrier advances the current publication.
+Each serving database enters at its committed cut from durable state (`DatabaseOpener::committed_cut`), read through its log in the pool its route names (`CellDatabaseLogs`), so the holder's export at that cut reaches it exactly under the same writer epoch, and the witness numbers the barrier, so every later barrier advances the current publication.
 `RecoveryBuckets` reads each database's head the same way.
 After the Cell manifest commits, the shipper records each database's cut as its family's newest publication for its writer generation (`record_publication` through the `PublicationJournal` port), which the surviving-certificate read selects.
 `ImportedHistory` and `RegionalReplacementInstaller` refuse only a ledger: a Cell-pool data database, such as the catalog root Control imports before the installation databases, is born and admitted like any other data database.
 `RegionalCustody` (`rtdb-keys` `family_head/recovery/custody.rs`) is the production `RecoveryCustody`: one create-only medium per region, the serving region's in the deployment's `recoveryShipping.servingBucket` and the recovery region's in the history bucket, with each shipment registered in both before any copy.
 The witness capture binding opens the founder's family head, the live bucket and the committed marks and retirements at that revision.
-A serving capture uses the cut's recorded time for bucket selection and borrows its signer through `ResidentTenures`.
+A serving capture uses the census time of its barrier for bucket selection and borrows its signer through `ResidentTenures`.
 A park capture receives the current keeper tenure directly from the writer's park operation.
 Each Cell has one designated recovery node: the one node of the pool that terraform names `recovery_node.pool`, pinned to exactly one task that stops before its successor starts.
 Every process's cloud document names `recoveryShipping`, whose `pool` names that pool, and every node role of the Cell reaches the serving-region recovery bucket, since each holder seals its own databases there.

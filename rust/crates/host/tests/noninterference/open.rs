@@ -102,7 +102,7 @@ async fn held_statement_reads_follow_their_admitted_database() {
     let service = ServiceAdmission::new(node.clone());
     let database = node.catalog().database(OTHER).unwrap();
     let admitted = service.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
-    let read = admitted.query(ReadSelector::latest(), "SELECT _id FROM visible_rows", None, node.now()).await.unwrap().read;
+    let read = admitted.query(ReadSelector::latest(), None, node.now()).await.unwrap().read;
 
     assert!(node.wire_query_at_read(OTHER, &caller.principal, read.clone(), node.query_instant(), &cancellation).await.is_ok());
     let refused = node.wire_query_at_read(MAIN, &caller.principal, read, node.query_instant(), &cancellation)

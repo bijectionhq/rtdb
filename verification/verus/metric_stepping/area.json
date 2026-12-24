@@ -47,6 +47,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "stepping_is_closing_always_true": {
+      "defect": "`is_closing` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/stepping.rs",
+          "find": "matches!(self, Self::Finishing | Self::Closing)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/stepping.rs",
+          "function": "is_closing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

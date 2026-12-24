@@ -4,22 +4,30 @@ use std::time::Duration;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::AccessMode;
-use rtdb_value::coord::Cut;
+use rtdb_value::{coord::Cut, cut_selection::FloorHeld};
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, ReadAt, Rows, Shape, Stage, Stands, Zone, accept, confirm, moves_zone, read_at, rows, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
-use rtdb_database::read_progress::InflightBasis;
-use rtdb_query::HeldJudgement;
+use rtdb_database::{read_progress::InflightBasis, read_selector::ReadSelector};
+use rtdb_query::{HeldJudgement, QueryAdmission};
 use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
+
+mod applied;
+mod phase;
+
+use applied::head_covers;
+use phase::ReadPin;
+pub use crate::txn::basis::FailedBy;
+pub use phase::{FailedTxn, ReadTxn, TxnState, WriteTxn};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryBasis<C> {
@@ -109,6 +117,7 @@ const IMAGE_REQUIRES_IDLE: rtdb_value::error::Code = rtdb_value::error::Code::ne
 );
 struct BufferedOperation<O> { operation: O, _reservation: Arc<MemoryReservation> }
 struct DmlBuffer<O> { operations: Vec<BufferedOperation<O>> }
+type WriteBuffer = DmlBuffer<SessionWrites<TxOp>>;
 impl<O> Default for DmlBuffer<O> {
     fn default() -> Self { Self { operations: Vec::new() } }
 }
@@ -138,37 +147,9 @@ struct Scope {
     timezone: Option<RetainedText>,
 }
 
-/// How a read transaction reads: its access not yet declared (its first statement fixes it: a read pins it, a write
-/// makes it a [`WriteTxn`]), declared read-only with its options, or pinned at the basis its first read took.
-enum ReadPin {
-    Undeclared,
-    Declared(ReadOptions),
-    Pinned { basis: RetainedBasis, await_floor: Option<Arc<HeldReadFloor>> },
-}
-
-/// An open transaction that has not written.
-pub struct ReadTxn { pin: ReadPin, scope: Scope }
-
-/// An open read-write transaction: its client retry key, fixed before its first statement (Pass N §3.1), its buffered
-/// writes, and, once its first statement ran where the service resolves statements as they run, its open resolution.
-pub struct WriteTxn { key: Option<ClientKey>, buffer: DmlBuffer<SessionWrites<TxOp>>, options: WriteOptions, open: Option<OpenWrite>, scope: Scope }
 impl WriteTxn {
     /// The client retry key the transaction was declared with.
     pub fn key(&self) -> Option<&ClientKey> { self.key.as_ref() }
-}
-
-/// A transaction a statement failed in: it refuses work until it is rolled back, and holds no reads or writes.
-pub struct FailedTxn { scope: Scope }
-
-/// A session's transaction, swapped whole (Pass N §3.1): exactly one phase, `Failed` a phase of its own, and no closed
-/// state (a closed session's token is cancelled).
-#[derive(Default)]
-pub enum TxnState {
-    #[default]
-    Idle,
-    Reading(ReadTxn),
-    Writing(WriteTxn),
-    Failed(FailedTxn),
 }
 
 impl TxnState {
@@ -176,47 +157,15 @@ impl TxnState {
         Self::Writing(WriteTxn { key: None, buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None, scope })
     }
     fn reading(pin: ReadPin, scope: Scope) -> Self { Self::Reading(ReadTxn { pin, scope }) }
-    pub fn is_open(&self) -> bool { !matches!(self, Self::Idle) }
-    fn scope(&self) -> Option<&Scope> {
-        match self {
-            Self::Idle => None,
-            Self::Reading(ReadTxn { scope, .. }) | Self::Writing(WriteTxn { scope, .. }) | Self::Failed(FailedTxn { scope }) => Some(scope),
-        }
-    }
     fn scope_mut(&mut self) -> Option<&mut Scope> {
         match self {
             Self::Idle => None,
-            Self::Reading(ReadTxn { scope, .. }) | Self::Writing(WriteTxn { scope, .. }) | Self::Failed(FailedTxn { scope }) => Some(scope),
-        }
-    }
-    fn await_floor(&self) -> Option<&HeldReadFloor> {
-        match self {
-            Self::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.await_floor.as_deref(),
-            Self::Reading(ReadTxn { pin: ReadPin::Pinned { await_floor, .. }, .. }) => await_floor.as_deref(),
-            _ => None,
-        }
-    }
-    /// How far the transaction has fixed the basis of its statements.
-    fn stands(&self) -> Stands {
-        match self {
-            Self::Idle => Stands::Idle,
-            Self::Reading(ReadTxn { pin: ReadPin::Undeclared, .. }) => Stands::Undeclared,
-            Self::Reading(ReadTxn { pin: ReadPin::Declared(_), .. }) => Stands::Declared,
-            Self::Reading(ReadTxn { pin: ReadPin::Pinned { .. }, .. }) => Stands::Pinned,
-            Self::Writing(WriteTxn { open: None, key, .. }) => Stands::Unopened { keyed: key.is_some() },
-            Self::Writing(WriteTxn { open: Some(open), .. }) => Stands::Staged { confirmed: open.is_confirmed() },
-            Self::Failed(_) => Stands::Failed,
+            Self::Reading(ReadTxn { scope, .. }) | Self::Writing(WriteTxn { scope, .. }) | Self::Failed(FailedTxn { scope, .. }) => Some(scope),
         }
     }
     /// Puts an open transaction in the zone of its session.
     fn follow_session_zone(&mut self) {
         if let Some(scope) = self.scope_mut() { scope.timezone = None; }
-    }
-    /// Fails an open transaction, releasing its reads and writes.
-    fn fail(&mut self) {
-        if let Some(scope) = self.scope().cloned() {
-            *self = Self::Failed(FailedTxn { scope });
-        }
     }
 }
 
@@ -248,13 +197,21 @@ impl RetainedBasis {
 /// Refuses a statement whose session asks for more than the snapshot of its open transaction holds. The snapshot stays as
 /// it is, so only a new transaction can answer, as after a serialization failure.
 fn require_seen(basis: QueryBasis<QueryCapture<Database>>) -> Result<QueryBasis<QueryCapture<Database>>> {
-    match (&basis.capture, basis.await_floor) {
-        (Some(capture), Some(floor)) if capture.cut().require_floor(floor).is_err() => Err(Anomaly::from_code(
+    let (Some(capture), Some(floor)) = (&basis.capture, basis.await_floor) else { return Ok(basis) };
+    match capture.floor_held(floor) {
+        FloorHeld::Held => Ok(basis),
+        FloorHeld::Undone(undone) => Err(undone),
+        FloorHeld::HeadBehind | FloorHeld::AskedBefore => Err(Anomaly::from_code(
             crate::errors::SERIALIZATION_FAILURE,
             "The snapshot of this transaction is older than the await token of the session. Roll the transaction back and start it again",
         )),
-        _ => Ok(basis),
     }
+}
+
+/// Whether `refusal` says that a restore undid `floor`. A refusal of a snapshot that the statement names carries no floor.
+fn names_undone(refusal: &Anomaly, floor: Cut) -> bool {
+    refusal.is(&Kind::Conflict(ConflictKind::CutUndone))
+        && refusal.context.get("floor").and_then(|value| value.as_u64()) == Some(floor.position())
 }
 
 /// A session's settings and transaction, owned by its [`super::Session`] and served by its [`SessionPlacement`].
@@ -362,9 +319,15 @@ impl SessionState {
     }
     /// Refuses what a failed transaction does not accept.
     pub(crate) fn require_accepted(&self, asks: Asks) -> Result<()> {
-        if accept(self.txn.stands(), asks) { return Ok(()); }
-        Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received"))
+        match hears(self.txn.failed_by(), asks) {
+            Heard::Accepted => Ok(()),
+            Heard::Overtaken => Err(crate::restart::superseded()),
+            Heard::Failed => Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received")),
+        }
     }
+    /// Whether the open transaction has failed and its client was told. The end of a transaction whose failure no answer told
+    /// yet is not to be answered as a mere rollback.
+    pub fn failure_is_told(&self) -> bool { self.txn.failed_by() == Some(FailedBy::Statement) }
     pub fn database(&self) -> &str { self.settings().database() }
     pub fn set_database(&mut self, database: impl Into<String>) -> Result<()> {
         let next = self.settings().clone().with_database(database);
@@ -385,11 +348,40 @@ impl SessionState {
     pub fn effective_timezone(&self) -> &str { self.txn.scope().and_then(|scope| scope.timezone.as_ref()).map_or(self.settings().timezone(), |timezone| timezone) }
     pub fn session_timezone(&self) -> &str { self.settings().timezone() }
     pub fn effective_read_floor(&self) -> Option<&ReadFloor> {
-        self.txn.await_floor().or(self.read_floor.as_deref()).map(|floor| &floor.value)
+        self.txn.await_floor().or(self.read_floor.as_ref()).map(|floor| &floor.value)
     }
     pub fn effective_await_token(&self) -> Result<Option<String>> {
         self.service.require_progress_authority()?;
         self.effective_read_floor().map_or(Ok(None), |floor| self.service.encode_await_token(floor))
+    }
+    /// The floor that another session of the same client starts from.
+    pub async fn handed_read_floor(&mut self) -> Result<Option<ReadFloor>> {
+        let Some(floor) = self.effective_read_floor().cloned() else { return Ok(None) };
+        let kept = self.service.check_floor_kept(&floor, &self.work).await;
+        self.told_undone_floor(kept)?;
+        Ok(Some(floor))
+    }
+    /// Admits a query of the session at `basis`, against `database` or else the session's own.
+    pub(crate) async fn query_admission(
+        &mut self, database: Option<&str>, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>,
+        cancellation: &CancellationToken,
+    ) -> Result<QueryAdmission> {
+        let database = database.unwrap_or_else(|| self.database());
+        let admission = self.service.query_admission_at_cut(database, basis, selector, self.application_name(), cancellation).await;
+        self.told_undone_floor(admission)
+    }
+    /// Lets go of the session's floor in its database once `read` was refused because a restore undid it. The client is told
+    /// of the restore once, and its next read sees the restored history.
+    fn told_undone_floor<T>(&mut self, read: Result<T>) -> Result<T> {
+        let Err(refusal) = &read else { return read };
+        let Some(held) = &self.read_floor else { return read };
+        // A floor that cannot be placed stays: the client then hears of the restore again, and loses no floor by it.
+        let Ok(Some(floor)) = self.service.placed_floor(&held.value) else { return read };
+        if !names_undone(refusal, floor) { return read; }
+        let mut kept = held.value.clone();
+        kept.forget(&floor.database_id());
+        self.read_floor = (!kept.is_empty()).then(|| HeldReadFloor::charge(kept, self.service.memory())).transpose()?;
+        read
     }
     /// What the writer decided of the last transaction that this session sent.
     pub fn last_submitted(&self) -> Option<&TransactionResult> { self.last_submitted.as_ref() }
@@ -404,19 +396,12 @@ impl SessionState {
     /// Starts a statement under the `statement_timeout` that is set now.
     pub fn begin_statement(&mut self) -> StatementTime {
         self.renew_work();
-        StatementTime::start(self.settings().statement_timeout(), self.service.monotonic(), self.work.clone())
+        let monotonic = self.service.monotonic();
+        StatementTime::start(self.settings().statement_timeout(), monotonic.now(), monotonic, self.work.clone())
     }
-    pub fn status(&self) -> TransactionStatus {
-        match &self.txn {
-            TxnState::Idle => TransactionStatus::Idle,
-            TxnState::Failed(_) => TransactionStatus::Failed,
-            TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { .. }, .. }) => TransactionStatus::Reading,
-            TxnState::Reading(_) => TransactionStatus::Pending,
-            TxnState::Writing(_) => TransactionStatus::Writing,
-        }
-    }
-    pub fn is_read_only(&self) -> bool { matches!(&self.txn, TxnState::Reading(ReadTxn { pin: ReadPin::Declared(_) | ReadPin::Pinned { .. }, .. })) }
-    pub fn is_read_write(&self) -> bool { matches!(&self.txn, TxnState::Writing(_)) }
+    pub fn status(&self) -> TransactionStatus { self.txn.status() }
+    pub fn is_read_only(&self) -> bool { self.txn.is_read_only() }
+    pub fn is_read_write(&self) -> bool { self.txn.is_read_write() }
     pub fn set_await_token(&mut self, token: Option<String>) -> Result<()> {
         self.service.require_progress_authority()?;
         let floor = token.as_deref().map(|token| self.service.decode_await_token(token)).transpose()?;
@@ -469,7 +454,7 @@ impl SessionState {
     /// Applies a typed `rtdb.session.v1.Settings` message whole, or refuses it and changes nothing; `database` is the
     /// catalog its database resolved to.
     pub fn apply_wire_settings(&mut self, mut wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<()> {
-        self.ensure_open()?;
+        self.require_usable_transaction()?;
         let named_zone = wire.timezone.is_some();
         wire.user_gucs.retain(|name, value| !self.names_own_user(name, value));
         let next = self.settings().applying_wire(wire, database)?;
@@ -572,7 +557,7 @@ impl SessionState {
         Ok(())
     }
     pub fn check_begin(&self) -> Result<()> {
-        self.ensure_open()?;
+        self.require_usable_transaction()?;
         if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_OPEN, "transaction already started")); }
         Ok(())
     }
@@ -642,10 +627,16 @@ impl SessionState {
         let next = self.settings().clone().with_timezone(&timezone.into())?;
         self.replace_zoned(next)
     }
-    /// Fails the open transaction, releasing its reads and buffered writes; it refuses work until it is rolled back. An
+    /// Fails the open transaction after an error that its client is told, releasing its reads and buffered writes; it refuses work until it is rolled back. An
     /// implicit one that has not opened has nothing to refuse, and ends here with its settings put back.
     pub fn fail_transaction(&mut self) {
-        if self.txn.is_open() { self.txn.fail(); } else { self.abandon(); }
+        if self.txn.is_open() { self.txn.fail(FailedBy::Statement); } else { self.abandon(); }
+    }
+    /// Fails the open transaction by `error` of a statement, which the client is told as this returns it.
+    fn failed_by(&mut self, error: Anomaly) -> Anomaly {
+        let told = self.of_transaction(error);
+        self.txn.fail(FailedBy::Statement);
+        told
     }
     fn held_read(&self) -> Option<&Arc<HeldTransactionRead<Database>>> {
         match &self.txn {
@@ -660,6 +651,10 @@ impl SessionState {
     }
     /// What judges that read while a statement runs and this state is lent to it.
     pub fn held_watch(&self) -> HeldWatch { self.watch.clone() }
+    /// What another attempt of a statement would read from.
+    pub fn snapshot(&self) -> crate::restart::Snapshot { self.watch.snapshot() }
+    /// `error` of a statement as its client is told it ([`HeldWatch::of_transaction`]). It is asked before the transaction fails.
+    pub fn of_transaction(&self, error: Anomaly) -> Anomaly { self.watch.of_transaction(error) }
     fn watch_transaction(&self) { if let Some(held) = self.held_read() { self.watch.keeps(held); } }
     /// Judges the read the open transaction keeps against the erases that followed it, and fails the transaction, with
     /// its snapshot and its writes, once an erase it misses has run out or no judgement answers.
@@ -668,7 +663,7 @@ impl SessionState {
             Some(held) => held.judge(&self.cancellation).await.is_err(),
             None => false,
         };
-        if refused { self.txn.fail(); }
+        if refused { self.txn.fail(FailedBy::Snapshot); }
     }
     pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.abandon(); Ok(()) }
     pub fn rollback(&mut self) -> Result<()> {
@@ -723,6 +718,11 @@ impl SessionState {
                 }
             }
         };
+        if let (Some(capture), Some(floor)) = (&capture, await_floor)
+            && let FloorHeld::Undone(undone) = capture.floor_held(floor)
+        {
+            return Err(undone);
+        }
         let resume_token = options.snapshot_token.as_ref().map(|token| token.to_string());
         let current_time = match explicit_clock {
             Some(pinned) => rtdb_lang::StatementInstant::pinned(pinned).as_instant(),
@@ -742,6 +742,10 @@ impl SessionState {
         require_seen(QueryBasis { await_floor, timezone, ..basis.clone() })
     }
     pub async fn read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
+        let basis = self.opened_read_basis().await;
+        self.told_undone_floor(basis)
+    }
+    async fn opened_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         let at = read_at(self.txn.stands(), self.auto_commit);
@@ -763,7 +767,11 @@ impl SessionState {
         }
         Ok(basis)
     }
-    pub async fn prepare_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
+    pub async fn prepare_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
+        let basis = self.opened_prepare_basis().await;
+        self.told_undone_floor(basis)
+    }
+    async fn opened_prepare_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         let options = match &self.txn {
@@ -777,7 +785,11 @@ impl SessionState {
         self.pin_mode(&options, true).await
     }
     pub async fn unchecked_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
-        if matches!(&self.txn, TxnState::Reading(ReadTxn { pin: ReadPin::Declared(_) | ReadPin::Pinned { .. }, .. })) {
+        let basis = self.opened_unchecked_basis().await;
+        self.told_undone_floor(basis)
+    }
+    async fn opened_unchecked_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
+        if self.txn.is_read_only() {
             self.read_basis().await
         } else {
             self.revalidate().await?;
@@ -875,6 +887,8 @@ impl SessionState {
         })
     }
 
+    /// Stages `operation` in the open transaction. A write that fails or is stopped half way fails the transaction, the first
+    /// one too: no later commit may answer for a write that is missing from it.
     async fn stage_operation(
         &mut self, operation: SessionWrites<TxOp>, returning: bool,
     ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
@@ -883,17 +897,20 @@ impl SessionState {
             Stage::Continues => {}
             Stage::ReadOnly => return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction")),
         }
-        if let Err(error) = self.service.admit_staged_erasure(self.database(), &operation, &self.work).await {
-            self.txn.fail();
-            return Err(error);
-        }
+        let mut staging = Staging { state: self, under_way: true };
+        let staged = staging.state.stage_whole(operation, returning).await;
+        let told = staged.map_err(|error| staging.state.failed_by(error));
+        staging.under_way = false;
+        told
+    }
+
+    async fn stage_whole(
+        &mut self, operation: SessionWrites<TxOp>, returning: bool,
+    ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
+        self.service.admit_staged_erasure(self.database(), &operation, &self.work).await?;
         let memory = Arc::clone(self.service.memory());
         if returning {
-            let reopens = confirm(self.txn.stands()) == Confirm::Reopen;
-            if let Err(error) = self.confirm_writing().await {
-                if reopens { self.txn.fail(); }
-                return Err(error);
-            }
+            self.confirm_writing().await?;
         } else {
             self.open_writing(WriteReadMode::Optimistic).await?;
         }
@@ -923,14 +940,12 @@ impl SessionState {
                 Err(error) => Err(error),
             };
         }
-        let result = applied.and_then(|rows| {
+        applied.and_then(|rows| {
             let TxnState::Writing(tx) = &mut self.txn else {
                 return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing"));
             };
             tx.buffer.append(operation, &memory).map(|()| rows)
-        });
-        if result.is_err() { self.txn.fail(); }
-        result
+        })
     }
     /// Opens a read-write transaction's snapshot at its first statement, where the service resolves statements as they
     /// run.
@@ -1067,10 +1082,12 @@ impl SessionState {
         self.revalidate().await?;
         let timezone = self.effective_timezone().to_owned();
         self.end_unit();
+        let kept = hears(self.txn.failed_by(), Asks::Commit);
         let WriteTxn { key, buffer, options, open, scope } = match std::mem::take(&mut self.txn) {
             TxnState::Idle | TxnState::Reading(_) => return Ok(CommitResult::NoTransaction),
-            TxnState::Failed(FailedTxn { scope }) => {
+            TxnState::Failed(FailedTxn { scope, .. }) => {
                 self.settings = scope.before;
+                if kept == Heard::Overtaken { return Err(crate::restart::superseded()); }
                 return Err(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back"));
             }
             TxnState::Writing(tx) => tx,
@@ -1097,6 +1114,16 @@ impl SessionState {
     pub fn close(self) { self.cancellation.cancel(); }
 }
 
+/// A write on its way into the open transaction.
+struct Staging<'a> {
+    state: &'a mut SessionState,
+    under_way: bool,
+}
+
+impl Drop for Staging<'_> {
+    fn drop(&mut self) { if self.under_way { self.state.fail_transaction(); } }
+}
+
 impl Drop for SessionState { fn drop(&mut self) { self.cancellation.cancel(); } }
 
 fn update_text(update: &OptionUpdate<String>, old: &Option<RetainedText>, memory: &Arc<MemoryBudget>) -> Result<Option<RetainedText>> {
@@ -1109,10 +1136,6 @@ fn fixed_timezone() -> Anomaly {
     Anomaly::from_code(crate::errors::SET_TZ_IN_WRITE_TX, "Cannot SET TIME ZONE in a read-write transaction with buffered writes")
 }
 fn allocation_overflow() -> Anomaly { Anomaly::from_code(crate::errors::SESSION_ALLOCATION, "Session allocation size exceeds usize") }
-
-fn head_covers(head: Option<TransactionKey>, requested: Instant) -> bool {
-    requested <= Timestamp::MIN.into() || head.is_some_and(|head| requested <= head.system_time.into())
-}
 
 /// The requested system time is after the latest completed transaction. The text names neither: the requested time
 /// and the latest transaction's id and system time are the `system-time` and `latest-completed-tx` context fields

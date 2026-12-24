@@ -40,17 +40,17 @@ async fn named_columns_join_retains_both_qualified_types_and_original_left_commo
 }
 
 #[tokio::test]
-async fn named_outer_joins_preserve_pinned_left_only_common_names_without_coalescing() {
-    for (join, expected, left_nullable, right_nullable) in [
-        ("JOIN", vec![], false, false),
-        ("LEFT JOIN", vec![vec![V::I64(1), V::I64(1), V::Null]], false, true),
-        ("RIGHT JOIN", vec![vec![V::Null, V::Null, V::I64(2)]], true, false),
-        ("FULL JOIN", vec![vec![V::I64(1), V::I64(1), V::Null], vec![V::Null, V::Null, V::I64(2)]], true, true),
+async fn the_common_name_of_an_outer_join_is_never_null_for_an_unmatched_row() {
+    for (join, expected, common_nullable, left_nullable, right_nullable) in [
+        ("JOIN", vec![], false, false, false),
+        ("LEFT JOIN", vec![vec![V::I64(1), V::I64(1), V::Null]], false, false, true),
+        ("RIGHT JOIN", vec![vec![V::I64(2), V::Null, V::I64(2)]], false, true, false),
+        ("FULL JOIN", vec![vec![V::I64(1), V::I64(1), V::Null], vec![V::I64(2), V::Null, V::I64(2)]], true, true, true),
     ] {
         let sql = format!("SELECT x AS common_key, l.x AS left_key, r.x AS right_key FROM (VALUES (1)) AS l(x) {join} (VALUES (2)) AS r(x) USING (x) ORDER BY COALESCE(l.x,r.x)");
         let (schema, rows) = query(&sql).await.unwrap();
         assert_eq!(rows, expected, "{join}");
-        assert_eq!(schema.fields()[0].data_type.nullable(), left_nullable, "{join}");
+        assert_eq!(schema.fields()[0].data_type.nullable(), common_nullable, "{join}");
         assert_eq!(schema.fields()[1].data_type.nullable(), left_nullable, "{join}");
         assert_eq!(schema.fields()[2].data_type.nullable(), right_nullable, "{join}");
     }
@@ -61,7 +61,15 @@ async fn natural_join_uses_all_shared_names_and_nulls_do_not_match() {
     let (_, rows) = query("SELECT l.x, l.y FROM (VALUES (1,2),(1,3),(NULL,2)) AS l(x,y) NATURAL JOIN (VALUES (1,2),(2,3),(NULL,2)) AS r(x,y)").await.unwrap();
     assert_eq!(rows, [vec![V::I64(1), V::I64(2)]]);
     let (_, rows) = query("SELECT x AS common_key, r.x AS right_key FROM (VALUES (1)) AS l(x) NATURAL RIGHT JOIN (VALUES (2)) AS r(x)").await.unwrap();
-    assert_eq!(rows, [vec![V::Null, V::I64(2)]]);
+    assert_eq!(rows, [vec![V::I64(2), V::I64(2)]]);
+    let (_, rows) = query("SELECT x AS common_key, a.x AS a, b.x AS b, c.x AS c FROM (VALUES (1)) AS a(x) FULL JOIN (VALUES (2)) AS b(x) USING (x) NATURAL FULL JOIN (VALUES (2),(3)) AS c(x) ORDER BY x").await.unwrap();
+    assert_eq!(rows, [
+        vec![V::I64(1), V::I64(1), V::Null, V::Null],
+        vec![V::I64(2), V::Null, V::I64(2), V::I64(2)],
+        vec![V::I64(3), V::Null, V::Null, V::I64(3)],
+    ]);
+    let (_, rows) = query("SELECT x AS common_key, COUNT(*) AS n FROM (VALUES (1)) AS l(x) FULL JOIN (VALUES (2)) AS r(x) USING (x) GROUP BY x ORDER BY x").await.unwrap();
+    assert_eq!(rows, [vec![V::I64(1), V::I64(1)], vec![V::I64(2), V::I64(1)]]);
     let (schema, rows) = query("SELECT * FROM (VALUES (1,2)) AS l(z,a) NATURAL JOIN (VALUES (3),(4)) AS r(b) ORDER BY b").await.unwrap();
     assert_eq!(names(&schema), ["z", "a", "b"]);
     assert_eq!(rows, [vec![V::I64(1), V::I64(2), V::I64(3)], vec![V::I64(1), V::I64(2), V::I64(4)]]);

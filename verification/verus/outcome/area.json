@@ -194,8 +194,8 @@
         },
         {
           "file": "rust/crates/value/src/ending.rs",
-          "find": "            out is NotApplied <==> (self is Reads || self is NotSent),\n            out is MayHaveApplied <==> (self is MaybeHeld || self is Committed),",
-          "replace": "            out is NotApplied <==> !(self is Committed),\n            out is MayHaveApplied <==> self is Committed,"
+          "find": "    write is Reads || write is NotSent\n}",
+          "replace": "    !(write is Committed)\n}"
         },
         {
           "file": "rust/crates/value/src/ending.rs",
@@ -221,8 +221,8 @@
         },
         {
           "file": "rust/crates/value/src/ending.rs",
-          "find": "            out is NotApplied <==> (self is Reads || self is NotSent),\n            out is MayHaveApplied <==> (self is MaybeHeld || self is Committed),",
-          "replace": "            out is NotApplied <==> self is NotSent,\n            out is MayHaveApplied <==> !(self is NotSent),"
+          "find": "    write is Reads || write is NotSent\n}",
+          "replace": "    write is NotSent\n}"
         },
         {
           "file": "rust/crates/value/src/ending.rs",
@@ -268,6 +268,40 @@
         {
           "file": "rust/crates/value/src/ending.rs",
           "function": "first_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outcome_undecided_confuses_fate_refused": {
+      "defect": "`undecided` answers `Self::Transient(cause)` where it must answer `Self::Refused(cause)` for `Fate::Refused`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Fate::Refused => Self::Refused(cause),",
+          "replace": "Fate::Refused => Self::Transient(cause),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "undecided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_private_cause_reaches_its_audience": {
+      "defect": "A cause that its audience may not read reaches it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "let told = if audience.withholds(hidden) { stand_in(fate) } else { cause };",
+          "replace": "let told = cause;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "redact_for_audience",
           "category": "postcondition not satisfied"
         }
       ]

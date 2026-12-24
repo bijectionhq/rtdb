@@ -109,6 +109,16 @@ A client that pauses for longer between rows must ask for them in parts: `Execut
 A panic in one connection closes that connection alone.
 These protocol choices are compatibility behavior; transaction lifecycle semantics are specified in `spec/transaction.allium`.
 
+== A transaction that ends before its COMMIT
+
+A transaction reads one snapshot, at every isolation level.
+If an erase or a newer root overtakes that snapshot, the statement answers `40001` with the code `rtdb.session/serialization-failure`.
+A repeat of the statement cannot help: roll back, begin a new transaction and run all of it again.
+A transaction that was idle at that moment answers the same to its next request, also if that is `COMMIT`.
+
+`COMMIT` after a statement has failed writes nothing and answers with the tag `ROLLBACK`, as PostgreSQL does.
+Look at the tag, because it is no error.
+
 == After a COMMIT without an answer
 
 SQLSTATE `40003`, and a connection that ends before the answer to `COMMIT` or to a statement that commits by itself, leave the outcome unknown.

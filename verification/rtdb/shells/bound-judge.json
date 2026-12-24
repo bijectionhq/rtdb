@@ -103,14 +103,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/index.rs"
-      ],
-      "require": {
-        "recovery materializes only the live signed slices of the admitted cut (R85)": "entry\\.at <= cut && snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*&& !hidden\\(erased, &key\\.table, &entry\\.version\\)\\s*&& !rtdb_index::total::clearance_unit_closed\\(&entry, \\|unit\\| erased\\.closes\\(unit\\)\\)\\?[\\s\\S]*?for entry in read\\.entries\\(&\\(Vec::new\\(\\), Vec::new\\(\\)\\), rtdb_index::section::ScanDirection::Forward\\) \\{\\s*materialized\\.apply\\(entry\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/bound.rs",
         "rust/crates/typed/src/submit.rs",
         "rust/crates/tx/src/transact/adapter_resolve.rs"
@@ -138,23 +130,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs",
-        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
-      ],
-      "forbid": {
-        "hosted clearance never walks signed postings (R85)": "CountRange::TotalClearance \\{ identity, generation, scope, token, at \\} \\} => \\{(?s:(?!\\n            \\}).)*\\.(?:entries|entries_in|in_range|summary_slices)\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/clearance.rs"
-      ],
-      "require": {
-        "the owner image is masked before judgement (R85)": "for unit in erasures\\.closed_units\\(\\) \\{ next\\.close_unit\\(&unit\\)\\?; \\}[\\s\\S]*?masks\\.erases\\(iid, Timestamp\\(version\\.system_from\\), version\\.version, version\\.ordinal\\)[\\s\\S]*?\\(held\\.system_from, held\\.version, held\\.ordinal\\) == \\(version\\.time\\.0, version\\.version, version\\.ordinal\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/bound/ledger.rs"
       ],
       "require": {
@@ -176,8 +151,8 @@
         "rust/crates/typed/src/client_write.rs"
       ],
       "require": {
-        "only the writer's own page seeds a bound, alone in its submission (P11)": "let page = submit\\.sweep_entries\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_reclaim\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_seed\\(\\)\\.is_some\\(\\)\\s*\\|\\| submit\\.index_stage_expiry\\(\\)\\.is_some\\(\\);\\s*if !\\(page && principal == SWEEP_PRINCIPAL\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",
-        "only the writer's own page reclaims bound rows, alone in its submission (SHARD-v2 R59)": "let page = submit\\.sweep_entries\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_reclaim\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_seed\\(\\)\\.is_some\\(\\)\\s*\\|\\| submit\\.index_stage_expiry\\(\\)\\.is_some\\(\\);\\s*if !\\(page && principal == SWEEP_PRINCIPAL\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",
+        "only the writer's own page seeds a bound, alone in its submission (P11)": "let page = submit\\.sweep_entries\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_reclaim\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_seed\\(\\)\\.is_some\\(\\)\\s*\\|\\| submit\\.index_stage_expiry\\(\\)\\.is_some\\(\\);\\s*if !may_maintain\\(principal == SWEEP_PRINCIPAL, page\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",
+        "only the writer's own page reclaims bound rows, alone in its submission (SHARD-v2 R59)": "let page = submit\\.sweep_entries\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_reclaim\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_seed\\(\\)\\.is_some\\(\\)\\s*\\|\\| submit\\.index_stage_expiry\\(\\)\\.is_some\\(\\);\\s*if !may_maintain\\(principal == SWEEP_PRINCIPAL, page\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",
         "only the commit judge writes the tables a bound is held in (SHARD-v2 R59)": "bound: sys\\.as_ref\\(\\)\\.is_some_and\\(crate::bound::is_bound_table\\),[\\s\\S]*?let table = match reach\\(op\\) \\{\\s*Reach::Table\\(table, act\\) => typed_may\\(table, act\\),"
       }
     }

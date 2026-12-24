@@ -312,6 +312,9 @@ pub enum HoldOpen {
     /// Another request's hold stands, or heads the queue. `foreign` when its issuer is another database: this request is
     /// then queued, and the foreign issuer's own due is what removes a stale instance (H.19 U6, U7).
     Busy { issuer: Uuid, foreign: bool },
+    /// The slot changed after the version this fence was timed over ([`HoldFence::timed_over`]), so the timer that ends the
+    /// fence may be spent. Nothing was written, and the request can come again.
+    Overtaken,
 }
 
 /// The eraser's handle on its own instance of the family slot.
@@ -323,6 +326,8 @@ pub struct HoldFence {
     attempt: FreezeAttempt,
     nonce: std::sync::Arc<std::sync::OnceLock<[u8; 16]>>,
     held: HeldUnits,
+    /// The slot version read before the timer that ends this hold was stored.
+    timed_over: Option<u64>,
 }
 
 impl HoldFence {
@@ -332,13 +337,13 @@ impl HoldFence {
         captures: BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)>,
     ) -> Self {
         let held = captures.into_iter().flat_map(|(_, units)| units).collect();
-        Self { family, issuer, request_id, attempt, nonce: Default::default(), held: HeldUnits::Units(held) }
+        Self { family, issuer, request_id, attempt, nonce: Default::default(), held: HeldUnits::Units(held), timed_over: None }
     }
 
     /// The publication of `issuer`'s masks through ledger position `mark`, gating every unit (H.16.1).
     pub fn publication(family: Uuid, issuer: Uuid, mark: u64) -> Self {
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 0, h: mark };
-        Self { family, issuer, request_id: [0; 32], attempt, nonce: Default::default(), held: HeldUnits::All }
+        Self { family, issuer, request_id: [0; 32], attempt, nonce: Default::default(), held: HeldUnits::All, timed_over: None }
     }
 
     /// Bind once before attempting the first slot CAS. A lost reply or cancelled open must reuse the nonce.
@@ -357,7 +362,19 @@ impl HoldFence {
 
     fn recovered(family: Uuid, identity: FenceIdentity, held: HeldUnits) -> Self {
         let FenceIdentity { issuer, request_id, attempt, instance } = identity;
-        Self { family, issuer, request_id, attempt, nonce: std::sync::Arc::new(instance.into()), held }
+        Self { family, issuer, request_id, attempt, nonce: std::sync::Arc::new(instance.into()), held, timed_over: None }
+    }
+
+    /// Lets this hold open only while the slot is at `version`, which its issuer read before it stored the timer that ends the
+    /// hold. A firing of that timer changes the version first ([`Self::overtake`]), so a writer that stalled in between opens
+    /// no fence that nothing would end.
+    pub fn timed_over(self, version: u64) -> Self { Self { timed_over: Some(version), ..self } }
+
+    /// Moves the slot to a new version, so that no hold timed over an earlier one opens any more. A firing does it before it
+    /// looks for what stands: a hold opened before this is found, and one that comes after it is refused.
+    pub async fn overtake(store: &UnitStore, family: Uuid) -> Result<()> {
+        SlotRecord::update(store, family, SlotDuty::Settlement, |_| Ok(SlotEdit::Write(()))).await?;
+        Ok(())
     }
 
     pub fn family(&self) -> Uuid { self.family }
@@ -382,6 +399,9 @@ impl HoldFence {
         let (open, slot) = SlotRecord::update(store, self.family, SlotDuty::Admission, |slot| {
             if slot.instance(&identity).is_some() {
                 return Ok(SlotEdit::Keep(None));
+            }
+            if self.timed_over.is_some_and(|version| version != slot.version) {
+                return Ok(SlotEdit::Keep(Some(HoldOpen::Overtaken)));
             }
             let own = |instance: &FenceInstance| instance.identity.issuer == issuer && instance.identity.request_id == request;
             for instance in slot.instances.iter().filter(|instance| own(*instance)) {
@@ -798,8 +818,19 @@ pub async fn delete_lease(store: &UnitStore, family: Uuid, stream: Uuid) -> Resu
     rtdb_unit_store::passthrough::delete_missing_ok(store, &lease_key(family, stream)?).await
 }
 
+/// Removes the lease that is stored for `stream`, unless the stream's id is not spent. Answers whether none is left of it.
+/// The lease is read first and only that version is deleted. A spent id is permanent and its stream sends nothing any more,
+/// so no order of the writes lets this take the lease of a stream that may still send.
+async fn release_spent_lease(store: &UnitStore, family: Uuid, stream: Uuid) -> Result<bool> {
+    let Some((_, tag)) = HoldLease::read(store, family, stream).await? else { return Ok(true) };
+    if !lineage(store, stream).await?.is_spent() { return Ok(false); }
+    Ok(store.delete_tagged(&lease_key(family, stream)?, &tag).await?.is_absent())
+}
+
 /// Retires a dead family's slot after destroying its lineage secret.
 /// The caller has removed the last member and fenced new births.
+/// A writer that outlived its database can open a lease after the disposal deleted it ([`release_spent_lease`]). One that it
+/// opens after the listing here stays as litter: only an eraser with an instance in the slot reads a lease, and the slot goes.
 pub(crate) async fn retire_slot(
     store: &UnitStore, family: Uuid, destroy: impl std::future::Future<Output = Result<()>>,
 ) -> Result<()> {
@@ -813,7 +844,11 @@ pub(crate) async fn retire_slot(
     let mut after = None;
     loop {
         let page = store.list_page(leases.key(), after.as_ref(), 1).await?;
-        if !page.entries.is_empty() { return Err(occupied()); }
+        for object in &page.entries {
+            let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
+            let stream = Uuid::try_parse(name).map_err(|_| malformed())?;
+            if !release_spent_lease(store, family, stream).await? { return Err(occupied()); }
+        }
         let Some(next) = page.next else { break };
         after = Some(next);
     }
@@ -867,6 +902,23 @@ mod tests {
         assert!(SlotRecord::read(&store, family).await.unwrap().is_none());
     }
 
+    #[tokio::test]
+    async fn a_lease_opened_after_its_stream_was_disposed_does_not_hold_the_family_secret() {
+        let store = rtdb_unit_store::memory::units();
+        let family = Uuid::from_u128(1);
+        let stream = Uuid::from_u128(2);
+        let late = HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Opening { sent_through: Lsn(0) } };
+        late.write(&store, family, stream, None).await.unwrap().unwrap();
+        let live = async { panic!("a stream whose id is not spent still holds the family") };
+        assert!(retire_slot(&store, family, live).await.unwrap_err().is(&Kind::Busy(BusyKind::ErasureFenced)));
+
+        assert!(spend(&store, stream).await.unwrap());
+        let mut destroyed = false;
+        retire_slot(&store, family, async { destroyed = true; Ok(()) }).await.unwrap();
+        assert!(destroyed);
+        assert!(HoldLease::read(&store, family, stream).await.unwrap().is_none());
+    }
+
     #[test]
     fn hold_gate_refuses_only_matching_writes_and_all_unit_operations() {
         let held = [7; 32];
@@ -912,6 +964,23 @@ mod tests {
         assert!(!HoldLease::settles(Some(&HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Opening { sent_through: Lsn(0) } }), &added, through));
         assert!(HoldLease::settles(Some(&HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Ended { last: Lsn(4) } }), &added, through));
         assert!(!HoldLease::settles(Some(&HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Ended { last: Lsn(5) } }), &added, through));
+    }
+
+    #[tokio::test]
+    async fn a_hold_whose_timer_fired_before_it_opened_opens_no_fence() {
+        let store = rtdb_unit_store::memory::units();
+        let family = Uuid::from_u128(1);
+        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
+        let version = SlotRecord::current(&store, family).await.unwrap().version;
+        let stalled = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new()).timed_over(version);
+        HoldFence::overtake(&store, family).await.unwrap();
+        assert_eq!(stalled.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Overtaken);
+        let slot = SlotRecord::current(&store, family).await.unwrap();
+        assert!(slot.instances.is_empty());
+        assert_eq!(slot.gating_gen, 0, "a firing that finds nothing gates nobody");
+        let again = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new()).timed_over(slot.version);
+        assert!(matches!(again.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_)));
+        assert!(matches!(again.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_)), "its own fence stands");
     }
 
     #[tokio::test]

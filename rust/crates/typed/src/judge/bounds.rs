@@ -27,12 +27,14 @@
 //! A bound lives as long as the definition declaring it ([`ended`]): a batch that drops its table, or redefines it without the bound
 //! (lifted, or its index dropped), records the end of the bound's generation in the same commit, and a table the batch
 //! drops or defines anew spends against every bound unlent, reading no row of the generation before. A block the judge empties is
-//! deleted, never written empty, so a parent lists every block row there is. A redefine that moves only the maximum rewrites no row:
+//! deleted, never written empty, so a parent lists every block row there is. An account that holds nothing is deleted whole
+//! ([`BoundRow::emptied`]), and a refusal of an absent account writes none. A redefine that moves only the maximum rewrites no row:
 //! the next movement of the bound sets it ([`BoundRow::set_max`]), and a lowering binds at once, since headroom lent under a higher
 //! maximum is not spendable ([`BlockRow::live_headroom`]).
 //!
 //! A row the judge needs and the predecessor has not read answers [`Refusal::BoundUnread`]: the resolver reads it and judges the
 //! whole batch again at the same cut, so the outcome is the one serial execution gives. A refund or a credit is never refused.
+//! Stored rows that contradict each other answer [`Refusal::StoredContradiction`], because no other read of them helps.
 //!
 //! A bound a stage is seeding ([`crate::bound::SeedRow`]) is charged for the rows its ledger counts and refuses nothing. Its page adds
 //! the rows it reaches at the page's own commit ([`seed`]), so the ledger is always exact for the rows it counts.
@@ -93,7 +95,7 @@ fn seeding<'d, S: StoredRows>(view: &S, table: &TableName, key: &[u8], staged: &
 pub(super) fn seed_row<S: StoredRows>(view: &S, table: &TableName, index: &str, generation: u64) -> Result<SeedRow, Refusal> {
     let (seeds, key) = (bound::bound_seeds_table().table, bound::seed_key(table, index, generation));
     match read(view, &seeds, &key)? {
-        Read::Row(row) => row.as_ref().and_then(SeedRow::read).ok_or(Refusal::EvidenceUnavailable),
+        Read::Row(row) => row.as_ref().and_then(SeedRow::read).ok_or_else(|| contradicts(&seeds)),
         Read::Unread => Err(Refusal::BoundUnread { keys: vec![(seeds, key)] }),
     }
 }
@@ -122,6 +124,9 @@ impl<V: Predecessor> StoredRows for AtCommit<'_, V> {
     fn time(&self) -> i64 { self.time }
 }
 
+/// What `table` holds contradicts itself or another row, so another read finds the same.
+fn contradicts(table: &TableName) -> Refusal { Refusal::StoredContradiction { table: table.clone() } }
+
 /// A row the predecessor holds, or one it has not read.
 enum Read {
     Row(Option<Row>),
@@ -131,9 +136,9 @@ enum Read {
 fn read<S: StoredRows>(view: &S, table: &TableName, key: &[u8]) -> Result<Read, Refusal> {
     match view.versions(table, key) {
         Ok(rows) => {
-            let row = rows::sole(&rows, &|row: &Row| row.valid.contains(view.time())).ok_or(Refusal::EvidenceUnavailable)?;
+            let row = rows::sole(&rows, &|row: &Row| row.valid.contains(view.time())).ok_or_else(|| contradicts(table))?;
             if row.is_some_and(|row| row.key() != key) {
-                return Err(Refusal::EvidenceUnavailable);
+                return Err(contradicts(table));
             }
             Ok(Read::Row(row.cloned()))
         }
@@ -192,12 +197,12 @@ impl Held {
         let block = match read(view, &table, &storage)? {
             Read::Row(Some(row)) => {
                 if bound::block_bound(&row) != Some(key.id()) || bound::block_owner(&row) != Some(owner) {
-                    return Err(Refusal::EvidenceUnavailable.into());
+                    return Err(contradicts(&table).into());
                 }
-                bound::read_block(&row).ok_or(Refusal::EvidenceUnavailable)?
+                bound::read_block(&row).ok_or_else(|| contradicts(&table))?
             }
             Read::Row(None) if !listed => BlockRow::default(),
-            Read::Row(None) => return Err(Refusal::EvidenceUnavailable.into()),
+            Read::Row(None) => return Err(contradicts(&table).into()),
             Read::Unread => return Err(Unread::Keys(vec![(table, storage)])),
         };
         self.blocks.insert(owner, block);
@@ -210,15 +215,15 @@ impl Held {
         // An exact parent carries spent amounts only. Its conserved account
         // gives the full exposure without reading the individual blocks.
         let spent = if parent.mode == Mode::Exact {
-            parent.accounts().ok_or(Refusal::EvidenceUnavailable)?.blocks
+            parent.accounts().ok_or_else(|| contradicts(&bound::bounds_table().table))?.blocks
         } else {
             let listed = parent.owners().map(|owner| Listed {
                 granted: parent.granted(owner), credited: parent.credits.contains_key(&owner),
                 block: self.block(view, key, owner, true).map(|block| (block.spent, block.headroom)),
             }).collect();
-            exposure::spent(listed, Refusal::EvidenceUnavailable)?
+            exposure::spent(listed, contradicts(&bound::bound_blocks_table().table))?
         };
-        parent.exposure(spent).ok_or(Refusal::EvidenceUnavailable.into())
+        parent.exposure(spent).ok_or_else(|| contradicts(&bound::bounds_table().table).into())
     }
 
     /// The bound's parent, read once; a bound never lent is all free.
@@ -235,9 +240,9 @@ impl Held {
         let parent = match read(view, &table, &storage)? {
             Read::Row(Some(row)) => {
                 if bound::read_parent_key(&row).as_ref() != Some(key) {
-                    return Err(Refusal::EvidenceUnavailable.into());
+                    return Err(contradicts(&table).into());
                 }
-                bound::read_parent(&row).ok_or(Refusal::EvidenceUnavailable)?
+                bound::read_parent(&row).ok_or_else(|| contradicts(&table))?
             }
             Read::Row(None) => BoundRow::new(self.max),
             Read::Unread => return Err(Unread::Keys(vec![(table, storage)])),
@@ -257,7 +262,7 @@ impl Held {
         let read = owners.map(|other| -> Result<_, Unread> {
             let block = self.block(view, key, other, true)?;
             let parent = self.parent.as_ref().ok_or(Refusal::EvidenceUnavailable)?;
-            parent.stores(other, &block).ok_or(Refusal::EvidenceUnavailable)?;
+            parent.stores(other, &block).ok_or_else(|| contradicts(&bound::bound_blocks_table().table))?;
             Ok(Some((other, block)))
         }).collect();
         Ok(gathered(read)?.into_iter().collect())
@@ -273,6 +278,8 @@ pub(super) struct OrderedWrites<'a> {
     pub(super) position: Version,
     /// The page whose one write advances its seed. It counts the page's rows.
     pub(super) seed: Option<&'a BoundSeedPage>,
+    /// The batch is a page of the sweep, or it erases. A lease then keeps no emptied account.
+    pub(super) removes_for_good: bool,
 }
 
 /// Where the submit made one debit, and its place in the judged order.
@@ -337,7 +344,7 @@ impl GroupPlan {
         let table = bound::bound_times_table().table;
         let fault = |fault| match fault {
             Fault::Unread(places) => Unread::Keys(places.into_iter().map(|place| (table.clone(), self.ledger.time_key(place))).collect()),
-            Fault::Invalid => Refusal::EvidenceUnavailable.into(),
+            Fault::Invalid => contradicts(&table).into(),
         };
         let mut timeline = Timeline::new(|place| {
             if self.fresh { return Ok(Some(None)); }
@@ -690,7 +697,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         let slices = self.overlay.slices(table, key)?;
         let mut ordered: Vec<_> = slices.iter().map(|row| row.valid).collect();
         ordered.sort_unstable();
-        if !ordered.is_sorted_by(|earlier, later| !earlier.overlaps(later)) { return Err(Refusal::EvidenceUnavailable); }
+        if !ordered.is_sorted_by(|earlier, later| !earlier.overlaps(later)) { return Err(contradicts(table)); }
         let valid = match write {
             Write::Put { row, .. } => row.valid,
             Write::Delete { valid, .. } => valid.at(self.overlay.view.time),
@@ -797,7 +804,8 @@ impl Reclaims {
         let Some((_, total)) = bound::bounded(&defined.def).find(|(index, _)| *index == key.bound.index.as_str()) else { return Ok(false) };
         let mut predecessor = Held::new(total.max, false);
         let mut parent = predecessor.parent(view, key)?;
-        if parent.mode == Mode::Exact {
+        // An account that holds nothing lends nothing, and its refusal needs no row.
+        if parent.mode == Mode::Exact || (parent.blocks.is_empty() && parent.credits.is_empty()) {
             return Ok(true);
         }
         let before = predecessor.read_blocks(view, key, parent.owners())?;
@@ -869,7 +877,7 @@ pub(super) fn spend<V: Predecessor>(
         )));
     }
 
-    let mut settled = settle(view, held, reclaims)?;
+    let mut settled = settle(view, held, reclaims, ordered.removes_for_good)?;
     settled.extend(timelines(view, &plan, &active)?);
     let mut moved = BTreeMap::new();
     for write in reclaims.writes().cloned().chain(settled) { moved.insert(ledger_write_key(&write)?, write); }
@@ -885,9 +893,11 @@ fn timelines<S: StoredRows>(view: &S, groups: &[GroupPlan], active: &Groups<Boun
     Ok(gathered(moved).map_err(refusal)?.into_iter().flatten().collect())
 }
 
-/// The ledger rows each bound's net change moves. Every commit that changes a bounded quantity settles here.
+/// The ledger rows each bound's net change moves. Every commit that changes a bounded quantity settles here. An account that the
+/// change empties is deleted with its blocks. A live lease keeps it, so a scope that goes to zero and back within the lease moves
+/// its block alone, unless the commit removes rows `for_good`.
 fn settle<S: StoredRows>(
-    view: &S, held: BTreeMap<LedgerKey, Held>, reclaims: &Reclaims,
+    view: &S, held: BTreeMap<LedgerKey, Held>, reclaims: &Reclaims, for_good: bool,
 ) -> Result<Vec<Write>, Refusal> {
     let mut writes = Vec::new();
     for (key, mut state) in held {
@@ -895,7 +905,14 @@ fn settle<S: StoredRows>(
         judge_bound(view, &key, &mut state).map_err(refusal)?;
         let Some(parent) = &state.parent else { continue };
         if !parent.accounts().is_some_and(|accounts| accounts.conserved()) {
-            return Err(Refusal::EvidenceUnavailable);
+            return Err(contradicts(&bound::bounds_table().table));
+        }
+        let leased = !for_good && state.blocks.values().any(|block| block.live_headroom(state.max, view.time()) != 0);
+        if parent.emptied(&state.blocks, leased) {
+            writes.push(Ended::Parent.write(OwnTable::Parents.table(), key.parent_key()));
+            let owners: BTreeSet<u64> = parent.owners().chain(state.moved.iter().copied()).collect();
+            writes.extend(owners.into_iter().map(|owner| Ended::Block.write(OwnTable::Blocks.table(), key.block_key(owner))));
+            continue;
         }
         if state.moved_parent {
             writes.push(parent_write(&key, parent)?);
@@ -929,7 +946,7 @@ pub fn settle_erased<'r, S: StoredRows>(
     charges.admit(moves)?;
     let held = charges.spends(|key| Ok(definitions.get(&key.table)
         .and_then(|defined| maximum(Some(&defined.def), &defined.staged, &key.index))))?;
-    let mut writes = settle(stored, held, &Reclaims::default())?;
+    let mut writes = settle(stored, held, &Reclaims::default(), true)?;
     writes.extend(timelines(stored, &charges.groups, &charges.active)?);
     Ok(writes)
 }
@@ -1026,7 +1043,7 @@ fn judge_bound<S: StoredRows>(
         || (account.mode == Mode::Exact && block.headroom != 0)
         || (credit != 0 && block.spent != 0)
     {
-        return Err(Refusal::EvidenceUnavailable.into());
+        return Err(contradicts(&bound::bound_blocks_table().table).into());
     }
     let Netted { credit: remaining, delta } = netted(block.spent, credit, delta).ok_or(Refusal::EvidenceUnavailable)?;
     if remaining != credit {

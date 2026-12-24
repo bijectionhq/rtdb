@@ -21,9 +21,10 @@ impl Service {
                     let _: ActionBeginTransactionRequest = unpack(&action.body)?;
                     let place = self.lease_place(&call.session.caller.principal)?;
                     let shared = rtdb_budget::future::boxed(|| self.connection(&call, &call.database)).await?;
-                    let shared = shared.borrow().await?;
+                    let mut shared = shared.borrow().await?;
+                    let floor = shared.state_mut().handed_read_floor().await.map_err(status)?;
                     let mut native = call.session.open_native(&call.database, &self.0.node)?;
-                    native.state_mut().set_read_floor(shared.state().effective_read_floor().cloned()).map_err(status)?;
+                    native.state_mut().set_read_floor(floor).map_err(status)?;
                     native.state_mut().set_timezone(shared.state().effective_timezone()).map_err(status)?;
                     native.state_mut().set_auto_commit(false).await.map_err(status)?;
                     let handle = Bytes::copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());

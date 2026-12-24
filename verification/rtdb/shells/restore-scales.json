@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "forbid": {
-        "a fork root decoder cannot compare the selected version with a root LSN": "\\bif position > at \\{"
+        "a fork root decoder cannot compare the selected version with a root LSN": "\\bif position > (?:head\\.)?at \\{"
       }
     },
     {
@@ -64,7 +64,7 @@
       "require": {
         "unseated fork restore admits versions through the folded inherited frontier": "let frontier = if let Some\\(inherited\\) = self\\.unwoken_version\\(\\)\\? \\{\\s+inherited\\s+\\} else \\{\\s+head\\.cut\\(\\)\\.basis\\.version\\(\\)\\.max\\(state\\.stream\\.version\\(state\\.head\\)\\?\\)\\s+\\};\\s+if target > frontier \\{",
         "the unseated fork is recognized by its root LSN and exposes the inherited version": "match meta\\.birth_root_lsn\\(\\) \\{\\s+Some\\(root_lsn\\) if state\\.head == Lsn\\(root_lsn\\.0\\) => meta\\.inherited_birth_version\\(\\),\\s+_ => None,",
-        "the unseated fork's no-op comparison uses the logical head": "self\\.unwoken_version\\(\\)\\?\\.map_or_else\\(\\|\\| state\\.stream\\.version\\(state\\.head\\), Ok\\)\\.is_ok_and\\(\\|head\\| version >= head\\)"
+        "the unseated fork's no-op comparison uses the logical head": "self\\.unwoken_version\\(\\)\\?\\.map_or_else\\(\\|\\| state\\.stream\\.version\\(state\\.head\\), Ok\\)\\s*\\}[\\s\\S]*?order_step::at_head\\(version\\.0, self\\.restore_head\\(\\)\\?\\.0\\)"
       }
     },
     {
@@ -140,7 +140,7 @@
         "rust/crates/reclaim-ledger/src/receipt_seals.rs"
       ],
       "require": {
-        "a restore version resolves through the retained index and authenticates the resulting LSN": "let\\s+Some\\(pointer\\)\\s+=\\s+read\\(store,\\s+\\&restore_version_key\\(domain,\\s+database,\\s+version\\)\\?\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+pointer\\s+=\\s+format_tag::body\\(RESTORE_VERSION,\\s+\\&pointer\\)\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s+let\\s+at\\s+=\\s+Lsn\\(u64::from_be_bytes\\(pointer\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+rtdb_log::seal_pack::malformed\\(\\)\\)\\?\\)\\);\\s+let\\s+restore\\s+=\\s+restore_opening\\(store,\\s+domain,\\s+db,\\s+at,\\s+facts,\\s+Replication::Standard\\)\\.await\\?\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s+if\\s+restore\\.marker_version\\(\\)\\s+!=\\s+version\\s+\\{\\s+return\\s+Err\\(rtdb_log::seal_pack::malformed\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+Some\\(bytes\\)\\s+=\\s+read\\(store,\\s+\\&restore_opening_key\\(domain,\\s+database,\\s+at\\)\\?\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+restore\\s+=\\s+SealedRestore::decode_with_replication\\(\\&bytes,\\s+facts,\\s+replication\\)\\?;\\s+if\\s+!restore\\.sealed\\.genesis\\.db\\.same_database\\(db\\)\\s+\\|\\|\\s+restore\\.marker_position\\(\\)\\s+!=\\s+at\\s+\\{"
+        "a restore version resolves through the retained index and authenticates the resulting LSN": "let\\s+Some\\(pointer\\)\\s+=\\s+read\\(store,\\s+\\&restore_version_key\\(domain,\\s+database,\\s+version\\)\\?\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+pointer\\s+=\\s+format_tag::body\\(RESTORE_VERSION,\\s+\\&pointer\\)\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s+let\\s+stored::RestorePointer\\s+\\{\\s+at\\s+\\}\\s+=\\s+read_image\\(pointer\\)\\.map_err\\(\\|_\\|\\s+rtdb_log::seal_pack::malformed\\(\\)\\)\\?;\\s+let\\s+at\\s+=\\s+Lsn\\(at\\);\\s+let\\s+restore\\s+=\\s+restore_opening\\(store,\\s+domain,\\s+db,\\s+at,\\s+facts,\\s+Replication::Standard\\)\\.await\\?\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s+if\\s+restore\\.marker_version\\(\\)\\s+!=\\s+version\\s+\\{\\s+return\\s+Err\\(rtdb_log::seal_pack::malformed\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+Some\\(bytes\\)\\s+=\\s+read\\(store,\\s+\\&restore_opening_key\\(domain,\\s+database,\\s+at\\)\\?\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+restore\\s+=\\s+SealedRestore::decode_with_replication\\(\\&bytes,\\s+facts,\\s+replication\\)\\?;\\s+if\\s+!restore\\.sealed\\.genesis\\.db\\.same_database\\(db\\)\\s+\\|\\|\\s+restore\\.marker_position\\(\\)\\s+!=\\s+at\\s+\\{"
       }
     },
     {

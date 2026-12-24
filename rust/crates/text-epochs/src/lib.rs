@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_value::{
-    error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}, index_key::split_ordered_place,
+    error::{Anomaly, Kind, Result, UnsupportedKind}, index_key::split_ordered_place,
     labels::RowAccess,
 };
 
@@ -75,7 +75,7 @@ pub fn corrupt_posting() -> Anomaly {
 /// A restricted scorer requires complete, funded evidence for its exact corpus.
 pub fn text_corpus_admission_error(access: RowAccess<'_>, error: Anomaly) -> Anomaly {
     if access != RowAccess::All && (error.code == rtdb_index::errors::SECTION_MISSING
-        || error.is(&Kind::Busy(BusyKind::ResourceExhausted)))
+        || error.is_memory_exhausted())
     {
         let kind = Kind::Unsupported(UnsupportedKind::Unsupported);
         return Anomaly::from_code(kind.code(), "Exact ranked text statistics cannot be admitted for this row visibility")
@@ -130,7 +130,7 @@ mod tests {
         let labels = [b"one".to_vec()].into();
         let scoped = RowAccess::Labels(&labels);
         for error in [
-            Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "a section exceeds the budget"),
+            Anomaly::from_code(Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).code(), "a section exceeds the budget"),
             Anomaly::from_code(rtdb_index::errors::SECTION_MISSING, "a section has no coverage"),
         ] {
             let refused = text_corpus_admission_error(scoped, error.clone());

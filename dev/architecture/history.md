@@ -30,6 +30,19 @@ The [transaction owner](transaction.md) supplies the direct outcome opening used
 The [history rules](../../spec/history.allium) still require the authenticated stream and legal packet endpoints.
 The six-member example uses an untrimmed delivery from birth and gives no right to reopen a trimmed prefix.
 
+## A change of what a fold keeps needs a record
+
+A replay derives the state of the database from the log and compares it with each root that the log publishes (`Committed::admit_image`).
+A root that names other bytes is refused: "The publication names a catalog root other than the applied one".
+So whatever changes the bytes of the derived state changes what the log means: a trim, a bound on a section, another order, a field that is left out.
+Such a rule cannot simply go into the fold.
+In a rolling release the writer runs one build and a follower another. The follower would refuse the next root of the writer, and a new writer would refuse a root in the log of the old one.
+
+The state changes only where a record says so.
+The writer decides, for instance that addresses below a version go, and it orders a record with that version. Each build that reads the record does the same thing at the same place.
+A new kind of record is admitted first (`SchemaInventory::add_lazy`). An older build then refuses the database by name, `rtdb.history/behind-schema`, and does not call it corrupt.
+An existing record may carry the rule if every build already treats it so: `HistoryFloorRaised` trims the signed addresses, a `RootPublish` does not.
+
 ## Scope and invariants
 
 The whole-packet recovery model in [CheckpointCuts](../../verification/rtdb/RTDB/System/Multi/CheckpointCuts.lean) separates the writer partition from page boundaries.
@@ -104,6 +117,7 @@ A node whose encoder differs refuses the base with `rtdb/fold-encoder` before it
 A recovery that finds no root it can open reports that refusal too, and not `rtdb/root-damaged`: the object is whole and the build is the wrong one.
 The decoders take a base's contents only from `sections/catalog/encoder.rs`, whose contract and consequences are the Verus area `fold_encoder`.
 Advance the constant with any change to the state a prefix folds to or to the bytes of that state, also when no page or section format changes.
+Advance it too when a build stops reading the stored form of a record that lies beside the log, as the fork list, the index of archived log or the custody of a staged payload.
 Replay still recomputes and compares both root digests, which is what catches a change that did not advance it.
 RootHistory::projection selects the latest covered cut and required physical boundaries for both frozen checkpoints and the live register.
 The checkpoint carries the evidence needed to answer historical visibility queries.
@@ -259,7 +273,7 @@ The register behind it, `IndexHead::decided_through`, is folded from each record
 On takeover the flush resumes a replayed raise still owed its annex or root publication and arms collection.
 `DatabaseHandle::admit_replica_read` admits historical and followed reads against the live head register's floor and durable family-erasure masks in one seam.
 A bounded follower read refuses both an `AtLeast` and an `Exact` bound below the live floor, even before its replica folds an acknowledged raise.
-The floor refusal precedes the family-mask lookup and the wait for replica apply.
+The floor refusal precedes the wait for replica apply, and the family-mask lookup follows it, so the masks are never older than the head (`MasksFollowTheHead`).
 `RetainedFloor` reads the floor in force and the durable `collected_before` position from one head annex, under the database's footprint authority.
 The pool's signer seals both fields under `rtdb.data.v1/retained-floor/v1`.
 The signed `RetainedFloor` is the completion receipt when `collected_before` reaches the admitted raise.
@@ -281,11 +295,13 @@ The register has three classes, each with its own budget (R45, `PinRegisterBudge
 The `system` class is the host's reserve, so a holder that admits its application pins against its own quotas within the `durable` budget is never refused by the class.
 Each pin names its class on the request and records it in its `HistoryPin` record, so a renewal, acknowledgement, replay and restore count the key in the class that admitted it.
 A key contributes one slot, in its own class, across ordinary pins and cursor enrollments; a renewal naming another class is refused `PinConflict`.
-At one owner a durable keyed reaction is itself a history hold.
+At one owner a keyed reaction lane with an armed or fired wake is itself a history hold.
 Its least advanced constituent bounds explicit floor raises, the keeper's collection floor, and the readable root that sets the compaction horizon.
-Implicit member lanes hold their enrollment predecessor or their fork birth.
-A family or unrestricted member enrollment keeps that implicit hold because further places can enter the selection.
-The hold lasts until withdrawal and is independent of the lifetime of a Changes connection.
+A lane without a wake holds nothing, and neither does an enrollment.
+Every row change and every erase wakes its lanes in its own commit, so an idle lane is owed nothing.
+The commit that wakes it moves its frontier to the commit before (`RowDeadlineIndex::stage_idle_lanes`), unless a restore or a definition that changes what the lane is owed lies in between (`DbHead::idle_lane_goes_on_from`).
+The hold lasts until the wake is consumed or the enrollment is withdrawn, and is independent of the lifetime of a Changes connection.
+A reaction without a key holds no history: its host reads from its own cursor and rebuilds if the floor has passed it.
 R60 restores reopen only a checkpoint whose lane frontiers are still retained.
 A new pin in a full class returns `CapacityExceeded` naming that class and the requesting holder's own key (on the wire, the class; the request's pin id names the holder), never another holder or a count.
 A full class never refuses another class: the `read` class is the read headroom, which no durable or system holder can take, and the `system` class is the host's reserve, which no application pin can take.
@@ -302,6 +318,8 @@ A renewal of the same pin uses its existing slot.
 A repeated feed hold that needs no renewal, and a history window that is already in force, append nothing, so the writer reads the log first and a deposed writer refuses instead of confirming what its successor changed.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
 It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock; an `until` more than the maximum history window (36,525 days) after the pinned time refuses `OutOfWindow`, on a renewal as on the first hold.
+An `until` that comes too early is refused with the earliest one that can be admitted.
+It stands in the remedy `PIN_END_TOO_EARLY` of `InvalidRequest` if the witness has reached the `until`, and in `earliest_until_micros` of `OutOfWindow` if the `until` is not after the pinned time.
 An embedded cursor enrollment shares that register's `read` class and collection floor.
 It pins the whole commit of a partial cursor and moves the pin only on consumer acknowledgement.
 The deadline is fixed at enrollment and is capped at ten minutes.

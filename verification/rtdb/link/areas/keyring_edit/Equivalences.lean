@@ -9,20 +9,53 @@ shows, also under a later successor, where Lean refuses it. -/
 
 namespace RTDB.Link.keyring_edit
 
+private def nextOrZero : Option Nat → Nat
+  | some g => g + 1
+  | none => 0
+
 /-- `greatest` bounds every ordinal that has a name, as the greatest of them does. -/
 theorem link_fresh_ordinal {N : Type} (s : RTDB.Erase.OrdinalAllocation.State N) (greatest : Option Nat) (n : N)
     (bound : ∀ o m, s.names o = some m → ∃ g, greatest = some g ∧ o ≤ g) :
+    (∀ o m, s.names o = some m → o < fresh_ordinal greatest) ↔
+      RTDB.Erase.OrdinalAllocation.Step .reserved s
+        { s with names := RTDB.Erase.OrdinalAllocation.setName s.names (nextOrZero greatest) n } := by
+  constructor
+  · intro _
+    refine RTDB.Erase.OrdinalAllocation.Step.reserve s _ n ?_ rfl
+    cases held : s.names (nextOrZero greatest) with
+    | none => rfl
+    | some m =>
+      exfalso
+      obtain ⟨g, same, le⟩ := bound _ m held
+      rw [same] at le
+      simp only [nextOrZero] at le
+      omega
+  · intro _ o m held
+    obtain ⟨g, same, le⟩ := bound o m held
+    rw [same]
+    simp only [fresh_ordinal]
+    omega
+
+theorem fresh_ordinal_reserves {N : Type} (s : RTDB.Erase.OrdinalAllocation.State N) (greatest : Option Nat) (n : N)
+    (bound : ∀ o m, s.names o = some m → ∃ g, greatest = some g ∧ o ≤ g) :
     RTDB.Erase.OrdinalAllocation.Step .reserved s
       { s with names := RTDB.Erase.OrdinalAllocation.setName s.names (fresh_ordinal greatest) n } := by
+  have step : RTDB.Erase.OrdinalAllocation.Step .reserved s
+      { s with names := RTDB.Erase.OrdinalAllocation.setName s.names (nextOrZero greatest) n } := by
+    refine RTDB.Erase.OrdinalAllocation.Step.reserve s _ n ?_ rfl
+    cases held : s.names (nextOrZero greatest) with
+    | none => rfl
+    | some m =>
+      exfalso
+      obtain ⟨g, same, le⟩ := bound _ m held
+      rw [same] at le
+      simp only [nextOrZero] at le
+      omega
+  have lt := (link_fresh_ordinal s greatest n bound).mpr step
   refine RTDB.Erase.OrdinalAllocation.Step.reserve s _ n ?_ rfl
   cases held : s.names (fresh_ordinal greatest) with
   | none => rfl
-  | some m =>
-    exfalso
-    obtain ⟨g, same, le⟩ := bound _ m held
-    rw [same] at le
-    simp only [fresh_ordinal] at le
-    omega
+  | some m => exact absurd (lt _ m held) (Nat.lt_irrefl _)
 
 open RTDB.Erase.PageSuccessors
 

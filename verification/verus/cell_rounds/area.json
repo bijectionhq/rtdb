@@ -48,6 +48,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "rounds_starting_confuses_round_discover": {
+      "defect": "`starting` answers `(Self::Running { round: Round::Follow, discover, follow }, Some(Round::Follow))` where it must answer `(Self::Running { round: Round::Discover, discover, follow }, Some(Round::Discover))` for `Round::Discover`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "find": "Round::Discover => (Self::Running { round: Round::Discover, discover, follow }, Some(Round::Discover)),",
+          "replace": "Round::Discover => (Self::Running { round: Round::Follow, discover, follow }, Some(Round::Follow)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "function": "starting",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

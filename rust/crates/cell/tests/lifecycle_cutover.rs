@@ -65,6 +65,8 @@ struct FakeHeads {
     signed_sources: Mutex<BTreeMap<Db, Option<Db>>>,
     loss_predecessors: Mutex<BTreeMap<Db, Db>>,
     loss_statuses: Mutex<BTreeMap<(Db, Db), LossSuccessorStatus>>,
+    /// Restores that were refused for good.
+    given_up_restores: Mutex<BTreeSet<(Db, [u8; 32])>>,
     fork_time_lo: Mutex<i64>,
     wakes: Mutex<Vec<Db>>,
     /// Holds the next seat at its write of the head: the first signal says that it is there, the second lets it go on.
@@ -99,6 +101,15 @@ impl DueReporter for FakeHeads {
         }
         Box::pin(async { Ok(()) })
     }
+    fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_writer::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_writer::due::HeadRead<'a, rtdb_writer::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_writer::due::RowDeadlineDue], _: rtdb_writer::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn clear_ended_row_deadlines<'a>(
+        &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+        Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+    }
 }
 
 #[async_trait]
@@ -117,6 +128,10 @@ impl HeadAuthority for FakeHeads {
         Ok(())
     }
     async fn give_up_lost_restore(&self, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<bool> { Ok(false) }
+    async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool> {
+        self.given_up_restores.lock().insert((db, retry_digest));
+        Ok(true)
+    }
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
         let heads = self.heads.lock();
         let (generation, lsn, writer_epoch, _) = heads.get(&db).unwrap();
@@ -146,7 +161,7 @@ impl HeadAuthority for FakeHeads {
         self.drop_evidence.lock().get(&db).cloned().ok_or_else(Anomaly::ended)
     }
 
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<&[u8]>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn admit_loss(&self, _: Db, _: u64, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<()> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
@@ -160,7 +175,7 @@ impl HeadAuthority for FakeHeads {
         match op {
             SealOp::Park { .. } => { entry.0 += 1; }
             SealOp::CommitStanding { next_standing, .. } | SealOp::BeginResume { next_standing, .. }
-            | SealOp::FinishResume { next_standing, .. } => {
+            | SealOp::FinishResume { next_standing, .. } | SealOp::WithdrawResume { next_standing, .. } => {
                 entry.0 += 1;
                 entry.3 = next_standing;
             }
@@ -169,7 +184,7 @@ impl HeadAuthority for FakeHeads {
                 assert_eq!(entry.2, identity.writer_epoch);
                 entry.0 += 1;
                 let cut = rtdb_cell_records::standing::SuspensionCut {
-                    head_position: entry.1, head_version: entry.0, time_micros: None, frame_digest: None,
+                    head_position: entry.1, cut_version: rtdb_value::coord::Version(entry.1), head_version: entry.0, time_micros: None, frame_digest: None,
                 };
                 entry.3 = entry.3.step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: identity.clone(), cut })
                     .and_then(|standing| standing.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity, cut, fence_sealed: None }))
@@ -280,6 +295,10 @@ impl HeadAuthority for FakeHeads {
         Ok(self.closed_parents.lock().contains(&parent) && !self.births.lock().contains_key(&child))
     }
 
+    async fn names_fork(&self, _: Db, child: Db) -> Result<bool> {
+        Ok(self.births.lock().contains_key(&child) || self.occupied_children.lock().contains(&child) || self.retired_unborn.lock().contains(&child))
+    }
+
     async fn require_unused_media(&self, db: Db) -> Result<()> {
         if self.heads.lock().contains_key(&db) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "used"));
@@ -354,6 +373,10 @@ impl HeadAuthority for FakeHeads {
     }
 
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
+        if self.given_up_restores.lock().contains(&(db, retry_digest)) {
+            // A node's answer reaches Control with the code of its kind.
+            return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_GIVEN_UP.kind.code(), "The restore was given up"));
+        }
         Ok(self.restores.lock().get(&(db, retry_digest)).cloned())
     }
 
@@ -405,6 +428,15 @@ impl HeadAuthority for FakeHeads {
     async fn roll(&self, _db: Db, _reopening: rtdb_cell::lifecycle::seats::Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _db: Db) {}
     async fn fence_for_move(&self, _db: Db, _: rtdb_cell::lifecycle::acts::MoveFenceTarget) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
+    async fn base_under_lost_restore(&self, _: Db, _: Option<&rtdb_cell::decide::LossEvidence>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
+    async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> { Ok(None) }
+    async fn basis_view(&self, db: Db) -> Result<Option<rtdb_cell::lifecycle::desk::HeadView>> { self.head_view(db).await }
+    async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
+    async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_records::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
+    async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> { Ok(None) }
+    async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
+    async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
 }
 
 struct DirectDispatcher {
@@ -422,6 +454,8 @@ impl ActDispatcher for DirectDispatcher {
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.acts.read(read).await
     }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectDispatcher>, LifecycleDesk) {
@@ -897,6 +931,45 @@ async fn a_spent_id_of_another_origin_is_taken_and_an_id_that_nothing_names_is_s
     }
 }
 
+/// A caller may forget the child of a fork that no replay knows, so an absent head and an absent receipt are not enough.
+#[tokio::test]
+async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
+    use rtdb_cell_records::records::ForkSource;
+
+    let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    let stated = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+    let (parent, child) = (Db(Uuid::from_u128(240)), Db(Uuid::from_u128(241)));
+    let cut = TerminalCut { position: 9, time_micros: None };
+    let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "range".into() };
+    let (none, unsettled) = (LifecycleReadAnswer::ForkBirth(None), LifecycleReadAnswer::ForkUnsettled);
+    let ask = async |desk: &LifecycleDesk, now| desk.replay_fork(&caller, &key, now, &pool, child, (parent, cut, b"seal".to_vec())).await.unwrap();
+
+    let (records, heads, _, _, desk) = harness();
+    assert_eq!(ask(&desk, 1_000).await, none);
+    // The lineage register keeps an attempt of any pool, also one that has no head here.
+    heads.occupied_children.lock().insert(child);
+    assert_eq!(ask(&desk, 1_000).await, unsettled);
+    heads.occupied_children.lock().clear();
+    // The child lives in another pool, and its receipt is there.
+    records.create_named(&cell, child, &NamedRecord {
+        fork_source: Some(ForkSource { parent, cut }), ..NamedRecord::at_birth(None, Some(stated()))
+    }).await.unwrap();
+    assert_eq!(ask(&desk, 1_000).await, unsettled);
+
+    // The order began and was refused because the parent has no birth record yet, so a repeat can still fork it.
+    let (records, _, _, _, desk) = harness();
+    desk.admit(&caller, &key, 1_000, LifecycleRequest::PrepareFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
+        statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+        cut, evidence: b"seal".to_vec(), filter: None, feed_key: b"feed".to_vec(), history_window: None,
+    }).await.unwrap_err();
+    assert_eq!(ask(&desk, i64::MAX).await, unsettled, "the key still admits the order");
+    records.receipt_watermarks().create(&records.receipt_watermark_key(&pool).unwrap(), &1_000).await.unwrap();
+    assert_eq!(ask(&desk, 1_000).await, unsettled, "the reservation of the attempt still runs");
+    assert_eq!(ask(&desk, i64::MAX).await, none);
+}
+
 /// The timer of an attempt that stopped ends the reservation. The move that asked for it then learns to take another id.
 #[tokio::test]
 async fn a_fork_retried_after_its_reservation_expired_learns_that_its_id_is_spent() {
@@ -982,7 +1055,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
     let bad_split = TerminalSealEvidenceRecord {
         database: parent,
         successor: Uuid::nil(),
-        cut_position: 42,
+        cut_version: rtdb_value::coord::Version(42),
         cut_time_micros: Some(900),
         capture_digest: [9; 32],
         sealed_batch: None,
@@ -1007,7 +1080,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
     let over_retained = TerminalSealEvidenceRecord {
         database: parent,
         successor: Uuid::nil(),
-        cut_position: 42,
+        cut_version: rtdb_value::coord::Version(42),
         cut_time_micros: Some(900),
         capture_digest: [9; 32],
         sealed_batch: None,
@@ -1029,6 +1102,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
         .await
         .unwrap_err();
     assert_eq!(err.code, rtdb_cell_records::errors::TERMINAL_RETENTION);
+    assert!(matches!(err.remedy(), Some(rtdb_value::error::Remedy::RetentionTooLong { greatest_seconds }) if greatest_seconds < 999_999));
     let receipt_key = records.receipt_key(&pool, &ret_key).unwrap();
     assert!(records.receipts().read(&receipt_key).await.unwrap().is_none());
     assert_eq!(dispatcher.dispatches.lock().len(), dispatches_before_refusal);
@@ -1037,7 +1111,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
     let split = TerminalSealEvidenceRecord {
         database: parent,
         successor: Uuid::nil(),
-        cut_position: 42,
+        cut_version: rtdb_value::coord::Version(42),
         cut_time_micros: Some(900),
         capture_digest: [9; 32],
         sealed_batch: None,
@@ -1105,7 +1179,7 @@ async fn quarantine_blocks_split_terminal_seal() {
     let split = TerminalSealEvidenceRecord {
         database: db,
         successor: Uuid::nil(),
-        cut_position: 10,
+        cut_version: rtdb_value::coord::Version(10),
         cut_time_micros: Some(123),
         capture_digest: [8; 32],
         sealed_batch: None,
@@ -1190,7 +1264,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
     // A suspended database takes only the restore that names its suspension.
     let suspended_db = Db(Uuid::from_u128(401));
     let id = rtdb_cell_records::standing::SuspensionId { database_id: suspended_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, head_version: 2, time_micros: None, frame_digest: None };
+    let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, cut_version: rtdb_value::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
     let standing = Standing::default()
         .step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
         .and_then(|s| s.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
@@ -1217,6 +1291,9 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
         writer_epoch: 1, retry_key: b"s".to_vec(), fence: TerminalCut { position: 5, time_micros: None },
     });
     let named_key = ReceiptKey { issued_at_millis: 4_030, principal: "alice".into(), key: "rest-named".into() };
+    let unavailable = rtdb_cell_records::errors::ACT_OUTCOME;
+    assert_eq!(desk.replay_restore(&caller, &named_key, &named).await.unwrap_err().code, unavailable, "no route says which pool took the order");
+    records.claim_route(&Cell::new("c1"), "orders", &Pool::new("p1"), suspended_db, true).await.unwrap();
     assert_eq!(desk.replay_restore(&caller, &named_key, &named).await.unwrap(), None, "a replay starts no restore");
     assert!(heads.heads.lock()[&suspended_db].3.is_suspended());
     let done = desk.admit(&caller, &named_key, 4_030, named.clone()).await.unwrap();
@@ -1225,6 +1302,67 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
     let again = ReceiptKey { key: "rest-again".into(), ..named_key };
     let late = desk.admit(&caller, &again, 4_040, named).await.unwrap_err();
     assert_eq!(late.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "another order for the same cut is not answered from the first");
+}
+
+/// The first answer of a refused restore can be lost. A repeat then hears for certain that nothing was undone, as long as its
+/// key lives and not only after it, and the suspension stands for another order.
+#[tokio::test]
+async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() {
+    let (records, heads, _, _, desk) = harness();
+    let db = Db(Uuid::from_u128(403));
+    records.create_named(&Cell::new("c1"), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    let id = SuspensionId { database_id: db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, cut_version: rtdb_value::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
+    heads.heads.lock().insert(db, (2, 5, 1, Standing::default().suspend_at(id, cut, None).unwrap()));
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+    let order = |position, named: &[u8]| LifecycleRequest::Restore {
+        custody_edep: None,
+        name: Some(DatabaseName::parse("orders").unwrap()),
+        pool: Pool::new("p1"),
+        db,
+        target: TerminalCut { position, time_micros: None },
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoneStands {
+            writer_epoch: 1, retry_key: named.to_vec(), fence: TerminalCut { position: 5, time_micros: None },
+        } },
+        sender: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+        keep_as: None,
+        history_window: None,
+    };
+    let key = |key: &str| ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: key.into() };
+
+    let first = desk.admit(&caller, &key("past"), 4_000, order(9, b"s")).await.unwrap_err();
+    assert_eq!((first.code.clone(), first.is_without_effect()), (rtdb_cell_records::errors::RESTORE_TARGET, true));
+    for now in [4_001, 5_000] {
+        let again = desk.admit(&caller, &key("past"), now, order(9, b"s")).await.unwrap_err();
+        let given_up = rtdb_writer::errors::RESTORE_GIVEN_UP.kind;
+        assert!(again.is(&given_up));
+        assert!(desk.replay_restore(&caller, &key("past"), &order(9, b"s")).await.unwrap_err().is(&given_up));
+    }
+
+    // The process stopped after it took the key and before it recorded a refusal. The repeat records it and keeps the cause.
+    let stopped = desk.admit(&caller, &key("stopped"), 4_000, order(9, b"s")).await.unwrap_err();
+    assert!(stopped.is_without_effect());
+    heads.given_up_restores.lock().clear();
+    let repeat = desk.admit(&caller, &key("stopped"), 4_001, order(9, b"s")).await.unwrap_err();
+    assert_eq!((repeat.code.clone(), repeat.is_without_effect()), (rtdb_cell_records::errors::RESTORE_TARGET, true));
+
+    // Another suspension stands than the order names. That refusal is not recorded, and a repeat stays open.
+    let before = heads.given_up_restores.lock().len();
+    desk.admit(&caller, &key("other"), 4_000, order(2, b"later")).await.unwrap_err();
+    records.claim_route(&Cell::new("c1"), "orders", &Pool::new("p1"), db, true).await.unwrap();
+    let begun = desk.replay_restore(&caller, &key("other"), &order(2, b"later")).await.unwrap_err();
+    assert_eq!(begun.code, rtdb_cell_records::errors::ACT_OUTCOME, "the order began, and its receipt has no outcome");
+    let other = desk.admit(&caller, &key("other"), 4_001, order(2, b"later")).await.unwrap_err();
+    assert!(!other.is_without_effect());
+    assert_eq!(heads.given_up_restores.lock().len(), before);
+
+    assert!(heads.heads.lock()[&db].3.is_suspended());
+    desk.admit(&caller, &key("good"), 4_002, order(2, b"s")).await.unwrap();
+    assert!(!heads.heads.lock()[&db].3.is_suspended());
+
+    records.receipt_watermarks().create(&records.receipt_watermark_key(&Pool::new("p1")).unwrap(), &4_000).await.unwrap();
+    let expired = desk.replay_restore(&caller, &key("never"), &order(2, b"never")).await.unwrap_err();
+    assert_eq!(expired.code, rtdb_cell_records::errors::receipt_expired().code, "the receipt of an expired key may be gone");
 }
 
 #[tokio::test]
@@ -1749,7 +1887,7 @@ async fn a_due_finishes_the_resume_that_its_caller_left() {
 
     let (_records, heads, _acts, _work, executor, _runner) = due_harness();
     let db = Db(Uuid::from_u128(611));
-    let cut = SuspensionCut { head_position: 10, head_version: 6, time_micros: None, frame_digest: None };
+    let cut = SuspensionCut { head_position: 10, cut_version: rtdb_value::coord::Version(10), head_version: 6, time_micros: None, frame_digest: None };
     let resuming = Standing::Live {
         service: Service::Resuming {
             identity: SuspensionId { database_id: db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: SuspensionParty::caller("owner") },
@@ -1794,7 +1932,7 @@ async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     heads.hot_dbs.lock().insert(hot_db);
 
     let id = SuspensionId { database_id: susp_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let cut = SuspensionCut { head_position: 10, head_version: 2, time_micros: None, frame_digest: None };
+    let cut = SuspensionCut { head_position: 10, cut_version: rtdb_value::coord::Version(10), head_version: 2, time_micros: None, frame_digest: None };
     let suspended = Standing::default()
         .step(StandingEvent::BeginSuspend { identity: id.clone(), cut })
         .and_then(|s| s.step(StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))

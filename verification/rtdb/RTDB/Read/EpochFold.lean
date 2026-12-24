@@ -8,7 +8,11 @@ set_option autoImplicit false
 The fold's own step under the structural epochs (`spec/writer.allium` "Structural epochs"). `stored_unchanged`: if a table
 declares a whole domain, and the catalog epoch, the erasure epoch and that domain's epoch are below their limit and the same
 at two cuts `c < h`, every stored row of the table, every version erased of it, every closed unit and its definition are the
-same at both. `answers_unchanged`: so is any read of it at one instant.
+same at both. `answers_unchanged`: so is any read of it at one instant. `equal_epochs_saw_no_change`: if the epoch of one domain
+is below its limit and the same at both cuts, no item between them is a restore (`Still.no_restore`) and no record between
+them changed a row of a table of that domain, but for a marker of a closed unit, which moves the erasure epoch
+(`a_row_change_is_told`). A row that expires in between is no change: it moves no epoch until a record sweeps it
+(`EpochSlice.Controls.expiry_is_not_covered`).
 
 `Kind`, `changeOf`, `unnamed`, `stagesRow`, `ledgerPart` and `entryOf` are the rules of `tx/src/record_effect/kind.rs`, bound by the link area
 `epoch_step`. Each is a total match there, so a new effect does not compile without an answer to each, and `told` fails if
@@ -164,9 +168,9 @@ theorem told (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D)
     have quiet : ¬ Appends declares e s t := by
       rintro ⟨stages, own⟩
       by_cases counts : e.kind = .countGroup
-      · rw [if_pos counts, declared] at own
+      · rw [ite_eq_left counts, declared] at own
         exact absurd own (by simp)
-      · rw [if_neg counts] at own
+      · rw [ite_eq_right counts] at own
         cases kind : e.kind with
         | put => exact elsewhere .slice (by rw [kind]; rfl) own
         | delete => exact elsewhere .slice (by rw [kind]; rfl) own
@@ -397,11 +401,89 @@ theorem answers_unchanged {A I : Type} (read : R → V → D → U → I → A) 
     erasureBelow erasureStill domainBelow domainStill
   rw [rows, erased, definition, closed]
 
+/-! What equal epochs say of the log itself: the changes that did not happen, not only the state that came out the same. -/
+
+/-- No item of the run is a restore, and no record of it moved domain `n`. `definition` is that of the head which already folds
+the record's definitions. -/
+inductive Still (declares : D → Option N) (n : N) : List (Item T D) → State T U R V D N → State T U R V D N → Prop
+  | nil (s : State T U R V D N) : Still declares n [] s s
+  | control (rest : List (Item T D)) (s e : State T U R V D N) (tail : Still declares n rest s e) :
+      Still declares n (.control :: rest) s e
+  | record (r : Record T D) (rest : List (Item T D)) (s m e : State T U R V D N) (definition : T → D)
+      (kept : ∀ t, (∀ d ∈ r.defines, d.1 ≠ t) → definition t = s.stored.definition t)
+      (quiet : movesDomain declares definition r n = false) (tail : Still declares n rest m e) :
+      Still declares n (.record r :: rest) s e
+
+/-- **A domain whose epoch stood still.** Since `c` there was no restore, and no record that moved the domain. -/
+theorem equal_epochs_saw_no_change (declares : D → Option N) {log : List (Item T D)} {c h : State T U R V D N}
+    (run : Folds declares log c h) (n : N) :
+    c.epochs.domains n < limit → h.epochs.domains n = c.epochs.domains n → Still declares n log c h := by
+  induction run with
+  | nil s => intro _ _; exact Still.nil s
+  | cons i rest s m e first tail ih =>
+    intro below still
+    have low : s.epochs.domains n ≤ m.epochs.domains n := (step_rises declares i s m first).2.2 n
+    have high : m.epochs.domains n ≤ e.epochs.domains n := (folds_rise declares tail).2.2 n
+    have here : m.epochs.domains n = s.epochs.domains n := Nat.le_antisymm (by rw [still] at high; exact high) low
+    have later : Still declares n rest m e := ih (by rw [here]; exact below) (still.trans here.symm)
+    cases i with
+    | control =>
+      have same : m = s := first
+      rw [same] at later
+      exact Still.control rest s e later
+    | restore =>
+      have epochs : m.epochs = advance true true (fun _ => true) s.epochs := first
+      rw [epochs] at here
+      have moved : true = false := raise_still (s.epochs.domains n) true below here
+      exact absurd moved (by decide)
+    | record r =>
+      obtain ⟨defined, staged, same, _, _, epochs⟩ := first
+      rw [epochs] at here
+      have quiet : movesDomain declares defined.definition r n = false :=
+        raise_still (s.epochs.domains n) (movesDomain declares defined.definition r n) below here
+      exact Still.record r rest s m e defined.definition (fun t untouched => (same t untouched).2.2.1) quiet later
+
+theorem Still.no_restore {declares : D → Option N} {n : N} {log : List (Item T D)} {c h : State T U R V D N}
+    (still : Still declares n log c h) : ∀ i ∈ log, i ≠ Item.restore := by
+  induction still with
+  | nil s => intro i mem; cases mem
+  | control rest s e tail ih =>
+    intro i mem
+    rcases List.mem_cons.mp mem with first | later
+    · rw [first]; intro same; cases same
+    · exact ih i later
+  | record r rest s m e definition kept quiet tail ih =>
+    intro i mem
+    rcases List.mem_cons.mp mem with first | later
+    · rw [first]; intro same; cases same
+    · exact ih i later
+
+/-- A record that did not move the domain changed no row of a table in it. A put that writes the marker of a closed unit is
+left out, since it moves the erasure epoch instead. -/
+theorem a_row_change_is_told (declares : D → Option N) (definition : T → D) (r : Record T D) (n : N)
+    (quiet : movesDomain declares definition r n = false) (e : Effect T) (mem : e ∈ r.effects) (t : T)
+    (named : e.table = some t) (declared : declares (definition t) = some n) (row : changeOf e.kind ≠ none) :
+    e.part = .closes := by
+  have none_ := List.any_eq_false.mp (Bool.or_eq_false_iff.mp quiet).2 e mem
+  have silent : advancesDomain false false false e.entry = false := by
+    cases told : advancesDomain false false false e.entry with
+    | false => rfl
+    | true => exact absurd (by simp [named, declared, told]) none_
+  unfold Effect.entry at silent
+  unfold Effect.part
+  cases kind : e.kind <;> cases marks : e.marks <;> cases keyed : e.keyed <;>
+    simp [kind, marks, keyed, ledgerPart, entryOf, advancesDomain, changeOf] at silent row ⊢
+
 end Fold
 
 /-! ## Why the catalog is checked too -/
 
 namespace Controls
+
+/-- An epoch at its limit does not show a restore, so no comparison at the limit may pass (`compare_step.rs` `compare`). -/
+theorem an_epoch_at_its_limit_hides_a_restore :
+    (advance true true (fun _ : Nat => true) ⟨limit, limit, fun _ => limit⟩).catalog = limit := by
+  simp [advance, raise]
 
 /-- A definition that takes its table out of domain 0 leaves the epoch of that domain where it was. The catalog moves. -/
 theorem a_definition_can_leave_its_domain :

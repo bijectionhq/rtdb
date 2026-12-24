@@ -1,0 +1,315 @@
+{
+  "summary": "Which cut a statement asks for and the basis that its head has to cover, where the reads of a handle take their head from, and how many databases a budget lets open at once. That the head covers the required basis is checked where the selector is resolved. Which tenure of a database an attachment is of, and whether a push can be of a quorum. Where a read may be served, and what a replica must have applied before it answers (`bound`). Whose log recorded an erase that a history reflects (`erase_line`).",
+  "caller_sources": [
+    "rust/crates/database/src/lib.rs",
+    "rust/crates/database/src/read.rs",
+    "rust/crates/database/src/read_capture.rs",
+    "rust/crates/database/src/attached.rs",
+    "rust/crates/database/src/ordered_reads.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::read_selector::ReadSelector::with_floor": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::is_linearizable": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::exact_basis": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::required_basis": "rust/crates/database/src/read_selector.rs",
+    "proof::head_source::Source::is_seat": "rust/crates/database/src/head_source.rs",
+    "proof::head_source::Source::follows": "rust/crates/database/src/head_source.rs",
+    "proof::head_source::Source::followed": "rust/crates/database/src/head_source.rs",
+    "proof::open_limit::placed_opens_for": "rust/crates/database/src/attached/open_limit.rs",
+    "proof::placement::AttachmentGeneration::continues": "rust/crates/database/src/attached/placement.rs",
+    "proof::quorum_proof::is_well_formed": "rust/crates/database/src/replica/quorum_proof.rs",
+    "proof::read_selector::ReadSelector::latest": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::linearizable": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::at_least": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::exact": "rust/crates/database/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::as_of": "rust/crates/database/src/read_selector.rs",
+    "proof::bound::ReadConsistency::of": "rust/crates/database/src/read/bound.rs",
+    "proof::bound::ReplicaRead::from_read_index": "rust/crates/database/src/read/bound.rs",
+    "proof::bound::ReplicaRead::cut": "rust/crates/database/src/read/bound.rs",
+    "proof::bound::ReplicaRead::applied_through": "rust/crates/database/src/read/bound.rs",
+    "proof::erase_line::EraseLine::of_issuer": "rust/crates/database/src/ordered_reads/erase_line.rs",
+    "proof::erase_line::EraseLine::of_position": "rust/crates/database/src/ordered_reads/erase_line.rs",
+    "proof::laws::a_required_basis_covers_the_floor_and_the_cut": "verification/verus/read_selection/laws.rs",
+    "proof::laws::a_seat_follows_nobody": "verification/verus/read_selection/laws.rs",
+    "proof::laws::a_new_tenure_continues_no_other": "verification/verus/read_selection/laws.rs",
+    "proof::laws::a_read_of_the_writer_goes_to_no_replica": "verification/verus/read_selection/laws.rs",
+    "proof::laws::a_history_goes_on_by_itself": "verification/verus/read_selection/laws.rs"
+  },
+  "controls": {
+    "a_reader_goes_back_below_its_floor": {
+      "defect": "A statement at an older exact cut asks for less than the floor of its reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "Some(if exact.position() >= floor.position() { exact } else { floor })",
+          "replace": "Some(exact)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "required_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_reads_as_a_seat": {
+      "defect": "A cut view, which never advances, is taken for the seat of the writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "matches!(self, Self::Seat)",
+          "replace": "matches!(self, Self::Seat | Self::Viewed(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "function": "is_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_small_budget_opens_nothing": {
+      "defect": "A budget below the footprint of one open lets no database open.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/attached/open_limit.rs",
+          "find": "if opens == 0 {\n        1\n",
+          "replace": "if opens == 0 {\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/attached/open_limit.rs",
+          "function": "placed_opens_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_tenure_passes_for_the_old_one": {
+      "defect": "A session goes on under a writer that took the database over from the one it began under.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/attached/placement.rs",
+          "find": "self.writer_epoch == earlier.writer_epoch && self.database.same(earlier.database)",
+          "replace": "self.database.same(earlier.database)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/attached/placement.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_push_without_a_digest_is_followed": {
+      "defect": "A push that names no frame is taken for one of a quorum.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/quorum_proof.rs",
+          "find": "quorum_acks > 0 && !unset",
+          "replace": "quorum_acks > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/quorum_proof.rs",
+          "function": "is_well_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "source_follows_always_true": {
+      "defect": "`follows` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "pub(crate) fn follows(&self) -> bool { matches!(self, Self::Followed(_)) }",
+          "replace": "pub(crate) fn follows(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "readselector_is_linearizable_always_true": {
+      "defect": "`is_linearizable` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "matches!(self.point, ReadPoint::Linearizable)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "is_linearizable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_linearizable_read_takes_the_held_head": {
+      "defect": "A linearizable read is answered at the head that the node holds, and no writer confirms it.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "Self { floor: None, point: ReadPoint::Linearizable, cap: None }",
+          "replace": "Self { floor: None, point: ReadPoint::Head, cap: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "linearizable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_is_forgotten": {
+      "defect": "A read at least at a cut takes any head.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "Self { floor: Some(floor), point: ReadPoint::Head, cap: None }",
+          "replace": "Self { floor: None, point: ReadPoint::Head, cap: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "at_least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_read_takes_the_head": {
+      "defect": "A read at one cut takes the head at or after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "Self { floor: None, point: ReadPoint::Exact(basis), cap: None }",
+          "replace": "Self { floor: Some(basis), point: ReadPoint::Head, cap: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_of_an_epoch_is_served_by_a_replica": {
+      "defect": "A read that is bound to a writer epoch is answered by a replica, which may lag that writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "find": "if writer_epoch.is_some() {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_read_waits_for_nothing": {
+      "defect": "A replica answers an exact read before it has applied the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "find": "ReplicaCut::AtLeast(position) | ReplicaCut::Exact(position) => position,",
+          "replace": "ReplicaCut::AtLeast(position) => position,\n            ReplicaCut::Exact(_) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "function": "applied_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_record_at_the_fork_is_the_fork_s": {
+      "defect": "The last record that a fork shares with its parent counts as one of the fork, so its labels are taken for complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/ordered_reads/erase_line.rs",
+          "find": "if at <= through =>",
+          "replace": "if at < through =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/ordered_reads/erase_line.rs",
+          "function": "of_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_erase_is_the_reader_s": {
+      "defect": "An erase of another database counts as one of this history.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/ordered_reads/erase_line.rs",
+          "find": "            Self::Inherited\n        }\n    }\n\n    /// The line of a record",
+          "replace": "            Self::Own\n        }\n    }\n\n    /// The line of a record"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/ordered_reads/erase_line.rs",
+          "function": "of_issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "source_followed_confuses_followed_followed": {
+      "defect": "`followed` answers `None` where it must answer `Some(followed)` for `Self::Followed(followed)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "Self::Followed(followed) => Some(followed),",
+          "replace": "Self::Followed(followed) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "function": "followed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "readselector_exact_basis_confuses_readpoint_exact_basis": {
+      "defect": "`exact_basis` answers `None` where it must answer `Some(basis)` for `ReadPoint::Exact(basis)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "ReadPoint::Exact(basis) => Some(basis),",
+          "replace": "ReadPoint::Exact(basis) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "exact_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

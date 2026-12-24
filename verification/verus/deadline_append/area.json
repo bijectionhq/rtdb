@@ -64,6 +64,11 @@
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
           "function": "after_compare",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/deadline_append/laws.rs",
+          "function": "an_acknowledged_append_is_settled_only_by_the_head",
+          "category": "assertion failed"
         }
       ]
     },

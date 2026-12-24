@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_hidden_database_admits",
+    "file": "rust/crates/domain/src/audience_step.rs",
+    "find": "        Admission::NoOne => false,\n        Admission::Listed => match listed",
+    "replace": "        Admission::NoOne => true,\n        Admission::Listed => match listed",
+    "theorem": "link_admitted"
+  },
+  {
+    "name": "a_caller_without_identity_is_admitted",
+    "file": "rust/crates/domain/src/audience_step.rs",
+    "find": "            None => false,",
+    "replace": "            None => true,",
+    "theorem": "link_admitted"
+  }
+]

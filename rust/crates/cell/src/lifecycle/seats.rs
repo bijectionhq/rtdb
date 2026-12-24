@@ -36,7 +36,7 @@ use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::scoped_head::{HeadObservation, Named};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error, no_head, write_error};
-use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
+use rtdb_value::coord::{SuspensionFence, TerminalCut, Version, WriterEpoch};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::register::CasOutcome;
@@ -80,7 +80,22 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell_due::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};
-use rtdb_cell_records::standing::{ExpectedHead, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId};
+use rtdb_cell_records::standing::{
+    ExpectedHead, KeptSeal, ParkedCut, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId,
+};
+
+/// A writer on its way out. The equivocation it reported moves to its tenancy however the way ends, also where the caller
+/// that gave the writer up is dropped at one of the waits: the seat goes with that caller, and the report would go with it.
+struct GivenUp<'a> {
+    tenancy: &'a Tenancy,
+    seat: &'a Seat,
+}
+
+impl Drop for GivenUp<'_> {
+    fn drop(&mut self) {
+        if let Some(report) = self.seat.writer().take_equivocation_now() { self.tenancy.owe_incident(report); }
+    }
+}
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
 const SEAL_ATTEMPTS: usize = 3;
@@ -124,7 +139,7 @@ pub fn seat_kind(standing: &Standing) -> SeatKind {
 /// An ended or quarantined database has no writer. A suspended one holds no idle seat: it admits only a
 /// transient erase-only seat. A database suspending or resuming retires every epoch through its
 /// `retired_through`.
-pub fn seat_grant(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
+pub fn seat_grant(standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell) -> Result<SeatGrant> {
     let (stood, suspension) = match standing {
         Standing::Ended(_) => (Stood::Ended, None),
         Standing::Live { quarantine: Some(_), .. } => (Stood::Quarantined, None),
@@ -138,7 +153,11 @@ pub fn seat_grant(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
     match judge_grant(stood, kind == SeatKind::Erasure) {
         Granted::Ended => Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_REFUSED, "An ended database has no writer")),
         Granted::Quarantined => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "A quarantined database has no writer until its quarantine is cleared")),
-        Granted::Suspended => Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, "A suspended database holds no idle seat; only a transient erase-only seat is admitted")),
+        // It holds no idle seat, and only a transient erase-only seat is admitted.
+        Granted::Suspended => Err(suspension.map_or_else(
+            || Anomaly::from_code(rtdb_writer::errors::SUSPENDED, "A suspended database holds no idle seat"),
+            |(identity, fence)| identity.refusal(fence, pool, cell),
+        )),
         Granted::Serving(retired_through) => Ok(SeatGrant::Serving { retired_through }),
         Granted::ErasureOnly(retired_through) => Ok(SeatGrant::ErasureOnly {
             retired_through,
@@ -154,9 +173,7 @@ fn suspension_scope(identity: &rtdb_cell_records::standing::SuspensionId) -> rtd
 }
 
 /// The fence a suspension parked at, which `rtdb/suspended` carries.
-fn suspension_fence(cut: &rtdb_cell_records::standing::SuspensionCut) -> TerminalCut {
-    TerminalCut { position: cut.head_position, time_micros: cut.time_micros }
-}
+fn suspension_fence(cut: &SuspensionCut) -> SuspensionFence { cut.fence() }
 
 /// The refusal every use of an erase-only seat but an erase answers: `rtdb/suspended` with the suspension's scope and
 /// fence, never `NotHere`, so a caller retries for erasure. `None` for a serving seat, or an erase-only seat that names
@@ -372,6 +389,7 @@ impl Seats {
         let prior = tenancy.swap_state(TenancyState::Released);
 
         if let TenancyState::Held(Seated { seat, .. }) = prior {
+            let _leaving = GivenUp { tenancy: &tenancy, seat: &seat };
             self.residency.stop_serving(db).await;
             self.close(&tenancy, &seat).await;
         }
@@ -381,6 +399,7 @@ impl Seats {
     /// tenancy first, where the next act under the turn records it: a closed writer reports nothing.
     pub(super) async fn close(&self, tenancy: &Tenancy, seat: &Seat) {
         let db = tenancy.db();
+        let _leaving = GivenUp { tenancy, seat };
         match seat.writer().take_equivocation().await {
             Ok(Some(report)) => tenancy.owe_incident(report),
             Ok(None) => {}
@@ -627,11 +646,15 @@ mod terminal;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_cell_records::standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId, TerminalDecision};
+    use rtdb_cell_records::standing::{Quarantine, TerminalDecision};
+
+    fn granted(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
+        seat_grant(standing, kind, &Pool::new("pool"), &Cell::new("cell"))
+    }
 
     fn suspended() -> Standing {
         let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_position: 9, cut_version: Version(109), head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
             .step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
             .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity, cut, fence_sealed: None }))
@@ -641,7 +664,7 @@ mod tests {
     #[test]
     fn a_serving_standing_grants_a_serving_seat_above_its_retired_epochs() {
         let standing = Standing::Live { service: Service::Serving { retired_through: 6, resumed: None }, quarantine: None, retired_move: None };
-        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 6 });
+        assert_eq!(granted(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 6 });
         assert_eq!(standing_floor(&standing), 7);
     }
 
@@ -650,17 +673,20 @@ mod tests {
         let standing = suspended();
         assert_eq!(seat_kind(&standing), SeatKind::Erasure);
         assert_eq!(seat_kind(&Standing::default()), SeatKind::Serving);
-        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::SUSPENDED);
-        assert!(matches!(seat_grant(&standing, SeatKind::Erasure).unwrap(), SeatGrant::ErasureOnly { .. }));
+        let refused = granted(&standing, SeatKind::Serving).unwrap_err();
+        assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
+        let scope = refused.held_scope().unwrap();
+        assert_eq!((scope.writer_epoch, scope.pool.as_str(), refused.suspension_fence()), (4, "pool", Some((109, None))));
+        assert!(matches!(granted(&standing, SeatKind::Erasure).unwrap(), SeatGrant::ErasureOnly { .. }));
     }
 
     #[test]
     fn a_suspended_erase_seat_carries_the_suspension_scope_and_fence_its_refusal_answers() {
-        let grant = seat_grant(&suspended(), SeatKind::Erasure).unwrap();
+        let grant = granted(&suspended(), SeatKind::Erasure).unwrap();
         assert_eq!(grant, SeatGrant::ErasureOnly {
             retired_through: 0,
             scope: Some(rtdb_cell_records::records::ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 }),
-            fence: Some(TerminalCut { position: 9, time_micros: None }),
+            fence: Some(SuspensionFence { at: rtdb_value::coord::Lsn(9), version: Version(109), time_micros: None }),
         });
         let db = logkeeper_contract::DbRef {
             cell: logkeeper_contract::CellId::new("cell").unwrap(),
@@ -670,7 +696,7 @@ mod tests {
         let refused = erase_only_refusal(grant, &db).expect("a suspended erase seat refuses every other use");
         assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED, "a suspended database held for erase answers suspended, never NotHere");
         assert!(erase_only_refusal(SeatGrant::Serving { retired_through: 0 }, &db).is_none());
-        assert!(erase_only_refusal(seat_grant(&Standing::default(), SeatKind::Erasure).unwrap(), &db).is_none());
+        assert!(erase_only_refusal(granted(&Standing::default(), SeatKind::Erasure).unwrap(), &db).is_none());
     }
 
     #[test]
@@ -680,17 +706,17 @@ mod tests {
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
             retired_move: None,
         };
-        assert_eq!(seat_grant(&quarantined, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
-        assert_eq!(seat_grant(&quarantined, SeatKind::Erasure).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(granted(&quarantined, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(granted(&quarantined, SeatKind::Erasure).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
         let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 3 });
-        assert_eq!(seat_grant(&ended, SeatKind::Serving).unwrap_err().code, rtdb_cell_records::errors::SEAT_REFUSED);
+        assert_eq!(granted(&ended, SeatKind::Serving).unwrap_err().code, rtdb_cell_records::errors::SEAT_REFUSED);
         assert_eq!(standing_floor(&ended), u64::MAX);
     }
 
     #[test]
     fn a_resuming_standing_seats_a_serving_writer_that_retires_the_suspended_epochs() {
         let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: vec![6; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_version: 6, head_position: 0, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_version: 6, head_position: 0, cut_version: rtdb_value::coord::Version(0), time_micros: None, frame_digest: None };
         let standing = Standing::Live {
             service: Service::Resuming {
                 identity,
@@ -707,7 +733,7 @@ mod tests {
             quarantine: None,
             retired_move: None,
         };
-        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 4 });
+        assert_eq!(granted(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 4 });
         assert_eq!(standing_floor(&standing), 5);
     }
 

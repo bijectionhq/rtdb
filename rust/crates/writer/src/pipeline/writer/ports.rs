@@ -6,14 +6,14 @@ use rtdb_fold_persisted::{census::Aggregate, persisted::{history::{ForkFrom, Res
 use crate::recovery::{Withdrawn, Won};
 use rtdb_catalog::Decision;
 use rtdb_history::lineage::restore::RestoreScopeChange;
-use rtdb_log::{DatabaseLog, FreshProbe, region_answer::RegionServed, restorable_floor::RestorableFloor, scoped_head::HeadObservation, sealed_frame::CommittedTip,
+use rtdb_log::{DatabaseLog, FreshProbe, region_answer::RegionServed, restorable_floor::RestorableFloor, scoped_head::HeadObservation, sealed_frame::{CommittedTip, SealedFrame},
     writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState, PinClass};
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneGuard}},
-    submit::{HistoryWindow, reaction::{ReactionAddress, ReactionFiring, ReactionLaneLookup}},
+    submit::{HistoryWindow, reaction::{MemberStart, MemberWake, ReactionAddress, ReactionFiring, ReactionLaneLookup}},
 };
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
@@ -35,18 +35,17 @@ use crate::publication::StagedPart;
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
+    UploadDeadline(Reply<u64>),
+    RenewUploads { root: JobRoot, planned: rtdb_fold_core::erasure::LedgerMark, reply: Reply<u64> },
+    UploadsHeld { expires: u64, reply: Reply<bool> },
     PublicationBasis(Reply<PublicationBasis>),
         RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
-    BaseTurns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<Lsn> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     Leased(LeasedRead),
     TxStatus { key: rtdb_value::retry_identity::RetryIdentity, reply: Reply<Receipt> },
     TxStatusAt {
-        key: rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
-    },
-    BaseReceiptAt {
         key: rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
     },
         TxStatusScoped { key: rtdb_value::retry_identity::RetryIdentity, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
@@ -83,6 +82,7 @@ pub(super) enum WriterControl {
         principal: rtdb_value::hash::Digest,
         reply: Reply<ReactionLaneLookup<WriterChangeCursor>>,
     },
+    MemberStart { wake: MemberWake, principal: rtdb_value::hash::Digest, reply: Reply<MemberStart> },
     RequireDeclaredKeyHistory { table: rtdb_value::id::TableRef, key: KeySelector, predecessor: Version, reply: Reply<()> },
     EraseSite(Reply<crate::EraseSite>),
     ReadMasks(Reply<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>>),
@@ -101,7 +101,7 @@ pub(super) enum WriterControl {
     DueReport { disposition: Disposition, reply: Reply<(ReportPosition, DueSet)> },
     ReclaimKeys(Reply<()>),
     ReplaceDamagedRoot { damaged: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>, reply: Reply<()> },
-    SettledHead(Reply<Option<(u64, [u8; 32], Option<WriterSeal>)>>),
+    SettledHead(Reply<Option<SealedFrame>>),
     PinTime { name: String, time: Timestamp, expires: Timestamp, reply: Reply<HistoryPinState> },
     ReleasePin { name: String, reply: Reply<()> },
     RefusePinRequest { transaction_key: Vec<u8>, reply: Reply<bool> },
@@ -111,7 +111,8 @@ pub(super) enum WriterControl {
     SeatGrant(Reply<SeatGrant>),
     Tenure { epoch: WriterEpoch, reply: Reply<(TenureSigner, TenureEvidence)> },
     Restrict { narrowing: Narrowing, reply: Reply<Drained> },
-    TakeEquivocation(Reply<Option<EquivocationReport>>),
+    /// Answers once no equivocation is being recorded, since the writer records one before it goes on.
+    SettleEquivocation(Reply<()>),
     ReadFresh { probe: FreshProbe, reply: Reply<()> },
     Refresh(Reply<()>),
     LoadBirthRoot(Reply<()>),
@@ -136,6 +137,7 @@ pub(super) enum WriterControl {
     },
     SettleStandingRestore { log: DatabaseLog, standing: Option<crate::JudgedStanding>, reply: Reply<Option<RecordedRestore>> },
     GiveUpLostRestore { log: DatabaseLog, evidence: logkeeper_contract::LossEvidence, reply: Reply<bool> },
+    GiveUpRefusedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<bool> },
     RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
     RecordedCensusAt { time: Option<Timestamp>, reply: Reply<(Aggregate, Timestamp)> },
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
@@ -253,11 +255,22 @@ impl WriterControl {
                 let result = db.flush_read().job_root_leased().await;
                 finish(db, status, reply, result);
             }
+            Self::UploadDeadline(reply) => {
+                let result = db.flush_read().upload_lease_expires().await;
+                finish(db, status, reply, result);
+            }
+            Self::RenewUploads { root, planned, reply } => {
+                let result = db.flush_read().renew_job_uploads(&root, &planned).await;
+                finish(db, status, reply, result);
+            }
+            Self::UploadsHeld { expires, reply } => {
+                let result = db.flush_read().has_upload_lease_margin(expires).await;
+                finish(db, status, reply, result);
+            }
             Self::RetirementOwners(reply) => {
                 let result = db.flush_read().retirement_owners_leased().await;
                 finish(db, status, reply, result);
             }
-            Self::BaseTurns(reply) => finish(db, status, reply, db.local_turns()),
             Self::ConfirmRead { cut, reply } => {
                 let result = db.seat_lifecycle().confirm_cut(cut).await.map(|read| Lsn(read.through()));
                 finish(db, status, reply, result);
@@ -288,11 +301,6 @@ impl WriterControl {
                 let result = db.writes().anchored_receipt(&key, namespace, anchor, wanted).await;
                 finish(db, status, reply, result);
             }
-            Self::BaseReceiptAt { key, namespace, anchor, wanted, reply } => {
-                let query = super::AnchoredReceipt { key: &key, namespace, anchor, wanted };
-                let result = db.writes().base_anchored_receipt(query).await;
-                finish(db, status, reply, result);
-            }
             Self::TxStatusScoped { key, labels, receipt_namespace, reply } => {
                 let result = db
                     .writes()
@@ -309,16 +317,25 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::AppliedHead(reply) => {
-                let result = db.require_prefix().and_then(|state| state.capture_basis(db.applied_head()?));
+                let result = async {
+                    db.read_erases_once().await?;
+                    db.require_prefix()?.capture_basis(db.applied_head()?)
+                }
+                .await;
                 finish(db, status, reply, result);
             }
             Self::AuthenticatedHeadMeta(reply) => {
-                let result = db.applied_head().map(|head| Arc::clone(&head.meta));
+                let result = db.durable_transactions().map(|state| Arc::clone(&state.head().meta));
                 finish(db, status, reply, result);
             }
             Self::ReplayedHead(reply) => {
                 let result = async {
                     db.refresh().await?;
+                    // This seat has no older cut to answer at, and only a writer can publish the erase.
+                    if let Some(erase) = db.unread_erase() {
+                        return Err(Anomaly::from_code(crate::errors::ERASE_UNFINISHED, format!(
+                            "The committed erase at {erase} is not published yet, so this head would show the rows it took. Repeat the read")));
+                    }
                     let state = db.require_prefix()?;
                     let version = state.stream.version(state.head)?;
                     Ok((version, state.capture_basis(db.applied_head()?)?))
@@ -332,7 +349,7 @@ impl WriterControl {
             }
             Self::EraseInflight { held, restore, reply } => {
                 let result = async {
-                    db.refresh_current().await?;
+                    db.refresh_for_delivery().await?;
                     let head = db.applied_head()?;
                     let own = head.erases_since(held, restore)?;
                     let erasure = db.erasure();
@@ -401,6 +418,9 @@ impl WriterControl {
                 let result = db.reaction_lane_for_firing(&firing, principal).await;
                 let _ = reply.send(result);
             }
+            Self::MemberStart { wake, principal, reply } => {
+                let _ = reply.send(db.member_start(&wake, principal).await);
+            }
             Self::RequireDeclaredKeyHistory { table, key, predecessor, reply } => {
                 let result = db.require_declared_key_history(&table, &key, predecessor).await;
                 let _ = reply.send(result);
@@ -467,6 +487,10 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::DueReport { disposition, reply } => {
+                if disposition == Disposition::Serving && let Err(error) = db.read_erases_once().await {
+                    tracing::warn!(database = %db.options.database, code = %error.code,
+                        "The erase ledgers were not read for a due report, which therefore counts an unfinished erase");
+                }
                 let result = db.erasure().due_report(false, disposition).await;
                 finish(db, status, reply, result);
             }
@@ -479,14 +503,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::SettledHead(reply) => {
-                let result = async {
-                    let view = db.write_view();
-                    let Some((position, frame)) = view.settled_frame().await? else {
-                        return Ok(None);
-                    };
-                    Ok(Some((position, frame, view.exact_seal(position).await?)))
-                }
-                .await;
+                let result = db.write_view().settled_frame().await;
                 finish(db, status, reply, result);
             }
             Self::PinTime { name, time, expires, reply } => {
@@ -530,10 +547,7 @@ impl WriterControl {
                 let result = db.seat_lifecycle().restrict(narrowing);
                 finish(db, status, reply, result);
             }
-            Self::TakeEquivocation(reply) => {
-                let result = Ok(db.seat_lifecycle().take_equivocation());
-                finish(db, status, reply, result);
-            }
+            Self::SettleEquivocation(reply) => finish(db, status, reply, Ok(())),
             Self::ReadFresh { probe, reply } => {
                 db.seat_lifecycle().read_fresh(probe);
                 finish(db, status, reply, Ok(()));
@@ -596,6 +610,10 @@ impl WriterControl {
             }
             Self::GiveUpLostRestore { log, evidence, reply } => {
                 let result = db.forks().give_up_lost_restore(&log, &evidence).await;
+                finish(db, status, reply, result);
+            }
+            Self::GiveUpRefusedRestore { log, retry, reply } => {
+                let result = db.forks().give_up_refused_restore(&log, retry).await;
                 finish(db, status, reply, result);
             }
             Self::RestoreCold { log, time, expected, reply } => {
@@ -799,11 +817,6 @@ impl WriterHandle {
         }).await
     }
 
-    pub(crate) async fn base_turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {
-        self.call_control(WriterControl::BaseTurns).await
-    }
-
-
     async fn call_control<T>(&self, control: impl FnOnce(Reply<T>) -> WriterControl) -> Result<T> {
         self.request(|reply| Submission::Control(Box::new(control(reply)))).await
     }
@@ -819,24 +832,12 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::TxStatus { key, reply }).await
     }
 
-    /// `TxStatus` for a receipt anchored at `anchor`, read at the shard owning that place (`Writes::tx_status_at`).
-    pub async fn tx_status_at(&self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place) -> Result<Receipt> {
-        self.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
-    }
-
     pub async fn anchored_receipt(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
         let key = key.clone();
         self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await
     }
-
-    pub(crate) async fn base_anchored_receipt(&self, query: super::AnchoredReceipt<'_>) -> Result<Receipt> {
-        let super::AnchoredReceipt { key, namespace, anchor, wanted } = query;
-        let key = key.clone();
-        self.call_control(|reply| WriterControl::BaseReceiptAt { key, namespace, anchor, wanted, reply }).await
-    }
-
 
     pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
         let (key, labels) = (key.clone(), labels.clone());
@@ -1001,6 +1002,11 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::ReactionLaneForFiring { firing, principal, reply }).await
     }
 
+    /// Where the host of a pending unkeyed wake of this database can start to read.
+    pub async fn member_start(&self, wake: MemberWake, principal: rtdb_value::hash::Digest) -> Result<MemberStart> {
+        self.call_control(|reply| WriterControl::MemberStart { wake, principal, reply }).await
+    }
+
     /// Certifies the registered column's coverage from a standalone Changes interest's lower cut.
     pub async fn require_declared_key_history(
         &self, table: rtdb_value::id::TableRef, key: KeySelector, predecessor: Version,
@@ -1047,8 +1053,8 @@ impl WriterHandle {
             let descent = snapshot.decision.head().meta.descent();
             let chain = rtdb_maintenance::jobs::lineage_chain(
                 snapshot.domain_objects.as_ref(), uuid::Uuid::from_bytes(self.database_id), descent,
-            ).await?;
-            return snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await;
+            );
+            return snapshot.erasures.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await;
         }
         self.call_control(WriterControl::ReadMasks).await
     }
@@ -1194,7 +1200,8 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::ReplaceDamagedRoot { damaged, reply }).await
     }
 
-    pub async fn settled_head(&self) -> Result<Option<(u64, [u8; 32], Option<WriterSeal>)>> {
+    /// The frame at the head this writer settled, under the exact seal of its batch.
+    pub async fn settled_head(&self) -> Result<Option<SealedFrame>> {
         self.call_control(WriterControl::SettledHead).await
     }
 
@@ -1305,9 +1312,19 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::Restrict { narrowing, reply }).await
     }
 
+    /// Takes the equivocation this writer withdrew over, once it is recorded or refused by the recorder. A caller that is
+    /// dropped while it waits takes nothing. A writer that has ended still gives the report it left.
     pub async fn take_equivocation(&self) -> Result<Option<EquivocationReport>> {
-        self.call_control(WriterControl::TakeEquivocation).await
+        let settled = self.call_control(WriterControl::SettleEquivocation).await;
+        match self.equivocation.take() {
+            Some(report) => Ok(Some(report)),
+            None => settled.map(|()| None),
+        }
     }
+
+    /// Takes that report without waiting, for a caller that gives the writer up and can wait for nothing. It may say that
+    /// the incident is not recorded while the recorder still works on it: recording it again writes the same evidence.
+    pub fn take_equivocation_now(&self) -> Option<EquivocationReport> { self.equivocation.take() }
 
     pub async fn read_fresh(&self, probe: FreshProbe) -> Result<()> {
         self.call_control(|reply| WriterControl::ReadFresh { probe, reply }).await
@@ -1409,6 +1426,12 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::GiveUpLostRestore { log, evidence, reply }).await
     }
 
+    /// Gives up the restore `retry`, which was refused for good ([`Forks::give_up_refused_restore`]).
+    pub async fn give_up_refused_restore(&self, log: &DatabaseLog, retry: [u8; 32]) -> Result<bool> {
+        let log = log.clone();
+        self.call_control(|reply| WriterControl::GiveUpRefusedRestore { log, retry, reply }).await
+    }
+
     pub async fn restore_cold(
         &self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion,
     ) -> Result<(Versioned<Head>, Restored)> {
@@ -1438,6 +1461,18 @@ impl WriterHandle {
 impl rtdb_maintenance::jobs::JobWriter for &WriterHandle {
     async fn job_root(&self) -> Result<Option<JobRoot>> {
         WriterHandle::job_root(self).await
+    }
+
+    async fn upload_deadline(&self) -> Result<u64> {
+        rtdb_maintenance::jobs::JobWriter::upload_deadline(*self).await
+    }
+
+    async fn renew_uploads(&self, root: &JobRoot, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<u64> {
+        rtdb_maintenance::jobs::JobWriter::renew_uploads(*self, root, planned).await
+    }
+
+    async fn uploads_held(&self, expires: u64) -> Result<bool> {
+        rtdb_maintenance::jobs::JobWriter::uploads_held(*self, expires).await
     }
 
     async fn retirement_owners(&self) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
@@ -1525,7 +1560,7 @@ mod local_head_tests {
             first.apply_transaction(&put(2, 2, "somebody else")).await.unwrap();
             first.flush_writer().flush().await.unwrap();
             let below = first.applied_head().unwrap().cut().system_time;
-            let erased = first.apply_transaction(&erase(3, 1)).await.unwrap();
+            let erased = cell.erase(&mut first, &erase(3, 1)).await.unwrap();
             let restored = first.forks().restore_to(below).await.unwrap();
             assert!(restored.cap < erased.system_time, "the restore goes below the erase");
             if parked {

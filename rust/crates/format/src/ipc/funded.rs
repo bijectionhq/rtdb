@@ -1,10 +1,10 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use arrow_array::RecordBatch;
+use arrow_array::{Array, ArrayRef, RecordBatch, cast::AsArray};
 use arrow_buffer::Buffer;
 use arrow_ipc::writer::{CompressionContext, IpcWriteOptions};
-use arrow_schema::{DataType, Schema, SchemaRef};
+use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::{allocation::allocation_overflow, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::FundedBatch;
@@ -12,6 +12,43 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use super::{OwnedStream, admission::{allocation_add, allocation_mul}, invalid, within};
+
+/// Whether `array` has a null where `declared`, or a field of a struct, list, map or union in it, declares none. A batch without such a null
+/// costs the count of each array, which Arrow keeps. The cells are read only once a count is not zero, since a null row or a
+/// part of a list or of a union leg that no row shows may hold anything.
+fn breaks_declaration(declared: &Field, array: &dyn Array) -> bool {
+    if !declared.is_nullable() && array.null_count() != 0 { return true; }
+    let shows = |field: &Field, all: &dyn Array, cells: &dyn Fn(usize) -> ArrayRef| {
+        breaks_declaration(field, all) && (0..array.len()).any(|row| array.is_valid(row) && breaks_declaration(field, cells(row).as_ref()))
+    };
+    match declared.data_type() {
+        DataType::Struct(fields) => array.as_struct_opt().is_some_and(|rows| {
+            fields.iter().zip(rows.columns()).any(|(field, cells)| shows(field, cells.as_ref(), &|row| cells.slice(row, 1)))
+        }),
+        DataType::List(item) => array.as_list_opt::<i32>().is_some_and(|rows| shows(item, rows.values().as_ref(), &|row| rows.value(row))),
+        DataType::FixedSizeList(item, _) => array.as_fixed_size_list_opt()
+            .is_some_and(|rows| shows(item, rows.values().as_ref(), &|row| rows.value(row))),
+        DataType::LargeList(item) => array.as_list_opt::<i64>().is_some_and(|rows| shows(item, rows.values().as_ref(), &|row| rows.value(row))),
+        DataType::Map(entry, _) => array.as_map_opt().is_some_and(|rows| shows(entry, rows.entries(), &|row| Arc::new(rows.value(row)))),
+        DataType::Union(legs, _) => array.as_union_opt().is_some_and(|rows| {
+            let mut held = legs.iter().filter(|(id, _)| matches!(rows.data_type(), DataType::Union(held, _) if held.iter().any(|(held, _)| held == *id)));
+            held.any(|(id, leg)| breaks_declaration(leg, rows.child(id).as_ref())
+                && (0..rows.len()).any(|row| rows.type_id(row) == id && breaks_declaration(leg, rows.value(row).as_ref())))
+        }),
+        _ => false,
+    }
+}
+
+/// Refuses a batch with a null that its declared schema leaves no room for. Whoever sends or exports a batch asks this first,
+/// since a client reads the schema and not the validity of a column that has none.
+pub fn check_declared_nulls(batch: &rtdb_columnar::DeclaredBatch) -> Result<()> {
+    let mut columns = batch.declared_schema().fields().iter().zip(batch.batch().columns());
+    match columns.find(|(field, column)| breaks_declaration(field, column.as_ref())) {
+        None => Ok(()),
+        Some((field, _)) => Err(Anomaly::from_code(crate::errors::NULL_IN_REQUIRED_COLUMN,
+            format!("The answer has a null in column {}, which its schema declares without nulls", field.name()))),
+    }
+}
 
 /// The grant of work that has not shared it yet. Bytes that are charged twice, or not at all, would break the budget, so a
 /// shared grant refuses the work.
@@ -297,6 +334,81 @@ mod tests {
     }
 
     #[test]
+    fn a_batch_with_a_null_in_a_column_declared_without_nulls_is_refused() {
+        use arrow_array::Int64Array;
+        use arrow_schema::Field;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = |nullable| Schema::new(vec![Field::new("n", DataType::Int64, nullable)]);
+        let page = |last| RecordBatch::try_new(Arc::new(schema(true)), vec![Arc::new(Int64Array::from(vec![Some(1), last]))]).unwrap();
+        let encode = |last, nullable| {
+            let declared = rtdb_columnar::conform_batch(FundedBatch::admit_raw(page(last), &memory).unwrap(), &schema(nullable), &memory).unwrap();
+            Encoder::new(&schema(nullable), &memory).unwrap().declared_batch(&declared, &memory, |_, _| ()).map(|frames| frames.len())
+        };
+        assert_eq!(encode(Some(2), false).unwrap(), 1);
+        assert_eq!(encode(None, true).unwrap(), 1);
+        assert_eq!(encode(None, false).unwrap_err().code, crate::errors::NULL_IN_REQUIRED_COLUMN);
+    }
+
+    #[test]
+    fn a_null_inside_a_struct_or_list_counts_where_a_row_shows_it() {
+        use arrow_array::{Int64Array, ListArray, StructArray};
+        use arrow_buffer::{NullBuffer, OffsetBuffer};
+
+        let item = |nullable| Arc::new(Field::new("n", DataType::Int64, nullable));
+        let cells = || Arc::new(Int64Array::from(vec![Some(1), None])) as ArrayRef;
+        let rows = |valid: Vec<bool>| StructArray::new(vec![item(true)].into(), vec![cells()], Some(NullBuffer::from(valid)));
+        let declared = |ty| Field::new("c", ty, true);
+        let required = declared(DataType::Struct(vec![item(false)].into()));
+        assert!(breaks_declaration(&required, &rows(vec![true, true])));
+        assert!(!breaks_declaration(&required, &rows(vec![true, false])), "the row of the null is null itself");
+        assert!(!breaks_declaration(&declared(DataType::Struct(vec![item(true)].into())), &rows(vec![true, true])));
+
+        let lists = |ends: Vec<usize>| ListArray::new(item(true), OffsetBuffer::from_lengths(ends), cells(), None);
+        let required = declared(DataType::List(item(false)));
+        assert!(breaks_declaration(&required, &lists(vec![1, 1])));
+        assert!(!breaks_declaration(&required, &lists(vec![1, 0])), "no list shows the null");
+        let large = |ends: Vec<usize>| arrow_array::LargeListArray::new(item(true), OffsetBuffer::from_lengths(ends), cells(), None);
+        let required = declared(DataType::LargeList(item(false)));
+        assert!(breaks_declaration(&required, &large(vec![1, 1])));
+        assert!(!breaks_declaration(&required, &large(vec![1, 0])));
+    }
+
+    #[test]
+    fn a_null_inside_a_map_or_a_union_leg_counts_where_a_row_shows_it() {
+        use arrow_array::{Int64Array, MapArray, StringArray, StructArray, UnionArray};
+        use arrow_buffer::OffsetBuffer;
+        use arrow_schema::{UnionFields, UnionMode};
+
+        let declared = |ty| Field::new("c", ty, true);
+        let entry = |nullable| Arc::new(Field::new("entries", DataType::Struct(vec![
+            Field::new("key", DataType::Int64, false), Field::new("value", DataType::Int64, nullable),
+        ].into()), false));
+        let DataType::Struct(fields) = entry(true).data_type().clone() else { panic!("the entries are a struct") };
+        let cells = || StructArray::new(fields.clone(), vec![
+            Arc::new(Int64Array::from(vec![1, 2])), Arc::new(Int64Array::from(vec![Some(1), None])),
+        ], None);
+        let maps = |ends: Vec<usize>| MapArray::new(entry(true), OffsetBuffer::from_lengths(ends), cells(), None, false);
+        let required = declared(DataType::Map(entry(false), false));
+        assert!(breaks_declaration(&required, &maps(vec![1, 1])));
+        assert!(!breaks_declaration(&required, &maps(vec![1, 0])), "no map shows the null");
+        assert!(!breaks_declaration(&declared(DataType::Map(entry(true), false)), &maps(vec![1, 1])));
+
+        let legs = |nullable| UnionFields::try_new([0, 1], [Field::new("n", DataType::Int64, nullable), Field::new("s", DataType::Utf8, false)]).unwrap();
+        let union = |places: Vec<i32>| {
+            let ids = places.iter().map(|place| i8::from(*place < 0)).collect::<Vec<_>>();
+            let places = places.into_iter().map(|place| place.max(0)).collect::<Vec<_>>();
+            UnionArray::try_new(legs(true), ids.into(), Some(places.into()), vec![
+                Arc::new(Int64Array::from(vec![Some(1), None])), Arc::new(StringArray::from(vec!["a"])),
+            ]).unwrap()
+        };
+        let required = declared(DataType::Union(legs(false), UnionMode::Dense));
+        assert!(breaks_declaration(&required, &union(vec![0, 1])));
+        assert!(!breaks_declaration(&required, &union(vec![0, -1])), "no row takes the null of the leg");
+        assert!(!breaks_declaration(&declared(DataType::Union(legs(true), UnionMode::Dense)), &union(vec![0, 1])));
+    }
+
+    #[test]
     fn replay_ipc_buffers_keep_the_source_allocation_and_its_charge() {
         use arrow_array::Int64Array;
         use arrow_schema::{DataType, Field};
@@ -369,6 +481,7 @@ impl Encoder {
 
     pub fn declared_batch<T>(&mut self, batch: &rtdb_columnar::DeclaredBatch, memory: &Arc<MemoryBudget>, wrap: impl FnMut(Bytes, Bytes) -> T) -> Result<Vec<T>> {
         if batch.declared_schema().as_ref() != self.schema.as_ref() { return Err(invalid("Arrow IPC batch schema differs from its declared schema")); }
+        check_declared_nulls(batch)?;
         self.encode_reserved(batch.batch(), reserve_batch(batch.batch(), memory)?, wrap)
     }
 

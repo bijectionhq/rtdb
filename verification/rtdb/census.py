@@ -29,23 +29,37 @@ classifications (`census-classified.tsv`) beside this script.
   census.py --items [PATH]  print one row per item (optionally under PATH)
   census.py --why PATH      say what keeps each open function under PATH from being glue
   census.py --score         print the scoreboard line
+  census.py --score --report-drift
+                            the same, and every entry that no longer fits the source: an in-place
+                            control's edit, or a function that a composition law covers. Without
+                            the flag such entries stop the census, which names all of them
+
+What a run reads of each file, and its answer, are kept in `.cache/census-v1` (census_cache.py),
+under the content of every input. `--no-cache` neither reads nor writes there. A file that git
+ignores is no input.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import io
 import json
+import pickle
 import re
 import subprocess
 import sys
+from bisect import bisect_left
 from collections import Counter, defaultdict
+from functools import lru_cache, partial
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from census_cache import Results, Sources, engine_digest, identities  # noqa: E402  (same directory)
 from glue import certify  # noqa: E402  (same directory)
+from rust_ast import read_tree  # noqa: E402  (same directory)
 
 # `type` declarations decide nothing: listed, but outside both numerator and denominator.
 STATUSES = ("verified", "linked", "glue", "trusted", "open", "shell", "out-of-scope", "type")
@@ -74,101 +88,121 @@ UNUSED_LINK = "linked to an unused definition"
 UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|assume\s*\()")
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
 INCLUDE = re.compile(r'\binclude!\s*\(\s*"([^"]+)"\s*\)')
+OWNERS = ()
 MOD_DECL = re.compile(r"\bmod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;")
 
 
 # ---------------------------------------------------------------- lexing
 
+# What hides code: comments, raw strings, strings and char literals, in the order Rust reads them.
+OPAQUE = re.compile(r"""
+    //[^\n]*
+  | (?P<block>/\*)
+  | (?<!\w)(?:br|rb|r)(?P<raw>\#*)"
+  | "(?P<str>(?:[^"\\]|\\.)*+)
+  | '(?P<char>\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|[^\n])|[^\\'\n])'
+""", re.X | re.S)
+COMMENT_EDGE = re.compile(r"/\*|\*/")
+INK = re.compile(r"[^\n]+")
+
+
+@lru_cache(maxsize=2)  # one file is blanked by more than one reader in a row
 def blank(source: str) -> str:
     """Replace comments and the contents of string and char literals with spaces.
 
     Newlines and every other offset are preserved, so positions in the result
     are positions in the source. Quotes stay so `extern "C"` remains a token.
     """
-    out = list(source)
-    i, n = 0, len(source)
-
-    def wipe(a: int, b: int) -> None:
-        for k in range(a, min(b, n)):
-            if out[k] != "\n":
-                out[k] = " "
-
-    while i < n:
-        c = source[i]
-        if c == "/" and i + 1 < n and source[i + 1] == "/":
-            j = source.find("\n", i)
-            j = n if j < 0 else j
-            wipe(i, j)
-            i = j
-        elif c == "/" and i + 1 < n and source[i + 1] == "*":
-            depth, j = 1, i + 2
-            while j < n and depth:
-                if source.startswith("/*", j):
-                    depth, j = depth + 1, j + 2
-                elif source.startswith("*/", j):
-                    depth, j = depth - 1, j + 2
-                else:
-                    j += 1
-            wipe(i, j)
-            i = j
-        elif c in "rb" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
-            m = re.match(r'(?:br|rb|r)(#*)"', source[i:i + 260])
-            if m:
-                close = '"' + m.group(1)
-                start = i + m.end()
-                j = source.find(close, start)
-                j = n if j < 0 else j
-                wipe(start, j)
-                i = j + len(close)
-            elif source.startswith('b"', i):
-                i += 1
-            elif source.startswith("b'", i):
-                i += 1
-            else:
-                i += 1
-        elif c == '"':
-            j = i + 1
-            while j < n and source[j] != '"':
-                j += 2 if source[j] == "\\" else 1
-            wipe(i + 1, j)
-            i = j + 1
-        elif c == "'":
-            m = re.match(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'", source[i:i + 14])
-            if m:
-                wipe(i + 1, i + m.end() - 1)
-                i += m.end()
-            else:
-                i += 1  # a lifetime or label
+    out, done, n = [], 0, len(source)
+    m = OPAQUE.search(source)
+    while m:
+        kind, end = m.lastgroup, m.end()
+        if kind is None:
+            a, b = m.start(), end
+        elif kind == "block":
+            a, depth = m.start(), 1
+            while depth:
+                edge = COMMENT_EDGE.search(source, end)
+                if edge is None:
+                    end = n
+                    break
+                depth, end = depth + (1 if edge.group() == "/*" else -1), edge.end()
+            b = end
+        elif kind == "raw":
+            close = '"' + m.group("raw")
+            a, b = end, source.find(close, end)
+            b = n if b < 0 else b
+            end = b + len(close)
+        elif kind == "str":
+            a, b = m.span("str")
+            b = n if end >= n or source[end] != '"' else b
+            end = b + 1
         else:
-            i += 1
+            a, b = m.span("char")
+        out.append(source[done:a])
+        hidden = source[a:b]
+        out.append(INK.sub(lambda ink: " " * len(ink.group()), hidden) if "\n" in hidden else " " * len(hidden))
+        done = b
+        m = OPAQUE.search(source, end) if end < n else None
+    out.append(source[done:])
     return "".join(out)
+
+
+BRACKET = re.compile(r"[(){}\[\];]")
+PAIRS = {"{": "}", "(": ")", "[": "]"}
+
+
+@lru_cache(maxsize=16)
+def brackets(code: str) -> tuple[list[int], dict[int, int]]:
+    """Where the brackets and semicolons of `code` are, and the partner of each bracket. No
+    bracket has a partner unless all of them pair up."""
+    at, partner, stack = [], {}, []
+    whole = True
+    for m in BRACKET.finditer(code):
+        j, c = m.start(), m.group()
+        at.append(j)
+        if c in PAIRS:
+            stack.append(j)
+        elif c != ";" and whole:
+            if stack and PAIRS[code[stack[-1]]] == c:
+                partner[j] = stack.pop()
+                partner[partner[j]] = j
+            else:
+                whole = False
+    return at, partner if whole and not stack else {}
 
 
 def matching(code: str, pos: int) -> int:
     """Index of the bracket closing the one at `pos` (or len(code) - 1)."""
-    pairs = {"{": "}", "(": ")", "[": "]"}
+    at, partner = brackets(code)
+    if code[pos:pos + 1] in PAIRS and pos in partner:
+        return partner[pos]
     stack = []
-    for j in range(pos, len(code)):
-        c = code[j]
-        if c in pairs:
-            stack.append(pairs[c])
-        elif c in ")]}":
+    for i in range(bisect_left(at, pos), len(at)):
+        c = code[at[i]]
+        if c in PAIRS:
+            stack.append(PAIRS[c])
+        elif c != ";":
             if stack and stack[-1] == c:
                 stack.pop()
                 if not stack:
-                    return j
+                    return at[i]
             elif not stack:
-                return j
+                return at[i]
     return len(code) - 1
 
 
 def item_end(code: str, pos: int) -> tuple[int, int]:
     """From `pos`, find the item's body: (open brace, close brace) or (-1, end at `;`)."""
-    depth = 0
-    j = pos
-    while j < len(code):
+    at, partner = brackets(code)
+    depth, i = 0, bisect_left(at, pos)
+    while i < len(at):
+        j = at[i]
         c = code[j]
         if c in "([":
+            if depth == 0 and partner:  # nothing inside a bracket ends the item
+                i = bisect_left(at, partner[j], i) + 1
+                continue
             depth += 1
         elif c in ")]":
             depth -= 1
@@ -176,8 +210,36 @@ def item_end(code: str, pos: int) -> tuple[int, int]:
             return j, matching(code, j)
         elif depth <= 0 and c == ";":
             return -1, j
-        j += 1
+        i += 1
     return -1, len(code) - 1
+
+
+def before_space(code: str, k: int) -> int:
+    """The end of the text before `k`, without the white space it ends in."""
+    width = 64
+    while k > 0:
+        start = max(0, k - width)
+        if kept := len(code[start:k].rstrip()):
+            return start + kept
+        k, width = start, width * 4
+    return 0
+
+
+def opening(code: str, k: int) -> int:
+    """Index of the bracket that the one at `k` closes, counting only its own kind, or -1."""
+    if (a := brackets(code)[1].get(k)) is not None:
+        return a
+    close = code[k]
+    start = "[" if close == "]" else "("
+    depth = 0
+    for a in range(k, -1, -1):
+        if code[a] == close:
+            depth += 1
+        elif code[a] == start:
+            depth -= 1
+            if depth == 0:
+                return a
+    return -1
 
 
 def attributes_before(code: str, pos: int) -> tuple[int, str]:
@@ -185,23 +247,12 @@ def attributes_before(code: str, pos: int) -> tuple[int, str]:
     j = pos
     attrs: list[str] = []
     while True:
-        k = j
-        while k > 0 and code[k - 1].isspace():
-            k -= 1
+        k = before_space(code, j)
         if k == 0:
             return k, " ".join(attrs)
         prev = code[k - 1]
         if prev == "]":
-            depth, a = 0, k - 1
-            while a >= 0:
-                if code[a] == "]":
-                    depth += 1
-                elif code[a] == "[":
-                    depth -= 1
-                    if depth == 0:
-                        break
-                a -= 1
-            b = a - 1
+            b = opening(code, k - 1) - 1
             if b >= 0 and code[b] == "!":
                 b -= 1
             if b >= 0 and code[b] == "#":
@@ -210,16 +261,7 @@ def attributes_before(code: str, pos: int) -> tuple[int, str]:
                 continue
             return k, " ".join(attrs)
         if prev == ")":
-            a = k - 1
-            depth = 0
-            while a >= 0:
-                if code[a] == ")":
-                    depth += 1
-                elif code[a] == "(":
-                    depth -= 1
-                    if depth == 0:
-                        break
-                a -= 1
+            a = opening(code, k - 1)
             before = code[max(0, a - 8):a].rstrip()
             if before.endswith("pub"):
                 j = a
@@ -231,6 +273,8 @@ def attributes_before(code: str, pos: int) -> tuple[int, str]:
                 j = a
                 continue
             return k, " ".join(attrs)
+        if prev in "{};,(<>=&|":
+            return k, " ".join(attrs)
         m = re.search(r"[A-Za-z_][A-Za-z0-9_]*$", code[max(0, k - 40):k])
         if m and m.group(0) in MODIFIERS:
             j = k - len(m.group(0))
@@ -238,8 +282,13 @@ def attributes_before(code: str, pos: int) -> tuple[int, str]:
         return k, " ".join(attrs)
 
 
-def modifiers_before(code: str, start: int, pos: int) -> set[str]:
-    return set(re.findall(r"[A-Za-z_]+", re.sub(r"#!?\[[^\]]*\]", " ", code[start:pos]))) & MODIFIERS
+@lru_cache(maxsize=4096)
+def spelled(text: str) -> frozenset[str]:
+    return frozenset(re.findall(r"[A-Za-z_]+", re.sub(r"#!?\[[^\]]*\]", " ", text))) & MODIFIERS
+
+
+def modifiers_before(code: str, start: int, pos: int) -> frozenset[str]:
+    return spelled(code[start:pos])
 
 
 # ---------------------------------------------------------------- per-file scan
@@ -262,14 +311,17 @@ def gated(attrs: str, flag: str) -> bool:
     return False
 
 
+@lru_cache(maxsize=4096)
 def is_test_attr(attrs: str) -> bool:
     return gated(attrs, "test") or bool(re.search(r"#\[\s*(?:[a-z_]+::)*test\b", attrs))
 
 
+@lru_cache(maxsize=4096)
 def is_ghost_attr(attrs: str) -> bool:
     return gated(attrs, "verus_keep_ghost") or gated(attrs, "verus_verify")
 
 
+@lru_cache(maxsize=4096)
 def is_external_attr(attrs: str) -> bool:
     return bool(re.search(r"verifier::external\b(?!_)|verifier\s*\(\s*external\s*\)", attrs))
 
@@ -326,8 +378,11 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
         return [r for r in regions if r.start < pos < r.end]
 
     items = []
+    ghostly, unchecked = "verus_keep_ghost" in code, "admit" in code or "assume" in code
     for kind, pattern in (("fn", FN), ("enum", ENUM)):
+        line, counted = 1, 0
         for m in pattern.finditer(code):
+            line, counted = line + code.count("\n", counted, m.start()), m.start()
             start, attrs = attributes_before(code, m.start())
             mods = modifiers_before(code, start, m.start())
             around = inside(m.start())
@@ -351,11 +406,11 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
             if kind == "enum":
                 # A type is in Verus's view when it is declared in verus! or carries a Verus attribute.
                 contract = in_verus or "verus" in attrs
-            body = code[brace:end] if brace >= 0 else ""
+            body = code[brace:end] if brace >= 0 and (ghostly or unchecked) else ""
             items.append({
                 "kind": kind,
                 "name": m.group(1),
-                "line": text.count("\n", 0, m.start()) + 1,
+                "line": line,
                 "test": file_test or is_test_attr(attrs) or any(r.test for r in around),
                 "external": is_external_attr(attrs) or "external_body" in attrs
                 or any(r.external for r in around),
@@ -366,12 +421,40 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
     return {"items": items, "gated_mods": gated_mods}
 
 
+# The parts of a file's record in `census_cache.Sources`, each made from its text alone.
+SCAN, TREE, NAMES, MOUNTS = range(4)
+
+
+def read_source(macros: tuple[str, ...], impl_contracts: dict | None, text: str) -> tuple[bytes, ...]:
+    """Everything the census reads in one Rust file."""
+    names = frozenset(FN.findall(blank(text)))
+    said = blank_keep_strings(text)
+    mounts = PATH_ATTR.findall(said) + INCLUDE.findall(said)
+    return tuple(pickle.dumps(part, protocol=5) for part in (
+        scan(text, impl_contracts), read_tree(text, macros), names, mounts))
+
+
 # ---------------------------------------------------------------- repository model
+
+def gate_keys(directory: str) -> list[str]:
+    """The files whose module holds everything in `directory`, nearest first."""
+    out = []
+    for parent in (Path(directory), *Path(directory).parents):
+        if str(parent) == ".":
+            break
+        out += [str(parent.with_suffix(".rs")), str(parent / "mod.rs")]
+    return out
+
 
 class Repo:
     def __init__(self, root: Path, scope_path: Path):
         self.root = root
         self.scope = json.loads(scope_path.read_text())
+        self.crates: dict[str, str] = {}
+        self.engine: str | None = None
+        self.known: Sources | None = None
+        self.report_drift = False
+        self.drifted: list[str] = []  # the entries that no longer fit the source
         self.units = sorted(self.scope["units"], key=lambda u: -len(u["prefix"]))
         for unit in self.units:
             if unit["tier"] not in TIERS:
@@ -387,8 +470,37 @@ class Repo:
         excluded = tuple(self.scope.get("exclude", []))
         return [p for p in self.git_files("*.rs") if not p.startswith(excluded)]
 
+    def keep(self) -> None:
+        """Keep what is read of the sources, and whole answers, in `.cache/census-v1`."""
+        own = ("census.py", "census_cache.py", "glue.py", "rust_ast.py", *OWNERS, "census-scope.json")
+        self.engine = engine_digest(*(HERE / name for name in own))
+
+    def inputs(self) -> list[tuple[str, str]]:
+        """The identity of every file that an answer can depend on."""
+        written = {str((HERE / name).relative_to(self.root)) for name in ("census.tsv", "census-units.tsv")}
+        builds = self.scope.get("never_shipped", {}).get("release_builds", [])
+        found = identities(self.root, "*.rs", "*Cargo.toml", "verification", *builds)
+        return sorted(item for item in found.items() if item[0] not in written)
+
+    def sources(self, files: list[str]) -> Sources:
+        """The records of `files`."""
+        macros = tuple(sorted(self.scope.get("mechanical_glue", {}).get("macros", ())))
+        read = partial(read_source, macros, self.scope.get("impl_contracts"))
+        self.known = Sources(self.root, read, self.engine)
+        self.known.prepare(files)
+        return self.known
+
+    def record(self, path: str, part: int):
+        """One part of the record of `path`, or None when the census does not read that file."""
+        return self.known.part(path, part) if self.known and path in self.known.blobs else None
+
     def crate_of(self, path: str) -> str:
-        parent = Path(path).parent
+        directory = path.rpartition("/")[0]
+        if directory not in self.crates:
+            self.crates[directory] = self.find_crate(Path(directory))
+        return self.crates[directory]
+
+    def find_crate(self, parent: Path) -> str:
         while True:
             if (self.root / parent / "Cargo.toml").is_file():
                 return str(parent) if str(parent) != "." else self.scope.get("root_crate", ".")
@@ -428,6 +540,26 @@ class Repo:
         if self.scope.get("verus_staging"):
             return self.staged_mounts()
         mounted: dict[str, set[str]] = defaultdict(set)
+        real: dict[Path, tuple[Path, str] | None] = {}
+        targets: dict[Path, list[Path]] = {}
+
+        def resolved(path: Path) -> tuple[Path, str] | None:
+            """A file of the repository, with its path there, or None."""
+            if path not in real:
+                source = path.resolve()
+                inside = source.is_relative_to(self.root) and source.is_file()
+                real[path] = (source, str(source.relative_to(self.root))) if inside else None
+            return real[path]
+
+        def mounts_of(source: Path, rel: str) -> list[Path]:
+            if source not in targets:
+                said = self.record(rel, MOUNTS)
+                if said is None:
+                    text = blank_keep_strings(source.read_text(errors="replace"))
+                    said = PATH_ATTR.findall(text) + INCLUDE.findall(text)
+                targets[source] = [source.parent / target for target in said]
+            return targets[source]
+
         for root in self.scope.get("verus_areas", []):
             base = self.root / root
             for manifest in sorted(base.glob("*/area.json")):
@@ -442,19 +574,14 @@ class Repo:
                             pending.append(self.root / module["source"])
                 seen: set[Path] = set()
                 while pending:
-                    source = pending.pop().resolve()
-                    if source in seen or not source.is_file():
+                    found = resolved(pending.pop())
+                    if found is None or found[0] in seen:
                         continue
+                    source, rel = found
                     seen.add(source)
-                    try:
-                        rel = str(source.relative_to(self.root))
-                    except ValueError:
-                        continue
                     if not rel.startswith("verification/"):
                         mounted[rel].add(area)
-                    text = blank_keep_strings(source.read_text(errors="replace"))
-                    for target in PATH_ATTR.findall(text) + INCLUDE.findall(text):
-                        pending.append(source.parent / target)
+                    pending += mounts_of(source, rel)
         return mounted
 
     def graph(self):
@@ -508,6 +635,7 @@ class Repo:
                 raise SystemExit(f"{entry}: {crate} has not opted into Cargo Verus")
             if not controls:
                 raise SystemExit(f"{entry}: {crate} registers no controls")
+            held = False
             for name, control in controls.items():
                 if not control.get("file", "").startswith(crate + "/"):
                     raise SystemExit(f"{entry}: {name} mutates {control.get('file')} outside {crate}")
@@ -519,13 +647,20 @@ class Repo:
                 path = self.root / control["file"]
                 text = path.read_text() if path.is_file() else ""
                 if not re.search(rf"\bfn\s+{re.escape(control['declaration'])}\b", text):
-                    raise SystemExit(f"{entry}: {name} declaration {control['declaration']} is not in {control['file']}")
+                    self.drifted.append(
+                        f"{entry}: {name} declaration {control['declaration']} is not in {control['file']}")
+                    continue
                 if graph := self.graph():
                     try:  # the runner's own edit: `find` once within the declaration
                         graph.mutate_source(text, control)
                     except ValueError as error:
-                        raise SystemExit(f"{entry}: {name}: {error}")
-            controlled[crate] = f"cargo-verus {crate}"
+                        self.drifted.append(f"{entry}: {name}: {error}")
+                        continue
+                held = True
+            if held:  # a drifted control shows nothing about its crate
+                controlled[crate] = f"cargo-verus {crate}"
+        if self.drifted and not self.report_drift:
+            raise SystemExit("\n".join(self.drifted))
         return controlled
 
     def links(self) -> dict[tuple[str, str], str]:
@@ -574,16 +709,17 @@ class Repo:
 
     def link_issues(self) -> tuple[list, list]:
         """Registrations naming a function absent from its source, and registrations on Verus models."""
-        stale, models, texts = [], [], {}
+        stale, models, named = [], [], {}
         for source, function in getattr(self, "registrations", []):
             if source.startswith("verification/"):
                 models.append((source, function))
                 continue
-            if source not in texts:
-                file = self.root / source
-                texts[source] = blank(file.read_text(errors="replace")) if file.is_file() else None
-            name = function.rsplit("::", 1)[-1]
-            if texts[source] is None or not re.search(rf"\bfn\s+{re.escape(name)}\b", texts[source]):
+            if source not in named:
+                names = self.record(source, NAMES)
+                if names is None and (file := self.root / source).is_file():
+                    names = FN.findall(blank(file.read_text(errors="replace")))
+                named[source] = names or ()
+            if function.rsplit("::", 1)[-1] not in named[source]:
                 stale.append((source, function))
         return sorted(set(stale)), sorted(set(models))
 
@@ -626,7 +762,19 @@ def resolve_gated(path: str, name: str) -> list[str]:
 
 
 def census(repo: Repo):
+    """The rows of the census, and the classifications that no open item needs."""
+    collecting = gc.isenabled()
+    gc.disable()  # millions of tokens and types live to the end, and none is a cycle to free
+    try:
+        return take_census(repo)
+    finally:
+        if collecting:
+            gc.enable()
+
+
+def take_census(repo: Repo):
     files = repo.production()
+    sources = repo.sources(files)
     mounted = repo.mounts()
     controlled = repo.in_place_controlled()
     linked = repo.links()
@@ -637,22 +785,20 @@ def census(repo: Repo):
     scanned = {}
     gated_files: dict[str, str] = {}
     for path in files:
-        scanned[path] = scan((repo.root / path).read_text(errors="replace"), repo.scope.get("impl_contracts"))
+        scanned[path] = sources.part(path, SCAN)
         for name, why in scanned[path]["gated_mods"].items():
             for target in resolve_gated(path, name):
                 gated_files[str(Path(target))] = why
     # A gated module gates every file below it.
+    holders: dict[str, list[str]] = {}
+
     def gate_of(path: str) -> str | None:
-        p = Path(path)
         if path in gated_files:
             return gated_files[path]
-        for parent in p.parents:
-            if str(parent) == ".":
-                break
-            for key in (str(parent.with_suffix(".rs")), str(parent / "mod.rs")):
-                if key in gated_files and key != path:
-                    return gated_files[key]
-        return None
+        directory = path.rpartition("/")[0]
+        if directory not in holders:
+            holders[directory] = [key for key in gate_keys(directory) if key in gated_files]
+        return next((gated_files[key] for key in holders[directory]), None)
 
     rows = []
     for path in files:
@@ -721,7 +867,7 @@ def census(repo: Repo):
     stale = sorted(set(manual) - used_manual)
     if repo.scope.get("mechanical_glue"):
         certify(rows, repo.scope["mechanical_glue"], repo.root, files,
-                [u["prefix"] for u in repo.units if u["tier"] == "trusted"])
+                [u["prefix"] for u in repo.units if u["tier"] == "trusted"], partial(sources.part, number=TREE))
     certified, needed = set(), set()
     for r in rows:
         if r.get("reviewed") is None:
@@ -806,20 +952,39 @@ def render(rows, name: str, issues=None) -> tuple[str, str]:
     return out.getvalue(), units.getvalue()
 
 
+def summary(repo: Repo, name: str) -> dict:
+    """Everything that the options of this script print, drifted controls included."""
+    repo.report_drift = True
+    rows, stale = census(repo)
+    issues = repo.link_issues() if repo.registrations else None
+    shown = ("path", "line", "kind", "name", "unit", "tier", "status", "basis", "reason")
+    return {"tables": render(rows, name, issues), "score": scoreboard(name, rows, issues), "stale": stale,
+            "issues": issues, "drifted": repo.drifted,
+            "rows": pickle.dumps([{k: r[k] for k in shown if k in r} for r in rows], protocol=5)}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--items", nargs="?", const="", metavar="PATH")
     parser.add_argument("--why", metavar="PATH")
     parser.add_argument("--score", action="store_true")
+    parser.add_argument("--report-drift", action="store_true")
+    parser.add_argument("--no-cache", action="store_true")
     args = parser.parse_args(argv)
+    gc.disable()  # for the whole run: a collection over a kept census takes seconds
+    if args.report_drift and not args.score:
+        parser.error("--report-drift goes with --score")
     scope_path = HERE / "census-scope.json"
     scope = json.loads(scope_path.read_text())
     root = (HERE / scope["root"]).resolve()
     repo = Repo(root, scope_path)
-    rows, stale = census(repo)
-    name = scope["name"]
-    issues = repo.link_issues() if repo.registrations else None
+    if not args.no_cache:
+        repo.keep()
+    answer = Results(root, repo.engine).of("census", repo.inputs, lambda: summary(repo, scope["name"]))
+    if answer["drifted"] and not args.report_drift:
+        raise SystemExit("\n".join(answer["drifted"]))
+    rows = pickle.loads(answer["rows"]) if args.items is not None or args.why is not None else ()
     if args.items is not None:
         w = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
         w.writerow(["path", "line", "kind", "name", "unit", "tier", "status", "basis"])
@@ -832,10 +997,14 @@ def main(argv=None):
             if r["path"].startswith(args.why) and "reason" in r:
                 print(f"{r['path']}:{r['line']} {r['name']} {r['reason']}")
         return 0
-    files_tsv, units_tsv = render(rows, name, issues)
     if args.score:
-        print(scoreboard(name, rows, issues))
+        print(answer["score"])
+        if args.report_drift:
+            print(f"drifted entries: {len(answer['drifted'])}")
+            for entry in answer["drifted"]:
+                print(f"  {entry}")
         return 0
+    (files_tsv, units_tsv), stale, issues = answer["tables"], answer["stale"], answer["issues"]
     targets = {HERE / "census.tsv": files_tsv, HERE / "census-units.tsv": units_tsv}
     for entry in stale:
         print(f"stale classification (no open item needs it): {entry[0]} {entry[1]}", file=sys.stderr)
@@ -852,7 +1021,7 @@ def main(argv=None):
         return 0
     for p, text in targets.items():
         p.write_text(text)
-    print(scoreboard(name, rows, issues))
+    print(answer["score"])
     return 0
 
 

@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A rebuild of a whole state counts each row of every file and of the live index it reads, and its new file is accepted only when each source was read whole, each row left out has a reason that such a rebuild may have, and the file holds as many rows as were kept. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore. The history floor rises or stays with every record and every image, so no rewrite of the files a catalog holds dropped a version from its floor on.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. Over all the questions of a merge, every row is written in merge order or left out for a reason that one of its own answers gives, and outputs of as many rows as were kept hold each of them. A rebuild of a whole state counts each row of every file and of the live index it reads, and its new file is accepted only when each source was read whole, each row left out has a reason that such a rebuild may have, and the file holds as many rows as were kept. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied. A publication takes its place only where its horizon is at or below every time still read and it was planned after the last restore. The history floor rises or stays with every record and every image, so no rewrite of the files a catalog holds dropped a version from its floor on. Only a merge that takes every live file of its table has a horizon, so no unread file holds half of a pair that it leaves out. The cells of a version tell at each instant of it when a newer version ended it, and a visit is silent exactly behind an erase, so a merge of the versions of one entity keeps what a read can show without a premise on its cells. The outputs hold exactly the rows kept, each in the one output it was dealt to.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -28,6 +28,10 @@
     "publication_step",
     "--verify-module",
     "floor_step",
+    "--verify-module",
+    "visit_cells",
+    "--verify-module",
+    "dealt",
     "--rlimit",
     "40"
   ],
@@ -37,7 +41,9 @@
     "proof::decision_step::retains_cell": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::horizon_step::system_cell_closed": "rust/crates/maintenance/src/compact/horizon_step.rs",
+    "proof::horizon_step::horizon_of_whole": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "proof::laws::a_closed_cell_is_never_read": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_merge_with_a_horizon_reads_every_file": "verification/verus/compaction_step/laws.rs",
     "proof::kept_date::kept": "rust/crates/maintenance/src/compact/kept_date.rs",
     "proof::kept_date::KeptDate::bound": "rust/crates/maintenance/src/compact/kept_date.rs",
     "proof::laws::strict_key_is_total": "verification/verus/compaction_step/laws.rs",
@@ -85,6 +91,17 @@
     "proof::laws::a_same_time_row_goes_only_without_a_part": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_merged_row_goes_only_where_no_read_finds_it": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_rewrite_keeps_every_row": "verification/verus/compaction_step/laws.rs",
+    "proof::visit_cells::an_end_is_the_time_of_a_newer_event": "verification/verus/compaction_step/visit_cells.rs",
+    "proof::visit_cells::opened": "verification/verus/compaction_step/visit_cells.rs",
+    "proof::visit_cells::taken": "verification/verus/compaction_step/visit_cells.rs",
+    "proof::visit_cells::shown": "verification/verus/compaction_step/visit_cells.rs",
+    "proof::visit_cells::a_visit_tells_what_the_newer_events_ended": "verification/verus/compaction_step/visit_cells.rs",
+    "proof::visit_cells::an_erase_is_met_or_it_was_before": "verification/verus/compaction_step/visit_cells.rs",
+    "proof::visit_cells::a_merge_keeps_what_a_read_can_show": "verification/verus/compaction_step/visit_cells.rs",
+    "proof::dealt::Dealt::none": "rust/crates/maintenance/src/merge/dealt.rs",
+    "proof::dealt::Dealt::with": "rust/crates/maintenance/src/merge/dealt.rs",
+    "proof::merge_order::one_more_row_is_dealt": "verification/verus/compaction_step/merge_order.rs",
+    "proof::merge_order::the_outputs_hold_exactly_the_kept_rows": "verification/verus/compaction_step/merge_order.rs",
     "proof::laws::more_answers_add_no_fewer": "verification/verus/compaction_step/laws.rs",
     "proof::laws::the_counts_are_those_of_the_fates": "verification/verus/compaction_step/laws.rs",
     "proof::merge_order::what_is_written_was_kept_and_ascends": "verification/verus/compaction_step/merge_order.rs",
@@ -168,6 +185,23 @@
         {
           "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
           "function": "system_cell_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_of_the_files_is_pruned": {
+      "defect": "A merge that leaves a file of its table unread still drops superseded versions, so a retraction is lost while the unread file holds the row that it hides.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "find": "    if taken == live { horizon }",
+          "replace": "    if taken <= live { horizon }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+          "function": "horizon_of_whole",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1019,6 +1053,334 @@
           "file": "verification/verus/compaction_step/laws.rs",
           "function": "no_rewrite_dropped_from_the_floor_on",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "more_always_0": {
+      "defect": "`more` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "fn more(count: u64) -> u64 { if count < u64::MAX { count + 1 } else { count } }",
+          "replace": "fn more(count: u64) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accounted_kept_always_0": {
+      "defect": "`kept` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "pub fn kept(&self) -> u64 { self.kept }",
+          "replace": "pub fn kept(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_up_always_0": {
+      "defect": "`count_up` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "fn count_up(count: u64) -> u64 { if count < u64::MAX { count + 1 } else { count } }",
+          "replace": "fn count_up(count: u64) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "count_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalogfloor_at_confuses_some_at": {
+      "defect": "`at` answers `match self.recorded { Some(at) => at, None => i64::MIN }` where it must answer `at` for `Some(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => at,",
+          "replace": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => match self.recorded { Some(at) => at, None => i64::MIN },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalogfloor_is_recorded_asks_is_some_for_is_none": {
+      "defect": "`is_recorded` calls `is_some` in place of `is_none` in `self.raised.is_none()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "pub(super) fn is_recorded(&self) -> bool { self.raised.is_none() }",
+          "replace": "pub(super) fn is_recorded(&self) -> bool { self.raised.is_some() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "is_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keptdate_bound_always_0": {
+      "defect": "`bound` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/kept_date.rs",
+          "find": "pub fn bound(&self) -> i64 { self.bound }",
+          "replace": "pub fn bound(&self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/kept_date.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partsseen_staying_always_0": {
+      "defect": "`staying` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "find": "pub(crate) fn staying(self) -> u64 { self.staying }",
+          "replace": "pub(crate) fn staying(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "function": "staying",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tally_reading_confuses_some_sum": {
+      "defect": "`reading` answers `u64::MAX` where it must answer `sum` for `Some(sum)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "out.read = match out.read.checked_add(rows) { Some(sum) => sum, None => u64::MAX };",
+          "replace": "out.read = match out.read.checked_add(rows) { Some(sum) => u64::MAX, None => u64::MAX };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tally_parting_confuses_some_sum": {
+      "defect": "`parting` answers `u64::MAX` where it must answer `sum` for `Some(sum)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "out.split = match out.split.checked_add(rows) { Some(sum) => sum, None => u64::MAX };",
+          "replace": "out.split = match out.split.checked_add(rows) { Some(sum) => u64::MAX, None => u64::MAX };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "parting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tally_keeping_omits_out_kept_more_out_kept": {
+      "defect": "`keeping` omits `out.kept = more(out.kept)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "out.kept = more(out.kept);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "keeping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grants_none_answers_true": {
+      "defect": "`none` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "cap: false, cells: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,",
+          "replace": "cap: true, cells: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grants_every_answers_false": {
+      "defect": "`every` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "cap: true, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true,",
+          "replace": "cap: false, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "every",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accounted_settle_omits_agrees_tally_grants_held": {
+      "defect": "`settle` omits the check `!agrees(&tally, &grants, held)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "if !agrees(&tally, &grants, held) { return None; }",
+          "replace": "if false && !agrees(&tally, &grants, held) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rebuildtally_keeping_omits_out_read_count_up_out_read": {
+      "defect": "`keeping` omits `out.read = count_up(out.read)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "out.read = count_up(out.read);\n        out.kept = count_up(out.kept);",
+          "replace": ";\n        out.kept = count_up(out.kept);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "keeping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rebuildaccount_settle_omits_accounts_for_tally_scope_held": {
+      "defect": "`settle` omits the check `!accounts_for(tally, scope, held)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "if !accounts_for(tally, scope, held) { return None; }",
+          "replace": "if false && !accounts_for(tally, scope, held) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cellsseen_none_asks_is_some_for_is_none": {
+      "defect": "`none` calls `is_some` in place of `is_none` in `last_prunable.is_none()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "find": "CellsSeen { last_prunable, readable: last_prunable.is_none(), end: i64::MIN }",
+          "replace": "CellsSeen { last_prunable, readable: last_prunable.is_some(), end: i64::MIN }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "judge_counts_a_part_too_many": {
+      "defect": "`judge` counts one parted row too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "find": "tally.parting(parts - 1)",
+          "replace": "tally.parting(parts)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_visit_forgets_the_first_event": {
+      "defect": "The first event of an entity is never taken into the ceiling, so the second one sees its instants open.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "find": "if pending {\n",
+          "replace": "if false && pending {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "function": "a_visit_tells_what_the_newer_events_ended",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "function": "a_visit_tells_what_the_newer_events_ended",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_dealt_to_the_first_output": {
+      "defect": "Every kept row goes to the first output.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/dealt.rs",
+          "find": "rows[output].push(row);",
+          "replace": "rows[0].push(row);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/dealt.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
         }
       ]
     }

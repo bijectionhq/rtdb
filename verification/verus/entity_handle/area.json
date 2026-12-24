@@ -62,6 +62,23 @@
         {
           "file": "rust/crates/value/src/id/handle.rs",
           "function": "split",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "handle_word_confuses_integer_number": {
+      "defect": "`word` answers `[0; 8]` where it must answer `ordered_instant(number)` for `Self::Integer(number)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/handle.rs",
+          "find": "Self::Integer(number) => ordered_instant(number),",
+          "replace": "Self::Integer(number) => [0; 8],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/handle.rs",
+          "function": "word",
           "category": "postcondition not satisfied"
         }
       ]

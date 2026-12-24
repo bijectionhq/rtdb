@@ -28,6 +28,11 @@
         {
           "file": "rust/crates/format/src/entity_history/tiling.rs",
           "function": "accept",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "accept",
           "category": "precondition not satisfied"
         }
       ]
@@ -42,6 +47,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "accept",
+          "category": "assertion failed"
+        },
         {
           "file": "rust/crates/format/src/entity_history/tiling.rs",
           "function": "accept",
@@ -63,6 +73,40 @@
           "file": "rust/crates/format/src/entity_history/tiling.rs",
           "function": "accept",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "tiling_reaches_inverts_end_limit": {
+      "defect": "`reaches` compares `self.end == limit` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "pub fn reaches(&self, limit: u64) -> bool { self.end == limit }",
+          "replace": "pub fn reaches(&self, limit: u64) -> bool { self.end != limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_tiling_ends_past_its_start": {
+      "defect": "A tiling without a span ends at one, so the first span leaves a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "Tiling { end: 0, place: None }",
+          "replace": "Tiling { end: 1, place: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
         }
       ]
     }

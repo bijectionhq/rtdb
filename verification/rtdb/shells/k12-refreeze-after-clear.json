@@ -6,7 +6,7 @@
       ],
       "require": {
         "E.9 K12 flush requires the member's resolution": "erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s+erasure\\.require_family_resolved\\(\\)",
-        "a derived file is published only after the member's resolution, and a job that met one is planned again": "pub\\(super\\)\\s+async\\s+fn\\s+publish_derived\\([^)]*\\)\\s*->\\s*Result<Decision>\\s*\\{\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*let\\s+\\(writer_epoch,\\s*successor\\)\\s*=\\s*self\\.database\\.flush_read\\(\\)\\.publication_order\\(\\)\\?;\\s*self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await\\?;\\s*self\\.database\\.erasure_work\\(\\)\\.require_family_resolved\\(\\)\\?;\\s*if\\s+self\\.database\\.flush_read\\(\\)\\.publication_order\\(\\)\\?\\.1\\s*!=\\s*successor\\s*\\{\\s*return\\s+Err\\(rtdb_erase_ledger::erase_ledger::overtaken_refusal\\(\\)\\);\\s*\\}"
+        "a derived file is published only after the member's resolution, and a job that met one is planned again": "pub\\(super\\)\\s+async\\s+fn\\s+publish_derived\\([^)]*\\)\\s*->\\s*Result<Decision>\\s*\\{\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*let\\s+\\(writer_epoch,\\s*successor\\)\\s*=\\s*self\\.database\\.flush_read\\(\\)\\.publication_order\\(\\)\\?;(?:\\s*//[^\\n]*)*\\s*self\\.database\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await\\?;\\s*self\\.database\\.erasure_work\\(\\)\\.require_family_resolved\\(\\)\\?;\\s*if\\s+self\\.database\\.flush_read\\(\\)\\.publication_order\\(\\)\\?\\.1\\s*!=\\s*successor\\s*\\{\\s*return\\s+Err\\(rtdb_erase_ledger::erase_ledger::overtaken_refusal\\(\\)\\);\\s*\\}"
       }
     },
     {
@@ -14,7 +14,8 @@
         "rust/crates/writer/src/pipeline/lineage_masks.rs"
       ],
       "require": {
-        "an inherited mask is recorded only for family erases that the same capture shows resolved": "async\\s+fn\\s+apply_lineage_mask_part\\(&mut\\s+self\\)\\s*->\\s*Result<bool>\\s*\\{\\s*self\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await\\?;\\s*let\\s+Some\\(\\(masks,\\s*ledgers\\)\\)\\s*=\\s*self\\.erasure_reader\\.captured_masks\\(\\)\\s+else\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\};\\s*if\\s+masks\\.has_unresolved\\(\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}\\s*let\\s+erases\\s*=\\s*self\\.unapplied_lineage_masks\\(&ledgers\\)\\?;"
+        "an inherited mask is recorded only for family erases that the same capture shows resolved": "async\\s+fn\\s+apply_lineage_mask_part\\(&mut\\s+self\\)\\s*->\\s*Result<bool>\\s*\\{\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*self\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await\\?;\\s*let\\s+Some\\(read\\)\\s*=\\s*self\\.erasure_reader\\.reading\\(\\)\\s+else\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\};\\s*if\\s+read\\.erasures\\(\\)\\.has_unresolved\\(\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}\\s*let\\s+erases\\s*=\\s*self\\.unapplied_lineage_masks\\(read\\.mark\\(\\)\\)\\?;",
+        "a fork takes the models that miss an ancestor's erase, and writes their ledger entry, before it records the mask": "(?s)async\\s+fn\\s+apply_lineage_mask_part\\(&mut\\s+self\\)\\s*->\\s*Result<bool>\\s*\\{\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;.*?let\\s+erases\\s*=\\s*self\\.unapplied_lineage_masks\\(read\\.mark\\(\\)\\)\\?;\\s*if\\s+!erases\\.is_empty\\(\\)\\s*\\{\\s*if\\s+self\\.erase_models_under\\(&erases\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}"
       }
     },
     {
@@ -22,7 +23,7 @@
         "rust/crates/writer/src/pipeline/fork/boundary.rs"
       ],
       "require": {
-        "a root cut without a writer keeps what the pending resolution must name": "let\\s+applied\\s*=\\s*self\\.erasure\\(\\)\\.masked\\(state\\.transactions\\.head\\(\\)\\);\\s*(?://[^\\n]*\\s*)*let\\s+masks\\s*=\\s*applied\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.before_resolution\\(rtdb_typed::seek::is_units\\);\\s*let\\s+applied\\s*=\\s*applied\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);\\s*let\\s+meta\\s*="
+        "a root cut without a writer keeps what the pending resolution must name": "let\\s+applied\\s*=\\s*self\\.erasure\\(\\)\\.masked\\(state\\.transactions\\.head\\(\\)\\)\\?;\\s*(?://[^\\n]*\\s*)*let\\s+masks\\s*=\\s*applied\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.before_resolution\\(rtdb_typed::seek::is_units\\);\\s*let\\s+applied\\s*=\\s*applied\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);\\s*let\\s+meta\\s*="
       }
     },
     {

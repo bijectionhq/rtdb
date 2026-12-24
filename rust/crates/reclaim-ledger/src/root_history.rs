@@ -47,7 +47,7 @@ impl RootHistory {
 
     /// Includes checkpointed winners whose publication frames are below the replay opening.
     pub fn newest_covered(&self, through: Option<u64>) -> Option<RegisteredRoot> {
-        coverage::newest(&self.covered, through.unwrap_or(u64::MAX))
+        coverage::newest_within(&self.covered, through)
     }
 
     pub fn covers(&self, root: RegisteredRoot) -> bool {

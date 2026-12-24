@@ -8,7 +8,7 @@ Take these steps in this order.
 Each one names the section or the reason below.
 
 . *Find out whether the step is a reset.*
-It is one if the cell runs a build from before `03a1ee2766`, or if a writer of a build older than `db9b5d302f` opened a database that you want to keep.
+It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 8 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
 Then make a new cell or new databases with this build alone, and stop here: a rolling release does not work, and there is no migration.
 . *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, the refused `UPDATE` and `PATCH` of a row that carries an erasure unit outside the typed tables ("Erasure units on native writes"), and the forks for which there is no way back.
 There is no way back to the earlier build once this one has recorded a drop, the disposal of an ended census member, or a pass of an erase.
@@ -60,6 +60,14 @@ An earlier node still tells it to every capability that names the id and the bir
 A `DiscardFork` of a fork whose reservation expired first, or that ended in another way, was refused as if it named a foreign fork.
 Now it says that the fork was never born (`BirthEndedUnborn`), how it ended (`Gone`), or, once its records are disposed of, that its id is spent (`ForkIdSpent`).
 
+An `Attach` of a fork that expired or was discarded answers `ForkDiscardSelected` with NOT_APPLIED, also on a repeat.
+`ForkIdSpent` and `ForkNeverAdmitted` can carry MAY_HAVE_APPLIED: the reason says what can still become of the fork, and the effect what the order may have done.
+Take `ForkDiscardSelected` and `ForkIdSpent` as final whatever the effect is.
+
+A `Restore` under a suspension that is refused for good answers `RestoreGivenUp` with NOT_APPLIED on every repeat.
+The first refusal keeps its own reason.
+A new restore needs a new key.
+
 `Cell/ForkAttachable` (`cell.fork-attachable`) says whether a reserved fork can still be attached, to a capability that reads the fork, or its parent before the attach.
 `ATTACHABLE` is a snapshot and reserves nothing.
 Only attached, ended, expired and discarded are final.
@@ -77,8 +85,9 @@ An earlier node answers `Unauthorized` for it.
 `Cell/DatabaseEnd` (`cell.database-end`) states how a database ended under the signature of the pool that answers: dropped, ended or lost, with the version and position of the End.
 It tells no more than `Cell/Route`, and only to a capability.
 It is no permission to delete: before a system deletes anything because of it, it also reads the End on the head of the database, with credentials of its own.
-`rtdb head-look` makes that look with `s3:GetObject` on one key, and `rtdb_cell::head_look::look` is the same for a program. Only exit code 0 says that the database ended at the version and position that were named.
-`rtdb_adapter_api::evidence::database_end` checks a statement, and `rtdb_conformance::DATABASE_END_VECTORS` has vectors for other languages.
+`rtdb head-look` makes that look with `s3:GetObject` on one key, and `rtdb_head_look::look` is the same for a program. Only exit code 0 says that the database ended at the version and position that were named.
+In `rtdb_adapter_api::evidence::database_end`, `verify_end_stated_by_pool` checks a fresh statement and `verify_kept_end_statement` one that was kept with the key and version of its signer.
+`rtdb_conformance::DATABASE_END_VECTORS` has vectors for other languages.
 
 IAM accepts 10,240 characters of inline policy for one role, and by an estimate the node role of earlier modules was above that.
 Its rights to the key home and to the registers are now managed policies.
@@ -106,12 +115,136 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== A watch ends when the account behind it is withdrawn
+
+A watch session, a head read, a reply to a write and a page of a publication now ask for the OIDC account behind the caller again once the answer is ready, as data reads did before.
+Until now a watch went on under its capability chain alone after the issuer had withdrawn the account.
+
+* The last page leaves at most `maxProofAgeSeconds` and 30 seconds after the withdrawal. The setting has no default, and up to 24 hours can be set.
+* A withdrawn account ends the watch with `Forbidden`.
+* If the issuer gives no answer, a watch sends no page and asks once a second for up to two minutes. Then it ends with `Unavailable`. Other calls are refused as unavailable at once.
+* After an issuer gave no answer, RTDB asks it again for the same login only a second later.
+* A write whose reply is refused in this way says `MAY_HAVE_APPLIED`. Repeat it under its key.
+* A caller with a chain and no account notices no change.
+
+=== A refused lifecycle order says that nothing happened only where RTDB knows it
+
+Drop, Fork, DiscardFork, Restore, SealTerminal, Suspend, Resume, RetirePool, CreateInstallation and DeleteInstallation now follow the rule of Create and Attach, and the rule covers every reason.
+A refusal carries `EFFECT_NOT_APPLIED` only if no attempt at the order was ever recorded, or if the order was decided to do nothing.
+Every other refusal carries `EFFECT_MAY_HAVE_APPLIED`.
+An earlier release said `EFFECT_NOT_APPLIED` to a caller whose chain expired after its Drop or its Restore had been done.
+The reasons and the status codes stay the same.
+`appended_nothing` is now also set on an order that was refused before this exchange ordered anything.
+A client that waits for a definite answer repeats the same request under the same key, with a chain that admits it, until it is answered or the key expires.
+
+=== A pool that cannot retire yet says why
+
+`PoolNotEmpty` was empty, and only the log of Control said what still needs the pool.
+It now carries the `kind` of the work that was found first: `KIND_ROUTE`, `KIND_ATTACH`, `KIND_TIMER` or `KIND_SEGMENTS`.
+`next_at_micros` says when a timer that was found fires next, and `draining` whether the pool drains and so never opens again.
+`database_id` is set only for a chain that may also list the databases of the cell, which takes every pool, the whole cell and Read.
+A field that is absent is not known: a Control process of an earlier build sends none.
+The reason, the status code and the effect stay the same, and an older client reads the same refusal as before.
+In Rust, `Reason::PoolNotEmpty` holds a `PoolNotEmpty` in place of `Empty`.
+
+=== A capability chain that is too long is refused as that
+
+A chain header of more than 7168 bytes was refused `UNAUTHENTICATED`, as if another login would help.
+From about 8000 bytes on, the HTTP/2 server refused the request with status 431 and without a reason.
+Both now get `limit_exceeded` with `LIMIT_KIND_CAPABILITY_CHAIN_BYTES` and the limit (gRPC `INVALID_ARGUMENT`).
+The limit itself stays the same.
+A chain that is limited to pools names them in each of its parts, so 32 names of 63 bytes do not fit.
+The servers now take up to 16 KiB of headers with a request.
+
 === A refused birth no longer says that nothing happened
 
 Create and Attach that are refused for their caller (`Unauthorized`, `Forbidden`) now carry `EFFECT_MAY_HAVE_APPLIED`.
 An earlier release said `EFFECT_NOT_APPLIED`, also to a caller whose chain expired or whose root was revoked after its first attempt bore the database.
 The reason and the status code stay the same.
 A client that reads one of these reasons as "no database was born" has to read the effect, and repeats the same request with a chain that admits it.
+
+=== Lifecycle refusals name the head, the scope and the table
+
+Some refusals lost what the protocol promises in them on the way to the caller.
+
+* `Resume` and `SealTerminal` at a cut that is not the head answer `head_moved` with the head, its version and, for a resume, the suspension that stands. They answered `invalid_request`. The status code changes from `INVALID_ARGUMENT` to that of `head_moved`.
+* `Suspend` over the suspension of another caller, `Resume` of another suspension, `SealTerminal` of a suspended database and a wake of one answer `suspended` with its scope and its fence. Both fields were missing.
+* `unknown_table` names the table also for a dropped table and for a placed row.
+* An order that lost a race for the head answers `busy` with the code `rtdb/head-moved` and `UNAVAILABLE`: it did nothing, so send it again under the same retry key. It answered `invalid_request`.
+* A restore whose hold decision names an older last commit answers `invalid_request` with the remedy `HOLD_DECISION_OUTDATED`.
+
+=== A control write that may stand no longer says that nothing happened
+
+`RaiseFloor`, `ReleaseFeedPin`, `PinFeed`, `Handoff`, `RotateGrantRoot` and `DecideLossHolds` could answer `EFFECT_NOT_APPLIED` although the write stood or its outcome was not known, for example when the writer left after it had recorded the write.
+They now answer `EFFECT_MAY_HAVE_APPLIED` there.
+The reason and the status code stay the same.
+
+* A release of a pin and a raise of the floor that are recorded no longer fail on the clean-up that follows, because later work of the writer repeats it. A raise still answers an error if the floor is not in force yet; send it again to finish it.
+* `REPEAT_AS_IT_IS` says that the same request can be sent again. It does not say that the first attempt did nothing. Only the effect says that.
+
+=== An ended read witness names its guard
+
+`invalid_read_witness` has two optional fields now. It was an empty message, so older clients read it as before.
+
+* `guard_index` names the guard of a Submit that presented the witness or the held answer.
+* `answer_floor` is the lowest position whose answers can still be held. It is set where a held answer is too old, and where a read asks to record an answer at a cut below it. Without it the refusal does not say whether age is the cause.
+
+The refusal is final for this handle, and it never leaves an outcome open.
+On `Changes` it refuses the one interest that presented the handle (`InterestRefused` with its id); the feed and the other interests go on.
+
+=== A recorded answer ends after a day
+
+An answer that a read recorded (`record_answers`) ended only with the history floor, which may never move.
+It now ends 24 hours after the commit that replaced its cut, by the time of the keepers.
+The answers of the newest cut stay for as long as no commit replaces it.
+
+* A guard, a watch or a page of count contributors that presents an ended answer is refused `invalid_read_witness`, and so is a read with `record_answers` at such a cut. The whole read is refused, and a repeat at that cut never helps.
+* A read without `record_answers` is answered there as before, for as long as the history has the cut.
+* To guard a commit, read again at a newer cut. To see the rows only, read at the same cut without `record_answers`, with `unwitnessed` where the query needs a witness.
+
+=== A database without a grant is answered as an unknown one
+
+A configured account that asked by id for a database outside its grants was refused `Unauthorized`.
+An id without a database answered `Gone`, so the account could tell which ids exist.
+Both now answer `Gone` without a cause. That holds for `Heads`, `Route`, `ServingScope`, `WriterContinuation`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening` and the sealed reads.
+
+* The footprint, census and floor reads answer `Unauthorized` with `outside_footprint_audience` for both.
+* An owner-scoped `Changes` and `SealedChanges` answer `Forbidden` for both, also to a capability.
+* An account whose grant names the database for fewer rows still hears which right it lacks.
+* `Gone` without a cause never proves that a database ended. Do not delete anything on it.
+
+=== A history window is at least one hour
+
+`set_history_window` and `window_secs` of a create or a fork took any time above zero.
+A retry key may name a horizon of up to one hour, but none longer than the history window, so with a window of ten minutes every write with a horizon of 30 minutes was refused.
+A window below one hour is now refused `rtdb.multi/history-window`, and `CreateRequest.window_micros` follows the same rule.
+
+* A database that already keeps a shorter window opens and goes on with it, and a fork of it that names no window inherits it. Set a longer one with `set_history_window`.
+
+=== A refusal that can be cured is told apart from a malformed request
+
+Some refusals of a well-formed request were sent as a bare `invalid_request`.
+Now `invalid_request` carries a `remedy`, which says whether the same request may be sent again (`REPEAT_AS_IT_IS`) or has to change (`REPEAT_WITH_OTHER_VALUES`), the cause, and the value that the caller needs.
+Never repeat an `invalid_request` without a `remedy`.
+
+* a `PinFeed` whose `until_micros` is over already, on a new pin and on a repeat: `earliest_until_micros` names the earliest end that can be admitted. Time goes on, so ask for one that is later by more than a call can take.
+* a repeat of a hold that was just settled: send it again.
+* a `RaiseFloor` past the head: wait, or raise to `greatest_position` at most.
+* an acknowledgement of a change cursor past the head: no position is told.
+* a restore past the head: name a cut that is not above `greatest_position`, under a new retry key.
+* a retry key whose time is ahead of the clock of the cell (`KEY_FROM_FUTURE`): correct the clock, then wait until that time. Use a new key only after `EFFECT_NOT_APPLIED`, because another node can have taken an earlier attempt.
+* a subscription or route feed cursor that fits nothing here (`CURSOR_UNUSABLE`): subscribe without it, or take a new route snapshot.
+* a terminal seal that holds for too long (`RETENTION_TOO_LONG`): ask for at most `greatest_retain_seconds`, under a new retry key.
+* a reaction firing during which the writer committed another order (`PREDECESSOR_MOVED`): send it again.
+* a reaction cursor past the head (`CUT_PAST_HEAD`): no position is told.
+* a founder's stale-work bound below the declared one (`BOUND_LOWERED`): name one that is not below it, under a new retry key.
+
+An `until_micros` that is not after the pinned time still gets `out_of_window`, which now carries `earliest_until_micros` too.
+The errors of the native service (`rtdb-error-bin`) carry the same `remedy`, also for a page token that has expired and for a snapshot before the floor of its session.
+
+The reasons, the status codes and the effects stay the same.
+A client that does not know the fields reads the same refusal as before.
+In Rust, `Reason::InvalidRequest` holds an `InvalidRequest` in place of `Empty`: write `InvalidRequest(Default::default())`.
 
 === A chain that is limited to pools places databases only there
 
@@ -122,6 +255,12 @@ A repeat whose chain does not cover the pool of the earlier attempt gets the new
 An Attach needs a chain that covers the pool where the fork was prepared.
 `PoolClosed` for a Create or an Attach now carries `EFFECT_MAY_HAVE_APPLIED`, because an earlier attempt can have borne the database before the pool closed.
 A client of an earlier build reads the two new kinds as an internal fault, and the two new refusals as a refusal without a reason.
+
+=== A guard on `sys.held` for a unit that is no hold's is refused
+
+In `sys.held` a filter over `_units` sees only the unit of the hold.
+An `Absent` guard for another unit therefore always held, whatever the copies carried. It is now refused as `InvalidPredicate`.
+To look for the copies of a subject, read the table and compare their images.
 
 === Units to erase again
 
@@ -164,8 +303,45 @@ It says nothing about another database, and it is about when a change was acknow
 * `PurgeReceipt.lost_regions` (field 19) is new and part of the sealed content.
 It names each lost region whose copies an erase waited for, with the digest of the signed statement that ended the wait.
 `rtdb destroyed-region` records that statement (`Operator.RecordDestroyedRegion`).
+* `PurgeReceipt.key_home` (field 21) is new and part of the sealed content.
+It says whether the keys of the erase lay in two attested buckets or in local files, where a purge proves nothing.
+An older client that verifies refuses a receipt with this field, so both sides of a call move together.
+`evidence::purge::verify` takes attested buckets alone: it refuses local files, and a receipt that states nothing, as every one from an earlier build.
+A stack that runs on local key files calls `verify_accepting` with `AcceptedKeyHomes::Any`.
 * `CoveredCut` has two new fields, `census_micros` (5) and `witnessed_micros` (6).
 `verify_covered_cut` refuses an advertisement whose `census_micros` is not the one of the certified cut.
+
+* `0fd24b69b9`: the list of the forks of a database (historical edges), the index of its archived log (seal packs) and the record of a staged payload have format 3.
+An earlier format is refused, and an erase that met one could never end.
+So the fold encoder is 8, and a database of any earlier build is refused when it opens, with `rtdb/fold-encoder`, also where it has none of these records.
+The refusal counts in `rtdb_open_refused_total`. It leaves the head as it is, so the build that wrote the database still opens it.
+A pass that runs without an open database and meets such a record answers `rtdb/lineage-manifest-format`, `rtdb/seal-index-format` or `rtdb/staged-payload-format`. None of them means damage.
+Let each open erase of such a database end under the build that wrote it, take its receipt, and start from new databases.
+
+* The stored suspension of a head, the order of a drop, the receipts of `Suspend` and `Resume` and the frozen members of a fence rebuild name the fence by its version, in a required field.
+A record of an earlier build is refused, and nothing is deleted by that. Start the cell anew, and never run nodes of both builds across this step.
+
+=== The fence of a suspension is a version
+
+`Suspend`, `ReadSuspension` and `Resume` answered the place of the fence in the log. Everything else that a client reads or names is a version, and on a database that was imported from another region, or on a fork of one, the two differ.
+Each of these fields has a new number and holds the version now: `SuspensionReceipt.fence_cut` (7), `ResumptionReceipt.resumed_cut` (6), `ResumeRequest.expected_head` (5), `RestoreRequest.fence_cut` (13), `Suspended.fence_cut` (3), `HoldDecision.NoneStands.fence_version` (4), `HoldDecision.Released.fence_version` (3) and `FrozenFenceMember.fence_version` (4).
+The old numbers are reserved. A request with only the old field is refused: `Resume` and `Restore` as incomplete, and a `Drop` with `WriterEpochStale`, because its decision names no fence.
+
+* `HeadMoved.head` is the version when a `Resume` answers it.
+* `SuspensionReceipt.cut_evidence` has the frame at the fence, and `ResumptionReceipt.resumed_frame` (7) the one at the resumed head. Open the frame under `sealed` and compare its version with the cut. Do not compare the cut with the seal, which names places in the log.
+* A client must refuse a receipt above zero without a frame.
+
+=== The final cut of a database is a version
+
+`SealTerminal` with a successor named and answered the place of the final cut in the log, and with a split its version.
+It is the version for both now, in fields with new numbers: `SealTerminalRequest.expected_head` (9), `TerminalSealed.final` (11) and `HeadMoved.head` (4). A request with only the old field is refused as incomplete.
+
+* `TerminalSealed` carries the exact seal in `sealed` (5, the number that `exact` had) and the frame at the cut in `frame` (12). Open the frame under the seal and compare its version with `final`. A client must refuse a receipt above version zero that lacks either.
+* The fields `fence_backed`, `writer_epoch` and `fenced_chain` are gone. No server ever sent them.
+* An order at a cut that has no exact seal and frame is refused before the database ends. Until now such a database could end, and every receipt of its end was an internal error.
+* A fresh fork or import that no writer has opened is seated once by the order, which is then refused `HeadMoved` with the new head. Fork that head and order the seal there. A split at a cut that the database inherited is refused `CutUnsealable` with `inherited_through`.
+* A freshly imported database that no writer has opened can be suspended again.
+* The stored evidence of an end names its cut by the version and keeps the frame. A record of an earlier build is refused, so an ended database of such a build no longer answers for its end.
 
 === Databases of an earlier build do not open
 
@@ -263,6 +439,8 @@ A database of any earlier build is refused at its opening.
 Its stored rows and records hold the digest where they held the label, and a database of any earlier build is refused at its opening.
 * The commit after which a restore brings back no place that counted nothing at the restored cut: the fold encoder is 7.
 A database of any earlier build is refused at its opening.
+* The commit that refuses the earlier form of the fork list, the archive index and the staged payload custody when a database opens: the fold encoder is 8.
+A database of any earlier build is refused at its opening.
 
 === `PATCH` with records of different fields, or two records of one row
 
@@ -280,6 +458,13 @@ The lost values are in the history of the row: read it at a system time before t
 Repeated statements of one transaction with one text were planned under the types of all their arguments together.
 With a date in one and a text in another, `$1 = '2020-01-01'` did not cast the literal for the date, so a statement could select other rows than it selects alone.
 Now each execution is planned under the types of its own arguments.
+
+=== Period predicates over an open start or a missing period
+
+`PRECEDES`, `SUCCEEDS`, `LEADS`, `LAGS`, `STRICTLY CONTAINS`, `STRICTLY OVERLAPS` and their `STRICTLY` and `IMMEDIATELY` forms took a period without a start for one with an unknown start.
+Such a predicate was NULL, so a filter left out rows that satisfy it.
+They took a period that is NULL for one without an end, so `NOT (p PRECEDES q)` was true for a row without `p`.
+Now an open start lies before every instant, and the predicate is NULL where a period is NULL, as `CONTAINS`, `OVERLAPS` and `EQUALS` already were.
 
 === `PRIMARY KEY` on a column other than `_id`
 
@@ -378,6 +563,36 @@ A row that holds such a value stays readable. A client must declare enough digit
 It was accepted and read as a negative number: a `UINT64` of 18446744073709551615 was stored as `-1`, and `WHERE _id = ?` with it found the row `-1`.
 This holds for the same inputs as the line above: 127 is the largest `UINT8`, and 2147483647 the largest `UINT32`. Send a wider type for a larger number.
 Rows are read as before. Look for negative numbers in columns that were filled from unsigned Arrow columns.
+* `SQRT`, `LN`, `LOG`, `LOG10`, `POWER`, `ASIN`, `ACOS`, `SIN`, `COS` and `TAN` refuse an argument outside their domain with `rtdb.lang/overflow-error`.
+`SQRT(-1)` and `POWER(-1, 0.5)` were NaN, and `LN(0)` was minus infinity.
+`EXP` and `POWER` refuse a result that a `DOUBLE` holds only as an infinity or as zero: `EXP(1000)` was infinity, and `EXP(-1000)` was `0`.
+A NaN or an infinity in the arguments still gives its answer.
+Put a `CASE` around a call whose argument can be outside, and look for NaN and infinities in the columns that a statement filled from one.
+* `REPLACE` with an empty text to look for returns its text: `REPLACE('abc', '', 'x')` is `abc`, and was `xaxbxcx`.
+* `LTRIM`, `RTRIM` and `BTRIM` with one argument strip spaces alone, as `TRIM` does, and stripped tabs and line ends too.
+Name the characters to keep the old answer for them, as in `BTRIM(v, E' \t\r\n')`.
+Look for keys and texts that a statement cleaned with one of these.
+* `ROUND` of a `DOUBLE` or a `REAL` without a number of digits takes a half to the even number: `ROUND(2.5)` is `2`, and was `3`. `ROUND(3.5)` stays `4`.
+A number with a point is a `DOUBLE`. For a half away from zero write `ROUND(v, 0)`, or cast to a `DECIMAL`; both answer as before.
+`ROUND('Infinity'::DOUBLE, NULL)` is null, and was infinity. The number of digits is now computed for an infinity too, so an error in it is told.
+Compute again: a column that a statement filled from a `ROUND` with one argument over a `DOUBLE`.
+* `ARRAY_LENGTH`, `ARRAY_UPPER` and `ARRAY_LOWER` of an empty array are null, and were `0`, `0` and `1`.
+A condition such as `ARRAY_LENGTH(v, 1) = 0` no longer finds an empty array, and `ARRAY_LENGTH(v, 1) < 3` leaves it out. Write `CARDINALITY(v)`, which is `0` as before.
+* `TRIM_ARRAY` refuses a negative count with `rtdb.lang/array-element-error`, and added nulls at the end of the array.
+* `OVERLAY` refuses a start below one with `rtdb.lang/negative-substring-length`, and took it as one.
+A negative length repeats characters: `OVERLAY('abcdef' PLACING 'X' FROM 4 FOR -2)` is `abcXbcdef`, and was `abcXdef`.
+* `EXTRACT(TIMEZONE_HOUR ...)` and `EXTRACT(TIMEZONE_MINUTE ...)` of a date or a local timestamp are refused with the code of an unknown field, and were `0`.
+* `DATE_BIN` gives the bin that starts at or before the source, also where the source is before the origin.
+`DATE_BIN(INTERVAL '15' MINUTE, TIMESTAMP '1969-12-31T23:50:00Z')` is 23:45, and was midnight, after the source.
+A stride below zero is refused, and a stride with days counts 24 hours for each in every time zone. It moved by calendar days, so bins across a change of the clock differ.
+* `EXTRACT(SECOND ...)` and `EXTRACT(EPOCH ...)` keep the fraction: the second of 00:01:05.25 is `5.250000`, and was `5`.
+Their type is `DECIMAL`, and was `INTEGER` for `SECOND` and `BIGINT` for `EPOCH`. Cast to an integer type where a client needs one; the cast rounds, and `FLOOR` cuts off.
+* An integer in `GROUP BY` is the position of a selected expression, as in `ORDER BY`. `GROUP BY 1` put all rows into one group.
+`SELECT COUNT(*) FROM t GROUP BY 1` is now refused, because the first expression is an aggregate; leave the `GROUP BY` out.
+* `SUM` over `DOUBLE` or `REAL` refuses a finite total outside the range with `rtdb.lang/overflow-error`, and gave an infinity.
+A total is infinite only where an input is. Cast the argument to `DOUBLE` where a `REAL` total is too large.
+* An infinity as text is `Infinity` or `-Infinity`, in a cast to text, `CONCAT`, `STR` and `FORMAT`, and was `inf` or `-inf`.
+Look for a text column that compares with `'inf'`.
 
 No stored row changes. A row keeps its value until a statement computes it again.
 A job that derives `_id`, a key or a group from such an answer can name another row after the upgrade, so look at these jobs first.
@@ -398,6 +613,14 @@ The shorter of it and the `grpc-timeout` of the call ends the call with `DEADLIN
 A `SET statement_timeout` in a Flight SQL session changes only the limit of its commits.
 * Watches, change feeds, typed Data calls and the C ABI have no such limit.
 
+=== A typed read ends after five minutes
+
+A read of `rtdb.data.v1` whose caller stated no `grpc-timeout` could run and hold memory without end.
+The node now ends it after `typedReadTimeout`, by default `PT5M`, counted up to the last page of the answer.
+It answers `DEADLINE_EXCEEDED` with the code `rtdb.adapter/read-time`, and a shorter `grpc-timeout` counts as before.
+Raise the setting before the upgrade where longer reads must go on. It cannot be zero.
+Change feeds, watches and writes are not concerned.
+
 === A key without a receipt says `MAY_HAVE_APPLIED`
 
 A write whose reply was lost can still be on its way when a client asks for its key.
@@ -410,6 +633,13 @@ It says `NOT_APPLIED` once the original database has been dropped or replaced an
 
 Send the same request again with the same key until it gives a receipt, and do not write under a new key meanwhile.
 The code of each error stays the same, except for a commit that is cancelled or times out before its lookup: it ends as completion unknown.
+
+=== A fork refuses the reservation ticket of its parent by name
+
+A database with reservations refuses a ticket or a conflict of a fork ancestor, or of a lost database that it goes on from, with `rtdb/reservation-succeeded`.
+The refusal names the database and the last position that both share.
+It says `MAY_HAVE_APPLIED`, because the request may have been applied before that position.
+Before, the answer was `rtdb.tx/reservation-invalid`, which said none of this.
 
 === A snapshot before the session's own commit is not retryable
 
@@ -434,7 +664,142 @@ Over the PostgreSQL protocol and Flight SQL, an open transaction could fail with
 A portal that another statement had kept waiting for that long was gone too.
 The server checks the snapshot of a transaction every 10 seconds so that an erased row leaves memory in time, and it did not do so while a statement ran.
 It does now, and a transaction ends early only if an erase that its snapshot misses runs out, or if no check answers for 30 seconds.
-A statement that runs at that moment is cancelled (`57014`).
+A statement that runs at that moment is ended with `40001` (see below).
+
+=== A transaction whose snapshot an erase overtook asks for a new transaction
+
+An open transaction keeps one snapshot, and an erase or a newer root can overtake it.
+Its statement was then run a second time on the same snapshot, which could not help, and answered `rtdb/erased-since-basis` with the advice to open the read again.
+It is now refused at once with `rtdb.session/serialization-failure` (`40001` over the PostgreSQL protocol): roll back and begin a new transaction.
+A transaction that was idle when this happened answered `rtdb.session/tx-failed` to its next request. It now answers the serialization failure, on every interface and also to a commit.
+A pipeline without `BEGIN` that was idle before its Sync lost its writes at that Sync without an error. The Sync now tells it.
+
+Over Flight SQL and the native interface, a query outside a transaction that an erase overtook before its first row was refused.
+The server now runs it once more, as it already did over the PostgreSQL protocol.
+
+=== A dropped database gives no further rows
+
+* A query over a parked database that was still being delivered when the database was dropped went on to its end.
+It could then deliver rows after the keys of the database were destroyed.
+Each delivery now checks that the database has not ended, and the query fails as gone.
+A database with a running writer already did this.
+
+=== Lost work is told before anything else succeeds
+
+* A write in a transaction of Flight SQL or the C ABI that was cancelled half way left the transaction open.
+A later commit then succeeded, with or without that write.
+The transaction has now failed, and its commit is refused with `rtdb.session/tx-failed`.
+* The first write of a transaction that was refused while the transaction took its snapshot, for example for a missing right, left an empty transaction open.
+A later commit then succeeded without that write.
+The transaction has now failed, as after any other refused write. Roll it back and begin a new one.
+* A node that could not record a writer's equivocation at once lost the report if the call that fetched it, or that closed the writer, was cancelled.
+The database was then not quarantined.
+The report now stays until it is recorded, and no writer is seated before that.
+* A `BEGIN` in a failed transaction answered `rtdb.session/tx-already-open`. It now answers `rtdb.session/tx-failed`, or `40001` where an erase overtook the transaction.
+* A `SHOW` over Flight SQL or the C ABI, a change of settings over the C ABI, and `;` over the PostgreSQL protocol were answered in a transaction that an erase had overtaken while the client was idle.
+They now answer `40001`, as every other request does.
+A change of settings over the C ABI is also refused in a transaction whose failure the client knows.
+* If the server refused the commit of an implicit transaction before it was sent, for example because the credentials could not be checked, the transaction stayed open.
+The next statements then joined it and were never committed.
+It is rolled back now, and the error says that nothing was written.
+* A client of the PostgreSQL protocol that waits while the server stops gets `57P01` before the connection closes.
+Until now the connection closed without a word.
+Other errors that say that a node is stopping have the state `57P01` too, where they had `XX000`.
+* A cursor of the C ABI that belongs to a transaction answers `rtdb.session/serialization-failure` once an erase overtook the transaction, and no longer `rtdb/erased-since-basis`.
+* Closing a session of the C ABI with an open transaction no longer answers an error. The transaction is rolled back.
+
+=== A logical census says up to when it is final
+
+`LogicalCensus` promised that every later batch is timed at or after `as_of_micros`.
+That did not hold for an awake database: the totals ended at the last root that its head names, and `as_of_micros` was the time of the read, so batches in between were in neither this census nor, by their time, the next one.
+Totals of an awake database now hold every batch that was acknowledged before the call, and `as_of_micros` is the time of the last one.
+Take a census of an awake database again if you billed by one.
+On an imported database the check for a later erase compared a log position with a version, and could let totals out that an erase had overtaken. It now compares versions.
+
+* `expected_head_version` is optional. Leave it out for an awake database, and the answer is never `HeadChanged` only because the database went on. Name it for a database that you hold parked or suspended.
+* `final_at_micros` names the moment up to which the totals must be final, such as the end of a billing period. If a batch before it can still follow, the entry is the new outcome `not_final` without totals. Ask again a little later.
+* The cut of a census and of `HeadChanged` moved to a new field and is always a version. The position in the log, which the old field held, is in `log_cut` and `current_log_cut`, for a parked or suspended database only. The two differ on an imported database.
+
+A client of an earlier release finds no cut in the answer. Upgrade it before it asks this release for a census.
+
+A writer reads the time that a census of the parked database promised once, when it opens, and no longer before each append.
+It does not open while that record cannot be read.
+The error kind `ERROR_KIND_CONFLICT_READ_FENCE_ADVANCED` (77), `ConflictKind::ReadFenceAdvanced`, is gone, because nothing raises it any more.
+While nodes of both releases run, a node of the earlier one can promise the time of its read for an awake database, and a writer of this release does not hold it. Ask for no census that you bill by until every node runs this release.
+
+=== A read can say that it presents no witness
+
+`ReadRequest.unwitnessed` is new, under the capability `typed.unwitnessed-read`.
+A caller sets it when it will use nothing of the answer in a guard or a watch.
+A count or a total over many places, and a fused search with a membership selector, were refused with `InvalidReadWitness` when their witness did not fit and `record_answers` was not set.
+With the field they are answered.
+The answers then carry no witness, and each footprint says `unwitnessed`.
+Such a read at a named position carries the seal of the position only if it sets `require_cut_evidence`.
+Reads without the field do not change.
+A server of an earlier build ignores the field, so look for the capability first.
+
+=== A typed change feed goes on over a row with a long history
+
+A page of the hosted `Changes` and of the sealed changes held every version of each row that it told of.
+A row that is written all the time passed the memory of a read in the end, and then the feed got an overload refusal at the same cursor on each retry.
+Nothing was lost, but the feed stood still.
+A page now holds the versions of its own commits and those that stood before them.
+It still passes over the pages of the older versions, so its work grows with the history of the row.
+A row of a table with valid time holds each version of which a part still stands.
+
+=== A page of typed rows no longer refuses because of a row with a long history
+
+A read of rows in key order was refused with `row-page-unbounded` where one row of its range had many versions, or where many rows before the next one had been deleted.
+Such a page now reads what a row needs to be shown and passes over the rest.
+If it may read no more, it ends after the last key that it looked at, with a cursor that goes on.
+So a page can hold fewer rows than its limit, or none, and still have a cursor.
+*An empty page with a cursor means go on: only an answer without a cursor is the last one.*
+That holds for `Rows` and `PrimaryRows` in both directions, also for `limit` 1.
+The option `PrimaryRows.resume_empty_window` and the feature `typed.primary-rows-empty-window` are gone: every page now does what the option asked for, and `typed.rows-end-early` says so.
+A page of one place that ends early also has a recorded answer: it covers the ids up to its cursor, so each page of a walk can be guarded.
+If the first row alone is larger than the requested `max_page_bytes`, the message of the refusal says how many bytes it needs.
+A guard on the recorded answer of a page in index order reads that page again from its index, and no longer every row of the selected places with its history.
+A recorded answer handed out by an earlier version is refused as invalid, and the client reads again.
+The bounds `id >= k AND id < k` followed by a zero byte are now read as the one id that they hold.
+
+=== A page in the order of an index no longer refuses because its range is large
+
+A page of rows in the order of an index loaded all index entries of its range before it returned the first row.
+Over a large table, or a range whose rows are written again and again, it could be refused with `resource-exhausted`, also with a small limit.
+It now reads the range in steps and holds a small part of it at a time.
+The rows, their order and the cursors are the same.
+
+=== A typed change feed reads only the rows that its page is about
+
+A page read the history of every row of a place where an erase fell into its window, and of every row of a family or a whole table.
+It now reads the rows that changed in the window and the ones that the erase named.
+It still reads the whole place if the erased row shows no key any more, because the page then ends the place and puts the rest of it again.
+Where every interest of a place tests the row id, for example by a prefix, a page no longer reads the history of rows with another id.
+Such an interest is no longer told of the delete of a row that its filter can never select.
+
+=== A native change feed goes on over a row with a long history
+
+`Changes` read every earlier version of a row to find the image before a change, up to 8 MiB for one commit.
+Past that it answered `RESOURCE_EXHAUSTED` at the same cursor on each retry, so the feed stood still and lost nothing.
+It now reads only the versions that still stood before the change.
+A row whose valid time begins at its commit, as an SQL row does without `_valid_from`, still reads its whole history.
+
+Two answers change.
+A change is no longer split at the bounds of versions that an older change had already replaced.
+A reader of labels gets no closing entry for a row whose readable version was replaced earlier: he got that entry when it was replaced.
+
+=== A withdrawn account ends a running native answer
+
+Each frame of a native `Query` and `Changes` asked again for the grant or the capability chain of the caller, but not for an account that an identity provider vouches for.
+If the provider withdrew the account while an answer ran, the answer went on to its end.
+It now stops at the next frame after the renewal fails, as over the PostgreSQL protocol and Flight SQL.
+
+=== A native put that names only `_valid_to` is refused
+
+Such a row used to hold from the beginning of time, while an `INSERT` in SQL gives it the time of its statement.
+A native `Put` with `_valid_to` and without `_valid_from` is now refused as an invalid argument, and nothing of its transaction is written.
+Name both. The least 64-bit integer as `_valid_from` still means the beginning of time.
+Rows that are already stored stay as they are, and the interval of a native `Delete` does not change.
 
 === `SET ROLE` to another role is refused
 
@@ -465,6 +830,14 @@ The Rust clients `DataClient`, `CellClient`, `AdminClient`, `OperatorClient` and
 A Flight SQL client that cancelled a `DoPut` in the middle, or stopped while it sent one, could have its statement run with the part of its arguments that had arrived.
 Such a request is now refused, and nothing of it runs.
 A bulk ingest outside a transaction still commits each batch as it comes, so the batches before the cut stay.
+
+=== A query with more than one row of arguments is refused
+
+A prepared Flight SQL query took the first row of the arguments that were bound to it and ignored the others in silence, so the answer was that of one row.
+The bind is now refused with `rtdb.columnar/argument-rows`, and so is a ticket of the earlier build that carries several rows. Bind and run the query once for each row.
+The same holds for a `SET` with several rows of arguments over Flight SQL.
+An `INSERT`, `UPDATE`, `PATCH`, `DELETE` or `ERASE` that is bound as a query and run by `GetFlightInfo` still takes several rows in one Arrow batch. A second batch was ignored and is now refused: use `CommandPreparedStatementUpdate`, which takes them all.
+The C ABI and ADBC refused such a query before, with `rtdb.ffi/incorrect-arg-count`. A PostgreSQL `Bind` and a native query carry one row by their form.
 
 === A stored object is read only from an answer that says where it ends
 
@@ -520,7 +893,9 @@ A token set with `SET AWAIT_TOKEN` stays, so that the transaction can be started
 
 === `COMMIT` of a failed transaction ends it
 
-`COMMIT` in a failed transaction is still an error with the code `rtdb.session/tx-failed`, and nothing is written.
+`COMMIT` in a failed transaction writes nothing.
+Over the PostgreSQL protocol it now answers with the tag `ROLLBACK` and no error, as PostgreSQL does. It used to be an error, so a client that relied on that must look at the tag.
+A commit over Flight SQL, the C ABI or the Rust interface is still an error with the code `rtdb.session/tx-failed`.
 It now also ends the transaction, so the connection can be used again without a `ROLLBACK`.
 It used to stay in the failed transaction.
 
@@ -554,6 +929,7 @@ A variance that no double holds is refused, and was NaN or infinite.
 * The `SUM` and `AVG` of durations are exact, and an overflow is refused.
 They skip nulls, as over numbers; one null failed the statement.
 * `NaN` equals itself and is above every other number, in filters, joins, `IN` and `GROUP BY`.
+* `PERCENTILE_DISC` orders decimals, and decimals beside other numbers, by their exact values. It compared them as `DOUBLE`, so past 16 digits it could take a neighbour of the right row.
 * `EVERY` and `ANY` refuse an argument that is not a boolean.
 
 Dates and times:
@@ -569,12 +945,16 @@ Rows:
 * SQL and XTQL show the backfill of a typed column in each row written before the define that added the column, and showed null.
 `WHERE`, joins, aggregates and `INSERT ... SELECT` read the same value, also before any row stores the column.
 A required column of this kind is declared without null in the Arrow schema and in Describe.
-A read at a cut before the define shows no backfill.
-The `rtdb.v1` feed still gives the stored cell: a client that copies by SQL and follows that feed must apply the backfill itself, or follow the typed feed.
+A read at a cut before the define shows no backfill, and `FOR SYSTEM_TIME` before a drop shows none in the rows of the dropped table.
+Such a read is refused with `rtdb.query/dropped-column-type` for a column that the table of that time stored with another type.
+A typed table is unknown at a cut before its first definition, and showed the columns of the node's head.
+A dropped one has the columns of its last definition.
+The images of the `rtdb.v1` feed show the backfill as well, by the definition at the cut that the page reaches.
+That feed has no event for a new definition: a follower that was past a row before the define reads the table again to get the value.
 Compute again: copies and totals that a statement took from such a column.
 * A typed table has the columns and types of its definition at the cut of the statement, and had those that the rows of the node's head stored.
 So `SELECT *` at one cut always has the same columns, a column that a later define added is unknown there, and a column that no row stores yet is there.
-A nullable column is declared nullable also while every row has a value.
+A nullable column is declared nullable also while every row has a value, and a required one is not, also at a cut before a define that relaxed it.
 * A row whose `_expires` has passed is absent, also before it is swept, and so is a row of a dropped table.
 * A filtered scan could show a row as it was before its last update, or a deleted row, and `UPDATE`, `DELETE` and `INSERT ... SELECT` could write from it.
 * A scan could leave out matching rows where a column holds infinite values, values of several types, or dates and local timestamps in a session outside UTC.
@@ -592,6 +972,14 @@ It could keep or drop a whole group by the comparison of one of its rows.
 Two values of one kind compare as before, and so does `=`. `ORDER BY`, `MIN`, `MAX`, `GREATEST` and `LEAST` refuse such a pair, as before.
 Compute again: rows that a statement chose, or a value that it stored, by such a comparison.
 * A scalar subquery in a join is refused whenever it gives a second row.
+* `x IN ((SELECT ...))`, with a second pair of parentheses, is the same as `x IN (SELECT ...)`.
+It was `x = (SELECT ...)`: over no rows it was null and is false, so its `NOT IN` keeps rows that it left out, and several rows were an error.
+* The common name of a `RIGHT` or `FULL` join with `USING` or `NATURAL` holds the key of every row, and was null in a row without a partner on the left.
+`l.x` and `r.x` are as before. Compute again: groups, joins and copies that a statement made by such a name.
+* `HAVING` without an aggregate and without `GROUP BY` groups the rows, and only filtered them.
+`SELECT 1 AS a FROM t HAVING TRUE` is one row whatever `t` holds.
+* A selected expression took the value of a `GROUP BY` expression that differs only in white space inside a literal.
+`SELECT a || 'x  y' ... GROUP BY a || 'x y'` is now refused. Spacing outside a literal no longer matters at all.
 * A correlated subquery computes nothing over rows that its `WHERE` leaves out, so `10 / v` beside `v <> 0` no longer fails.
 * URIs sort by their normal form, and `MIN`, `MAX`, `<` and `>` take them.
 
@@ -602,15 +990,77 @@ Text and shapes:
 The extra argument used to be ignored.
 * `PARSE_IDENT` keeps a dot inside a quoted part, and refuses an empty or unterminated part.
 * Spatial predicates and distances are right for short arcs, near a pole and where a box is only touched.
+* A spatial condition in a statement that writes or asserts, and in any read inside a read-write transaction, now tests every row of the table.
+It used the spatial index, which in rare cases leaves out a stored area: an `ERASE`, `DELETE` or `UPDATE` passed over the area without an error, and an `ASSERT NOT EXISTS` held.
+Such a statement is slower over a large table, and is refused where it exceeds the memory budget, its time or the work limit of a shape.
+Run an `ERASE` with a spatial condition again: an earlier one can have left an area behind.
+A read outside a read-write transaction still uses the index and can leave out such an area, so base no check of untrusted shapes on it.
 
 A key of a join now also filters the pages beneath a `GROUP BY` of the joined side.
 A total that would overflow in a group which the join drops may then be missing as an error.
+
+=== Large groupings spill where they were refused
+
+A `GROUP BY` or a filtered aggregate over a large batch could be refused for memory by the workers that group it side by side, although one pass with its spill to disk has room.
+Such a statement now goes on in one pass, and the length of text keys counts toward the decision.
+
+=== A read that never fits the memory is refused for good
+
+A read that alone needs more memory than the node gives was refused as busy, so a client tried it again without end.
+Such a refusal now has the code `rtdb/read-over-memory`, and no retry helps: ask for less, or give the node more memory.
+Its message names the bytes needed and allowed, but only to a reader who sees every row.
+
+* A typed read answers `LimitExceeded` of the kind `MemoryBudget`, and answered a busy refusal with `rtdb/memory-budget-exceeded`.
+* A SQL query over the PostgreSQL protocol answers SQLSTATE `54000`, and answered `53000`.
+* A read that would fit while other work holds less keeps `rtdb/memory-budget-exceeded` and `53000`.
+The preparation of a statement and the binding of its arguments keep them in every case.
+
+A write that alone reads and stores more than the limit of unpublished bytes ends the same way.
+It was refused as `rtdb/overloaded-unpublished-bytes` however often it was sent, for example where the row that it changes holds too much.
+Its message names no size, and the writer logs the sizes.
+Nothing is recorded, so the same request is decided anew on a node with a larger limit.
+A write that only waits for a flush keeps `rtdb/overloaded-unpublished-bytes`, and so does an erase.
+The rows that a write reads ahead of its decision now count once against that limit, and counted twice.
+
+=== A transaction checks what changed in the rows it read
+
+The commit of a SQL transaction that read rows by their `_id` read every version that each of them ever had.
+It now reads what was written since the transaction began, and what stood then.
+A version that had ended before the transaction began no longer fails the commit, when its valid time or lifetime begins or ends meanwhile.
+A statement with `FOR SYSTEM_TIME`, and one below a `SNAPSHOT_TIME`, is still checked against every version.
+
+A transaction that read a row now fails when an erase by unit takes that row before the commit.
+It committed before, and could write what it had read into another row after the erase was acknowledged.
+
+=== A database whose history floor was raised can be imported
+
+A replacement in another region was refused with `rtdb.fold-persisted/invalid-section` once the history floor of its source had passed the first version.
+A database whose versions run ahead of its log, which is an imported one or a fork of it, could for the same reason publish no root once its floor passed its log position.
+Both now work. Nothing stored changes.
+
+=== A lost segment that ended without a write can be recovered
+
+The recovery of a database whose writer was lost refused a segment that ended in a record of RTDB's own, such as the Beacon of an idle writer, with `rtdb.multi/loss-boundary-ambiguous`, and every repeat refused again.
+It now takes such a segment, and its root covers these records.
+
+=== An imported database can be declared lost before its first flush
+
+A replacement in another region that had been awake and had written no root of its own could not be declared lost: the order was refused with `rtdb/basis-retired`, or because no durable point was found.
+Its newest root, its erases and its recovery copy could not be read either until that first root.
+All of them now start from the root it was born on.
+A successor of such a database also keeps the imported files until it has a root of its own. Nothing stored changes.
 
 === How much a region loss costs
 
 A node of a cell that ships recovery images exports `rtdb_region_uncovered_commits` for each database it writes, and `rtdb_region_covered_timestamp_seconds`.
 `recoveryShipping.maxUncoveredCommits` is new and optional.
 With it a user write is refused with `rtdb/region-uncovered` while the loss of the region would cost more commits than that.
+No shipped build makes a recovery image, so neither shows anything yet.
+
+One database without a recovery image no longer holds back the images of its cell.
+It keeps the cut it had, and `CellRecoveryManifest.behind` (field 7) names it with the barrier of that cut.
+A client that checks the manifest digest has to read the field.
+`rtdb_region_covered_timestamp_seconds` has the label `database`, and `CoveredCut.census_micros` is the time of the census that certified that database.
 
 === Groups of floats in native typed reads
 
@@ -651,6 +1101,24 @@ Report it: the request is not at fault.
 The check before the append reads each write once more.
 What it costs has not been measured, neither in latency nor in throughput.
 
+=== A crash during an upload no longer keeps purge receipts and disposals open
+
+A process that died while it uploaded a file, or an upload that the store answered with an error, left a name that never closed.
+Every later purge receipt of the database waited for it, and so did the disposal of the database, both without end.
+Collection now closes such a name and destroys the key of the upload first, so bytes that arrive later open nowhere.
+A process that was only slow is refused when it tries to publish the file.
+A database that is stuck today gets through at its next collection, without a step of the operator. This is by reading and was not run.
+
+The same holds for a root object. A root opens without a key, so every reader of a listed root now asks whether its name is closed and takes none that arrived after that.
+Before, one crash while a root was uploaded could keep a living database from ever deleting a file again.
+A database also writes its next root where a page of an abandoned one arrived too late. Before, it wrote none until a collection had taken that page.
+
+After such a crash an erase settles up to about 15 minutes later than before, because the lease of the upload has to end first.
+A database that is being dropped stays at `DROPPING` for as long.
+`rtdb_erasure_disposal_waits_total` now also counts each pass of a drop that waits for uploads. An ordinary drop can count a few within these 15 minutes, so let an alert look for a reason that lasts longer.
+
+Builds before this one gave up the claims of some abandoned uploads without a record of their key. Bytes of such an upload that arrive late can still be opened while that key lives.
+
 === A Resume whose caller left is finished
 
 A Resume writes the head three times.
@@ -663,6 +1131,18 @@ A caller whose retry key expired before it learned the outcome orders the Resume
 If the order names the same suspension and the same `expected_head`, its receipt carries the new key and the successor of the first Resume, and nothing changes.
 Before, it got `rtdb/resuming` while the first order was pending and `NoDecision` afterwards.
 A late order never ends a suspension that was ordered after the Resume.
+
+=== A refused restore of a suspended database releases it at once
+
+A restore of a database that no node writes can be refused after it reserved its place in the log, by a hold for example.
+It then could not give the place back for as long as the keepers wait on a silent writer, and it answered with the refusal of the keepers and not with its own.
+The database was busy until a later act or the due of the restore ended the attempt.
+Such a restore now gives the place back at once and answers why it was refused.
+
+Where the keepers do not take that step, the error says that the restore may have been applied.
+Before, the answer could say that nothing had happened although the restore was recorded.
+Repeat the restore with the same retry key to learn how it ended.
+A repeat that comes while the keepers still wait is told that the database is busy. Before, it was told that it was forbidden.
 
 === An erase does not hide a suspension
 
@@ -693,6 +1173,50 @@ A drop that was judged and did not end its database leaves the database stopped.
 A drop that was refused left a due item that failed for as long as the database lived, and `RtdbDueOverdue` then told an operator to repeat it.
 That item now ends after 30 minutes. Never repeat a drop because of `RtdbDueOverdue` alone.
 
+=== The drop of a quarantined database names its quarantine
+
+An operator's `drop` could end a quarantined database without a word about the quarantine.
+Nobody could then see whether its legal holds had been read before the quarantine, when a later hold is missing from them.
+Such a drop now has to name the quarantine in `holds_read_after_quarantine`, and one without it is refused `rtdb.cell/drop-quarantine`.
+Send `read_quarantine` first, which now answers the `digest` to name, also when the evidence of the incident cannot be read.
+Then read the holds, and then order the drop.
+The field is refused for a database that is not quarantined.
+A drop whose answer was lost can be sent again unchanged.
+The orders of a hosted service do not change: they never end a quarantined database.
+
+=== A root that is too large to open is not published
+
+Two parts of the state of a database lie on one page of its root and grow with its use: the addresses of the changed rows of each commit since the history floor, and the samples and edits of instant series.
+Azure and Google Cloud give back at most 512 MiB in one read. A database whose page was larger published its root, and after that nothing could open it.
+A root with a page above 480 MiB is now refused before it is stored, and the database stays open from its last root and its log.
+A page above 60 MiB is counted by `rtdb_root_page_large_total`, and the new alert `RtdbRootPageLarge` tells an operator. `monitoring/README.adoc` says what to do.
+`RaiseFloor` makes room, also in a database that already refuses writes because of the limit.
+The alert names the largest section of the root and what makes it smaller. It now also tells of the parts that have no such limit and only fill the memory of each node, above all the counts of text indexes.
+The new series `rtdb_root_section_bytes` shows the size of each section, in the database of the node where it is largest.
+
+=== A database whose root does not fit the memory of the node is refused alone
+
+The registers, the schema page and the statistics page of a root now count against the execution memory of the node from the moment a database is opened.
+Before, nothing counted them, and one large root could end the process with every database on the node.
+An opening without room is refused with `rtdb/memory-budget-exceeded`. The message names the database and the bytes, and its largest section where the root could be read. It can be tried again, and nothing is quarantined.
+Only more memory on the node helps if the refusal lasts, because nothing makes a root smaller while its database is closed.
+A database that grows while it is open serves on. `RtdbRootPageLarge` then says that the node has no room for its root.
+A node whose databases have large roots has less execution memory left for queries than before.
+
+=== Instant series hold at most 64 MiB of a database
+
+A write that puts samples is refused with `LIMIT_KIND_SERIES_BYTES` once the instant series of the database, their retained edits included, take 64 MiB of its root.
+That is about 100,000 small samples that were each written by a commit of their own.
+The refusal is final for that write and nothing of it is recorded. Rows, removals and erases are still taken, and a database that is above the limit already opens and works.
+*What to do:* keep samples in such numbers in a table with rows.
+An erase of units frees the bytes of their samples at once. A removal does not free them, also not when the history floor passes it. `RaiseFloor` frees only the retained edits.
+
+=== A change feed no longer reads the whole history of a row
+
+A page of a change feed read every retained version of each row that it named. With a long history window a row that is written often made each page slower, and in the end the page was refused for its memory.
+A page now reads a row down to the version that stood before its first commit.
+A feed that is far behind such a row still visits the versions between its cursor and the head.
+
 === The fence of a suspension stays readable
 
 An erase that a suspended database inherited moved its history floor. More than a history window after the suspension the floor passed the fence, and every read there was refused `CutRetired`.
@@ -700,6 +1224,15 @@ The automatic floor now stops at the fence for as long as the suspension stands.
 One erase can wait: one that reaches a key named by a census declaration that was replaced at the time of the fence. The end of the suspension lets it go on.
 `RaiseFloor` is refused as `Suspended` for as long as the suspension stands, also by the writer itself. Resume the database first.
 A suspension that stands for longer than the history window is counted by `rtdb_suspension_outlasts_window_total`, and the new alert `RtdbSuspensionOutlastsWindow` tells an operator.
+
+=== Every database that cannot open is reported
+
+`rtdb_open_refused_total` counted five reasons, and a database that was refused for any other one was known to its clients alone.
+A writer that refuses an acknowledged record for good is one such case: each successor is refused at the same record.
+Every refused open counts now, and `RtdbOpenRefused` tells an operator. The log line names the code and, if one record was refused, its position.
+New values of the label `code` are `rtdb/multi-replay`, `rtdb/format-unsupported`, `rtdb/memory-budget-exceeded` and `rtdb/open-refused`, which stands for every code without a value of its own.
+A refusal that passes by itself, such as a moving head, a busy node or keepers without a quorum, counts once it has lasted for five minutes. So the alert can also fire during a long outage of the keepers or the object store.
+Do not reset or drop the database because of it.
 
 === A database that cannot open because of a gap in its log is reported
 
@@ -731,7 +1264,9 @@ Such a loss is refused now with `rtdb.multi/loss-uncovered`, and nothing is decl
 Control wrote a failed balance step only to its debug log, so a draining pool could keep its databases without a word.
 After an hour, and again after each hour, it now logs the class under `rtdb.incident`.
 
-=== Expired rows go although the writer died and nobody asks for the database
+=== Expired rows are deleted although the writer died and nobody asks for the database
+
+Expiry is a delete and not an erase: the versions of the row stay in the history until the history floor passes them, and there is no purge receipt.
 
 A row with an expiry was removed by the writer of its database, or by a wake of the parked database.
 Where a node died while it held the database and no request came for it, its expired rows stayed stored without limit.
@@ -964,6 +1499,9 @@ After an ordered raise of the history floor, a database with `domainStorage.cold
 A file with an older version stays in hot storage.
 One that was archived before the raise keeps its old versions, and `RetainedFloor.collected_before` stays below the raise while a root names it.
 
+The `rtdb-cell` module turns the archive on for all pools of a cell with `storage.cold_tier`.
+It stays off where that is unset.
+
 === What a put replaced
 
 A put could say `REPLACED_NOTHING` or `REPLACED_SHOWN` where an erase after the end of the page had removed the stored image that it replaced. A put of a row that a later erase touched now says `REPLACED_UNSPECIFIED`, unless it names a hidden image.
@@ -976,6 +1514,9 @@ A client that applies `erased` needs no change. Require `typed.delete-names-eras
 A put that leaves the selection over an erased image is told in the same way, under `typed.put-names-erased-row`.
 `erased_address` is still sent for an erased put on a page with event positions, and for an event of which only the signed address is left, so a client keeps handling it.
 
+An erase of more rows than one record names is told at its own version with an `erased_address` for each table that it may reach, before later events name the rows.
+That event now has `rows_named_later`, and no other one has it. It is no write. An older server leaves the field unset.
+
 The feed of an instant series gave the put of an erased sample as a removal with its place, its series and its instant.
 It is now an `erased_address` without a key, also for data that is already stored.
 The `event_key` of an edit of a series no longer depends on the place or the series, so it stays the same over an erase.
@@ -987,6 +1528,17 @@ In the embedded store an erase now also takes the place, the series id and the l
 The embedded feed gives the edits of a series within one commit in the order of the submission, as the hosted feed does.
 The embedded snapshot has format 9, and an engine of this release refuses an earlier one by name.
 A snapshot that an earlier build wrote after an erase can still hold them. No engine takes it over any more, and the old file is the owner's to delete.
+In the embedded store a series that loses its last sample to a delete or a trim now leaves the state with that commit. Until now its place and its series id stayed there without a sample, where no erase found them, and every later snapshot held them.
+A snapshot file that an earlier build exported can still hold them. This engine opens it without such a series, and the next export is free of it. Export again and delete the old file.
+An erase in the embedded store that reached a row is now answered as pending with `family_masked`, also past `erase_by`. It was answered as purged, although the key of the row stays in the row history, in the feed and in every later snapshot.
+The key goes when `MemoryDatabase::reclaim` raises the floor to the commit of the erase or above it, and the erase is answered as purged from then on. No further commit is needed, so an idle database settles too.
+The receipt of a write that ended a deadline, such as the drop of a table, lists the key of its row. An erase of that row now takes the answer of that receipt too, and a retry gets `RetryUnverifiable`.
+The commit of an erase at the floor is then told to nobody any more: a cursor inside it gets `Expired` with that commit as the floor, and a cursor at its end goes on.
+A pin, an open fork of the database from before the erase, and a keyed reaction whose lane has not read past the erase keep the key until they move on or end. A keyed reaction that is enrolled without a list of places holds the floor at its enrollment, as before, so no later erase settles until it is withdrawn.
+Count such an erase as purged only after you stored a checkpoint from after that answer and removed the older checkpoints and log records. They can still hold the key, and a database that is opened from them answers pending again.
+`MemoryDatabase::next_deadline` answers the earliest instant at which an armed deadline falls due.
+An erase that reached only samples of instant series, or nothing, is still answered as purged.
+Do not count a receipt of an earlier build for such an erase as complete if the key of the row can name a person.
 A removal that a client wrote is told in the same way if an erase has taken a sample of its table since, unless the history still holds a sample that it removed.
 A client that gets an `erased_address` for a series compares its copy of the table with a read, because the erased put can have replaced a sample that the client holds.
 
@@ -1015,6 +1567,47 @@ A text analyzer now carries its own tables of Unicode 17.0.0, those of the Rust 
 Before, it asked the standard library, so another compiler could split the same text into other words, and the index had another name.
 The name of a text index stays what the released builds gave it, so nothing is built again and no node has to wait for another one.
 A database that was filled by a build with Rust 1.100.0 from before this change names its text indexes otherwise: they are built again once.
+
+=== A keyed reaction on a column hears of an erase of a row that had two values
+
+A row that was deleted and put again can have another value in the column that keys a reaction.
+An erase of an old image was signed for the newest value alone, so the lane of the old value was not woken and its feed did not end.
+If the images that an erase takes, and the newest put, have more than one value in the column, each lane of the place is now woken once and its page ends (`EXPIRED`, with the head as the floor).
+Start again from the table, as after any expired cursor. A feed of a hash range of the column without a reaction ends there too.
+A lane now also keeps that wake if its handler first consumes earlier changes, or if the reaction is repartitioned.
+
+*The embedded engine: take a checkpoint with the earlier build before the upgrade.*
+A journal that an earlier build wrote after such an erase can end a firing under another name than this build gives it.
+`install_decided` then refuses the record with `rtdb.typed/embedded-format` and changes nothing: nothing is damaged, and the earlier build still opens the journal.
+
+=== A quiet reaction holds no history
+
+A keyed reaction held the history of a hosted database from the last change that it consumed, or from its enrollment, until its next change.
+So a reaction on a quiet table kept the history of all other tables, for months if need be.
+Now it holds history only while a wake is armed or fired and not yet consumed.
+The next change moves the lane to just before itself, and the lane reads exactly that change, however far the floor has moved.
+The lane still states a loss (`BELOW_FLOOR`) if the floor passed it and a restore lies in between, or a definition that drops the table, creates it again or changes its label column.
+Any other change of the definition from before the floor is not told.
+
+A reaction without a key held no history before and holds none now.
+If the floor passes the cursor that its host keeps, the next page is refused as `EXPIRED`, also if nothing of the reaction lies in between.
+Under the new capability `typed.reaction-member-start` the host asks first: `LookupReactionLane` with the address and the event of the pending wake, and with its cursor in the new field `host`.
+The answer `member` has one of three forms, and holds as long as that wake is pending.
+
+* `after`: every owed change lies after this version. Set the cursor there and read, however far the floor has moved.
+* `owes_through`: the host consumed through this version ahead of its cursor. Read on from the cursor. If the page is `EXPIRED`, some of that is lost and the host has to start again from the table.
+* `own_cursor`: nothing more is known. Read on from the cursor.
+
+A server of an earlier build ignores the field and refuses the address, so look for the capability first.
+Write the cursor in the same commit as every `Advance`, also when there was nothing to deliver, or the answer is `owes_through` later.
+An `Advance` with effects over such a quiet range no longer has to state it as lost history. Stating it is still accepted.
+The embedded engine has no such call.
+
+The embedded engine follows the same rule now. An erase there no longer waits for a quiet lane, only for one that has a wake.
+There a lane stops at every definition of its table, so after `reclaim` it states a loss also for a harmless change of the definition.
+A lane below the floor gives its wake up only with a named loss.
+The advice above to take a checkpoint before the upgrade holds here too: a record in which an earlier build advanced a lane to a version before its wake is refused as an invalid reaction edit, and nothing is changed or damaged.
+After a crash the journal is not empty, so open the database once with the earlier build and take the checkpoint there.
 
 === A lapsed cursor pin of the embedded feed is an answer
 
@@ -1063,7 +1656,10 @@ During a release that changes one of them, describe the query again when this ha
 A write between two tickets of a parallel query could add a column to `SELECT *` or change the type of a selected column.
 The endpoints redeemed after that write then answered under another schema than the ones before it.
 Such an endpoint is now refused with `rtdb.flight-sql/columns-changed`, which is worth a retry: describe the query again.
-A node of this build refuses the parallel tickets of an earlier build, and an earlier build does not check the columns of tickets from this one.
+The same holds for a query with one endpoint, whose answer could have other columns than the `FlightInfo` said.
+A batch with a null in a column that the schema declares without nulls is refused with `rtdb.format/null-in-required-column`, and was sent.
+The same holds inside a struct, a list, a map and a union, and for a batch that the embedding library exports.
+A node of this build refuses the query tickets of an earlier build, and an earlier build refuses those of this one: describe the query again.
 
 === Erases during a rolling release
 
@@ -1076,6 +1672,33 @@ Finish the release. The next pass on a new node then completes the erase.
 Do not leave a release half done past the deadline of an open erase, and do not go back to the earlier build while one is open.
 
 An audit that an earlier build recorded no longer counts for an erase that rewrote or destroyed anything, so a new node audits such an erase once more before it publishes the receipt.
+
+=== Learned vector models that the writer takes back
+
+The writer now erases a learned vector model by itself (`431969c576`): once the history floor has passed its training and its table changed, and in a fork that trained it before it knew of an erase in its parent.
+The log record of that has a new shape, the taint of the model together with the erase of its versions.
+A follower or a writer of an earlier build refuses it with `rtdb/invalid-resolved-transaction` and applies nothing after it.
+A new writer can write such a record in its first maintenance pass, without a request.
+So in a database with a vector index, reads from the followers of the earlier build can stand still until those nodes are replaced. Finish the release without a pause.
+To go back to the earlier build, first let the new build flush each such database, as the order of an upgrade says: the earlier build then starts after the record.
+
+An erase of a row by its id now also takes the models of the places where the row stood, and its receipt waits for them.
+A receipt from before this release does not cover them. A model that such an erase left goes with the next erase of a row at its place, or once its table changed and the history window has passed.
+The receipt of a parent also waits for a model that a fork trained before it knew of the erase. The fork erases it by its own record, before the record with which it reflects the erase.
+One such record can take up to 32 models. A build that knows only the record with one model refuses it in the same way, so replace all nodes before you go on.
+
+The history floor here is also the one that follows the history window. So the models of a table that is still written are trained anew about once per history window, and a very short window costs training all the time.
+Between the end of a model and the calibration of the next one, 15 minutes at the least, the place has no model. A SQL search there reads all its vectors. A typed approximate search is refused with `rtdb.index/vector-work` once it would examine more than 256 vectors there. An exact one still answers, over at most 65,536 vectors.
+
+One maintenance pass now takes all models that must go, before it trains any, and trains up to 64 places instead of one.
+Each vector search and each typed write still reads the models of all places, so plan for some hundreds of places with more than 256 vectors in one database.
+
+The place of a row in a table with a vector index must hold no personal data. With `PLACE BY (column)` the place is the value of that column, and the index keeps it in the clear after an erase.
+
+=== A held answer of the other build is read again
+
+A held answer is stored under a key of its lineage and under a new name (`382d312e7e`).
+A node of one build does not find the answers that the other build stored. While both builds run it refuses such a witness with `InvalidReadWitness`, and the caller reads again.
 
 === Bound counter adds
 

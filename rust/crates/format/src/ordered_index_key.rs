@@ -187,9 +187,9 @@ impl<'a> AtomRef<'a> {
         }
     }
 
+    /// Whether the key range of a comparison with this value answers it (`verification/verus/sql_key_order`).
     pub fn is_bound(self) -> bool {
-        !matches!(self, Self::FloatOrder(bits)
-            if bits == FLOAT_NAN_ORDER || bits == float_order(0.0) || bits == float_order(-0.0))
+        !matches!(self, Self::FloatOrder(word) if !rtdb_value::float_bits::bounds_a_range(word))
     }
 
     pub fn owned(self) -> Atom {
@@ -215,9 +215,7 @@ fn decimal_coefficient_fits(precision: u8, coefficient: i128) -> bool {
     (1..=38).contains(&precision) && coefficient.unsigned_abs() < 10_u128.pow(u32::from(precision))
 }
 
-pub use rtdb_value::float_order::{
-    F64_NAN_KEY as FLOAT_NAN_ORDER, f64_from_key as float_from_order, f64_key as float_order,
-};
+pub use rtdb_value::float_order::{f64_from_key as float_from_order, f64_key as float_order};
 
 impl<Text, Binary> Scalar<Text, Binary> {
     pub fn family(&self) -> Option<Family> {
@@ -315,7 +313,7 @@ mod tests {
     fn atoms_round_trip_and_order_as_values_inside_their_family() {
         let families: Vec<Vec<Atom>> = vec![
             vec![Scalar::Bool(false), Scalar::Bool(true)],
-            [i128::MIN, i128::from(i64::MIN) - 1, -(1 << 64), -5, -1, 0, 42, (1 << 64) - 1, 1 << 64, i128::MAX]
+            [i128::MIN, -(1 << 64), i128::from(i64::MIN) - 1, -5, -1, 0, 42, (1 << 64) - 1, 1 << 64, i128::MAX]
                 .map(Scalar::Integer).to_vec(),
             [f64::NEG_INFINITY, -10.5, -0.0, 0.0, 2.25, f64::INFINITY, f64::NAN]
                 .map(|value| Scalar::FloatOrder(float_order(value))).to_vec(),
@@ -345,6 +343,41 @@ mod tests {
             for other in atoms.iter().filter(|other| *other != atom) {
                 assert!(!encode(other).starts_with(&key), "{atom:?} begins {other:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_key_range_answers_sql_and_a_walk_in_key_order_is_in_sql_order() {
+        use rtdb_value::index_key::{Comparison, compare_scalars, compared_range};
+
+        let mut atoms: Vec<Atom> = vec![Scalar::Bool(false), Scalar::Bool(true)];
+        atoms.extend([i128::from(i64::MIN), -1, 0, 1, i128::from(u64::MAX)].map(Scalar::Integer));
+        atoms.extend([-f64::NAN, f64::NEG_INFINITY, -1.5, -f64::from_bits(1), -0.0, 0.0, f64::from_bits(1), 1.5, f64::INFINITY, f64::NAN]
+            .map(|value| Scalar::FloatOrder(float_order(value))));
+        atoms.extend([-2, 38].into_iter().flat_map(|scale| [-10, -1, 0, 1, 10].map(|value| Scalar::Decimal128(38, scale, value))));
+        atoms.extend(["", "\0", "a", "a\0", "é"].map(|text| Scalar::Text(text.into())));
+        atoms.extend([&[][..], &[0], &[0xFF], &[0xFF, 0]].map(|bytes| Scalar::Binary(bytes.to_vec())));
+        atoms.extend([[0; 16], [0x7F; 16], [0x80; 16]].map(Scalar::Uuid));
+        atoms.extend([i64::MIN, -1, 0, 1, i64::MAX].map(Scalar::Day));
+        atoms.extend([i64::MIN, -1_000_001, -1_000_000, -1, 0, 1, 999_999, 1_000_000, i64::MAX].map(Scalar::InstantMicros));
+        for bound in &atoms {
+            let (value, sql) = (bound.borrowed(), bound.to_order_key().unwrap());
+            for held in atoms.iter().filter(|held| held.family() == bound.family()) {
+                let order = held.to_order_key().unwrap().sql_cmp(&sql);
+                if compare_scalars(held.borrowed().scalar(), value.scalar()).is_lt() { assert!(order.is_le(), "{held:?} {bound:?}"); }
+                if !value.is_bound() { continue; }
+                let key = encode(held);
+                for (op, answers) in [
+                    (Comparison::Eq, order.is_eq()), (Comparison::Lt, order.is_lt()), (Comparison::LtEq, order.is_le()),
+                    (Comparison::Gt, order.is_gt()), (Comparison::GtEq, order.is_ge()),
+                ] {
+                    let (lower, upper) = compared_range(&[], op, value.scalar());
+                    assert_eq!(key >= lower && key < upper, answers, "{held:?} {op:?} {bound:?}");
+                }
+            }
+        }
+        for unbounded in [0.0, -0.0, f64::NAN, -f64::NAN] {
+            assert!(!Atom::FloatOrder(float_order(unbounded)).borrowed().is_bound(), "{unbounded}");
         }
     }
 

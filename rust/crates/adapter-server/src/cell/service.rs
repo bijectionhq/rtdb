@@ -27,7 +27,7 @@ use rtdb_grpc::{
     admission::{Admitted, AdmittedRoutes, PublicCall, Route},
     origin::RequestOrigin,
 };
-use rtdb_value::{ending::WriteState, error::Anomaly};
+use rtdb_value::ending::{Stop, WriteState};
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -39,7 +39,7 @@ use crate::protocol::release::{UnaryAnswer, released_reply};
 use crate::protocol::{
     RefusalEffect, Verb, anomaly_refusal, proto, requirement::require_known_features,
     status::{
-        RefusalVerbExt, cancelled_status, forbidden_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
+        RefusalVerbExt, WriteRefused, cancelled_status, forbidden_status, lost_effect, order_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status, write_of,
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
@@ -151,11 +151,9 @@ impl AdmittedRoutes for CellService {
 
     fn write_state(path: &str) -> WriteState { write_of(path) }
 
-    fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
-}
-
-fn pre(error: Anomaly) -> Status {
-    status_from_anomaly(error, RefusalEffect::NotApplied)
+    fn stopped(stop: Stop, write: WriteState) -> Status { status_from_anomaly(rtdb_grpc::status::stopped(stop, write), RefusalEffect::NotApplied) }
+    /// No SQL statement runs here, so only the time that the caller gives limits a call.
+    fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
 }
 
 /// Runs `work` until the call is cancelled.
@@ -167,11 +165,6 @@ async fn next<T>(admitted: &Admitted, replies: &mut (impl Stream<Item = Result<T
     run(admitted, replies.next(), RefusalEffect::NotApplied).await?
         .transpose()
         .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
-}
-
-/// The effect a lifecycle action's cancellation carries: a mutating action may have applied once dispatched.
-fn lifecycle_effect(verb: Verb) -> RefusalEffect {
-    if verb.is_mutating() { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
 }
 
 /// What the call asks of a capability, before the request is read. The directory routes check a configured principal.
@@ -188,12 +181,14 @@ macro_rules! lifecycle {
     ($(#[$doc:meta])* $name:ident, $verb:ident, $request:ty, $reply:ty $(, $part:ident)?) => {
         $(#[$doc])*
         async fn $name(&self, request: Request<$request>) -> Result<Response<$reply>, Status> {
-            let admitted = Admitted::of(&request)?;
+            let before = |status| status_before_handoff(Verb::$verb, status);
+            let admitted = Admitted::of(&request).map_err(before)?;
             let body = request.into_inner();
-            let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-            let backend = self.lifecycle(&admitted).map_err(|error| status_before_handoff(Verb::$verb, error))?;
+            let _charged = charge(admitted.memory(), body.encoded_len(), 32).map_err(before)?;
+            let backend = self.lifecycle(&admitted).map_err(before)?;
             $(let backend = backend.$part();)?
-            Ok(Response::new(run(&admitted, verbs::$name(&backend, body), lifecycle_effect(Verb::$verb)).await??))
+            let answer = run(&admitted, verbs::$name(&backend, body), lost_effect(Verb::$verb)).await?;
+            Ok(Response::new(answer.map_err(|status| order_status(Verb::$verb, status))?))
         }
     };
 }
@@ -439,7 +434,7 @@ impl CellService {
         let _charged = charge(call.memory(), body.encoded_len(), 32)?;
         let mut handed_off = false;
         let result = async {
-            let invalid = || Reason::InvalidRequest(Empty {});
+            let invalid = || WriteRefused::settled(Reason::InvalidRequest(Default::default()));
             let root_id = RootId::try_from(body.root_id).map_err(|_| invalid())?;
             if body.from_version == 0 {
                 return Err(invalid());
@@ -451,19 +446,19 @@ impl CellService {
                 rule: serde_json::from_slice(&body.next_rule).map_err(|_| invalid())?,
                 signatures: body.signatures.into_iter().map(|signature| signature.to_vec()).collect(),
             };
-            let desk = self.0.routes.control_lifecycle.as_ref().ok_or_else(|| Reason::Unsupported(Unsupported {
+            let desk = self.0.routes.control_lifecycle.as_ref().ok_or_else(|| WriteRefused::settled(Reason::Unsupported(Unsupported {
                 feature: "RotateGrantRoot".into(),
-            }))?;
+            })))?;
             handed_off = true;
             let version = desk.rotate_grant_root(rotation).await
-                .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})))?;
+                .map_err(|error| WriteRefused::of(anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})), &error))?;
             Ok(proto::GrantRootRotated { set_version: version, root_version: version })
         };
         let outcome = match call.cancellation().run_until_cancelled(result).await {
             Some(Ok(rotated)) => Outcome::Rotated(rotated),
-            Some(Err(reason)) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RotateGrantRoot, reason, handed_off)),
+            Some(Err(refused)) => Outcome::Refusal(proto::Refusal::for_write(Verb::RotateGrantRoot, refused)),
             None => {
-                let effect = if handed_off { lifecycle_effect(Verb::RotateGrantRoot) } else { RefusalEffect::NotApplied };
+                let effect = if handed_off { lost_effect(Verb::RotateGrantRoot) } else { RefusalEffect::NotApplied };
                 return Err(cancelled_status(effect));
             }
         };
@@ -754,18 +749,23 @@ mod tests {
     }
 
     #[test]
-    fn a_birth_refused_for_its_caller_before_its_handler_leaves_an_earlier_attempt_open() {
+    fn an_order_refused_before_its_handler_leaves_an_earlier_attempt_open() {
         use crate::protocol::status::decode_status_refusal;
         use proto::refusal::Effect;
 
         let refused = |path: &str, status: Status| decode_status_refusal(&CellService::refusal(path, status)).unwrap();
-        for path in [cell_paths::CREATE, cell_paths::ATTACH] {
-            for status in [unauthorized_status("expired"), Status::unauthenticated("revoked"), forbidden_status("not granted")] {
+        for path in [
+            cell_paths::CREATE, cell_paths::ATTACH, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::RESTORE,
+            cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::RESUME,
+        ] {
+            for status in [
+                unauthorized_status("expired"), Status::unauthenticated("revoked"), forbidden_status("not granted"),
+                Status::invalid_argument("malformed"),
+            ] {
                 let refusal = refused(path, status);
                 assert_eq!(refusal.effect(), Effect::MayHaveApplied, "{path}");
-                assert!(!refusal.appended_nothing);
+                assert!(refusal.appended_nothing);
             }
-            assert_eq!(refused(path, Status::invalid_argument("malformed")).effect(), Effect::NotApplied);
         }
         assert_eq!(refused(cell_paths::HEADS, forbidden_status("not granted")).effect(), Effect::NotApplied);
     }
@@ -774,10 +774,10 @@ mod tests {
     fn a_mutating_lifecycle_action_cancelled_after_dispatch_may_have_applied() {
         for verb in [Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
             Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::DecideLossHolds, Verb::RotateGrantRoot] {
-            assert_eq!(lifecycle_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
+            assert_eq!(lost_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
         }
         for verb in [Verb::ReadSuspension, Verb::ListForks, Verb::ReadLossHolds] {
-            assert_eq!(lifecycle_effect(verb), RefusalEffect::NotApplied, "{verb:?}");
+            assert_eq!(lost_effect(verb), RefusalEffect::NotApplied, "{verb:?}");
         }
     }
 }

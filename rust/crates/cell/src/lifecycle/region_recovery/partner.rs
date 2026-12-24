@@ -19,7 +19,7 @@ use rtdb_history::lineage::{BirthStatement, BirthTerms, ForkPoint};
 use rtdb_keys::family_head::recovery::{
     CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore,
     cell::{
-        CellRecoveryRead, DatabaseCut, KeeperClock, VerifiedCellCut, WriterFence, verify_cell_cut,
+        CellRecoveryRead, DatabaseCut, KeeperClock, ReaderGrant, VerifiedCellCut, WriterFence, verify_cell_cut,
         verify_fenced_database_cut,
     },
     image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageClass},
@@ -348,16 +348,16 @@ impl PartnerRecovery {
     }
 
     /// Opens the source behind the settled fence once its reader is admitted on a fresh keeper round of this node's
-    /// clock ([`WriterFence::admit_reader`]); no host clock decides it.
+    /// clock ([`ReaderGrant::admit_reader`]); no host clock decides it.
     async fn open_source(
-        &self, cut: &VerifiedCellCut<'_>, database: &DatabaseCut, fence: &WriterFence,
+        &self, cut: &VerifiedCellCut<'_>, database: &DatabaseCut, grant: &ReaderGrant,
     ) -> Result<(RegionalOpening, ObjectKey, Timestamp)> {
-        fence.admit_reader(self.clock.round().await?)?;
-        let expires_at = database.bucket.expires_at.min(fence.reader_expires_at);
+        grant.admit_reader(self.clock.round().await?)?;
+        let expires_at = database.bucket.expires_at.min(grant.expires_at);
         let prefix = database.object_prefix()?;
         let opening = self.source.open(RegionalSourceCut {
             source_cell: &cut.manifest().cell,
-            fence,
+            fence: &grant.fence,
             founder: database.bucket.founder,
             domain: &database.bucket.domain,
             region: &self.region,
@@ -368,7 +368,7 @@ impl PartnerRecovery {
             return Err(out_of_scope("Family material is outside the admitted recovery region"));
         }
         // The round before the open refuses early; one begun after the open completed admits it.
-        Ok((fence.keep_after(self.clock.as_ref(), opening).await?, prefix, expires_at))
+        Ok((grant.keep_after(self.clock.as_ref(), opening).await?, prefix, expires_at))
     }
 }
 
@@ -381,7 +381,7 @@ impl PartnerRecovery {
             .ok_or_else(|| recovery_unavailable("The source Cell has no current recovery certificate"))?;
         let selected = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &first)?;
         self.destination(selected.fence())?;
-        let (opening, prefix, expires_at) = self.open_source(selected.cell_cut(), selected.database(), selected.fence()).await?;
+        let (opening, prefix, expires_at) = self.open_source(selected.cell_cut(), selected.database(), selected.grant()).await?;
         let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
         let (checked, image) = opening.family.read_fenced_certificate(
             &self.active, &selected, &reader, opening.authority.as_ref(), &CertifiedImageBuilder,
@@ -403,32 +403,37 @@ impl PartnerRecovery {
         Ok(PartnerCertificate { database: checked.report(), checked_root })
     }
 
-    async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
+    pub(super) async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
         let PartnerBirthRequest { fence, source, replacement } = request;
         self.destination(fence)?;
         let source_cell = fence.loss.source_cell.as_str();
         let (certificate, view) = self.view.latest(source_cell).await?
             .ok_or_else(|| recovery_unavailable("The source Cell has no current recovery certificate"))?;
         let cut = verify_cell_cut(&certificate, source_cell, &view)?;
-        fence.verify(&cut, &view)?;
+        let grant = fence.verify(&cut, &view)?;
         let database = cut.database(*source)?;
-        if replacement.is_nil() || cut.database(*replacement).is_ok() {
+        if replacement.is_nil() || cut.manifest().names(*replacement) {
             return Err(out_of_scope("Regional import requires a distinct replacement database"));
         }
-        let (opening, prefix, expires_at) = self.open_source(&cut, database, fence).await?;
+        let (opening, prefix, expires_at) = self.open_source(&cut, database, grant).await?;
         let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
-        let restore = RestoreRequest { verified: &cut, source: *source, fence, member: *replacement };
+        let restore = RestoreRequest { verified: &cut, source: *source, grant, member: *replacement };
         let image: CertifiedImage = admit_restore(
             &self.active, &opening.family, restore, &reader, opening.authority.as_ref(), &CertifiedImageBuilder,
             self.clock.as_ref(),
         ).await?;
         let lineage = opening.authority.inherited_lineage(&database.bucket, self.clock.round().await?).await?;
         // A round begun after the key was read admits it; on refusal the key is dropped before the birth wraps it.
-        let lineage = fence.keep_after(self.clock.as_ref(), lineage).await?;
+        let lineage = grant.keep_after(self.clock.as_ref(), lineage).await?;
         let binding = image.check_certified(database)?;
         let (_, logical) = RecoveryImage::cut(&image);
         let manifest = cut.manifest();
-        let lost = ReplacedRegion::new(&manifest.cell, fence.loss.operation, &manifest.source_region, logical.system_time)?;
+        // The siblings that are still to be imported need the key that this birth adopts.
+        let images_end = manifest.databases.iter().filter(|cut| cut.bucket.founder == database.bucket.founder)
+            .fold(database.bucket.expires_at, |end, cut| end.max(cut.bucket.expires_at));
+        let lost = ReplacedRegion::new(
+            &manifest.cell, fence.loss.operation, &manifest.source_region, logical.system_time, images_end,
+        )?;
         let born = self.plane.bear(ReplacementBirth {
             source: *source,
             lost: &lost,

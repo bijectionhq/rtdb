@@ -1,18 +1,18 @@
-use std::{collections::BTreeSet, ops::Bound::{Excluded, Included, Unbounded}, sync::{Arc, OnceLock}};
+use std::{borrow::Cow, collections::BTreeSet, ops::Bound::{Excluded, Included, Unbounded}, sync::{Arc, OnceLock}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{
     coord::{TimedCut, Version},
     error::{Anomaly, BusyKind, Kind, NotFoundKind, Result},
     id::TableRef,
-    index_key::{KeyRange, KeySpan},
+    index_key::{KeyRange, KeyRanges, KeySpan},
     labels::{ReaderScope, RowAccess},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
 
-use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
-use rtdb_typed::{model::{Defined, TableName, ValidTime}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowWindow, SectionSource, VectorRouting}};
+use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey, front::{RangeFront, Reading}}};
+use rtdb_typed::{model::{Defined, Row, TableName, ValidTime}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowUnits, RowWindow, SectionSource, VectorRouting}};
 
 use super::{CarryBook, Event, MemoryDatabase, State, Table, visible_slices, visible_slices_of};
 
@@ -25,6 +25,15 @@ pub(super) struct MemorySections<'a> {
     carries: &'a CarryBook,
     erased: &'a BTreeSet<UnitDigest>,
     section_mask: OnceLock<BTreeSet<VersionId>>,
+    #[cfg(test)]
+    pub(super) in_steps: Option<InSteps>,
+}
+
+/// Fronts as if the index lay in several files, of which each keeps `keys` row keys.
+#[cfg(test)]
+pub(super) struct InSteps {
+    pub(super) keys: usize,
+    pub(super) taken: std::sync::atomic::AtomicUsize,
 }
 
 impl<'a> MemorySections<'a> {
@@ -32,7 +41,7 @@ impl<'a> MemorySections<'a> {
         database: &'a MemoryDatabase, cut: TimedCut, scope: &'a ReaderScope, state: &'a State, carries: &'a CarryBook,
         erased: &'a BTreeSet<UnitDigest>,
     ) -> Self {
-        Self { series_purpose: rtdb_typed::read::series::Purpose::Record, database, cut, scope, state, carries, erased, section_mask: OnceLock::new() }
+        Self { series_purpose: rtdb_typed::read::series::Purpose::Record, database, cut, scope, state, carries, erased, section_mask: OnceLock::new(), #[cfg(test)] in_steps: None }
     }
 
     /// Expiry is stored on the event. A label can depend on a backfill, so
@@ -40,21 +49,22 @@ impl<'a> MemorySections<'a> {
     fn admit_row(
         &self, table: &Table, event: &Event, valid: ValidTime, live_at: Option<Timestamp>, budget: &mut Budget,
     ) -> Result<Option<AdapterRow>> {
-        let Some(raw) = event.row() else { return Ok(None); };
-        if live_at.is_some_and(|at| !raw.live_at(at.0)) || event.erased(self.erased) {
-            return Ok(None);
-        }
-        let visibility = table.visibility.as_ref();
-        let access = self.scope.for_table(visibility.is_some());
-        if access == RowAccess::Hidden { return Ok(None); }
-        let row = event.read_row(&table.def).expect("a put has a row");
-        if !access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
-            return Ok(None);
-        }
+        let Some(row) = self.admitted(table, event, live_at) else { return Ok(None); };
         budget.charge(row.held_bytes() as u64)?;
         let mut row = row.into_owned();
         row.valid = valid;
         Ok(Some((row, event.origin(self.database.id))))
+    }
+
+    /// The row of `event` as this read may see it, before any copy.
+    fn admitted<'e>(&self, table: &Table, event: &'e Event, live_at: Option<Timestamp>) -> Option<Cow<'e, Row>> {
+        let raw = event.row()?;
+        if live_at.is_some_and(|at| !raw.live_at(at.0)) || event.erased(self.erased) { return None; }
+        let visibility = table.visibility.as_ref();
+        let access = self.scope.for_table(visibility.is_some());
+        if access == RowAccess::Hidden { return None; }
+        let row = event.read_row(&table.def).expect("a put has a row");
+        access.admits(visibility.and_then(|label| row.visibility_label(&label.column))).then_some(row)
     }
 }
 
@@ -111,6 +121,32 @@ pub struct HeldSections {
     mask: EraseMask,
 }
 
+#[cfg(test)]
+impl InSteps {
+    /// The files hold the commits in turn, so an assertion and its retraction often lie in two of them.
+    fn front(&self, whole: HeldSections, range: &KeyRange, reading: Reading) -> RangeFront<HeldSections> {
+        use rtdb_index::section::ScanDirection;
+
+        const FILES: u64 = 3;
+        self.taken.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let HeldSections { cut, sections, mask } = whole;
+        let mut stop: Option<Vec<u8>> = None;
+        let held = (0..FILES).map(|file| {
+            let entries = sections.iter().flat_map(Section::entries).filter(|entry| entry.at / 2 % FILES == file).cloned().collect();
+            let front = Section::new(entries).front(range, cut, Reading { keys: self.keys, ..reading });
+            stop = match (stop.take(), front.stop) {
+                (Some(held), Some(next)) => Some(match reading.direction {
+                    ScanDirection::Forward => held.min(next),
+                    ScanDirection::Reverse => held.max(next),
+                }),
+                (held, next) => held.or(next),
+            };
+            front.held
+        }).collect();
+        RangeFront { held: HeldSections { cut, sections: held, mask }, stop }
+    }
+}
+
 impl ReadSections for HeldSections {
     fn read(&self) -> IndexRead<'_> { IndexRead::new(&self.sections, self.cut, &self.mask) }
 }
@@ -120,7 +156,7 @@ impl OwnerSectionSource for MemorySections<'_> {
     type Sections = HeldSections;
 
     async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Budget) -> Result<HeldSections> {
-        self.sections(key, range, &[], budget).await
+        self.sections(key, &KeyRanges::from(range), &[], budget).await
     }
 }
 
@@ -271,6 +307,22 @@ impl SectionSource for MemorySections<'_> {
         Ok(entries)
     }
 
+    async fn row_units(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Budget) -> Result<Vec<RowUnits>> {
+        let table = &self.state.tables[&def.def.table];
+        let mut found = Vec::new();
+        for range in ranges {
+            for (_, history) in table.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| KeySpan::of(&range).holds(key)) {
+                for (valid, event) in visible_slices_of(history) {
+                    let Some(row) = self.admitted(table, event, Some(self.cut.system_time)) else { continue };
+                    let units = row.units.iter().fold(0usize, |bytes, unit| bytes.saturating_add(size_of::<Vec<u8>>()).saturating_add(unit.len()));
+                    budget.charge(size_of::<RowUnits>().saturating_add(units) as u64)?;
+                    found.push(RowUnits { version: event.version, valid, units: row.units.clone() });
+                }
+            }
+        }
+        Ok(found)
+    }
+
     async fn primary_rows(
         &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed::filter::ValidSelect, live_at: Option<Timestamp>, budget: &mut Budget,
     ) -> Result<RowWindow> {
@@ -290,7 +342,10 @@ impl SectionSource for MemorySections<'_> {
                     && let Some(last) = history.last()
                     && last.valid == ValidTime::ALWAYS
                 {
-                    window.admit_history(1, false)?;
+                    // A page ends before a key that it may not look at any more. The next one starts there.
+                    if let Err(error) = window.admit_history(1, false) {
+                        return if walk.end() { Ok(window) } else { Err(error) };
+                    }
                     let mut live = false;
                     if let Some(row) = self.admit_row(table, last, last.valid, live_at, budget)? {
                         window.push(last.version, row)?;
@@ -301,7 +356,9 @@ impl SectionSource for MemorySections<'_> {
                 }
                 // A read charges only the versions the window's closure keeps, however long the row's history.
                 let kept = table.window_versions(history, valid);
-                window.admit_history(kept.len(), def.def.valid_time())?;
+                if let Err(error) = window.admit_history(kept.len(), def.def.valid_time()) {
+                    return if walk.end() { Ok(window) } else { Err(error) };
+                }
                 let mut live = false;
                 for (slice, event) in visible_slices(kept.into_iter()) {
                     if let Some(row) = self.admit_row(table, event, slice, live_at, budget)? {
@@ -316,11 +373,26 @@ impl SectionSource for MemorySections<'_> {
         Ok(window)
     }
 
-    async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &[CommittedRouter], budget: &mut Budget) -> Result<HeldSections> {
+    /// The state is in memory, so each front is its whole range.
+    async fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, budget: &mut Budget) -> Result<Vec<RangeFront<HeldSections>>> {
+        let mut fronts = Vec::with_capacity(ranges.len());
+        for range in ranges {
+            fronts.push(RangeFront { held: self.sections(key, &KeyRanges::from(range), &[], budget).await?, stop: None });
+        }
+        #[cfg(not(test))]
+        let _ = reading;
+        #[cfg(test)]
+        if let Some(steps) = &self.in_steps {
+            return Ok(ranges.iter().zip(fronts).map(|(range, whole)| steps.front(whole.held, range, reading)).collect());
+        }
+        Ok(fronts)
+    }
+
+    async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, _: &[CommittedRouter], budget: &mut Budget) -> Result<HeldSections> {
         if rtdb_effects::buggify!("typed_memory.source.yield_before_sections", 80_000) {
             rtdb_effects::yield_now().await;
         }
-        let sections: Vec<_> = self.state.sections.get(key).map(|section| section.within(range)).into_iter().collect();
+        let sections: Vec<_> = self.state.sections.get(key).map(|section| section.selecting(ranges)).into_iter().collect();
         for section in &sections { budget.charge(section.read_bytes())?; }
         let bypass_cache = rtdb_effects::buggify!("typed_memory.source.bypass_section_mask_cache", 150_000);
         let mask = EraseMask::for_sections(&sections, |version| {

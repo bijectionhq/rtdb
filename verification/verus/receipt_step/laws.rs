@@ -3,11 +3,25 @@
 // confirming watermark re-read and `finish_receipt_step` after `finish_receipt`, as `shells/lifecycle-receipts.json`
 // binds; `RTDB.Cell.ReceiptRace` interleaves them with the store steps (`admitStep`, `finishStep`).
 use crate::production::{
-    ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step, outsider_step,
+    ExistingReceipt, FinishReceiptStep, ForkReceipt, ReceiptAdmissionStep, UnseenOrder, admit_receipt_step, finish_receipt_step,
+    no_fork_step, nothing_recorded, outsider_step, unseen_order_step,
 };
 use vstd::prelude::*;
 
 verus! {
+
+// A refusal that says so excludes every way in which an attempt under the key can have acted: an earlier attempt, which left
+// a receipt before this one's; this attempt, whose refusal is not certain; one whose outcome was recorded meanwhile; and one
+// that went to another pool.
+pub fn an_unrecorded_order_never_acted(
+    first: bool, for_certain: bool, unfinished: bool, only_here: bool,
+    Ghost(earlier): Ghost<bool>, Ghost(this_one): Ghost<bool>, Ghost(recorded): Ghost<bool>, Ghost(elsewhere): Ghost<bool>,
+)
+    requires earlier ==> !first, this_one ==> !for_certain, recorded ==> !unfinished, elsewhere ==> !only_here,
+{
+    let out = nothing_recorded(first, for_certain, unfinished, only_here);
+    assert(out ==> !earlier && !this_one && !recorded && !elsewhere);
+}
 
 // Admission: expiry, then skew, then the receipt the admission began on.
 
@@ -100,6 +114,33 @@ pub fn never_admitted_means_that_no_receipt_was_deleted(held: bool, issued_at: i
     requires acted@ ==> held || issued_at <= watermark,
 {
     let step = outsider_step(held, issued_at, watermark);
+    assert(step is NeverAdmitted ==> !acted@);
+}
+
+// `stands`: the key bore a fork, which its receipt tells once the order is finished. `under_way`: an attempt still runs under a
+// key that admits its Attach, or inside its reservation.
+pub fn a_free_fork_key_bore_nothing_that_can_stay(
+    receipt: ForkReceipt, issued_at: i64, watermark: i64, now: i64, stands: Ghost<bool>, under_way: Ghost<bool>,
+)
+    requires
+        stands@ ==> receipt is Forked,
+        under_way@ ==> match receipt {
+            ForkReceipt::Unfinished { expires_at } => watermark < issued_at || (expires_at matches Some(at) && now <= at),
+            _ => false,
+        },
+{
+    let free = no_fork_step(receipt, issued_at, watermark, now);
+    assert(free ==> !stands@ && !under_way@);
+}
+
+// `acted`: an order under the key was admitted. Its receipt stands here, stood here and was deleted below the watermark, or lies
+// in another pool. A finished receipt answers the replay before this step.
+pub fn an_unseen_order_that_is_told_as_never_admitted_did_nothing(
+    begun: bool, only_here: bool, issued_at: i64, watermark: i64, acted: Ghost<bool>,
+)
+    requires acted@ ==> begun || !only_here || issued_at <= watermark,
+{
+    let step = unseen_order_step(begun, only_here, issued_at, watermark);
     assert(step is NeverAdmitted ==> !acted@);
 }
 

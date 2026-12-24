@@ -32,6 +32,9 @@ step functions that do so where one exists:
 * `.ledger` and `.object`: the root register and object store, under the provider assumptions of the trusted base.
 * `.crash` and `.restart`: process loss, which drops a node's replicas and nothing durable.
 
+A writer with several groups in flight is in the model: `Writer.Session.step` sends a group behind the last position sent,
+as the shipped burst does (`Execution.GroupsInFlight.two_in_flight`).
+
 The writer arm's session decisions (`Writer.Session.step`) have no linked Rust function, and the async callers that
 sequence these steps are read, not proved (TRACE closure row 1).
 -/

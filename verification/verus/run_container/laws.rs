@@ -63,7 +63,8 @@ fn a_denied_probe_has_a_place_in_no_container<C: Container, const K: usize>(plac
     proof {
         if !all {
             let i = choose|i: int| 0 <= i < K && !#[trigger] walk.met(i);
-            assert(places@[i] == places@[i]);
+            assert forall|c: int| 0 <= c < containers@.len()
+                implies !stands(places@[i], (#[trigger] containers@[c]).0, &containers@[c].1) by {}
         }
     }
     Some(all)

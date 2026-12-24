@@ -20,4 +20,13 @@ pub(crate) fn a_writer_that_takes_nothing_hears_its_cut(gates: Gates) {
     assert(input is None ==> cut is Some);
 }
 
+/// A shutdown or a handover that waits is heard before any submission, however many are ready.
+pub(crate) fn a_waiting_control_goes_before_a_submission(gates: Gates) {
+    let turn = Turns::Listening(gates);
+    let control = turn.rank(WriterSource::Controls);
+    let input = turn.rank(WriterSource::Input);
+    assert(control is Some);
+    assert(input is Some ==> control->Some_0 < input->Some_0);
+}
+
 } // verus!

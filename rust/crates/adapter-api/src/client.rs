@@ -475,7 +475,7 @@ where
 {
     unary!(read_cell_recovery, operator_paths::READ_CELL_RECOVERY, operator::ReadCellRecoveryRequest, operator::ReadCellRecoveryReply);
     unary!(read_surviving_recovery_certificate, operator_paths::READ_SURVIVING_RECOVERY_CERTIFICATE, operator::ReadSurvivingRecoveryCertificateRequest, operator::ReadSurvivingRecoveryCertificateReply);
-    unary!(fence_region_loss, operator_paths::FENCE_REGION_LOSS, operator::FenceRegionLossRequest, cell::RegionLossWriterFence);
+    unary!(fence_region_loss, operator_paths::FENCE_REGION_LOSS, operator::FenceRegionLossRequest, cell::RegionLossReaderGrant);
     unary!(import_region_loss, operator_paths::IMPORT_REGION_LOSS, operator::RegionRecoveryImportRequest, cell::DeclaredLossBirth);
     unary!(record_destroyed_region, operator_paths::RECORD_DESTROYED_REGION, operator::RecordDestroyedRegionRequest, operator::DestroyedRegion);
     unary!(set_cell_account, operator_paths::SET_CELL_ACCOUNT, operator::SetCellAccountRequest, operator::SetCellAccountReply);

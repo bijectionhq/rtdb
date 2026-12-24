@@ -69,6 +69,23 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "two_rows_are_not_ordered": {
+      "defect": "Two rows stay in input order whatever their keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "if len < 2 { return Ok(rows); }",
+          "replace": "if len < 3 { return Ok(rows); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "function": "stable_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -262,6 +262,7 @@ mod tests {
                 _ => panic!("expiry summary read a covered field"),
             }
         }
+        fn append_unit_digests(&self, _: &mut Vec<u8>) {}
     }
 
     #[test]

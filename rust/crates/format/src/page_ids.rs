@@ -10,7 +10,7 @@ use rtdb_value::lex;
 use rtdb_value::{algebra::cut, id::Iid};
 
 #[cfg(verus_keep_ghost)]
-use crate::{iid_block::selected, iid_bounds::{between, chained}};
+use crate::{iid_block::selected, iid_bounds::between};
 use crate::iid_native;
 
 #[cfg(verus_keep_ghost)]
@@ -52,11 +52,11 @@ pub fn joined(here: Option<(Iid, Iid)>, there: Option<(Iid, Iid)>) -> Option<(Ii
         lex::order(highest@, highest@);
         assert forall|id: Seq<u8>| admits(here, id) || admits(there, id) implies #[trigger] admits(out, id) by {
             if admits(here, id) {
-                chained(lowest@, first.0@, id);
-                chained(id, last.0@, highest@);
+                lex::chained(lowest@, first.0@, id);
+                lex::chained(id, last.0@, highest@);
             } else {
-                chained(lowest@, other_first.0@, id);
-                chained(id, other_last.0@, highest@);
+                lex::chained(lowest@, other_first.0@, id);
+                lex::chained(id, other_last.0@, highest@);
             }
         }
     }
@@ -77,11 +77,11 @@ pub fn selected_on(probes: &[Iid], bounds: Option<(Iid, Iid)>) -> (usize, usize)
     proof! {
         assert forall|i: int, j: int| 0 <= i < j < probes@.len() && lex::before(#[trigger] probes@[j].0@, first.0@)
             implies lex::before(#[trigger] probes@[i].0@, first.0@) by {
-            crate::iid_block::trails(probes@[i].0@, probes@[j].0@, first.0@);
+            lex::trails(probes@[i].0@, probes@[j].0@, first.0@);
         }
         assert forall|i: int, j: int| 0 <= i < j < probes@.len() && !lex::before(last.0@, #[trigger] probes@[j].0@)
             implies !lex::before(last.0@, #[trigger] probes@[i].0@) by {
-            chained(probes@[i].0@, probes@[j].0@, last.0@);
+            lex::chained(probes@[i].0@, probes@[j].0@, last.0@);
         }
     }
     let below = {

@@ -55,15 +55,18 @@ impl Seats {
             Head::Cold(image) => {
                 let named = log_address::successor_ref(self.own.scope.pool.clone(), successor.0);
                 Continued::of(db, named, &durable, given_up, &image.basis).zip(rtdb_log::lost_end::Survivor::of(&image.basis))
+                    .map(|(continued, survivor)| (continued, survivor, &image.root))
             }
             _ => None,
         };
-        let Some((continued, survivor)) = continued else {
+        let Some((continued, survivor, birth_root)) = continued else {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!(
                 "{db}'s durable point is not the one its loss successor {successor} was born from; nothing was declared, \
                  declare the loss again under a new retry key",
             )));
         };
+        // The successor goes on from this root, so its versions are counted from the version that the root states.
+        let start_version = ColdRoot::decode(birth_root)?.version_line()?.version(durable.through())?;
         let Head::Hot { genesis, .. } = &current.head.value else {
             return Err(head_moved(db, "a declared loss needs the hot segment it gives up"));
         };
@@ -83,7 +86,7 @@ impl Seats {
         let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
             predecessor: version,
             database: db,
-            cut: SuspensionCut {
+            cut: ParkedCut {
                 head_version: version,
                 head_position: current.head.value.recorded().0,
                 time_micros: current.cut.time_micros,
@@ -91,6 +94,7 @@ impl Seats {
             },
             order,
             segment,
+            start_version,
             survivor,
             given_up: given_up.clone(),
         })?;

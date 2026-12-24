@@ -4,7 +4,7 @@ use crate::metrics::Registry;
 use rtdb_value::error::Result;
 use rtdb_read_tiers::DiskCache;
 
-use crate::config::NodeConfiguration;
+use crate::{config::NodeConfiguration, second_key_bucket::SecondKeyBucket};
 
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
@@ -113,6 +113,13 @@ pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_obse
     )
 }
 
+/// The key home that a node uses, and the state of its second bucket.
+#[derive(Clone)]
+pub struct NodeKeyHome {
+    pub home: Arc<keyhome::KeyHome>,
+    pub second: Arc<SecondKeyBucket>,
+}
+
 /// A storage domain's key home: its two key buckets and its KMS. Every key-home service of the domain (lineage keys,
 /// due signing keys, session-state keys, segment keys) opens over the same media. `rtdb-deploy` opens a real key home;
 /// memory media hold a memory one.
@@ -122,20 +129,23 @@ pub struct KeyHomeMedia {
     domain: rtdb_keys::StorageDomain,
     home: Arc<tokio::sync::OnceCell<Arc<rtdb_keys::keyrings::PublicationKeyHome>>>,
     primary: Arc<dyn logkeeper_proto::Bucket>,
-    secondary: Arc<dyn logkeeper_proto::Bucket>,
+    secondary: Arc<SecondKeyBucket>,
+    medium: rtdb_keys::keyrings::HomeMedium,
     kms: Arc<dyn keyhome::Kms>,
 }
 
 impl KeyHomeMedia {
-    /// The key home of `domain` over its two key buckets and its KMS.
+    /// The key home of `domain` over its two key buckets, what `medium` says of them, and its KMS.
     pub fn new(
         domain: rtdb_keys::StorageDomain,
         primary: Arc<dyn logkeeper_proto::Bucket>,
         secondary: Arc<dyn logkeeper_proto::Bucket>,
+        medium: rtdb_keys::keyrings::HomeMedium,
         kms: Arc<dyn keyhome::Kms>,
         effects: &rtdb_effects::Effects,
     ) -> Self {
-        Self { runtime: rtdb_keys::keyrings::key_runtime(effects), domain, home: Arc::default(), primary, secondary, kms }
+        let secondary = Arc::new(SecondKeyBucket::new(secondary, Arc::clone(effects.monotonic())));
+        Self { runtime: rtdb_keys::keyrings::key_runtime(effects), domain, home: Arc::default(), primary, secondary, medium, kms }
     }
 
     /// The storage domain this key home keeps the keys of.
@@ -145,9 +155,21 @@ impl KeyHomeMedia {
         Ok(Arc::clone(self.publication_home().await?.storage()))
     }
 
+    /// The key home of a node, with what this process sees of its second bucket.
+    pub async fn node_home(&self) -> Result<NodeKeyHome> {
+        Ok(NodeKeyHome { home: self.home().await?, second: Arc::clone(&self.secondary) })
+    }
+
+    /// Every service of the key home reaches the second bucket through here, so each of their requests is seen.
+    fn secondary(&self) -> Arc<dyn logkeeper_proto::Bucket> {
+        Arc::clone(&self.secondary) as Arc<dyn logkeeper_proto::Bucket>
+    }
+
     async fn publication_home(&self) -> Result<&Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
         self.home.get_or_try_init(|| async {
-            rtdb_keys::keyrings::PublicationKeyHome::open(self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary), self.runtime.clone())
+            rtdb_keys::keyrings::PublicationKeyHome::open_on(
+                self.domain.as_str(), Arc::clone(&self.primary), self.secondary(), &self.medium, self.runtime.clone(),
+            )
                 .await.map(Arc::new).map_err(key_home_error)
         }).await
     }
@@ -158,7 +180,7 @@ impl KeyHomeMedia {
         let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
         let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
         let keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
-            &domain, &cell, &pool, Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
+            &domain, &cell, &pool, Arc::clone(&self.primary), self.secondary(), Arc::clone(&self.kms),
             Arc::clone(&self.runtime.entropy),
         );
         Ok(crate::due_signing::DueSigningCustody::new(keys))
@@ -170,7 +192,7 @@ impl KeyHomeMedia {
         let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
         let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
         Ok(rtdb_unit_store::crypt::session_state::SessionStateKeys::new(
-            &domain, &cell, &pool, Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
+            &domain, &cell, &pool, Arc::clone(&self.primary), self.secondary(), Arc::clone(&self.kms),
             Arc::clone(&self.runtime.entropy),
         ))
     }

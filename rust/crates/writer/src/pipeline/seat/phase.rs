@@ -86,7 +86,7 @@ pub(super) open spec fn seat_fresh() -> SeatModel {
 
 /// The seat after one event.
 // lean-link: seat_machine = RTDB.System.SuccessorCut.Seat.step
-pub(super) open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
+pub(super) open spec fn seat_step(s: (SeatEpochs, Option<u64>, ISet<u64>), ev: SeatEvent) -> (SeatEpochs, Option<u64>, ISet<u64>) {
     let (marks, serving, held) = s;
     match ev {
         SeatEvent::Occupy(e) => if serving is None && epoch_admits(marks, e) { (epoch_occupied(marks, e), Some(e), held) } else { s },
@@ -109,7 +109,7 @@ pub(super) open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
 /// `Confirmed::acknowledge` moves the writer's end by `ack_move` of exactly this step (Lean `SeatEvent.ackStep`, link
 /// area `seat_machine`).
 // lean-link: seat_machine = RTDB.System.SuccessorCut.SeatEvent.ackStep
-pub open spec fn ack_step(s: SeatModel, ev: SeatEvent) -> (Option<u64>, (u64, u64)) {
+pub open spec fn ack_step(s: (SeatEpochs, Option<u64>, ISet<u64>), ev: SeatEvent) -> (Option<u64>, (u64, u64)) {
     let (marks, serving, held) = s;
     match ev {
         SeatEvent::Ack(through, epoch) => (serving, (through, epoch)),
@@ -149,7 +149,8 @@ impl<P, E> Health<P, E> {
     /// The ready prefix, leaving nothing loaded in its place; any other health as it was.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.0 is Some <==> self is Ready,
+            self matches Health::Ready(prefix) ==> out == (Some(prefix), Health::<P, E>::Unloaded),
+            !(self is Ready) ==> out == (None::<P>, self),
     ))]
     pub fn split_ready(self) -> (Option<P>, Self) {
         match self {
@@ -191,12 +192,15 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
         }
     }
 
-    /// Takes the phase whole, leaving the writer-less phase with no prefix over the same seat in its place.
+    /// Takes the phase whole, leaving the writer-less phase with no prefix over the same seat in its place. A seat that was
+    /// handed off stays handed off.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == *old(self),
             final(self).serving() is None,
             !final(self).vacant_ready(),
+            final(self).opened_spec() == old(self).opened_spec(),
+            *final(self) is HandedOff <==> *old(self) is HandedOff,
     ))]
     pub(crate) fn take(&mut self) -> Self {
         let mut left = match self.opened_seat() {
@@ -215,6 +219,10 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.1.serving() == self.serving(),
+            out.1.opened_spec() == self.opened_spec(),
+            out.1 is Vacant <==> self is Vacant,
+            out.1 is Parked <==> self is Parked,
+            out.1 is HandedOff <==> self is HandedOff,
             out.0 is Some ==> self.serving() is None,
     ))]
     fn without_ready(self) -> (Option<P>, Self) {

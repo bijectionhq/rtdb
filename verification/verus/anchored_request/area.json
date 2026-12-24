@@ -43,7 +43,7 @@
         {
           "file": "rust/crates/tx/src/family/request/placed.rs",
           "function": "split_place",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -60,7 +60,12 @@
         {
           "file": "rust/crates/tx/src/family/request/placed.rs",
           "function": "split_place",
-          "category": "postcondition not satisfied"
+          "category": "precondition not met: index in bounds for this access"
+        },
+        {
+          "file": "rust/crates/tx/src/family/request/placed.rs",
+          "function": "split_place",
+          "category": "precondition not satisfied"
         }
       ]
     }

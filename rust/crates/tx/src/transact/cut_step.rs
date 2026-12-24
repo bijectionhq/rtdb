@@ -1,7 +1,7 @@
 //! Where the time of a basis comes from, for a claim or a read that names one.
 //!
-//! `verification/verus/claim_cut` mounts this file; the link area `claim_cut` proves `source` and `recorded` equal to Lean
-//! `RTDB.Multi.ClaimCut.source` and `recordedTime`.
+//! `verification/verus/claim_cut` mounts this file; the link area `claim_cut` proves `source`, `claimed` and `recorded` equal
+//! to Lean `RTDB.Multi.ClaimCut.source`, `claim` and `recordedTime`.
 
 #![allow(unexpected_cfgs)]
 
@@ -26,6 +26,13 @@ pub enum CutSource {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// What answers a named basis: the restore that undid it, or else the source of its time.
+// lean-link: claim_cut
+pub enum Claim {
+    Undone,
+    At(CutSource),
+}
+
 /// `head` is the version of the last batch and `applied` the last applied version. `below_root` marks a fork that has
 /// written nothing yet and reads less of its parent's root than its own version says.
 // lean-link: claim_cut = RTDB.Multi.ClaimCut.source
@@ -38,6 +45,16 @@ pub open spec fn source(same_database: bool, version: u64, head: u64, applied: u
         CutSource::Trailing
     } else {
         CutSource::Recorded
+    }
+}
+
+/// `undone` says that a restore undid `version` in the history of the head. Another database's version is none of it.
+// lean-link: claim_cut = RTDB.Multi.ClaimCut.claim
+pub open spec fn claimed(same_database: bool, undone: bool, version: u64, head: u64, applied: u64, below_root: bool) -> Claim {
+    if same_database && undone {
+        Claim::Undone
+    } else {
+        Claim::At(source(same_database, version, head, applied, below_root))
     }
 }
 
@@ -56,7 +73,7 @@ pub open spec fn recorded(found: Option<i64>, position: u64) -> Option<int> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == source(same_database, version, head, applied, below_root),
 ))]
-pub fn cut_source(same_database: bool, version: u64, head: u64, applied: u64, below_root: bool) -> CutSource {
+fn cut_source(same_database: bool, version: u64, head: u64, applied: u64, below_root: bool) -> CutSource {
     if !same_database || version > applied {
         CutSource::Unknown
     } else if version == head && !below_root {
@@ -65,6 +82,27 @@ pub fn cut_source(same_database: bool, version: u64, head: u64, applied: u64, be
         CutSource::Trailing
     } else {
         CutSource::Recorded
+    }
+}
+
+/// What gives the basis at `version` its time, where no restore undid it. `undone` is the refusal of the restore that did.
+/// It comes before every other answer, also where the version is the head's own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        match out {
+            Ok(given) => claimed(same_database, undone is Some, version, head, applied, below_root) == Claim::At(given),
+            Err(refusal) => {
+                &&& claimed(same_database, undone is Some, version, head, applied, below_root) is Undone
+                &&& undone == Some(refusal)
+            },
+        },
+))]
+pub fn claim_source<E>(
+    same_database: bool, undone: Option<E>, version: u64, head: u64, applied: u64, below_root: bool,
+) -> Result<CutSource, E> {
+    match (same_database, undone) {
+        (true, Some(refusal)) => Err(refusal),
+        _ => Ok(cut_source(same_database, version, head, applied, below_root)),
     }
 }
 

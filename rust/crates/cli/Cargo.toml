@@ -16,6 +16,7 @@ path = "src/main.rs"
 cloudwatch = ["rtdb-host/cloudwatch"]
 
 [dependencies]
+rtdb-head-look.workspace = true
 rtdb-net.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-effects.workspace = true

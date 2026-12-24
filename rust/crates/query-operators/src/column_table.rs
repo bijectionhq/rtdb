@@ -198,7 +198,7 @@ async fn assemble_flat_pages(
         .and_then(|bytes| bytes.checked_add(4096))
         .ok_or_else(size_error)?;
     let reservation = context.memory().reserve(bound)?;
-    let arrow_error = |error| invalid(crate::errors::COLUMN_GATHER, error);
+    let arrow_error = |error: arrow_schema::ArrowError| invalid(crate::errors::COLUMN_GATHER, error.to_string());
     macro_rules! bytes {
         ($ty:ty) => {
             build_spans(pages, context, GenericByteBuilder::<$ty>::with_capacity(rows, payload), |out, span|

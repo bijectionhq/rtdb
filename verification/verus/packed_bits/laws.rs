@@ -51,11 +51,15 @@ fn a_stored_filter_reads_back(marks: &PackedBits)
         marks.its_words_are_the_one_form();
         assert(proper(bits, marks.packed()) && bytes@ == stored(bits, marks.packed()));
         assert(read is Ok);
-        if let Ok(again) = read {
+        if read is Ok {
+            let ghost again = read->Ok_0;
             stored_parts(bits, marks.packed());
             stored_parts(again.size() as u32, again.packed());
             same_words(again.packed(), marks.packed());
-            assert(again.size() == marks.size() && again.packed() == marks.packed());
+            assert(again.size() as u32 == bits);
+            assert(crate::filter_frame::laid_out(again.packed()) == crate::filter_frame::laid_out(marks.packed()));
+            assert(again.packed() == marks.packed());
+            assert(again.size() == marks.size());
         }
     }
 }

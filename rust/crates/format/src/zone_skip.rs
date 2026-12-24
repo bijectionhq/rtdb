@@ -76,6 +76,7 @@ pub ghost struct Question<U, L> {
 }
 
 /// The slot and the tag that a summary knows a unit by.
+#[verifier::reject_recursive_types(U)]
 pub ghost struct Names<U> {
     pub slot: spec_fn(U) -> u64,
     pub tag: spec_fn(U) -> UnitTag,

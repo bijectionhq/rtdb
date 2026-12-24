@@ -9,7 +9,8 @@ A region is the text between two comments:
 renders it from the files that decide its content. `--write` replaces the
 regions and nothing else. `--check` prints how each region differs from what it
 should be. An audit compares the row names of a hand-written table with the
-source, where only the prose of the rows needs a person.
+source, where only the prose of the rows needs a person. `--lemmas` lists the
+shared lemmas that the repository's `proof_index.py` names.
 
 This file is the same in Bijection, RTDB and Logkeeper.
 """
@@ -23,6 +24,8 @@ import difflib
 from pathlib import Path
 import re
 import sys
+
+import lemma_library
 
 BEGIN = re.compile(r"<!-- begin index: (?P<name>[a-z][a-z0-9-]*)\b[^\n]*-->")
 END = re.compile(r"<!-- end index: (?P<name>[a-z][a-z0-9-]*) -->")
@@ -124,12 +127,23 @@ def rendered(root: Path, document: str, text: str, regions: Sequence[Region]) ->
 
 
 def run(root: Path, regions: Sequence[Region], audits: Sequence[Audit] = (), argv: Sequence[str] | None = None,
-        description: str = "") -> int:
+        description: str = "", lemmas: Sequence[str] = ()) -> int:
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true", help="fail when a region or an audited table differs")
     mode.add_argument("--write", action="store_true", help="render every region")
+    if lemmas:
+        mode.add_argument("--lemmas", nargs="*", metavar="WORD",
+                          help="list the shared lemmas that hold every word, to call before proving")
     args = parser.parse_args(argv)
+    if lemmas and args.lemmas is not None:
+        try:
+            lines = lemma_library.listing(lemma_library.library(root, lemmas), args.lemmas)
+        except OSError as error:
+            print(f"{type(error).__name__}: {error}", file=sys.stderr)
+            return 2
+        print("\n".join(lines) if lines else "No shared lemma holds these words.")
+        return 0 if lines else 1
     documents: dict[str, list[Region]] = {}
     for region in regions:
         documents.setdefault(region.document, []).append(region)
@@ -146,6 +160,7 @@ def run(root: Path, regions: Sequence[Region], audits: Sequence[Audit] = (), arg
                     print(f"wrote {document}")
             return 0
         problems = [problem for audit in audits for problem in audit(root)]
+        problems.extend(lemma_library.audit(root, lemmas))
     except (OSError, ValueError, KeyError) as error:
         print(f"{type(error).__name__}: {error}", file=sys.stderr)
         return 2

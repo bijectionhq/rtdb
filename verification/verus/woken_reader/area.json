@@ -26,7 +26,7 @@
         {
           "file": "rust/crates/typed/src/judge/woken.rs",
           "function": "first_woken",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

@@ -41,7 +41,7 @@ use url::Url;
 use crate::{GcsConfig, credential_port::{GcsCredential, GcsCredentialPort}};
 
 // Full object reads return a buffer through the blob port, including when the origin streams its response.
-const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(512 << 20).unwrap();
+const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(rtdb_blob::WHOLE_OBJECT_BYTES).unwrap();
 const REQUEST_TIMEOUT: NonZeroTimeout = NonZeroTimeout::of_secs(NonZeroU64::new(120).unwrap());
 
 const DEFAULT_GCS_ENDPOINT: &str = "https://storage.googleapis.com";
@@ -1138,6 +1138,7 @@ impl BlobStore for GcsBlobStore {
         }
         Ok(token.reply(expected, Some(meta)))
     }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 impl GcsBlobStore {

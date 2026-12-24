@@ -112,6 +112,21 @@ proof fn a_window_loses_no_bit(window: Window, xor: u64)
             trailing <= sub(63, leading);
 }
 
+/// The one form of a value gives the value back, and its bits fit its window.
+pub(super) proof fn coded_is_whole(open: Option<Window>, xor: u64)
+    requires open_sized(open),
+    ensures match coded(open, xor) {
+        Coded::Same => xor == 0,
+        Coded::Kept(window, bits) => sized(window) && narrow(bits, window) && bits << window.trailing == xor,
+        Coded::Opened(window, bits) => sized(window) && narrow(bits, window) && bits << window.trailing == xor,
+    },
+{
+    if xor != 0 {
+        own_is_sized(xor);
+        if holds(open, xor) { a_window_loses_no_bit(open->0, xor); } else { a_window_loses_no_bit(own(xor), xor); }
+    }
+}
+
 /// Bits put back at a window lie within it, and reading them there gives the bits.
 proof fn bits_stay_in_their_window(window: Window, bits: u64)
     requires sized(window), narrow(bits, window), bits << window.trailing != 0,

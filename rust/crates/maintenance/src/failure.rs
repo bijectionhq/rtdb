@@ -187,8 +187,57 @@ impl std::fmt::Display for RefusedJob {
     }
 }
 
+/// A job of a database that its builder had not the memory for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StarvedJob {
+    pub database: uuid::Uuid,
+    pub job: crate::jobs::JobKind,
+}
+
+/// A job of a database that took longer than the claim on its uploads allows, so its result was not published.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LateJob {
+    pub database: uuid::Uuid,
+    pub job: crate::jobs::JobKind,
+}
+
+/// What `job` is, and what stands or grows while it cannot run.
+fn stopped(job: &crate::jobs::JobKind) -> (&'static str, &'static str) {
+    use crate::jobs::JobKind;
+
+    match job {
+        JobKind::Compaction { .. } => ("A compaction", "Its files stay live, so the table's files and the cost of its reads grow. Once \
+            the table has as many level-0 files as the node allows, each write to it is refused as a compaction backlog"),
+        JobKind::Artefact { .. } => ("The build of a derived file", "Reads go on without it"),
+        JobKind::Sections { .. } | JobKind::ColdSections { .. } => ("The build of an index section", "The index is not complete until it is built"),
+        JobKind::ColdOffload { .. } => ("The offload of cold files", "The files stay in the hot catalog"),
+        JobKind::ColdErasure { .. } => ("The settlement of an erasure in cold files", "The erasure is not complete until it is settled"),
+    }
+}
+
+/// What an operator reads: the job, what grows while it cannot run, when the writes stop and what to do.
+impl std::fmt::Display for StarvedJob {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (what, grows) = stopped(&self.job);
+        write!(formatter, "{what} of table {} was refused, because the node or worker that built it had not the memory: {:?}. {grows}. \
+            Jobs of this kind and table wait a minute and are then built again. Give the node or worker more memory, or less other work",
+            self.job.table().schema_and_table(), self.job)
+    }
+}
+
+/// What an operator reads: the job, why its work was lost, what grows while it cannot finish and what to do.
+impl std::fmt::Display for LateJob {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (what, grows) = stopped(&self.job);
+        write!(formatter, "{what} of table {} was not published, because the claims on its uploads could not be renewed in \
+            time while it ran: {:?}. {grows}. Jobs of this kind and table wait 15 minutes and are then built again. Look for an earlier \
+            warning that the claims were not renewed: the builder did not reach the object store, or the writer did not reach the \
+            keepers. A worker of an older version renews none, so there a job of more than 10 minutes always ends like this", self.job.table().schema_and_table(), self.job)
+    }
+}
+
 /// Whether `error` is of the Parquet writer: a value or type that Parquet cannot hold, or a file that could not be written.
-pub(crate) fn refused_by_cold_form(error: &Anomaly) -> bool { error.code == rtdb_format::errors::INVALID_PARQUET }
+pub(crate) fn refused_by_cold_form(error: &Anomaly) -> bool { error.code.is(&rtdb_format::errors::INVALID_PARQUET) }
 
 /// A live warm run whose cold file could not be written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -225,13 +274,16 @@ impl std::fmt::Display for RefusedGraduation {
     }
 }
 
-/// What a rewrite could not account for or not move to the cold tier, or a job that got no usable reply, as it is reported.
+/// What a rewrite could not account for or not move to the cold tier, or a job that got no usable reply, had no memory or was late, as it
+/// is reported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     File(RefusedFile),
     Table(RefusedTable),
     Job(RefusedJob),
     Graduation(RefusedGraduation),
+    Memory(StarvedJob),
+    Late(LateJob),
 }
 
 impl Refused {
@@ -241,6 +293,8 @@ impl Refused {
             Self::Table(table) => table.database,
             Self::Job(job) => job.database,
             Self::Graduation(run) => run.database,
+            Self::Memory(job) => job.database,
+            Self::Late(job) => job.database,
         }
     }
 }
@@ -252,6 +306,8 @@ impl std::fmt::Display for Refused {
             Self::Table(table) => table.fmt(formatter),
             Self::Job(job) => job.fmt(formatter),
             Self::Graduation(run) => run.fmt(formatter),
+            Self::Memory(job) => job.fmt(formatter),
+            Self::Late(job) => job.fmt(formatter),
         }
     }
 }
@@ -281,8 +337,18 @@ impl std::fmt::Display for OutsideBounds {
 }
 
 /// Reports of a file whose unit filter or unit set leaves out a unit of one of its rows, one for each time a rewrite reads such
-/// a file. The merge that finds one writes a file with right evidence, so a file is reported until its merge is published.
+/// a file. The merge that finds one writes a file with right evidence, so a file is reported until its merge is published. The
+/// patch of an erase keeps the evidence.
 pub const UNITS_MISSED_TOTAL: &str = "rtdb_units_missed_total";
+
+/// Which rewrite read the rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EvidenceRewrite {
+    /// A merge reads every row, leaves out what an erase on record closes, and writes new evidence.
+    Merge,
+    /// The patch of an erase reads the pages that the erase reached, compares the filter alone, and keeps the evidence.
+    Erase,
+}
 
 /// Units that a file's rows carry and its unit evidence leaves out. An erase of such a unit may have passed the file over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -293,7 +359,8 @@ pub struct MissedUnits {
     pub file: String,
     /// The rows that carry such a unit.
     pub rows: u64,
-    /// Every such unit that an erase on record closes. The rewrite leaves its content out.
+    pub by: EvidenceRewrite,
+    /// Every such unit that an erase on record closes, whose content a merge leaves out. For a patch, those that its own erase closes.
     pub closed: BTreeSet<UnitDigest>,
     /// The others, at most [`Self::MOST_OPEN`] of them.
     pub open: BTreeSet<UnitDigest>,
@@ -312,14 +379,23 @@ impl std::fmt::Display for MissedUnits {
         write!(formatter, "The unit filter or the unit set of {} of table {} leaves out units of {} rows. An erase of such a unit may \
             have passed the file over, and a purge receipt for it may have been false. ",
             self.file, self.table.schema_and_table(), self.rows)?;
-        if !self.closed.is_empty() {
-            write!(formatter, "Erases on record close these units, and this rewrite leaves out their content: {}. ", named(&self.closed))?;
-        }
-        if !self.open.is_empty() {
-            write!(formatter, "No erase on record closes these, at most {} of them named, and their content stays. A retired erase is not \
-                on record, so erase again each one that has a receipt: {}. ", Self::MOST_OPEN, named(&self.open))?;
-        }
-        write!(formatter, "This rewrite writes a right filter and set")
+        let (closed, open, end) = match self.by {
+            EvidenceRewrite::Merge => (
+                "Erases on record close these units, and this rewrite leaves out their content",
+                "No erase on record closes these. Their content stays. A retired erase is not on record, so erase again each one that has \
+                    a receipt",
+                "This rewrite writes a right filter and set",
+            ),
+            EvidenceRewrite::Erase => (
+                "The erase that reads this closes these units, and its search for them passed the file over, so their content can stay",
+                "This erase does not close these. Erase again each one that has a receipt",
+                "The patch of an erase keeps the filter and the set. The next merge of the file writes right ones and leaves out what an \
+                    erase on record closes",
+            ),
+        };
+        if !self.closed.is_empty() { write!(formatter, "{closed}: {}. ", named(&self.closed))?; }
+        if !self.open.is_empty() { write!(formatter, "{open}, at most {} of them named: {}. ", Self::MOST_OPEN, named(&self.open))?; }
+        formatter.write_str(end)
     }
 }
 
@@ -368,7 +444,8 @@ pub trait CompactionObserver: Send + Sync {
     /// Called when a rewrite refuses a file, and again at an interval for as long as the catalog holds it. Called for a
     /// table when its files are refused together, and again at an interval for as long as they are not merged for it. Called
     /// for any other job when no worker gave a usable reply, and again at an interval while a plan still wants the job. Called
-    /// for a run that the cold form cannot hold, and again at an interval while the catalog holds it.
+    /// for a run that the cold form cannot hold, and again at an interval while the catalog holds it. Called each time that a
+    /// job is refused for memory.
     fn refused(&self, refused: &Refused);
 
     /// Called when a removal falls behind or its state changes, and again at an interval for as long as it lasts.
@@ -421,6 +498,8 @@ impl CompactionObserver for LoggingCompactionObserver {
             Refused::Job(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::UNUSABLE_REPLY.name, "{job}"),
             Refused::Graduation(run) => tracing::warn!(database = %run.database, table = %run.table.schema_and_table(), file = %run.file,
                 trie = %run.trie, code = crate::errors::STAYS_WARM.name, "{run}"),
+            Refused::Memory(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::JOB_MEMORY.name, "{job}"),
+            Refused::Late(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::JOB_LATE.name, "{job}"),
         }
     }
 }

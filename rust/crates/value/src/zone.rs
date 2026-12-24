@@ -188,19 +188,6 @@ impl ZoneId {
         Ok((offset, rules.gap_transition(local_second, year)?))
     }
 
-    /// One instant for every reading that a transition skipped: the transition itself. Any other instant stands for itself.
-    /// A skipped reading resolves to an instant less than the gap's length after its transition, which is at most a day.
-    pub fn gap_representative(self, second: i64) -> i64 {
-        let ZoneKind::Region(Region { rules, .. }) = self.kind else { return second; };
-        let offsets = self.offset_at(second.saturating_sub(86_400)).and_then(|before| Ok((before, self.offset_at(second)?)));
-        let Ok((before, after)) = offsets else { return second; };
-        if after <= before { return second; }
-        let skipped = second.saturating_add(i64::from(before.0));
-        CivilDate::from_epoch_day(skipped.div_euclid(86_400))
-            .and_then(|date| rules.gap_transition(skipped, date.year()))
-            .ok().flatten().unwrap_or(second)
-    }
-
     /// Resolves the first valid instant of a calendar day.
     /// A midnight gap starts at the transition instant, including transitions that skip an entire date.
     pub fn start_of_day(self, date: CivilDate) -> Result<i64> {

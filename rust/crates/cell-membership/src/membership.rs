@@ -19,7 +19,7 @@ use std::time::Duration;
 use futures::{StreamExt, stream};
 use futures::future::{BoxFuture, FutureExt, Shared};
 use parking_lot::{Mutex, RwLock};
-use logkeeper_contract::effects::WallClock;
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_effects::actor::drive;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tagged};
@@ -1289,7 +1289,7 @@ impl Membership {
             current = self.pool(pool);
             let now = wall.now().as_millis().max(0);
             if current.as_ref().is_none_or(|view| !view.is_fresh(now)) {
-                return self.publish(registers, pool, current.as_deref(), Some(node), wall, heartbeat).await;
+                return self.publish(registers, pool, current.as_deref(), Some(node), wall, client.monotonic(), heartbeat).await;
             }
         }
         let now = wall.now().as_millis().max(0);
@@ -1305,7 +1305,7 @@ impl Membership {
             || view.refreshers(pool, now).next().is_none_or(|first| first.key.node != *node)
         )) { return Ok(()); }
         let recovering = current.as_ref().is_none_or(|view| !view.is_fresh(now)).then_some(node);
-        self.publish(registers, pool, current.as_deref(), recovering, wall, heartbeat).await
+        self.publish(registers, pool, current.as_deref(), recovering, wall, client.monotonic(), heartbeat).await
     }
 
     /// Publishes the pool's membership as the refresher: folds any log entries past `current` (written by a refresher
@@ -1314,7 +1314,7 @@ impl Membership {
     /// Losing the race for a log version or for the summary publishes nothing; the next round starts from the winner.
     async fn publish(
         &self, registers: &Registers, pool: &Pool, current: Option<&PoolView>,
-        recovering: Option<&NodeId>, wall: &dyn WallClock, heartbeat: Duration,
+        recovering: Option<&NodeId>, wall: &dyn WallClock, clock: &dyn Monotonic, heartbeat: Duration,
     ) -> Result<()> {
         let records = registers.control_records();
         let (mut adverts, mut log) = current.map_or_else(
@@ -1330,7 +1330,7 @@ impl Membership {
             Some(node) => MemberCensusRequest::Recover { owner: node.clone(), prior: known },
             None => MemberCensusRequest::Enumerate(known),
         };
-        let census = records.list_members(pool, request).await?;
+        let census = records.list_members(pool, request, clock).await?;
         let mut members = census.members;
         let now = wall.now().as_millis().max(0);
         // Recovery can establish the caller's own lease. A live summary can elect a
@@ -2108,7 +2108,7 @@ mod tests {
 
     async fn publish(membership: &Membership, registers: &Registers, pool: &Pool, wall: &dyn WallClock) {
         let current = membership.pool(pool);
-        membership.publish(registers, pool, current.as_deref(), None, wall, HEARTBEAT).await.unwrap();
+        membership.publish(registers, pool, current.as_deref(), None, wall, rtdb_effects::system::monotonic().as_ref(), HEARTBEAT).await.unwrap();
     }
 
     #[tokio::test]
@@ -2598,7 +2598,7 @@ mod tests {
         advertise(&records, &pool, &node_record("c", now + 60_000)).await;
         let stale = first.pool(&pool).unwrap();
         publish(&second, &registers, &pool, wall.as_ref()).await;
-        first.publish(&registers, &pool, Some(stale.as_ref()), None, wall.as_ref(), HEARTBEAT).await.unwrap();
+        first.publish(&registers, &pool, Some(stale.as_ref()), None, wall.as_ref(), rtdb_effects::system::monotonic().as_ref(), HEARTBEAT).await.unwrap();
         assert!(records.read_membership_delta(&pool, 4).await.unwrap().is_none(), "the loser folded the winner's entry");
         assert!(Arc::ptr_eq(&stale, &first.pool(&pool).unwrap()), "the loser's summary CAS published nothing");
         first.refresh_authority(&registers, &pool).await.unwrap();

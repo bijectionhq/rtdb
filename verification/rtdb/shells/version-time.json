@@ -147,7 +147,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "the SQL claim tests an erase by its recorded version too": "matches!\\(event\\.operation, StoredOperation::Erase\\) && written_after\\(event_version\\(event\\), event\\.system_from, at\\)"
+        "the SQL claim tests an erase by its recorded version too": "written: event_version\\(event\\), written_at: event\\.system_from\\.0 \\};\\s*matches!\\(event\\.operation, StoredOperation::Erase\\) && later\\(record\\)"
       }
     },
     {
@@ -155,8 +155,8 @@
         "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
-        "a typed unchanged guard separates later writes and basis images by version": "let\\s*basis\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(head\\.basis\\.database_id\\(\\),\\s*since\\.0\\),\\s*system_time:\\s*after\\s*\\};[\\s\\S]*?let\\s*at\\s*=\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)\\s*\\{\\s*Ok\\(position\\)\\s*=>\\s*position,\\s*(?://[^\\n]*\\n\\s*)*Err\\(_\\) if masks\\.hidden_at_both_ends\\(\\) => None,\\s*Err\\(error\\)\\s*=>\\s*return\\s*Ok\\(Err\\(error\\)\\),\\s*\\};[\\s\\S]*?stored\\.push\\(Stored \\{ lo: from, hi: upper, kind, masks, at: at\\.map\\(\\|at\\| at\\.0\\), written: event \\}\\);[\\s\\S]*?row_images\\(&mut changes, defined, id, since, after, &stored, superseded\\)\\?",
-        "a typed unchanged guard checks definition writes after its version": "(?s)for\\s*event\\s*in view\\.reads\\.point\\(&registry, iid\\)\\?\\s*\\{\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)"
+        "a typed unchanged guard separates later writes and basis images by version": "let\\s*basis\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(head\\.basis\\.database_id\\(\\),\\s*since\\.0\\),\\s*system_time:\\s*after\\s*\\};[\\s\\S]*?let\\s*at\\s*=\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)\\s*\\{\\s*Ok\\(position\\)\\s*=>\\s*position,\\s*(?://[^\\n]*\\n\\s*)*Err\\(_\\) if masks\\.hidden_at_both_ends\\(\\) => None,\\s*Err\\(error\\)\\s*=>\\s*return\\s*Ok\\(Err\\(error\\)\\),\\s*\\};[\\s\\S]*?stored\\.push\\(Stored \\{ lo: from, hi: upper, kind, masks, at: at\\.map\\(\\|at\\| at\\.0\\), written: event \\}\\);[\\s\\S]*?row_images\\(&mut changes, defined, id, since, after, &stored, superseded \\|\\| older\\)\\?",
+        "a typed unchanged guard checks definition writes after its version": "(?s)for\\s*event\\s*in view\\.reads\\.since\\(&registry, iid, since\\.0\\)\\?\\s*\\{\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)"
       }
     },
     {
@@ -216,6 +216,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
+        "a merge deals each row it keeps to one output and writes every row it dealt": "(?s)while let Some\\(\\(stream, row\\)\\) = heap\\.next\\(\\) \\{.*?let found = step\\.visit\\(event, .*?let \\(counted, fate\\) = judge\\(\\*tally, &found\\);\\s*\\*tally = counted;\\s*let Fate::Kept\\(until\\) = fate else \\{ continue \\};.*?dealt = dealt\\.with\\(target, event\\);\\s*\\}.*?for \\(index, events\\) in dealt\\.into_outputs\\(\\) \\{\\s*outputs\\.get_mut\\(index\\)\\.ok_or_else\\(unplaced\\)\\?\\.write\\(&events, ",
         "a fork rewrite clips file assertions using the inherited cap": "if let Some\\(cap\\) = input\\.cap \\{\\s*events = events\\.into_iter\\(\\)\\.filter_map\\(\\|event\\| \\{\\s*let erase = event\\.op == EventOp::Erase;\\s*let clipped = cap\\.clip_page_event\\(event\\);\\s*stays\\(Found::Cap \\{ erase, shown: clipped\\.is_some\\(\\) \\}\\)\\.then_some\\(clipped\\)\\.flatten\\(\\)\\s*\\}\\)\\.collect\\(\\);"
       }
     },
@@ -295,7 +296,7 @@
         "rust/crates/database/src/ordered_reads.rs"
       ],
       "require": {
-        "a row erase covers versions by full event precedence": "(?s)self\\.0 = self\\.0\\.max\\(Some\\(event\\.header\\(\\)\\.precedence\\(\\)\\)\\);.*?event\\.header\\(\\)\\.precedence\\(\\) <= mark",
+        "a row erase covers versions by full event precedence": "(?s)self\\.0 = self\\.0\\.shown\\(event\\.header\\(\\)\\.precedence\\(\\)\\);.*?self\\.0\\.covers\\(event\\.header\\(\\)\\.precedence\\(\\)\\)",
         "both named and unnamed ledger boundaries project the issuer's version onto the receiving history": "(?s)pub fn boundaries\\(&self,\\s*range:\\s*std::ops::RangeInclusive<Iid>\\).*?self\\.order\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.map\\(\\|at\\| \\(iid, at\\.0, self\\.line\\(boundary\\)\\)\\).*?pub fn boundaries_of\\(&self, iid: Iid\\).*?let at = self\\.order\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\?;"
       }
     },
@@ -356,7 +357,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "a typed proof checks an erase after its basis on the receiving line even before reflection": "(?s)fn ledger_erase_after\\(.*?meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|at\\| at > since\\).*?fn inherited_erase_since\\(.*?boundary\\.issuer != meta\\.head\\(\\)\\.basis\\.database_id\\(\\)\\s*&& ledger_erase_after\\(meta, boundary, since\\)"
+        "a typed proof checks an erase after its basis on the receiving line even before reflection": "(?s)fn ledger_erase_after\\(.*?entry_after\\(since\\.0, meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.map\\(\\|at\\| at\\.0\\)\\).*?fn inherited_erase_since\\(.*?boundary\\.issuer != meta\\.head\\(\\)\\.basis\\.database_id\\(\\)\\s*&& ledger_erase_after\\(meta, boundary, since\\)"
       }
     },
     {

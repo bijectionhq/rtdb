@@ -21,7 +21,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "The census folds the local head under the current erase mask": "let home = state\\.transactions\\.head\\(\\);[\\s\\S]*?let mut fold = match self\\.erasure\\(\\)\\.masked\\(home\\)\\.birth_census\\(&self\\.buffers, &self\\.options\\.memory\\)\\.await\\? \\{\\s*Some\\(birth\\) => birth\\.census,\\s*None => home\\.meta\\.census_fold\\(\\)\\.clone\\(\\),\\s*\\};\\s*fold\\.advance_at\\(time, moment_time\\)\\?;[\\s\\S]*?let placed_masks = home\\.meta\\.source_erasures\\(&masks\\);"
+        "The census folds the local head under the current erase mask": "let home = state\\.transactions\\.head\\(\\);[\\s\\S]*?let mut fold = match self\\.erasure\\(\\)\\.masked\\(home\\)\\?\\.birth_census\\(&self\\.buffers, &self\\.options\\.memory\\)\\.await\\? \\{\\s*Some\\(birth\\) => birth\\.census,\\s*None => home\\.meta\\.census_fold\\(\\)\\.clone\\(\\),\\s*\\};\\s*fold\\.advance_at\\(time, moment_time\\)\\?;[\\s\\S]*?let placed_masks = home\\.meta\\.source_erasures\\(read\\.erasures\\(\\)\\);"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "A named pin checks its local floor before appending the hold": "let floor = RestorableFloor::from_head\\(&log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?\\)\\.map_err\\(log_error\\)\\?;\\s*if !admits_hold\\(cut, time\\.0, floor\\.position, range\\.from\\.0\\) \\{ return Err\\(basis_retired\\(\\)\\); \\}[\\s\\S]*?self\\.database\\.writes\\(\\)\\.append_sections\\(writer_epoch, rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;"
+        "A named pin checks its local floor before appending the hold": "let floor = RestorableFloor::from_head\\(&log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?\\)\\.map_err\\(log_error\\)\\?;\\s*if !admits_hold\\(cut, time\\.0, floor\\.position, range\\.from\\.0\\) \\{ return Err\\(basis_retired\\(\\)\\); \\}[\\s\\S]*?self\\.database\\.writes\\(\\)\\.append_sections_before\\(writer_epoch, rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?, before\\)\\.await"
       }
     }
   ]

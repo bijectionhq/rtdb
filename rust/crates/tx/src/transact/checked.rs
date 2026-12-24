@@ -16,11 +16,11 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_typed::client_write::posts_units;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, FaultKind, Kind, Result}};
+use rtdb_typed::{client_write::posts_units, model::TableName};
+use rtdb_value::{coord::{Cut as Basis, DatabaseId}, error::{Anomaly, FaultKind, Kind, Result}};
 
-use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::Occasion, held::Records};
-use crate::{errors::{UNRECORDABLE_DECISION, invalid_record}, record_effect::Effect};
+use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::{Occasion, Piece}, held::Records};
+use crate::{errors::{EVIDENCE_NOT_READ, STORED_CONTRADICTION, UNRECORDABLE_DECISION, invalid_record}, record_effect::Effect};
 
 /// The proof that the record of a decision was checked before its append, over the head it follows.
 pub(super) struct Appendable(());
@@ -46,6 +46,28 @@ pub(super) fn unrecordable(before: &HeadState, cause: Anomaly) -> Anomaly {
         "Nothing was written. The writer could not append its own decision, which is a fault of the server and not of the request")
 }
 
+/// What the caller hears where the stored rows of `table` contradict each other after `basis`. Nothing was written, and only this
+/// decision fails: the database stays open, and a request that does not read those rows is decided as before.
+pub(super) fn stored_contradiction(basis: Basis, table: &TableName) -> Anomaly {
+    tracing::error!(target: "rtdb::incident", database = %DatabaseId(basis.database_id()), after = basis.position(),
+        code = STORED_CONTRADICTION.name, table = %table,
+        "The stored rows of a table contradict each other. The decision that read them wrote nothing");
+    Anomaly::from_code(STORED_CONTRADICTION, format!(
+        "Nothing was written. The stored rows of {table} contradict each other, which is a fault of the server and not of the request. Sending the request again does not help"))
+}
+
+/// What the caller hears where the writer did not read a piece of `table` that its decision needs. Nothing was written. The
+/// caller is told the table only if its request names it, because no right to see another one was checked.
+pub(super) fn evidence_not_read(basis: Basis, piece: Piece, table: &TableName, named: &BTreeSet<TableName>) -> Anomaly {
+    tracing::error!(target: "rtdb::incident", database = %DatabaseId(basis.database_id()), after = basis.position(),
+        code = EVIDENCE_NOT_READ.name, table = %table, piece = %piece,
+        "A decision lacks a read that it needs. It wrote nothing");
+    let refused = |of: String| Anomaly::from_code(EVIDENCE_NOT_READ, format!(
+        "Nothing was written. The writer did not read the {piece} of {of} that this decision needs, which is a fault of the server and not of the request"))
+        .with_missing_evidence(piece);
+    if named.contains(table) { refused(table.to_string()).with_table(table) } else { refused("a table".to_owned()) }
+}
+
 /// Refuses a row or a delete with a unit in a table that posts none. An erase by unit names the rows that it finds in the unit
 /// index, so it would hide such a row and tell no reader. A record of an earlier build can hold one, and it still replays. The
 /// units of a receipt are what the receipt depends on, and no index has them.
@@ -60,6 +82,10 @@ fn units_are_posted(effects: &[Effect]) -> Result<()> {
     if effects.iter().all(is_posted) { Ok(()) } else { Err(invalid_record()) }
 }
 
+/// Whether the batch committed before its census moment. A grant starts at that moment, so no writer makes one, and
+/// [`crate::model::RecordOrder`] compares the moments of two records and not the two times of one.
+pub(super) fn is_early(tx: &ResolvedTransact) -> bool { tx.receipt.system_time < tx.census_moment }
+
 /// One record that the log holds and that passed every check a holder without its read set can make, over one head.
 pub(super) struct Checked<'a> {
     tx: &'a ResolvedTransact,
@@ -69,7 +95,13 @@ pub(super) struct Checked<'a> {
 impl<'a> Checked<'a> {
     /// The record that the log holds at `position`, right after `before`.
     pub(super) fn after(before: &HeadState, position: u64, tx: &'a ResolvedTransact) -> Result<Self> {
-        Ok(Self { tx, records: check(before, position, tx, Occasion::Recorded)? })
+        let records = check(before, position, tx, Occasion::Recorded)?;
+        if is_early(tx) {
+            crate::unexplained::report_early(
+                tx.receipt.basis.database_id(), position, tx.receipt.system_time, tx.census_moment,
+            );
+        }
+        Ok(Self { tx, records })
     }
 
     pub(super) fn tx(&self) -> &'a ResolvedTransact { self.tx }

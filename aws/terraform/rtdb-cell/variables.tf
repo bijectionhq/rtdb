@@ -427,6 +427,10 @@ variable "storage" {
     erase_inflight           = optional(string, "PT1H")   # T_INFLIGHT: how long past an erase's admission work opened before it is still served
     erase_rewrite_throughput = optional(number, 67108864) # bytes per second the removal job rewrites at, as its projection assumes
     erase_ledger_bytes       = optional(number)           # node memory that one database's erases may fill, at most half of a node's execution memory; the engine's default where unset
+    # The cold tier: runs whose newest version is older than the warm window go to the Parquet archive. Off where unset.
+    cold_tier = optional(object({
+      warm_window_days = optional(number, 14)
+    }))
   })
   validation {
     condition     = can(regex("^[a-z0-9-]{1,63}$", var.storage.domain)) && (var.storage.prefix == null || can(regex("^[^\\s]+$", var.storage.prefix)))
@@ -435,6 +439,12 @@ variable "storage" {
   validation {
     condition     = alltrue([for value in [var.storage.legal_erasure_bound, var.storage.erase_rewrite_bound, var.storage.erase_window, var.storage.erase_inflight] : can(regex("^P(\\d+D)?(T(\\d+H)?(\\d+M)?(\\d+S)?)?$", value)) && value != "P" && !endswith(value, "T")]) && var.storage.erase_rewrite_throughput > 0 && floor(var.storage.erase_rewrite_throughput) == var.storage.erase_rewrite_throughput
     error_message = "Give legal_erasure_bound, erase_rewrite_bound, erase_window and erase_inflight as ISO-8601 durations of days, hours, minutes and seconds, and a positive whole erase_rewrite_throughput. The engine refuses a set that does not fit inside legal_erasure_bound."
+  }
+  validation {
+    condition = var.storage.cold_tier == null ? true : (
+      var.storage.cold_tier.warm_window_days >= 0 && floor(var.storage.cold_tier.warm_window_days) == var.storage.cold_tier.warm_window_days
+    )
+    error_message = "Give cold_tier.warm_window_days as whole days, zero or more."
   }
 }
 

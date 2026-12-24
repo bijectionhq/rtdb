@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+pub(super) use super::ranked_plan::RefillReason;
 pub(super) use super::top_k::{RankedKey, TopKOrder};
 
 /// A row beside the bytes that it was admitted with.
@@ -37,6 +38,9 @@ pub(super) fn take<S: Ord, K: Ord, R>(entries: &mut Entries<S, K, R>, rank: &Ran
 pub(super) fn take_last<S: Ord, K: Ord, R>(entries: &mut Entries<S, K, R>) -> Option<(RankedKey<S, K>, u64)> {
     entries.pop_last().map(|(rank, (_, bytes))| (rank, bytes))
 }
+
+/// The score of `key`, where it has an entry.
+pub(super) fn score<'a, S, K: Ord>(places: &'a Places<S, K>, key: &K) -> Option<&'a S> { places.get(key) }
 
 pub(super) fn note<S: Clone, K: Ord + Clone>(places: &mut Places<S, K>, rank: &RankedKey<S, K>) {
     places.insert(rank.key.clone(), rank.score.clone());

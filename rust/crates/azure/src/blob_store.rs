@@ -50,7 +50,7 @@ use crate::{
 };
 
 // Full object reads return a buffer through the blob port, including when the origin streams its response.
-const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(512 << 20).unwrap();
+const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(rtdb_blob::WHOLE_OBJECT_BYTES).unwrap();
 const REQUEST_TIMEOUT: NonZeroTimeout = NonZeroTimeout::of_secs(NonZeroU64::new(120).unwrap());
 
 const AZURE_API_VERSION: &str = "2023-11-03";
@@ -1217,7 +1217,7 @@ impl BlobStore for AzureBlobStore {
         )
         .await.map(|observed| token.reply(expected, observed))
     }
-
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 impl AzureBlobStore {

@@ -28,6 +28,26 @@ def scan (cut : Nat) : List (Slot α) → List α
   | [] => []
   | s :: ss => if s.openAt cut then s.row :: scan cut ss else scan cut ss
 
+theorem scan_closed (cut : Nat) (ss : List (Slot α)) (closed : ∀ s ∈ ss, s.openAt cut = false) :
+    scan cut ss = [] := by
+  induction ss with
+  | nil => rfl
+  | cons s rest ih =>
+    have here : s.openAt cut = false := closed s (by simp)
+    have later : scan cut rest = [] := ih (fun x member => closed x (by simp [member]))
+    simp [scan, here, later]
+
+/-- Where one slot of an instant is open and no other is, its row is the whole answer. Verus `standing` finds that slot. -/
+theorem scan_alone (cut : Nat) (before after : List (Slot α)) (s : Slot α) (here : s.openAt cut = true)
+    (older : ∀ x ∈ before, x.openAt cut = false) (newer : ∀ x ∈ after, x.openAt cut = false) :
+    scan cut (before ++ s :: after) = [s.row] := by
+  induction before with
+  | nil => simp [scan, here, scan_closed cut after newer]
+  | cons x rest ih =>
+    have shut : x.openAt cut = false := older x (by simp)
+    have tail := ih (fun y member => older y (by simp [member]))
+    simp [scan, shut, tail]
+
 def «seal» (floor : Nat) (s : Slot α) : Slot α :=
   { s with base := s.base || s.bits.any (fun v => decide (v ≤ floor)),
            bits := s.bits.filter (fun v => decide (floor < v)) }

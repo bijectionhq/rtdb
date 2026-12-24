@@ -90,6 +90,7 @@ impl Clone for RetryIdentity {
 /// Verdict for a fresh attempt, after proving the receipt slot is empty.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: key_admission
 pub enum RetryWindow {
     Open,
     Expired(Timestamp),
@@ -217,6 +218,7 @@ pub open spec fn carried(key: ReceiptKey, stored: Option<Timestamp>) -> Option<T
 
 /// Retained.checkWindow uses a mathematical difference, including when
 /// the sample and horizon lie at opposite signed timestamp extrema.
+// lean-link: key_admission
 pub open spec fn window(
     horizon: Option<Timestamp>, sample: Timestamp, folded: Option<Timestamp>, max_micros: u128,
 ) -> RetryWindow {
@@ -224,11 +226,11 @@ pub open spec fn window(
         None => RetryWindow::Open,
         Some(h) => {
             let lower = match folded {
-                Some(t) if sample.0 < t.0 => t.0,
-                _ => sample.0,
+                Some(t) => if sample.0 < t.0 { t.0 } else { sample.0 },
+                None => sample.0,
             };
             if h.0 <= lower { RetryWindow::Expired(h) }
-            else if lower + max_micros < h.0 { RetryWindow::TooLong(h) }
+            else if (lower as int) + (max_micros as int) < (h.0 as int) { RetryWindow::TooLong(h) }
             else { RetryWindow::Open }
         },
     }

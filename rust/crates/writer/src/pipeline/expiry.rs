@@ -34,7 +34,7 @@ pub fn expiry_indexes(head: &HeadState) -> impl Iterator<Item = &TableRef> {
         .filter(move |table| index::expiry_table(table).is_some() && (
             snapshot.iter_segments(table).next().is_some()
                 || head.catalog().flushed(table).is_some()
-                || !snapshot.trie_entries(table).is_empty()
+                || snapshot.trie_catalog().has_current_tries(table)
         ))
 }
 

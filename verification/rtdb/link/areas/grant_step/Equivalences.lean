@@ -30,7 +30,7 @@ def grantOf : Granted → Option SeatGrant
 theorem link_granted (standing : Standing) (kind : SeatKind) :
     grantOf (granted (stoodOf standing) (erases kind)) = grant standing kind := by
   cases standing with
-  | ended decision => cases kind <;> simp [stoodOf, erases, granted, grantOf, grant]
+  | ended decision => cases kind <;> simp [stoodOf, granted, grantOf, grant]
   | live service quarantine =>
     cases quarantine <;> cases service <;> cases kind <;> simp [stoodOf, erases, granted, grantOf, grant]
 

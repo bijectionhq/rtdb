@@ -28,19 +28,10 @@ pub struct Admitted<'a> {
     coordinates: ReadCoordinates,
 }
 
-pub(crate) enum DatabaseAdmission {
-    Configured(ReaderScope),
-    Capability(Authorized<DatabaseTarget>),
-}
+mod authority;
+pub(crate) use authority::DatabaseAdmission;
 
 impl DatabaseAdmission {
-    pub(crate) fn reader_scope(&self) -> &ReaderScope {
-        match self {
-            Self::Configured(scope) => scope,
-            Self::Capability(permit) => permit.reader_scope(),
-        }
-    }
-
     /// The release of one answer page of `database`, given only while that attachment is the current one of its name.
     /// Every page that this node reads from its own databases is released here.
     pub(crate) fn release_page(self, principal: &Principal, database: &Arc<Database>, node: &Node) -> Result<AnswerRelease> {
@@ -255,12 +246,15 @@ impl Admitted<'_> {
     }
 
     pub fn check_still_attached(&self) -> Result<()> {
+        self.current_authority()?;
+        Ok(())
+    }
+
+    /// This admission as it stands now, on an attachment that is still the current one.
+    fn current_authority(&self) -> Result<DatabaseAdmission> {
         let ports = &self.ports;
         check_attachment(ports.principal, ports.database, ports.node, ports.cancellation)?;
-        if let DatabaseAdmission::Capability(permit) = &self.authority {
-            self.advanced(permit)?;
-        }
-        Ok(())
+        self.authority.advanced_by(|permit| self.advanced(permit))
     }
 
     /// `permit`, advanced to the principal's current capability on this exact attachment.
@@ -275,26 +269,20 @@ impl Admitted<'_> {
     /// Consumes this admission, still attached and advanced now, into the release of one query or change page.
     pub fn into_answer_release(self) -> Result<AnswerRelease> {
         let ports = &self.ports;
-        check_attachment(ports.principal, ports.database, ports.node, ports.cancellation)?;
-        let authority = match &self.authority {
-            DatabaseAdmission::Capability(permit) => DatabaseAdmission::Capability(self.advanced(permit)?),
-            DatabaseAdmission::Configured(scope) => DatabaseAdmission::Configured(scope.clone()),
-        };
-        authority.release_page(ports.principal, ports.database, ports.node)
+        self.current_authority()?.release_page(ports.principal, ports.database, ports.node)
     }
 
-    /// The read `at` admits for the statements of `sql`: unscoped, routed across shards by their bound scans; label
+    /// The read `at` admits for statements: at the database's own cut, routed across shards by their bound scans; label
     /// scoped, at the raw cut its projected selection names. Its statements each open the tables they scan.
     /// `track_labels` is the current valid time of a tracked statement, which the claim of a label-scoped read carries.
-    pub async fn query(&self, at: ReadSelector, sql: &str, track_labels: Option<Timestamp>, now: Timestamp) -> Result<AdmittedQuery> {
+    pub async fn query(&self, at: ReadSelector, track_labels: Option<Timestamp>, now: Timestamp) -> Result<AdmittedQuery> {
         let ports = &self.ports;
         self.check_still_attached()?;
         let query = ports.database.serving().query();
         match &self.coordinates {
             ReadCoordinates::Main { .. } => {
-                let mut admitted = query.admit_sql(at, ports.database.name(), sql, now, ports.cancellation).await?;
-                admitted.reader_scope = self.reader_scope().clone();
-                Ok(admitted)
+                let read = query.admit(at, now, ports.cancellation).await?;
+                Ok(AdmittedQuery { cut: read.cut(), read, claim: None, reader_scope: self.reader_scope().clone() })
             }
             ReadCoordinates::Projected(scope) => query.query_scoped(at, track_labels, now, scope, ports.cancellation).await,
         }
@@ -431,6 +419,11 @@ impl Admitted<'_> {
 /// The rights that a session's operations need, from what they do with rows. A session always needs Write.
 pub(crate) fn session_rights(used: rtdb_sql::RowUse) -> RightSet {
     RightSet::of_write(WritePath::Session, WriteUse { erases: used.erases, writes: used.writes, reads: used.reads })
+}
+
+/// The rights that a transaction needs to open, before its statements are known.
+pub(crate) fn open_session_rights() -> RightSet {
+    RightSet::of_write(WritePath::Session, WriteUse::unknown())
 }
 
 /// The provenance a write Permit on `database` records: a capability's chain member at its grant-root position, or

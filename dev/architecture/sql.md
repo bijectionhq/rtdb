@@ -10,16 +10,36 @@ The [read subsystem](read.md) admits the catalog, snapshot and visibility used b
 
 An operator or optimizer rule owes one local law: the two sides denote the same answer to an observer that sees row order, multiplicity or only membership.
 Lean `RTDB.Query.Semantics` defines these three equalities (`Same`) and proves which operators carry each one upwards.
+Lean `RTDB.Query.Plan` gives a whole plan its meaning.
+A query without a total order has several answers, so a plan denotes the set of answers it allows (`Allows`).
+`Rule` lists the rewrites with their conditions.
+Rust `rtdb_plan::rules` holds one function for each, and only that module can construct a `Rewrite`, so the optimizer cannot make a rewrite that is not listed.
+`optimize.rs` chooses which rules to try and where, and its join order is a search that `rules::joins_reordered` checks and does not trust.
+Two rules cover a whole pass without one law: `without_unused_columns` and `decorrelated`.
+In Lean, `the_executed_plan_answers_the_query` says that the rows of a sound physical plan are an allowed answer of the query, wherever and however often those rewrites were made.
+`Physical.Sound` is what the planner and the executor owe: a scan that names every row the predicate can admit, and parts that keep matching rows together.
+Lean `RTDB.Query.Exec` makes that meaning executable for a small language of nested queries: joins, `EXISTS`, `IN` and `NOT IN`, grouping, whole-input aggregates, set operations, `DISTINCT` and ordered pages over nullable integers.
+`the_answer` proves that the answer it computes is the only one allowed, in its order where the query has one.
+`lake exe rtdb-oracle --emit query_meaning` writes 400 generated queries with their SQL text and answers, and `rust/crates/sql/tests/meaning.rs` runs each through the parser, the planner and the executor: in whole pages, one row at a time, and spilled.
+That test is what covers the Rust that no proof reads, so an operator that SQL gains belongs in `Exec` too.
+Lean `RTDB.Query.Splits` states once when an operator may run part by part (`Divides`) and proves it for hash joins, `GROUP BY`, `DISTINCT` and the set operations.
+Rust `hash_split::Split::deal` is the one step that hands rows to parts, for spilled joins, groupings and set operations, and Verus proves that it puts each row in the part of its hash and in no other.
 Inner, left and full joins carry all three, the tested side of a semi, anti or mark join matters only through its members, and grouping needs the bag.
 `INTERSECT ALL` keeps the smaller number of copies and `EXCEPT ALL` the difference (`count_intersectAll`, `count_exceptAll`), so both inputs matter as bags.
 `BatchSet` keeps each left row by `join_sides::keeps_member`, the decision of a semi or an anti join (`intersectAll_step`, `exceptAll_step`).
+Under `ALL` a search of its index takes the first equal row that no earlier search took (`take_once`), and a scan that searches this way is the set operation (`the_index_answers_intersectAll`, `the_index_answers_exceptAll`).
 The row-at-a-time fold `Operators.groupBy` has the groups of the denotation `groups` (`groupBy_is_groups`).
 `LIMIT` carries equality of sequences only (`slice_needs_order`), so a rule that reorders rows, such as a join reorder, is sound below a limit only under a sort by a total order (`IndexBounds.sort_same`).
 A `WHERE` conjunct on one side of a join moves below it exactly when `join_push::pushes_into` says so (`where_left_moves_iff`, `where_right_moves_iff`).
 An `ON` conjunct moves into a side exactly when `join_push::condition_pushes_into` says so (`on_left_moves_iff`, `on_right_moves_iff`): the join must not keep that side whole.
-`optimize.rs` asks both by join kind (`join_push::selection_moves`, `join_push::condition_moves`), and `Semantics.selection_on_left`, `selection_on_right`, `condition_on_left` and `condition_on_right` prove every move they allow.
+`rules.rs` asks both by join kind (`join_push::selection_moves`, `join_push::condition_moves`), and `Semantics.selection_on_left`, `selection_on_right`, `condition_on_left` and `condition_on_right` prove every move they allow.
+`join_push::extends_side` says which side a join kind extends with NULL: the output columns of that side are nullable, and a hash join keeps the rows of the other one (`Semantics.hash_join_is_joined`, for either build side).
+A probe row looks only at the build rows of its hash (`a_bucket_holds_the_matches`), and an index leads from a key to exactly its rows (Verus `row_chains`).
+Pages and morsels cut the probe side without changing the answer (`pieces_are_the_join`), and a spilled join answers the same rows part by part (`spilled_parts_are_the_join`).
+All of this needs keys that `=` accepts to have one hash.
 A single-row join takes no conjunct, because its build must not evaluate rows past the second match.
 `RTDB.Query.IndexBounds` proves that a covering index scan, rechecked and then cut, is the ordered page, and that the early stop of `bound_cutoff::precedes` keeps every row of the page.
+The keys of each family lie in SQL order (Verus `sql_key_order`), except that they hold the two zeros apart, so a zero or a NaN bounds no range (`float_bits::bounds_a_range`).
 A comparison's key range answers it exactly for a present bound of the column's family (`range_exact`), and a scan of exact ranges is cut without a recheck (`range_page`).
 Its contract `rangeHolds` and the Verus spec `index_key::comparison::admits` answer by one linked rule (`RangeComparison.answers`).
 A typed seek intersects the comparisons of a column by the cuts `index_key::lower_cut` and `upper_cut` place (`window_exact`); Verus `seek_window` proves the window exact on the stored keys.

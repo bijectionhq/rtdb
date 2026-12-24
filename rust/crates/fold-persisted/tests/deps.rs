@@ -43,7 +43,7 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-fold-persisted", &[
             "rtdb-blob", "rtdb-budget", "rtdb-catalog", "rtdb-columnar", "rtdb-cow-tree", "rtdb-domain",
             "rtdb-effects", "rtdb-erase-ledger", "rtdb-fold-core", "rtdb-format", "rtdb-geometry", "rtdb-history",
-            "rtdb-index", "rtdb-keys", "rtdb-layout", "rtdb-lineage", "rtdb-log", "rtdb-observe",
+            "rtdb-index", "rtdb-keys", "rtdb-layout", "rtdb-lineage", "rtdb-log",
             "rtdb-reclaim-ledger", "rtdb-row-deadlines", "rtdb-scratch", "rtdb-seal", "rtdb-store", "rtdb-text",
             "rtdb-text-epochs", "rtdb-typed", "rtdb-unit-store", "rtdb-value",
         ][..]),

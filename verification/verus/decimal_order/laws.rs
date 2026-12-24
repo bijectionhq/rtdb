@@ -98,7 +98,9 @@ pub proof fn one_value_has_one_reduced_form(left: int, left_scale: int, right: i
         the_order_is_mirrored(left, left_scale, right, right_scale);
         more_places_end_in_a_zero(right, right_scale, left, left_scale);
     } else {
+        assert((left_scale - right_scale) as nat == 0);
         assert(ten_to(0) == 1);
+        assert(right * ten_to(0) == right) by (nonlinear_arith) requires ten_to(0) == 1;
     }
 }
 

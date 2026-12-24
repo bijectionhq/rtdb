@@ -183,6 +183,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ownerword_is_given_asks_is_none_for_is_some": {
+      "defect": "`is_given` calls `is_none` in place of `is_some` in `self.0.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "pub(crate) fn is_given(&self) -> bool { self.0.is_some() }",
+          "replace": "pub(crate) fn is_given(&self) -> bool { self.0.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "is_given",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "claim_through_us_always_0": {
+      "defect": "`through_us` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "pub fn through_us(&self) -> i64 { self.through_us }",
+          "replace": "pub fn through_us(&self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "through_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "claim_pages_always_0": {
+      "defect": "`pages` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "pub fn pages(&self) -> u64 { self.pages }",
+          "replace": "pub fn pages(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "headreads_new_answers_true": {
+      "defect": "`new` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "pub fn new() -> Self { Self { seen: None, unread: false } }",
+          "replace": "pub fn new() -> Self { Self { seen: None, unread: true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "headsweeps_begin_forgets_some_sweep_at_us_pages_left": {
+      "defect": "`begin` answers `None` in place of `Some(Sweep { at_us, pages, left: followed })`.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "self.running = Some(Sweep { at_us, pages, left: followed });",
+          "replace": "self.running = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

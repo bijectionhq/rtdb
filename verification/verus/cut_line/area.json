@@ -48,7 +48,7 @@
         {
           "file": "rust/crates/value/src/coord/cut_line.rs",
           "function": "decode",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -65,7 +65,7 @@
         {
           "file": "rust/crates/value/src/coord/cut_line.rs",
           "function": "database",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -83,6 +83,23 @@
           "file": "rust/crates/value/src/coord/cut_line.rs",
           "function": "encode",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "same_log_always_true": {
+      "defect": "`same_log` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut_line.rs",
+          "find": "same\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut_line.rs",
+          "function": "same_log",
+          "category": "postcondition not satisfied"
         }
       ]
     }

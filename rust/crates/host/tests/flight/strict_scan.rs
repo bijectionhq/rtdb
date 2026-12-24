@@ -131,7 +131,7 @@ impl ScanFixture {
                 .with_capability_scope("pool".into(), database.as_bytes().to_vec()),
         ));
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database, writer_epoch: epoch }, permit).await.unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: database.into(), writer_epoch: epoch }, permit).await.unwrap();
 
         let network = rtdb_net::TcpNetwork::new(monotonic);
         let stream = network.dial(running.server.address(), Duration::from_secs(5)).await.unwrap()

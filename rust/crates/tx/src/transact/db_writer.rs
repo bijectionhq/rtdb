@@ -19,8 +19,8 @@ use rtdb_value::coord::{HOME_OWNER, TimedCut as Cut};
 use rtdb_fold_persisted::live::{TransactionBase, TransactionBuffer};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_catalog::TableCatalog;
-use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
+use rtdb_fold_core::erasure::{EraseMark, LedgerBoundary, LedgerTarget, LineageErasures};
+use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, ReadKey, ReadSet, Shown, ShownRead};
 use rtdb_row_deadlines::{RowRemovals};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
@@ -30,7 +30,7 @@ use rtdb_typed::{
     model::{Defined, TableName},
     submit::reaction::DeclaredReactionKeys,
 };
-use crate::{record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
+use crate::{claim_step::{EraseSeen, erase_after}, index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
 use super::row_step::RowStep;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
@@ -66,15 +66,63 @@ fn oversize_position() -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log position does not fit a transaction id")
 }
 
-pub(crate) use crate::record_effect::{event_after, event_version, whole_table, written_after};
+pub(crate) use crate::record_effect::{event_after, event_version, whole_table};
 
-/// The read of one entity of `table`, in the database `lineage_keys` keys.
+/// The read of the row `iid` of `table` for a write that puts or deletes it over valid time from `from` on, or for what it
+/// shows from there on. The author and a replay both take the key from here, so both derive the same entries from the same
+/// versions.
+pub(crate) fn row_read(table: &TableRef, iid: Iid, from: Timestamp) -> ReadKey {
+    ReadKey::Believed { table: table.clone(), iid, from: least_read(table, from) }
+}
+
+/// The least valid time that a read of a row of `table` takes in for one who asks from `from` on.
+///
+/// A row of a typed table is read over all of valid time. Its definition may let it expire or bind a reaction to one of its
+/// columns, and then a slice that the write leaves alone decides too. A row of a bound has neither.
+pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
+    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed::bound::is_bound_table(&name));
+    if typed_data_table(table) && !bound { Timestamp::MIN } else { from }
+}
+
+/// The read of the row `iid` of `table` that tells what changed in it after the position `since`, and what stood there. A row
+/// that every commit writes again costs it the versions since then, not all of them.
+pub(crate) fn changes_read(table: &TableRef, iid: Iid, since: u64) -> ReadKey { ReadKey::Since { table: table.clone(), iid, since } }
+
+/// The read of every version of the row `iid` of `table`, for a judgement that ended versions decide too.
+pub(crate) fn history_read(table: &TableRef, iid: Iid) -> ReadKey { ReadKey::Point { table: table.clone(), iid } }
+
+/// The read of the row `iid` of `table` that a claim at the position `since` is judged on: what changed since, or every version
+/// where the claimed statement may have asked for ended ones.
+pub(crate) fn claim_read(table: &TableRef, iid: Iid, standing: bool, since: u64) -> ReadKey {
+    if standing { changes_read(table, iid, since) } else { history_read(table, iid) }
+}
+
+/// The read of what an erase of the whole row `iid` of `table` asks of its older versions: their labels, under every rule that
+/// `meta` ever had for the table, and the place where they stood.
+pub(crate) fn shown_read(meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, table: &TableRef, iid: Iid) -> ShownRead {
+    let columns = meta.visibility_columns(table).chain(snapshot.placement(table).column()).chain(["_id"]).map(str::to_owned).collect();
+    ShownRead { table: table.clone(), iid, columns }
+}
+
+/// The read of every version of one entity of `table`, in the database `lineage_keys` keys.
 pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId) -> ReadKey {
-    ReadKey::Point { table: table.clone(), iid: lineage_keys.table(table).of(id) }
+    history_read(table, lineage_keys.table(table).of(id))
 }
 
 /// Whether `table` is a typed table, never one of the index tables (`name$index`) that hold its entries.
 pub(crate) fn typed_data_table(table: &TableRef) -> bool { rtdb_typed::model::typed_table(&table.schema, &table.table) }
+
+/// The byte key of the typed row that `effect` puts, whichever decision recorded it: a batch, or a record of the writer's own.
+/// A typed row has no other id, so a record that puts one under another is refused.
+fn typed_put_key(effect: &Effect) -> Result<Option<&Vec<u8>>> {
+    match effect {
+        Effect::Put { table, cells, .. } if typed_data_table(table) => match cells.get("_id") {
+            Some(Value::Binary(key)) => Ok(Some(key)),
+            _ => Err(crate::errors::invalid_record()),
+        },
+        _ => Ok(None),
+    }
+}
 
 /// The locality value that the key of a typed row carries. The key of any other row carries none.
 fn key_place(table: &TableRef, id: &EntityId) -> Option<EntityId> {
@@ -83,14 +131,19 @@ fn key_place(table: &TableRef, id: &EntityId) -> Option<EntityId> {
     rtdb_value::place::split_key(key).map(|(place, _)| EntityId::Binary(place.to_vec()))
 }
 
-/// The read of the typed row stored at `key` of `table`, whose placement class is `class`, at the iid it lies under
+/// The iid that the typed row stored at `key` of `table`, whose placement class is `class`, lies under
 /// (SHARD-v2): at the place its key carries where the class places the table by it, and at `Home` otherwise. A key that
 /// names no place in a placed table is read at `Home`, where nothing lies: the decision that keys it refuses it.
-pub(crate) fn typed_point(lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8]) -> ReadKey {
-    match crate::typed::placer::row_iid(lineage_keys, class, table, key) {
-        Ok(iid) => ReadKey::Point { table: table.clone(), iid },
-        Err(_) => point(lineage_keys, table, &EntityId::Binary(key.to_vec())),
-    }
+fn typed_iid(lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8]) -> Iid {
+    crate::typed::placer::row_iid(lineage_keys, class, table, key)
+        .unwrap_or_else(|_| lineage_keys.table(table).of(&EntityId::Binary(key.to_vec())))
+}
+
+/// [`row_read`] of the typed row stored at `key`.
+pub(crate) fn typed_row(
+    lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8], from: Timestamp,
+) -> ReadKey {
+    row_read(table, typed_iid(lineage_keys, class, table, key), from)
 }
 
 /// The row stored at `key` of typed table `table`, whose placement class is `class`, as the folded deadline table names it.
@@ -194,10 +247,6 @@ fn point_probe_matches_generation_filtered_history_at_delete_and_erase_edges() {
     }
 }
 
-fn is_erase_after(event: &StoredEvent, at: Cut) -> bool {
-    matches!(event.operation, StoredOperation::Erase) && written_after(event_version(event), event.system_from, at)
-}
-
 /// The version visible at valid time `at` in a newest-first history.
 pub(crate) fn visible(history: &[Version], at: Timestamp) -> Option<&Version> {
     history.iter().find(|version| version.valid.contains(at)).filter(|version| version.cells.is_some())
@@ -219,7 +268,11 @@ pub(crate) struct Reads<'a> {
 /// A leader's decision derives its write's index entries from the histories it read: a history it did not read is a
 /// miss, and the decision prefetches it and decides again.
 impl RowHistories for Reads<'_> {
+    fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> { self.believed(table, iid, from) }
+
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
+
+    fn shown(&self, read: &ShownRead) -> Result<&Shown> { self.shown(read) }
 
     fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>> {
         let (lo, hi) = crate::typed::derive::epoch_place_range(place);
@@ -302,9 +355,41 @@ impl<'a> Reads<'a> {
 
     pub(super) fn into_misses(self) -> BTreeSet<ReadKey> { self.misses.into_inner() }
 
+    /// Every event of the row `iid`, newest first ([`history_read`]).
     pub(crate) fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
-        self.held(ReadKey::Point { table: table.clone(), iid })?;
+        self.held(history_read(table, iid))?;
         self.set.point(table, iid)
+    }
+
+    /// The events of the row `iid` that stand at the cut from `from` on, newest first ([`row_read`]).
+    pub(crate) fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
+        self.held(row_read(table, iid, from))?;
+        self.set.believed(table, iid, least_read(table, from))
+    }
+
+    /// The events of the row `iid` after the position `since`, and those that stood there, newest first and as they are stored
+    /// ([`changes_read`]).
+    pub(crate) fn since(&self, table: &TableRef, iid: Iid, since: u64) -> Result<&[StoredEvent]> {
+        self.held(changes_read(table, iid, since))?;
+        self.set.since(table, iid, since)
+    }
+
+    /// What the versions of a row ever showed in the columns of `read`.
+    pub(crate) fn shown(&self, read: &ShownRead) -> Result<&Shown> {
+        self.held(ReadKey::Shown(read.clone()))?;
+        self.set.shown(read)
+    }
+
+    /// The versions of a row that carry an erased unit, as many as `read` asks for.
+    pub(crate) fn carriers(&self, read: CarrierRead) -> Result<&Carriers> {
+        self.held(ReadKey::Carriers(read.clone()))?;
+        self.set.carriers(&read)
+    }
+
+    /// The keys that [`Self::seek`] of the same bounds finds.
+    pub(crate) fn keys(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[Vec<u8>]> {
+        self.held(ReadKey::Keys { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() })?;
+        self.set.keys(table, lo, hi)
     }
 
     pub(crate) fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
@@ -322,13 +407,65 @@ impl<'a> Reads<'a> {
         self.point(table, self.entity_iid(table, id)?)
     }
 
+    /// The events of one entity that stand at the cut from `from` on, newest first.
+    pub(super) fn standing_events(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<&[StoredEvent]> {
+        self.believed(table, self.entity_iid(table, id)?, from)
+    }
+
+    /// The versions of one entity that stand at the cut from `from` on, newest first.
+    pub(crate) fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>> {
+        Ok(versions(self.standing_events(table, id, from)?))
+    }
+
+    pub(crate) fn standing_iid(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<Vec<Version>> {
+        Ok(versions(self.believed(table, iid, from)?))
+    }
+
     /// Every version of one entity, newest first.
     pub(crate) fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
         Ok(versions(self.events(table, id)?))
     }
 
-    pub(crate) fn history_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {
-        Ok(versions(self.point(table, iid)?))
+    /// The versions of a claimed row that [`claim_read`] asks for, newest first. `None` if an erase of the row came after `at`:
+    /// the versions end at an erase, so they would not tell of it. The read since a cut comes without masks, so it takes them here.
+    pub(crate) fn claimed(&self, table: &TableRef, iid: Iid, standing: bool, at: Cut) -> Result<Option<Vec<Version>>> {
+        let events = if standing { self.since(table, iid, at.basis.position())? } else { self.point(table, iid)? };
+        if self.erased_after(table, Some(iid), events, at) { return Ok(None); }
+        if !standing { return Ok(Some(versions(events))); }
+        let masks = self.head.snapshot().lineage_erasures();
+        let shown: Vec<StoredEvent> = events.iter()
+            .filter_map(|event| rtdb_fold_persisted::erasure::masked_stored_event(masks, table, event.clone())).collect();
+        Ok(Some(versions(&shown)))
+    }
+
+    /// Whether an erase after `at` took a version of `table`, or of its row `iid` where one is given, whose versions are `events`.
+    /// An erase by unit writes no version. The ledger names what it took, or the mask of the head does until the entry is there.
+    /// An erase that closed its units and has yet to name its rows, and one whose entry is retired, may have taken any row.
+    fn erased_after<'e>(&self, table: &TableRef, iid: Option<Iid>, events: impl IntoIterator<Item = &'e StoredEvent>, at: Cut) -> bool {
+        let later = |seen| erase_after(at.basis.position(), at.system_time.0, seen);
+        let (masks, meta) = (self.head.snapshot().lineage_erasures(), &self.head.meta);
+        let (rows, taken) = (masks.boundaries(table), masks.table(table));
+        let entry = |boundary: &LedgerBoundary| {
+            later(EraseSeen::Entry(meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0)))
+        };
+        self.head.erases_named_from().is_some_and(|named| later(EraseSeen::Retired(named.0)))
+            || meta.closings_reaching(masks, table, |closed| later(EraseSeen::Closing(closed))).next().is_some()
+            || rows.is_some_and(|rows| match iid {
+                Some(iid) => rows.get(&iid).is_some_and(|named| named.iter().any(entry)),
+                None => rows.values().any(|named| named.iter().any(entry)),
+            })
+            || events.into_iter().any(|event| {
+                let header = event.header();
+                let mark = EraseMark { time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() };
+                // The position of an entry is that of its issuer, which `entry` puts on this history.
+                let in_ledger = || rows.and_then(|rows| rows.get(&event.iid)).is_some_and(|named| named.iter().any(|boundary| {
+                    matches!(&boundary.target, LedgerTarget::Exact(versions) if versions.contains(&mark))
+                }));
+                let record = EraseSeen::Record { written: event_version(event), written_at: event.system_from.0 };
+                matches!(event.operation, StoredOperation::Erase) && later(record)
+                    || taken.and_then(|taken| taken.tombstoned_at(event.iid, mark.time, mark.version, mark.ordinal))
+                        .is_some_and(|(_, at)| later(EraseSeen::Mask { at, named: in_ledger() }))
+            })
     }
 
     /// [`Self::history`] of a router model without the versions `erasures` hide, each judged by its system time and
@@ -369,14 +506,10 @@ impl<'a> Reads<'a> {
         Ok(entities)
     }
 
-    /// Whether an erase of `iid` committed after `at`. [`Self::history`] stops at an erase, so
-    /// a claim over erased history asks this instead.
-    pub(crate) fn erased_after(&self, table: &TableRef, iid: Iid, at: Cut) -> Result<bool> {
-        Ok(self.point(table, iid)?.iter().any(|event| is_erase_after(event, at)))
-    }
-
+    /// Whether an erase of a row of `table` committed after `at`. The versions of a row end at its erase, so a claim over the
+    /// table asks this too.
     pub(crate) fn table_erased_after(&self, table: &TableRef, at: Cut) -> Result<bool> {
-        Ok(self.range(table, &[], &[])?.iter().flat_map(|(_, events)| events).any(|event| is_erase_after(event, at)))
+        Ok(self.erased_after(table, None, self.range(table, &[], &[])?.iter().flat_map(|(_, events)| events), at))
     }
 
     pub(crate) fn count(&self, key: ReadKey) -> Result<u64> {
@@ -586,30 +719,75 @@ impl ReceiptKeyDefinition {
     fn coordinates(
         &self, lineage: &LineageKeys, table: &TableRef, key: &[u8], valid: Interval, cells: &StructFields<Value>,
     ) -> Result<BTreeMap<String, u32>> {
-        let row = crate::typed::cells::row(&self.definition, key, valid, cells)?;
+        self.row_coordinates(lineage, table, &crate::typed::cells::row(&self.definition, key, valid, cells)?)
+    }
+
+    fn row_coordinates(&self, lineage: &LineageKeys, table: &TableRef, row: &rtdb_typed::model::Row) -> Result<BTreeMap<String, u32>> {
         self.keys.iter().map(|column| {
-            let encoded = column.encode_row(&row)?;
+            let encoded = column.encode_row(row)?;
             let name = column.column();
             Ok((name.to_owned(), lineage.change_column_coordinate(table, name, &encoded)))
         }).collect()
     }
 
+    /// The coordinates of the newest put of the row that counts, also below a delete.
     fn predecessor_coordinates(
         &self, base: &HeadState, histories: &dyn RowHistories, table: &TableRef, key: &[u8], iid: Iid,
     ) -> Result<BTreeMap<String, u32>> {
         let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
         let erasures = base.snapshot().lineage_erasures();
-        let history = histories.history(table, iid)?;
-        for event in history.iter().take_while(|event| !matches!(event.operation, StoredOperation::Erase)) {
-            let StoredOperation::Put(cells) = &event.operation else { continue; };
-            if rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))
-                || erasures.slot(table, iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).is_some()
-            {
-                continue;
+        let counted = |event: &StoredEvent| matches!(&event.operation, StoredOperation::Put(cells)
+            if !rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))
+                && erasures.slot(table, iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).is_none());
+        let erases = |event: &StoredEvent| matches!(event.operation, StoredOperation::Erase);
+        let standing = histories.believed(table, iid, Timestamp::MIN)?;
+        let newest = match standing.iter().take_while(|event| !erases(event)).find(|event| counted(event)) {
+            Some(event) => Some(event),
+            // The version that settles the row hides the put, whose coordinates the change still names.
+            None if standing.last().is_some_and(|event| !erases(event)) =>
+                histories.history(table, iid)?.iter().take_while(|event| !erases(event)).find(|event| counted(event)),
+            None => None,
+        };
+        let Some(StoredEvent { operation: StoredOperation::Put(cells), valid_time, .. }) = newest else { return Ok(BTreeMap::new()); };
+        self.coordinates(base.snapshot().lineage_keys(), table, key, *valid_time, cells)
+    }
+
+    /// The coordinates under which an erase of `versions` of the row is signed. The lanes of a column hear of the erase by them.
+    ///
+    /// A row that was deleted and put again can have another value in the column. So a column is left out unless every image
+    /// that the row ever showed holds the same value there. An erase of the newest put alone is signed under its value. A value
+    /// that nobody can read counts as another one. An erase without the column names no lane, and every lane of the place hears
+    /// of it. The read holds one image for each different value, so a long history refuses no erase.
+    fn erased_coordinates(
+        &self, base: &HeadState, histories: &dyn RowHistories, table: &TableRef, key: &[u8], iid: Iid, versions: &[EraseMark],
+    ) -> Result<BTreeMap<String, u32>> {
+        let columns = self.keys.iter().map(|column| column.column()).chain([rtdb_typed::model::PLACE]).map(str::to_owned).collect();
+        let shown = &histories.shown(&ShownRead { table: table.clone(), iid, columns })?.versions;
+        let mark = |event: &StoredEvent| EraseMark {
+            time: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
+        };
+        let images = match shown.first() {
+            Some(newest) if *versions == [mark(newest)] => &shown[..1],
+            _ => shown.as_slice(),
+        };
+        let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
+        let keyed: BTreeSet<String> = self.keys.iter().map(|column| column.column().to_owned()).collect();
+        let mut signed: Option<BTreeMap<String, u32>> = None;
+        for event in images {
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(BTreeMap::new()); };
+            if rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells)) {
+                return Ok(BTreeMap::new());
             }
-            return self.coordinates(base.snapshot().lineage_keys(), table, key, event.valid_time, cells);
+            let row = crate::typed::cells::projected_row(&self.definition, key, event.valid_time, cells, Some(&keyed), |_| Ok(()));
+            let Ok(held) = row.and_then(|row| self.row_coordinates(base.snapshot().lineage_keys(), table, &row)) else {
+                return Ok(BTreeMap::new());
+            };
+            match &mut signed {
+                Some(signed) => signed.retain(|column, hash| held.get(column) == Some(hash)),
+                None => signed = Some(held),
+            }
         }
-        Ok(BTreeMap::new())
+        Ok(signed.unwrap_or_default())
     }
 }
 
@@ -659,16 +837,16 @@ fn stage_unsettled(
     let addressed: BTreeSet<&TableRef> = record.metadata.addressed_table().into_iter().collect();
     let renewed = renewed_tables(&base.meta, record.metadata);
     if renewed.is_empty() && addressed.iter().all(|table| catalog.entry(table).is_some()) {
-        return stage_over(base, catalog, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories);
+        return stage_over(base, catalog, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects));
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
     let defined = record.metadata.defines().iter().map(|(table, _)| table);
     let estimate = catalog.with_renewed_oids(&renewed)?
         .with_entries_for(defined.chain(record.effects.iter().filter_map(Effect::written_table)).chain(addressed.iter().copied()).cloned())?;
-    let staged = stage_over(base, &estimate, cut, census_moment, record, receipt.clone(), floor, memory, adapter_frame, histories)?;
+    let staged = stage_over(base, &estimate, cut, census_moment, record, receipt.clone(), floor, memory, adapter_frame, histories, DueRoom::beside(record.effects))?;
     let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
-    let restaged = stage_over(base, &written, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories)?;
+    let restaged = stage_over(base, &written, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects))?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::from_code(crate::errors::UNSTABLE_OIDS, "Restaging a record changed the tables its write registers"));
     }
@@ -684,10 +862,10 @@ pub(crate) fn advanced(head: &DbHead, cut: Cut, census_moment: Timestamp, sweep:
 fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
+    mut due: DueRoom,
 ) -> Result<Staged> {
     let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, sweep, settles: _ } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
-    let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &**base.meta;
@@ -726,6 +904,10 @@ fn stage_over(
         let section = rtdb_value::schema::Framed::encode(edit)?;
         meta = meta.fold_control(&section, cut.basis.position())?;
     }
+    // Only a decision refuses. The replay of a record that an earlier build decided folds it whatever it holds.
+    if matches!(address_source, RecordRowAddresses::Author(_)) {
+        meta.instant_series().require_room(metadata.instant_edits(), meta.limits().instant_series_bytes)?;
+    }
     let mut sections = metadata.sections(floor, &addresses)?;
     let mut labels: Vec<_> = metadata.instant_edits().iter().map(|edit| edit.label.clone()).collect();
     let mut ended = match ended_source {
@@ -745,7 +927,7 @@ fn stage_over(
         // A keyed change read finds a typed row by its signed address, and the erase of a whole row signs none. A typed
         // row is erased by its versions ([`keyed_exact_erase_addresses`]).
         if erases_typed_row_whole(effect) { return Err(crate::errors::invalid_record()); }
-        let typed_put = adapter_batch && matches!(effect, Effect::Put { table, .. } if typed_data_table(table));
+        let typed_key = typed_put_key(effect)?;
         match effect.ledger_change() {
             LedgerChange::Places { table, placement } => {
                 buffer.declare_table(table.clone(), std::iter::empty::<String>())?;
@@ -765,12 +947,13 @@ fn stage_over(
                 if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) {
                     labels.push(label.to_vec());
                 }
-                if typed_put {
-                    let Some(Value::Binary(key)) = cells.get("_id") else { return Err(crate::errors::invalid_record()); };
+                // The id says how the row is stored, whoever decided the record. No untyped write has a byte id
+                // ([`super::decide::author::ClearedArm`]).
+                if let Some(key) = typed_key {
                     let document = crate::typed::cells::document(cells, memory)?;
                     let admission = write_admission.filter(|_| application_event_table(effect).is_some());
                     buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid, admission)?;
-                } else if adapter_batch && *table != crate::typed::routers::router_generations_table() {
+                } else if matches!(cells.get("_id"), Some(Value::Binary(_))) {
                     buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
                 } else {
                     buffer.put(table.clone(), cells.clone(), *valid)?;
@@ -859,7 +1042,7 @@ fn stage_over(
         }
         rows = rows.after(effect.stages_row(), buffer.staged_events(), effect_table_end(&buffer, effect))
             .ok_or_else(crate::errors::invalid_record)?;
-        if !typed_put && let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
+        if typed_key.is_none() && let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
             buffer.record_last_write_admission(table, admission)?;
         }
         if matches!(ended_source, RecordEndedLabels::Author) && let Some((table, iid, taken)) = taken_rows(&buffer, effect)? {
@@ -933,7 +1116,7 @@ fn stage_over(
         }
     }
     let rows = RowStep::at(buffer.staged_events());
-    receipt.append(cut, &mut buffer)?;
+    receipt.clone().append(cut, &mut buffer)?;
     rows.after(true, buffer.staged_events(), table_end(&buffer, &receipts_table())).ok_or_else(crate::errors::invalid_record)?;
     let renewed = renewed_tables(before, metadata);
     // The record and the batch's row outlive an erase of the labelled rows, so both name a label by its digest. A record that
@@ -986,7 +1169,7 @@ fn stage_over(
             if admits_corrections && effects.iter().any(Effect::is_erase) {
                 retiring = crate::text_erase::plan(base, &write, effects)?;
             }
-            TextPublication::Author { writes: &mut authored, sql: &mut sql, erases: &mut retiring }
+            TextPublication::Author { writes: &mut authored, sql: &mut sql, erases: &mut retiring, due: &mut due }
         }
         RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),
         RecordTextWrites::Author | RecordTextWrites::Carried(None) => TextPublication::Derived,
@@ -1000,16 +1183,21 @@ fn stage_over(
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
         RecordTextWrites::Author => None,
     };
+    if due.counted() && let Some(updates) = &sections.text_writes && !crate::index_settlement::leaves_room(&write, updates)? {
+        return stage_over(base, catalog, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories, DueRoom::none());
+    }
+    // The definition is judged first. The other refusal tells the caller to drop an index that was there before.
+    if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {
+        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;
+        crate::index_settlement::require_later_counts_fit(&write, histories, base, &meta)?;
+    }
     if let (RecordTextWrites::Author, Some(updates)) = (text_writes, &sections.text_writes) {
         crate::index_settlement::require_counts_fit(updates, &write, histories, &meta)?;
     }
-    if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {
-        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;
-    }
     if address_admitted {
-        for (table, key, mut routes) in keyed_exact_erase_addresses(keys, effects)? {
+        for (table, key, versions, mut routes) in keyed_exact_erase_addresses(keys, effects)? {
             if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {
-                let coordinates = columns.predecessor_coordinates(base, histories, table, key, routes[0].iid)?;
+                let coordinates = columns.erased_coordinates(base, histories, table, key, routes[0].iid, &versions)?;
                 for route in &mut routes {
                     route.column_coordinates = coordinates.clone();
                 }
@@ -1196,17 +1384,23 @@ fn keyed_address_for_key(
 /// survivor repair while the effect still holds the typed storage key. Projection decides whether a survivor exists.
 fn keyed_exact_erase_addresses<'a>(
     keys: &LineageKeys, effects: &'a [Effect],
-) -> Result<Vec<(&'a TableRef, &'a [u8], [KeyedRowAddress; 2])>> {
-    let mut seen = BTreeSet::new();
-    let mut addresses = Vec::new();
+) -> Result<Vec<(&'a TableRef, &'a [u8], Vec<EraseMark>, [KeyedRowAddress; 2])>> {
+    let mut seen: BTreeMap<_, usize> = BTreeMap::new();
+    let mut addresses: Vec<(_, _, Vec<EraseMark>, _)> = Vec::new();
     for effect in effects {
         let Effect::EraseVersions { table, id: EntityId::Binary(key), iid, versions, .. } = effect else { continue; };
-        if versions.is_empty() || !seen.insert((table, *iid)) { continue; }
+        if versions.is_empty() { continue; }
+        // Two effects on one row are one erase with one address.
+        if let Some(&held) = seen.get(&(table, *iid)) {
+            if let Some((_, _, taken, _)) = addresses.get_mut(held) { taken.extend(versions); }
+            continue;
+        }
         let [ledger, repair] = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage]
             .map(|order| change_event_key(table, order, &[&iid.0]));
         let Some(ledger) = keyed_address_for_key(keys, table, key, *iid, ledger)? else { continue; };
         let repair = KeyedRowAddress { writer_receipt: repair, ..ledger.clone() };
-        addresses.push((table, key.as_slice(), [ledger, repair]));
+        seen.insert((table, *iid), addresses.len());
+        addresses.push((table, key.as_slice(), versions.clone(), [ledger, repair]));
     }
     Ok(addresses)
 }
@@ -1225,7 +1419,7 @@ fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
     };
     let effects = [erase.clone(), erase];
     let pairs = keyed_exact_erase_addresses(&keys, &effects).unwrap();
-    let [(held, key, routes)] = pairs.as_slice() else { panic!("expected one erased row"); };
+    let [(held, key, _, routes)] = pairs.as_slice() else { panic!("expected one erased row"); };
     assert_eq!(*held, &table);
     assert_eq!(*key, row.as_slice());
     let receipts = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage].map(|order| change_event_key(&table, order, &[&iid.0]));

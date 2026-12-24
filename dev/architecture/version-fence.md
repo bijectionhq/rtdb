@@ -7,6 +7,13 @@ There is no reader for an unnamed layout, and a changed layout takes the next ve
 This page lists each format, what opens it and where it is checked.
 It was made by reading the source on 2026-12-23. It is not generated, and no checker keeps it complete.
 
+## The fence at the opening
+
+Every base of a log names the fold encoder that wrote it, and a build with another encoder refuses the base with `rtdb/fold-encoder` before it seals the head ([history](history.md#recovery-and-restore)).
+The refusal says that the data is whole, and names the two ways on: a build of that encoder, or a new database.
+Some records lie beside the log and are read much later, as the fork list by an erase.
+A change that stops reading the stored form of such a record advances the encoder too, so the database is refused at its opening and not days later.
+
 ## Tags
 
 A new format takes a tag from [`rtdb_value::format_tag`](../../rust/crates/value/src/format_tag.rs): an ASCII name and version ended by its only NUL byte.
@@ -20,7 +27,7 @@ The shell `format-tags` binds each reader below to its tag.
 | Annex neutral record | `rtdb/annex-neutral/v1` | `log` `annex_records::open_annex` | malformed register |
 | Seal preparations | `rtdb/seal-preparations/v1` | `log` `annex_records::read_preparations` | malformed register |
 | Installed keepers | `rtdb/installed-keepers/v1` | `log` `installed_keepers::read_installed_keepers` | malformed register |
-| Object admission register | `rtdb/object-admission/v1` | `unit-store` `Admission::read` | `ConflictingObject` |
+| Object admission register | `rtdb/object-admission/v1` | `unit-store` `Admission::read` | `ConflictingObject`. A pass does not read a register of the settled size, so a later version whose tag has the same length must give no other state a body of one byte |
 | Held-answer fence | `rtdb/witness-fence/v1` | `unit-store` `WitnessFence::decode` | `CorruptUnit` |
 | Erase entry and its pages | `rtdb/erase-entry/v1`, `rtdb/erase-page/v1` | `erase-ledger` `decode_entry`, `open_page` | `ERASE_LEDGER` |
 | Erase retirement and its head | `rtdb/erase-retirement/v1`, `rtdb/erase-retirement-head/v1` | `erase-ledger` `retirement::{decode, observed_head}` | invalid retirement |
@@ -46,11 +53,11 @@ A database's own position in that layout is never read or replaced, so each proc
 | --- | --- | --- |
 | Head | `rtdb/head-current/v3`, `rtdb/head-pending/v2` | `log` `scoped_head/evidence.rs`, `scoped_head/restore.rs` |
 | Head annex | `rtdb/head-annex/v4` to `v7` inline, `v10` bounded; `v8` and `v9` refused; no bytes is the empty annex | `log` `head_annex.rs` |
-| Standing, held votes | `rtdb/standing/v2`, `rtdb/held-votes/v1` | `log` `standing.rs`, `held_votes.rs` |
+| Standing, held votes | `rtdb/standing/v3`, `rtdb/held-votes/v1` | `log` `standing.rs`, `held_votes.rs` |
 | Recovery segment | `rtdb/recovery-segment/v1` | `log` `recovery_history/segments.rs` |
 | Terminal register, memo | 6, 1 | `log` `terminal_register.rs`, `terminal_memo.rs` |
 | Log record | `RTDB-RECORD`, frame header 10, entry schema 18 | `log` `segment_log`, `history` `frame_header.rs`, `entry/wire.rs` |
-| Seal pack, seal index | `RTDB-SEALS` 5, `RTDB-SEAL-INDEX` 2 | `log` `seal_pack/header.rs`, `reclaim-ledger` `seal_archive.rs` |
+| Seal pack, seal index | `RTDB-SEALS` 5, `RTDB-SEAL-INDEX` 3, whose other versions are `rtdb/seal-index-format` | `log` `seal_pack/header.rs`, `reclaim-ledger` `seal_archive.rs` |
 | Restore opening, receipt, stamped head, give-up | 1, `RTDB-RESTORED` 6, `RTDB-STAMPED-HEAD` 1, `RTDB-RESTORE-GIVEN-UP` 1 | `log`, `writer` `pipeline/restore.rs` |
 | Root object | frame 2, root 23, catalog page 32, census snapshot 3 | `fold-persisted` `durable_roots`, `catalog/pages` |
 | Cold manifest | `RCM1` 4 | `catalog` `cold_manifest.rs` |
@@ -63,12 +70,12 @@ A database's own position in that layout is never read or replaced, so each proc
 | Index section, vector router | `rtdbix` 5, `RTDBROUTER` 1 | `index` `section.rs`, `router.rs` |
 | Sealed frames, sealed records | `RTDBF` 1, `RTDBR` 1 | `seal` `frames.rs`, `record.rs` |
 | Keyring, pool lineage key, key bucket | 3, `RLP1`, `rtdb/key/v1` and `rtdb/key-destroyed/v1` | `keys` |
-| Lineage manifest, historical edges, fork root | 8, 2, 2 | `lineage` `lineage.rs`, `custody.rs` |
+| Lineage manifest, historical edges, fork root | 8, 3, 2 | `lineage` `lineage.rs`, `custody.rs` |
 | Fence slot, fence lease, lost mark, owed erase, disposal | 5, 2, 1, 4, 3 | `lineage` |
 | Family birth, replaced region, destroyed region | 3, 2, 2 | `lineage` `lineage_secrets.rs` |
 | Root register | 7 | `reclaim-ledger` `collection.rs`, before the codec runs |
 | Retirement, segment retirement, keeper release, lease | 1, 5, 2, 1 | `reclaim-ledger` `collection` |
-| Staged payload custody | 2, checked before any field | `reclaim-ledger` `staged_payload.rs` |
+| Staged payload custody | 3, checked before any field, otherwise `rtdb/staged-payload-format` | `reclaim-ledger` `staged_payload.rs` |
 | Control-plane registers | `format` of the register envelope, checked before the value | `store` `decode_envelope`, `decode_value` |
 | Purge receipts, masking marks | the same envelope, 1 | `log` `terminal_register::read` |
 | Due queue, fired dues, row deadlines | the same envelope, one number for each value type | `cell-due`, `row-deadlines` |

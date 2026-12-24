@@ -18,7 +18,7 @@ use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
-use super::verbs::{ended, quarantined_during};
+use super::verbs::{ended, over, quarantined_during};
 
 /// What the end of an unnamed database came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +50,7 @@ fn terminal_outcome(db: Db, end_version: u64, decision: &TerminalDecision) -> Re
             end_position: *end_position,
             end_version,
         })),
-        TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => Err(ended(db)),
+        TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => Err(over(db, decision)),
     }
 }
 
@@ -72,10 +72,13 @@ fn asked_decision(evidence: &TerminalSealEvidenceRecord, evidence_digest: [u8; 3
     }
 }
 
-fn require_terminal_standing(db: Db, standing: &Standing, decision: &TerminalDecision) -> Result<()> {
+/// A terminal seal requires an unsuspended database.
+fn require_terminal_standing(standing: &Standing, decision: &TerminalDecision, pool: &Pool, cell: &Cell) -> Result<()> {
     standing.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
-    if matches!(standing, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {
-        return Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; a terminal seal requires an unsuspended database")));
+    if let Standing::Live {
+        service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, ..
+    } = standing {
+        return Err(identity.refusal(cut, pool, cell));
     }
     Ok(())
 }
@@ -110,13 +113,14 @@ impl LifecycleActs {
     /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
     /// report, and records the drop evidence and `Dropped` name after the seal. A quarantined
     /// database is dropped only in [`DropScope::Quarantined`]. `lost` is the operator's evidence of lost keepers, which is
-    /// read only when a stamp hides the head and nobody can finish it. A Resume that its caller left is finished first.
+    /// read only when a stamp hides the head and nobody can finish it. A Resume that its caller left is finished first,
+    /// or withdrawn if it cannot be finished.
     pub async fn drop_database(
         &self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope, lost: Option<LossEvidence>,
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        let hidden = match self.settle_left(db, &tenancy).await {
+        let hidden = match self.settle_or_withdraw(db, &tenancy, None).await {
             Ok(()) => None,
             // The Drop ends the parked head under the restore only once it is proven that nobody can finish it. A read that
             // fails proves nothing.
@@ -181,6 +185,9 @@ impl LifecycleActs {
     /// Verifies the terminal seal and stages its evidence at the exact head version its End compares. A restore that another
     /// caller left pending is ended first. When its record was committed, the head moved, and a seal of the undone cut is
     /// refused.
+    ///
+    /// A database that no writer has opened yet is seated once, as for a suspension. Its birth record moves the head past the
+    /// inherited cut, so an order at that cut is refused with the head that stands, and a new order at that head can end it.
     pub async fn seal_terminal(&self, db: Db, mut evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
         self.settle_hidden_restore(db).await?;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
@@ -191,16 +198,12 @@ impl LifecycleActs {
         evidence.validate_split()?;
         let mut decision = asked_decision(&evidence, evidence_digest, lsn);
         self.retain_completed_resume(db, &current).await?;
-        require_terminal_standing(db, &current, &decision)?;
-        // The children of a split fork a version, and the parent's own records can stand after it. Only the parked head
-        // tells whether they decided anything, so `prepare_terminal_seal` judges that.
-        if !evidence.is_split() && lsn != evidence.cut_position {
-            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db} is at {lsn}, not expected cut {}", evidence.cut_position)));
-        }
+        require_terminal_standing(&current, &decision, &self.pool, &self.cell)?;
         let predecessor = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
-            self.heads.prepare_terminal_seal(db, version, &evidence).await?
+            let opened = self.sign_birth(db, &tenancy, version).await?;
+            self.heads.prepare_terminal_seal(db, opened, &evidence).await?
         };
         if predecessor != version {
             let (parked_version, parked_at, parked_standing) = self.heads.read_standing(db).await?;
@@ -208,7 +211,7 @@ impl LifecycleActs {
                 return self.settle_terminal_seal(db, evidence_digest).await;
             }
             decision = asked_decision(&evidence, evidence_digest, parked_at);
-            require_terminal_standing(db, &parked_standing, &decision)?;
+            require_terminal_standing(&parked_standing, &decision, &self.pool, &self.cell)?;
         }
         evidence.sealed_batch = self.heads.terminal_cut_seal(db, &evidence).await?;
         if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
@@ -273,7 +276,7 @@ impl LifecycleActs {
         if let TerminalDecision::Sealed { evidence_digest, .. } | TerminalDecision::Split { evidence_digest, .. } = decision
             && *evidence_digest != requested_digest
         {
-            return Err(ended(db));
+            return Err(over(db, decision));
         }
         let (end_position, outcome) = terminal_outcome(db, version, decision)?;
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
@@ -450,7 +453,11 @@ impl LifecycleActs {
             (LossCall::Answer, Some((end_position, born))) => {
                 Ok(Some(loss_outcome(&self.pool, db, successor, end_position, born)))
             }
-            _ => Err(ended(db)),
+            _ => Err(match current {
+                Standing::Ended(TerminalDecision::Lost { .. }) => crate::decide::loss_decided(db),
+                Standing::Ended(decision) => over(db, decision),
+                Standing::Live { .. } => ended(db),
+            }),
         }
     }
 
@@ -475,8 +482,11 @@ impl LifecycleActs {
         let (version, _, current) = self.heads.read_standing(db).await?;
         let quarantine = match &current {
             Standing::Live { quarantine: Some(quarantine), .. } => *quarantine,
-            Standing::Live { quarantine: None, .. } => return Ok(LifecycleOutcome::QuarantineCleared { database: db }),
-            Standing::Ended(_) => return Err(ended(db)),
+            Standing::Live { quarantine: None, .. } => {
+                self.seat_after_clearance(db, tenancy, &current).await?;
+                return Ok(LifecycleOutcome::QuarantineCleared { database: db });
+            }
+            Standing::Ended(decision) => return Err(over(db, decision)),
         };
         let evidence = self.records.read_quarantine_evidence(&self.cell, db, &quarantine.evidence_digest).await?;
         if evidence.held.as_deref() != Some(seal) {
@@ -509,10 +519,25 @@ impl LifecycleActs {
             return Err(quarantined_during("quarantine clearance"));
         }
         // A suspended database holds no idle seat, so its clearance ends here and its Resume seats the writer.
-        if !suspended {
-            self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?;
-        }
+        if !suspended { self.wake_cleared(db, tenancy).await?; }
         Ok(LifecycleOutcome::QuarantineCleared { database: db })
+    }
+
+    /// Seats the writer that an earlier clearance did not get to. Only a head whose own epoch is retired shows that: a Resume
+    /// had seated the quarantined writer, and until another one is seated no epoch is in force that a caller could name.
+    async fn seat_after_clearance(&self, db: Db, tenancy: &Tenancy, cleared: &Standing) -> Result<()> {
+        let Standing::Live { service: Service::Serving { retired_through, .. }, .. } = cleared else { return Ok(()) };
+        match self.heads.head_view(db).await? {
+            Some(view) if view.standing == *cleared && view.writer_epoch <= *retired_through => self.wake_cleared(db, tenancy).await,
+            _ => Ok(()),
+        }
+    }
+
+    /// Wakes a database whose quarantine is cleared. Its due is armed first, so the pool seats the writer if this wake fails or
+    /// its caller leaves. A caller that only reads wakes nothing itself.
+    async fn wake_cleared(&self, db: Db, tenancy: &Tenancy) -> Result<()> {
+        self.due_reporter.arm_hold_takeover(db.0, db.0).await?;
+        self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await.map(drop)
     }
 
     /// Ends an unbound database or an expired unattached fork reservation (Pass C §3.3), including an abandoned

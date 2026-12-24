@@ -179,6 +179,7 @@ impl WriterDatabases for Counted {
     fn opener(&self) -> &rtdb_writer::DatabaseOpener { self.databases.opener() }
     fn collection(&self) -> &crate::erasure_bridge::DomainCollection { self.databases.collection() }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { self.databases.jobs() }
+    fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
 }
 
 #[test]

@@ -25,6 +25,11 @@
         {
           "file": "rust/crates/query-operators/src/sort/top_rows.rs",
           "function": "offer",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "function": "offer",
           "category": "precondition not satisfied"
         }
       ]

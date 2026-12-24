@@ -106,6 +106,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "held_in_answers_false_for_poolrole_member_poolrole_follower": {
+      "defect": "`held_in` answers `false` where it must answer `true` for `(PoolRole::Member | PoolRole::Follower | PoolRole::AnalyticalReader, PoolKind::Data)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "find": "(PoolRole::Member | PoolRole::Follower | PoolRole::AnalyticalReader, PoolKind::Data) => true,",
+          "replace": "(PoolRole::Member | PoolRole::Follower | PoolRole::AnalyticalReader, PoolKind::Data) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "function": "held_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "of_pool_confuses_poolkind_data": {
+      "defect": "`of_pool` answers `PoolRole::Control` where it must answer `PoolRole::Member` for `PoolKind::Data`.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "find": "PoolKind::Data => PoolRole::Member,",
+          "replace": "PoolKind::Data => PoolRole::Control,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "function": "of_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

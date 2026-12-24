@@ -89,6 +89,8 @@ pub(super) struct KeyedObservations {
 }
 
 impl KeyedObservations {
+    pub(super) fn at(&self) -> Version { self.at }
+
     pub(super) fn of<'a>(
         entries: impl Iterator<Item = &'a AdmittedInterest>, at: Version, tx: &ResolvedTransact, keys: &LineageKeys,
     ) -> Option<Self> {
@@ -107,12 +109,18 @@ impl KeyedObservations {
             let Some(&place) = places.get(table).and_then(|places| places.get(&route.place_digest)) else { continue; };
             for (entry, keyed) in selected.iter().filter(|(entry, _)| entry.interest.table.table_ref() == *table) {
                 if entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
-                let Some(hash) = route.coordinate(keyed.key()) else { continue; };
+                let hash = route.coordinate(keyed.key());
+                // An erase whose images had more than one value names no lane. The feed of each lane ends there.
+                if hash.is_none() && !route.erases_in(table) { continue; }
                 let Some(address) = ReactionAddress::new(table.clone(), place, entry.interest.id) else { continue; };
                 let observation = observations.entry(address.clone()).or_insert_with(|| KeyedPlace {
                     address, principal: entry.principal, hashes: Some(BTreeSet::new()),
                 });
-                observation.hashes.get_or_insert_default().insert(hash);
+                match (&mut observation.hashes, hash) {
+                    (Some(hashes), Some(hash)) => { hashes.insert(hash); }
+                    (hashes, None) => *hashes = None,
+                    (None, Some(_)) => {}
+                }
             }
         }
         (!observations.is_empty()).then(|| Self { at, places: observations.into_values().collect() })

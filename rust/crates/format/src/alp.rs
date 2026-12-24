@@ -2,9 +2,9 @@
 use crate::{
     float_xor,
     series_pack::{
-        ROWS, above, apart_of, exceptions_of,
-        float_frame::{DecimalFrame, Encoding, MAX_EXPONENT, Misread, read_decimal, read_page, write_decimal, write_page},
-        open, raised, run_end, seal, width_of,
+        ROWS, above, apart_of, begin, exceptions_of,
+        float_frame::{DecimalFrame, Encoding, MAX_EXPONENT, Misread, read_decimal, write_decimal},
+        open, raised, run_end, seal, stream::{read_pages, write_pages}, width_of,
     },
     timeseries::{damaged, invalid},
 };
@@ -103,6 +103,20 @@ fn decimal(page: &[f64]) -> Vec<u8> {
     write_decimal(&frame, page.len())
 }
 
+/// A page in the shortest of its encodings.
+fn encoded(page: &[f64]) -> (Encoding, Vec<u8>) {
+    let frame = decimal(page);
+    let xor = float_xor::encode(page);
+    let raw_len = page.len() * 8;
+    if frame.len() <= xor.len() && frame.len() <= raw_len {
+        (Encoding::Decimal, frame)
+    } else if xor.len() < raw_len {
+        (Encoding::Xor, xor)
+    } else {
+        (Encoding::Raw, page.iter().flat_map(|x| x.to_le_bytes()).collect())
+    }
+}
+
 pub struct AlpBlock;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -124,21 +138,9 @@ impl SeriesAggregate {
 
 impl AlpBlock {
     pub fn encode(values: &[f64]) -> Vec<u8> {
-        let mut out = MAGIC.to_vec();
-        out.extend_from_slice(&(values.len() as u64).to_le_bytes());
-        for page in values.chunks(ROWS) {
-            let frame = decimal(page);
-            let xor = float_xor::encode(page);
-            let raw_len = page.len() * 8;
-            let (encoding, data) = if frame.len() <= xor.len() && frame.len() <= raw_len {
-                (Encoding::Decimal, frame)
-            } else if xor.len() < raw_len {
-                (Encoding::Xor, xor)
-            } else {
-                (Encoding::Raw, page.iter().flat_map(|x| x.to_le_bytes()).collect())
-            };
-            write_page(&mut out, encoding, &data);
-        }
+        let pages: Vec<_> = values.chunks(ROWS).map(encoded).collect();
+        let mut out = begin(MAGIC, values.len() as u64);
+        write_pages(&mut out, &pages);
         seal(out)
     }
 
@@ -251,13 +253,13 @@ fn scan(
     range: Option<Range<usize>>,
     mut visit: impl FnMut(Run<'_>),
 ) -> Result<()> {
-    let (count, mut input) = open(bytes, MAGIC)?;
+    let (count, input) = open(bytes, MAGIC)?;
     let range = range.unwrap_or(0..count);
     if expected.is_some_and(|n| n != count) { return Err(damaged("Float stream has another number of values than its block")); }
     if range.start > range.end || range.end > count { return Err(invalid("Scan range is not inside the float stream")); }
-    for start in (0..count).step_by(ROWS) {
+    let pages = read_pages(input, count).map_err(misread)?;
+    for (start, (encoding, page)) in (0..count).step_by(ROWS).zip(pages) {
         let n = (count - start).min(ROWS);
-        let (encoding, page) = read_page(&mut input, n).map_err(misread)?;
         let lo = range.start.saturating_sub(start).min(n);
         let hi = range.end.saturating_sub(start).min(n);
         if lo == hi {
@@ -270,17 +272,8 @@ fn scan(
                 }
             }
             Encoding::Xor => {
-                let mut decoder = float_xor::XorFloatDecoder::new(page, n);
-                for i in 0..hi {
-                    let bits = decoder
-                        .next_bits()?
-                        .ok_or_else(|| damaged("Missing XOR value"))?;
-                    if i >= lo {
-                        visit(Run::Float(f64::from_bits(bits)));
-                    }
-                }
-                if hi == n {
-                    decoder.finish()?;
+                for &value in float_xor::decode(page, n)?.iter().take(hi).skip(lo) {
+                    visit(Run::Float(value));
                 }
             }
             Encoding::Decimal => {
@@ -308,9 +301,6 @@ fn scan(
             }
         }
     }
-    if !input.is_empty() {
-        return Err(damaged("Trailing float stream bytes"));
-    }
     Ok(())
 }
 
@@ -322,12 +312,14 @@ fn misread(why: Misread) -> Anomaly {
         Misread::Codes => "Invalid decimal codes",
         Misread::Length => "Decimal page length does not match its exceptions",
         Misread::Row => "Invalid decimal exception index",
+        Misread::Spare => "Trailing float stream bytes",
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::series_pack::float_frame::write_page;
 
     /// How a stream names the encoding of a page.
     const DECIMAL: u8 = 0;
@@ -379,6 +371,20 @@ mod tests {
         assert_eq!(round_trip(&random)[12], RAW);
         let repeated: Vec<_> = random.iter().flat_map(|&v| [v; 4]).collect();
         assert_eq!(round_trip(&repeated)[12], XOR);
+    }
+
+    #[test]
+    fn a_damaged_xor_page_is_refused_for_each_of_its_rows() {
+        let stream = |xor: &[u8]| {
+            let mut out = begin(MAGIC, 2);
+            write_page(&mut out, Encoding::Xor, xor);
+            seal(out)
+        };
+        let mut xor = float_xor::encode(&[1.5, 1.5]);
+        assert_eq!(AlpBlock::selected(&stream(&xor), 2, 0..1).unwrap(), [1.5]);
+        *xor.last_mut().unwrap() |= 1;
+        assert!(AlpBlock::selected(&stream(&xor), 2, 0..1).is_err());
+        assert!(AlpBlock::selected(&stream(&xor), 2, 1..2).is_err());
     }
 
     #[test]

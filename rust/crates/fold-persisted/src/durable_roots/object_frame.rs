@@ -7,6 +7,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::big_endian;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// Format 1 framed root objects whose names left out the catalog and birth objects that ended with no digest.
@@ -23,32 +25,8 @@ pub(super) enum Unframed {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn word(n: u32) -> Seq<u8> {
-    seq![(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]
-}
-
-pub(super) open spec fn number(a: u8, b: u8, c: u8, d: u8) -> u32 {
-    ((a as u32) << 24u32) | ((b as u32) << 16u32) | ((c as u32) << 8u32) | d as u32
-}
-
 pub(super) open spec fn framed(root: Seq<u8>, basis: Seq<u8>) -> Seq<u8> {
-    seq![FORMAT] + word(root.len() as u32) + root + basis
-}
-
-pub(super) proof fn number_of_word(n: u32)
-    ensures number((n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8) == n,
-{
-    assert(((((n >> 24u32) as u8 as u32) << 24u32) | (((n >> 16u32) as u8 as u32) << 16u32)
-        | (((n >> 8u32) as u8 as u32) << 8u32) | (n as u8 as u32)) == n) by (bit_vector);
-}
-
-pub(super) proof fn word_of_number(a: u8, b: u8, c: u8, d: u8)
-    ensures word(number(a, b, c, d)) == seq![a, b, c, d],
-{
-    let n = number(a, b, c, d);
-    assert((n >> 24u32) as u8 == a && (n >> 16u32) as u8 == b && (n >> 8u32) as u8 == c && n as u8 == d) by (bit_vector)
-        requires n == (((a as u32) << 24u32) | ((b as u32) << 16u32) | ((c as u32) << 8u32) | d as u32);
-    assert(word(n) =~= seq![a, b, c, d]);
+    seq![FORMAT] + big_endian::bytes32(root.len() as u32) + root + basis
 }
 
 /// Law ROOT-FRAME-1. Two objects with one frame hold one root and one basis.
@@ -58,11 +36,10 @@ pub(super) proof fn one_reading(root: Seq<u8>, basis: Seq<u8>, other: Seq<u8>, b
 {
     let (left, right) = (framed(root, basis), framed(other, beside));
     let (n, m) = (root.len() as u32, other.len() as u32);
-    assert(left.subrange(1, 5) =~= word(n));
-    assert(right.subrange(1, 5) =~= word(m));
-    number_of_word(n);
-    number_of_word(m);
-    assert(word(n)[0] == word(m)[0] && word(n)[1] == word(m)[1] && word(n)[2] == word(m)[2] && word(n)[3] == word(m)[3]);
+    assert(left.subrange(1, 5) =~= big_endian::bytes32(n));
+    assert(right.subrange(1, 5) =~= big_endian::bytes32(m));
+    big_endian::value_bytes32(n);
+    big_endian::value_bytes32(m);
     assert(n == m);
     assert(left.subrange(5, 5 + root.len() as int) =~= root);
     assert(right.subrange(5, 5 + other.len() as int) =~= other);
@@ -100,21 +77,26 @@ pub(super) fn split(bytes: &[u8]) -> Result<(&[u8], &[u8]), Unframed> {
     proof! {
         assert forall|root: Seq<u8>, basis: Seq<u8>| root.len() <= u32::MAX && bytes@ == #[trigger] framed(root, basis)
             implies bytes@.len() >= 5 + root.len() && bytes@[0] == FORMAT
-                && number(bytes@[1], bytes@[2], bytes@[3], bytes@[4]) == root.len() by {
-            number_of_word(root.len() as u32);
+                && big_endian::value32(bytes@.subrange(1, 5)) == root.len() by {
+            assert(bytes@.subrange(1, 5) =~= big_endian::bytes32(root.len() as u32));
+            big_endian::value_bytes32(root.len() as u32);
         }
     }
     if bytes.is_empty() { return Err(Unframed::Truncated); }
     if bytes[0] != FORMAT { return Err(Unframed::Format(bytes[0])); }
     if bytes.len() < 5 { return Err(Unframed::Truncated); }
     let n = (bytes[1] as u32) << 24 | (bytes[2] as u32) << 16 | (bytes[3] as u32) << 8 | bytes[4] as u32;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(n == big_endian::value32(bytes@.subrange(1, 5))); }
     let rest = &bytes[5..];
     if rest.len() < n as usize { return Err(Unframed::Truncated); }
     let root = &rest[0..n as usize];
     let basis = &rest[n as usize..];
     #[cfg(verus_keep_ghost)]
     proof! {
-        word_of_number(bytes@[1], bytes@[2], bytes@[3], bytes@[4]);
+        let length = bytes@.subrange(1, 5);
+        big_endian::bytes_value32(length);
+        assert(length.take(4) =~= length);
         assert(bytes@ =~= framed(root@, basis@));
     }
     Ok((root, basis))

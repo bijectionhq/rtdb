@@ -14,6 +14,7 @@ use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     coord::TimedCut as Cut,
+    cut_selection::FloorHeld,
     error::{Anomaly, Result},
     id::{StatsSeed, TableRef},
     position::TransactionKey,
@@ -21,7 +22,7 @@ use rtdb_value::{
 };
 
 use super::partition_share::PartitionShare;
-use super::{Read, ReadCut, check_erasure_pending, check_read_floor, read_prefix};
+use super::{Read, ReadCut, check_erasure_pending, check_read_floor, read_prefix, session_floor};
 use crate::HeadState;
 use crate::history::DbHead;
 use crate::snapshot::Snapshot;
@@ -245,6 +246,8 @@ impl AdmittedCut {
     pub fn cut(&self) -> ReadCut {
         ReadCut::answered_by(&self.head, self.selected, self.basis.cut())
     }
+
+    pub fn floor_held(&self, floor: rtdb_value::coord::Cut) -> FloorHeld<Anomaly> { session_floor(&self.head, self.cut(), floor) }
 
     pub fn basis(&self) -> TemporalBasis {
         self.basis
@@ -510,6 +513,51 @@ mod tests {
         assert_eq!(read(&moved, Some(suffix), moved.cut()).unwrap_err().code, crate::errors::CROSS_SHARD);
     }
 
+    #[tokio::test]
+    async fn a_read_over_a_suffix_takes_the_definitions_that_no_root_holds_yet() -> Result<()> {
+        use crate::{meta::BranchTable, typed_definition::{DEFINITION_CELL, definition_id, definitions, encode_definition}};
+        use rtdb_typed::model::{ColumnDef, ColumnType, Defined, TableDef, TableName, Value as Typed};
+        use rtdb_value::{ordered::StructFields, value::Value};
+
+        let (head, storage) = empty_head();
+        let at = |version: u64| Cut { basis: rtdb_value::coord::Cut::new([7; 16], version), system_time: Timestamp(version as i64 * 10) };
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+        let name = TableName::new("app", "t").unwrap();
+        let table = name.table_ref();
+        let column = |name: &str, backfill| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable: false, backfill };
+        let stage = |snapshot: Snapshot, version: u64, late: Option<Typed>| -> Result<_> {
+            let mut columns = vec![column("n", None)];
+            columns.extend(late.map(|late| column("late", Some(late))));
+            let mut defined = Defined::fresh(TableDef {
+                table: name.clone(), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            });
+            defined.added = [("late".to_owned(), version)].into();
+            let key = TransactionKey { tx_id: TxId(version as i64), system_time: at(version).system_time };
+            let mut tx = TransactionBuffer::new(snapshot, key, Arc::clone(&memory))?;
+            tx.put_byte_key(definitions(), StructFields::from([
+                ("_id".into(), Value::Binary(definition_id(&name))),
+                (DEFINITION_CELL.into(), encode_definition(&defined)?),
+                (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(at(version).basis.to_bytes().to_vec())),
+            ]), rtdb_value::time::Interval::ALL)?;
+            tx.stage()
+        };
+        let first = stage(head.snapshot().clone(), 3, None)?;
+        let snapshot = head.snapshot().with_applied(&first)?;
+        let meta = DbHead::genesis([7; 16]).advance(at(3))?.define(table.clone(), BranchTable::default(), Timestamp::MIN)?;
+        let root = head.with_snapshot(snapshot).with_meta(Arc::new(meta));
+        let write = Arc::new(stage(root.snapshot().clone(), 9, Some(Typed::Int64(7)))?);
+        let meta = Arc::new(root.meta.advance(at(9))?.define(table.clone(), BranchTable::default(), Timestamp::MIN)?);
+
+        let own = crate::read::read(&root, None, root.cut())?.typed_definitions(&storage).await?.of(&table, None)?;
+        assert!(own.types.contains_key("n") && own.backfills.is_empty(), "the root ends before the second definition");
+        let suffix = crate::read::Suffix { writes: std::slice::from_ref(&write), meta: &meta };
+        let over = crate::read::read(&root, Some(suffix), root.cut())?.typed_definitions(&storage).await?.of(&table, None)?;
+        assert_eq!((&over.backfills["late"].value, over.backfills["late"].added), (&Value::I64(7), 9));
+        let own = crate::read::read(&root, None, root.cut())?.typed_definitions(&storage).await?.of(&table, None)?;
+        assert!(own.backfills.is_empty(), "the root does not keep what the suffix read");
+        Ok(())
+    }
+
     #[test]
     fn a_staged_extension_needs_one_database_and_restore_line() -> Result<()> {
         let (head, storage) = empty_head();
@@ -618,21 +666,18 @@ mod tests {
         }
         let snapshot = state.snapshot().with_system_time_cap(None)?;
         let head = head.with_snapshot(snapshot);
-        let restore = |marker_commit| crate::history::restore::Restore {
-            position: 2, cap: Timestamp(10), marker_commit, at: 4, through: 3,
+        let undone = meta.restored(crate::history::restore::Restore {
+            position: 2, cap: Timestamp(10), marker_commit: Some(Timestamp(30)), at: 4, through: 3,
             root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        };
+        })?;
         let before = head.clone().with_meta(Arc::new(meta.clone())).with_applied_version(Version(3));
-        let restored = |marker_commit| -> Result<HeadState> {
-            Ok(head.clone().with_meta(Arc::new(meta.restored(restore(marker_commit))?)).with_applied_version(Version(4)))
-        };
+        let restored = head.clone().with_meta(Arc::new(undone)).with_applied_version(Version(4));
         for (head, version, recorded, order) in [
             (before.clone(), 1, None, 20),
             (before.clone(), 2, Some(10), 20),
             (before, 3, Some(20), 20),
-            (restored(None)?, 2, Some(10), 20),
-            (restored(None)?, 4, Some(10), 20),
-            (restored(Some(Timestamp(30)))?, 4, Some(10), 30),
+            (restored.clone(), 2, Some(10), 30),
+            (restored, 4, Some(10), 30),
         ] {
             let opened = open_basis(
                 &head, &storage, head.basis_head(), BasisRequest::Exact(Version(version)), Version(0),

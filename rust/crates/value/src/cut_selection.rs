@@ -31,10 +31,11 @@ pub enum CutSelection {
 }
 
 /// Whether a read at a resolved cut covers the floor that its caller must see.
-#[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub enum FloorHeld {
+pub enum FloorHeld<U> {
     Held,
+    /// This restore undid the floor. A later head has a greater position and still lacks the commit.
+    Undone(U),
     /// The head is below the floor too, so the same read can succeed once the head reaches it.
     HeadBehind,
     /// The head covers the floor, and the caller asked for an earlier cut. The same read never succeeds.
@@ -103,12 +104,19 @@ pub fn cut_ahead(head: u64, position: u64) -> bool {
 }
 
 /// What a read resolved at `resolved` of a view whose head is `head` answers to a caller that must see `floor`.
+/// `undone` is the restore that undid the floor in the history of that head. It is judged first: a restore in place writes its
+/// record above everything that it undid, so the numbers alone would hold the floor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Held <==> floor <= resolved,
-    out is HeadBehind <==> resolved < floor && head < floor,
-    out is AskedBefore <==> resolved < floor && floor <= head,
+    out is Undone <==> undone is Some,
+    out matches FloorHeld::Undone(by) ==> undone == Some(by),
+    out is Held <==> undone is None && floor <= resolved,
+    out is HeadBehind <==> undone is None && resolved < floor && head < floor,
+    out is AskedBefore <==> undone is None && resolved < floor && floor <= head,
 ))]
-pub fn floor_held(head: u64, resolved: u64, floor: u64) -> FloorHeld {
+pub fn floor_held<U>(undone: Option<U>, head: u64, resolved: u64, floor: u64) -> FloorHeld<U> {
+    if let Some(by) = undone {
+        return FloorHeld::Undone(by);
+    }
     if !cut_ahead(resolved, floor) {
         FloorHeld::Held
     } else if cut_ahead(head, floor) {
@@ -151,11 +159,19 @@ mod tests {
 
     #[test]
     fn a_floor_above_the_read_blames_the_head_only_where_the_head_is_below_it() {
-        assert_eq!(floor_held(20, 15, 15), FloorHeld::Held);
-        assert_eq!(floor_held(20, 15, 16), FloorHeld::AskedBefore);
-        assert_eq!(floor_held(20, 15, 20), FloorHeld::AskedBefore);
-        assert_eq!(floor_held(20, 15, 21), FloorHeld::HeadBehind);
-        assert_eq!(floor_held(20, 20, 21), FloorHeld::HeadBehind);
+        let held = |head, resolved, floor| floor_held(None::<u8>, head, resolved, floor);
+        assert_eq!(held(20, 15, 15), FloorHeld::Held);
+        assert_eq!(held(20, 15, 16), FloorHeld::AskedBefore);
+        assert_eq!(held(20, 15, 20), FloorHeld::AskedBefore);
+        assert_eq!(held(20, 15, 21), FloorHeld::HeadBehind);
+        assert_eq!(held(20, 20, 21), FloorHeld::HeadBehind);
+    }
+
+    #[test]
+    fn a_floor_that_a_restore_undid_is_refused_whatever_the_numbers_say() {
+        for (head, resolved, floor) in [(20, 20, 15), (20, 10, 15), (12, 12, 15)] {
+            assert_eq!(floor_held(Some(7), head, resolved, floor), FloorHeld::Undone(7));
+        }
     }
 
     #[test]

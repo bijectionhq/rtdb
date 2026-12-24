@@ -181,13 +181,14 @@ fn pin(db: &mut MemoryDatabase) {
     };
     let after = db.cut().basis.version();
     db.pin_feed(FeedPinRequest { database: DatabaseId([1; 16]), client_id: 1, after, until: Timestamp(100), class: PinClass::Durable },
-        b"holder", PinTerms { settling: Some(settling), account: None }, Timestamp(2)).unwrap();
+        b"holder", PinTerms { settling: Some(settling), account: None }, Timestamp(3)).unwrap();
 }
 
 #[test]
 fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
     let base = seated();
     for pinned in [false, true] {
+        let time = if pinned { 4 } else { 3 };
         for (name, mut request) in decisions() {
             let (mut live, mut follower) = (base.fork_snapshot(), base.fork_snapshot());
             if pinned {
@@ -198,16 +199,20 @@ fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
             assert!(whole(&live) == whole(&follower), "{name}: both begin alike");
             let mut reopened = MemoryDatabase::from_full_snapshot_bytes(KEY, &whole(&follower)).unwrap();
 
-            let (answer, decided) = decide(&mut live, &request);
+            let (answer, decided) = decide_at(&mut live, &request, time);
             let decided = decided.unwrap_or_else(|| panic!("{name} takes a position"));
-            assert_eq!(decided.head().cut.through.0, 3, "{name}");
+            assert_eq!(decided.head().cut.through.0, time as u64, "{name}");
             let journaled = DecidedSubmit::decode(&decided.encode().unwrap()).unwrap();
             assert_eq!(journaled, decided, "{name}");
             for engine in [&mut follower, &mut reopened] {
                 let installed = engine.install_decided(&journaled).unwrap();
                 assert_eq!(format!("{installed:?}"), format!("{answer:?}"), "{name}");
                 assert!(whole(engine) == whole(&live), "{name}: pinned {pinned}");
-                assert_eq!(again(engine, &request), again(&mut live, &request), "{name}");
+                let (replayed, recorded) = decide_at(engine, &request, time);
+                assert!(recorded.is_none(), "an answered key decides nothing");
+                let (live_replayed, live_recorded) = decide_at(&mut live, &request, time);
+                assert!(live_recorded.is_none(), "an answered key decides nothing");
+                assert_eq!(format!("{replayed:?}"), format!("{live_replayed:?}"), "{name}");
             }
         }
     }
@@ -324,6 +329,33 @@ fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
     assert!(whole(&follower) == before);
 }
 
+/// An engine whose journal an older build wrote can hold no wake where the record ends one.
+#[test]
+fn a_record_that_ends_a_firing_this_engine_never_made_is_refused_as_an_older_journal() {
+    use rtdb_history::row_deadline::Slots;
+    use rtdb_typed::{changes::{LossReason, LostHistory, WriterChangeCursor, lanes::LaneCommit}, submit::reaction::ReactionLaneMutation};
+
+    let mut rows = TwoValues::new();
+    let erased = rows.erase(b"fixture/a");
+    let (firing, lane) = rows.firings().remove(0);
+    let commit = LaneCommit::Advance {
+        lane: lane.guard(), firing, through: WriterChangeCursor::commit(Version(erased)),
+        lost: Some(LostHistory { through: Version(erased), reason: LossReason::BelowFloor }),
+    };
+    let edit = ReactionLaneMutation { reaction: rows.reaction, place: b"one".to_vec(), commit };
+    let request = Submit { retry_key: perpetual_key(99), ..submission(vec![Mutation::Reaction(ReactionMutation::Lane(edit))]) };
+    let time = rows.db.cut().system_time.0 + 1;
+    let decided = decide_at(&mut rows.db.fork_snapshot(), &request, time).1.expect("a decision that takes a position");
+
+    let mut older = rows.db.fork_snapshot();
+    let wakes: Vec<_> = older.state.deadlines.keys().cloned().collect();
+    for wake in wakes { Arc::make_mut(&mut older.state).deadlines.replace(wake, Slots::default()); }
+    let Err(Refusal::Reaction(refused)) = older.install_decided(&decided) else { panic!("the record ends no firing of this engine"); };
+    assert_eq!(refused.code, rtdb_typed::errors::EMBEDDED_FORMAT);
+    assert!(refused.message.as_deref().is_some_and(|message| message.contains("older build") && message.contains("checkpoint")));
+    rows.db.install_decided(&decided).unwrap();
+}
+
 /// Two engines of one database at one position and time differ in one unit of one row.
 #[test]
 fn a_record_installs_only_on_the_log_it_was_decided_on() {
@@ -355,6 +387,31 @@ fn a_restore_moves_the_log_and_a_checkpoint_keeps_its_name() {
     let next = decide_at(&mut db, &denied_by_capacity(), 9).1.expect("a decision that takes a position");
     reopened.install_decided(&next).unwrap();
     assert_eq!(reopened.state.ancestry, db.state.ancestry);
+}
+
+/// The records name the unit and not the row, so the key comes back with the checkpoint.
+#[test]
+fn records_over_an_older_checkpoint_leave_the_erase_pending_until_a_reclaim() {
+    let mut db = seated();
+    let older = whole(&db);
+    let erase = record(&mut db, &submission(vec![erase_unit(b"unit/kept")]));
+    let later = Submit { retry_key: perpetual_key(4), ..submission(vec![seat(2, "bob", b"unit/new")]) };
+    let later = decide_at(&mut db, &later, 4).1.expect("a decision that takes a position");
+    let Recorded::Applied { erasures, .. } = &erase.recorded else { panic!("an applied erase") };
+    let purged = |db: &MemoryDatabase| {
+        matches!(db.erase_status(&erasures[0]).unwrap(), rtdb_typed::purge::ErasureState::Purged { .. })
+    };
+    db.reclaim(Version(db.head)).unwrap();
+    assert!(purged(&db));
+
+    let mut reopened = MemoryDatabase::from_full_snapshot_bytes(KEY, &older).unwrap();
+    for record in [&erase, &later] {
+        reopened.install_decided(&DecidedSubmit::decode(&record.encode().unwrap()).unwrap()).unwrap();
+    }
+    assert_eq!(reopened.head, db.head);
+    assert!(!purged(&reopened));
+    reopened.reclaim(Version(reopened.head)).unwrap();
+    assert!(purged(&reopened));
 }
 
 #[test]

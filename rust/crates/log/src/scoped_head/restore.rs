@@ -6,7 +6,9 @@
 
 use super::{evidence::{append_field, split_epoch, split_length}, revision};
 #[cfg(verus_keep_ghost)]
-use super::evidence::{encoded_epoch, length, length_width, width};
+use super::evidence::encoded_epoch;
+#[cfg(verus_keep_ghost)]
+use crate::head_word as big_endian;
 use logkeeper_contract::BatchSeal;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -41,7 +43,7 @@ pub(super) open spec fn frame(
 ) -> Seq<u8> {
     let tag = RESTORE_TAG@ + seq![if working == base { CLAIM } else { EDIT }];
     let tail = if working == base { Seq::empty() } else { working };
-    tag + write + retry + width(base.len() as u32) + base + tail
+    tag + write + retry + big_endian::bytes32(base.len() as u32) + base + tail
 }
 
 pub(super) open spec fn claimed(raw: Seq<u8>) -> bool {
@@ -53,20 +55,20 @@ pub(super) open spec fn wrapped(raw: Seq<u8>) -> bool {
 }
 
 pub(super) open spec fn original(raw: Seq<u8>) -> Seq<u8> {
-    raw.skip(73).take(length(raw.skip(69)) as int)
+    raw.skip(73).take(big_endian::value32(raw.skip(69)) as int)
 }
 
 pub(super) open spec fn current(raw: Seq<u8>) -> Seq<u8> {
-    if claimed(raw) { original(raw) } else { raw.skip(73).skip(length(raw.skip(69)) as int) }
+    if claimed(raw) { original(raw) } else { raw.skip(73).skip(big_endian::value32(raw.skip(69)) as int) }
 }
 
 pub(super) open spec fn fits(raw: Seq<u8>) -> bool {
     &&& raw.len() >= 73 && wrapped(raw)
-    &&& length(raw.skip(69)) > 0
+    &&& big_endian::value32(raw.skip(69)) > 0
     &&& if claimed(raw) {
-        73 + length(raw.skip(69)) == raw.len()
+        73 + big_endian::value32(raw.skip(69)) == raw.len()
     } else {
-        raw[20] == EDIT && 73 + length(raw.skip(69)) < raw.len() && original(raw) != current(raw)
+        raw[20] == EDIT && 73 + big_endian::value32(raw.skip(69)) < raw.len() && original(raw) != current(raw)
     }
 }
 
@@ -98,13 +100,13 @@ pub(super) proof fn recover(
 {
     reveal(frame);
     let raw = frame(write, retry, base, working);
-    length_width(base.len() as u32);
+    big_endian::value_bytes32(base.len() as u32);
     assert(raw.take(20) =~= RESTORE_TAG@);
     assert(raw[20] == if base == working { CLAIM } else { EDIT });
     assert(raw.subrange(21, 37) =~= write);
     assert(raw.subrange(37, 69) =~= retry);
-    assert(raw.skip(69).take(4) =~= width(base.len() as u32));
-    assert(length(raw.skip(69)) == base.len());
+    assert(raw.skip(69).take(4) =~= big_endian::bytes32(base.len() as u32));
+    assert(big_endian::value32(raw.skip(69)) == base.len());
     assert(raw.skip(73).take(base.len() as int) =~= base);
     if base != working {
         assert(raw.skip(73).skip(base.len() as int) =~= working);
@@ -179,7 +181,7 @@ pub(super) fn decode(bytes: &[u8]) -> Option<PendingRestore<'_>> {
     proof! {
         reveal(frame);
         assert(rest@ =~= bytes@.skip(73));
-        assert(length == self::length(bytes@.skip(69)));
+        assert(length == big_endian::value32(bytes@.skip(69)));
         assert(base@ == original(bytes@));
         assert(working@ == current(bytes@));
         assert(claimed(bytes@) == (bytes[20] == CLAIM));

@@ -419,7 +419,7 @@ pub(crate) mod tests {
                     digest: [3; 32], settled: Some(Timestamp(20)),
                 } }).collect(),
                 key_posture: [4; 32], databases: vec![database], held: 0, audit: [5; 32],
-                kept_totals: Default::default(), family_mask_digest: Some([6; 32]), log_holds: Vec::new(), lost_regions: Vec::new(), retired: None,
+                kept_totals: Default::default(), family_mask_digest: Some([6; 32]), log_holds: Vec::new(), lost_regions: Vec::new(), key_home: None, retired: None,
                 durable_settlement: Some(DurableSettlement {
                     members: [(database, MemberDischarge::CoveredThrough(position))].into(),
                     key_shredded_positions: [position].into(),
@@ -585,6 +585,7 @@ pub(crate) mod tests {
             async fn complete(&self, _: &UploadToken) -> BlobResult<CreateOutcome> { unreachable!() }
             async fn abort(&self, _: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { unreachable!() }
             async fn completed(&self, _: &UploadToken) -> BlobResult<Option<BlobMeta>> { unreachable!() }
+            fn certifies_tagged_absence(&self) -> bool { true }
         }
 
         let memory = rtdb_unit_store::memory::MemoryUnits::new();

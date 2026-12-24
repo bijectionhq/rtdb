@@ -3,15 +3,12 @@
 //! The scan reads the stored cell, and a projection over it shows the value. So every filter, join and aggregate above
 //! reads what a typed read shows, and no page is skipped for a stored cell that is not there.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{SystemColumn, relation_types::Backfill};
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
-use crate::{BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, UnaryOp};
-
-/// Where the version begins in a written basis, counted from one: the database id fills the bytes before it.
-const WRITTEN_VERSION: i64 = 17;
+use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION}, BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
 
 /// One backfilled column as a table's binding holds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +16,15 @@ pub struct BackfilledColumn {
     backfill: Backfill,
     /// The type of the stored cells, `Null` where no version stores the column.
     stored: LogicalType,
+}
+
+/// The tables of a binding's name that were dropped before its definition. A scan that names a system time can reach their rows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DroppedTable {
+    /// The version of the newest drop. A row written below it is of a dropped table. Zero without a drop.
+    pub before: u64,
+    /// By the version of the drop that each earlier table followed, its columns that the definition gives another type.
+    pub retyped: BTreeMap<u64, BTreeSet<String>>,
 }
 
 impl BackfilledColumn {
@@ -33,21 +39,50 @@ impl BackfilledColumn {
 
     /// A version written before the definition shows the backfill, and every later one its own cell. A required column has
     /// a cell in every later version, so there the missing cell alone tells the versions apart.
-    fn shown(&self, stored: Expr, written: &Field) -> Result<Expr> {
+    /// Where the scan can reach rows of a table dropped at `dropped`, those show what they store.
+    fn shown(&self, stored: Expr, written: &Field, dropped: Option<u64>) -> Result<Expr> {
         let value = Expr::Literal(self.backfill.value.clone());
-        if self.backfill.required { return Ok(Expr::Coalesce(vec![stored, value])); }
-        let predates = predates(written.expression(), self.backfill.added.to_be_bytes().to_vec())?;
-        Ok(Expr::Case { branches: vec![(predates, value)], otherwise: Box::new(stored) })
+        if dropped.is_none() && self.backfill.required { return Ok(Expr::Coalesce(vec![stored, value])); }
+        let span = BackfillSpan { dropped, added: self.backfill.added };
+        Ok(Expr::Case { branches: vec![(within(written.expression(), span.bytes())?, value)], otherwise: Box::new(stored) })
     }
 }
 
-/// Whether the version of the written basis `written` lies below `added`. A version without one predates every definition.
-fn predates(written: Expr, added: Vec<u8>) -> Result<Expr> {
-    let version = Expr::call(ScalarId::Substring, vec![written.clone(), Expr::Literal(Value::I64(WRITTEN_VERSION))])?;
-    Ok(Expr::binary(
-        BinaryOp::Or, Expr::unary(UnaryOp::IsNull, written),
-        Expr::binary(BinaryOp::Lt, version, Expr::Literal(Value::Binary(added))),
-    ))
+fn version_of(written: Expr) -> Result<Expr> {
+    Expr::call(ScalarId::Substring, vec![written, Expr::Literal(Value::I64(WRITTEN_VERSION))])
+}
+
+/// Whether the written basis `written` passes the tests of `span` ([`SpanBytes`]).
+fn within(written: Expr, span: SpanBytes) -> Result<Expr> {
+    let bound = |op, version, bytes: [u8; 8]| Expr::binary(op, version, Expr::Literal(Value::Binary(bytes.to_vec())));
+    let version = version_of(written.clone())?;
+    let below = bound(BinaryOp::Lt, version.clone(), span.added);
+    Ok(match span.from {
+        Some(from) => Expr::binary(BinaryOp::And, bound(BinaryOp::GtEq, version, from), below),
+        None => Expr::binary(BinaryOp::Or, Expr::unary(UnaryOp::IsNull, written), below),
+    })
+}
+
+/// The bytes of a version that a test compares with.
+fn literal_bytes(expr: &Expr) -> Option<[u8; 8]> {
+    let Expr::Literal(Value::Binary(bytes)) = expr else { return None };
+    bytes.as_slice().try_into().ok()
+}
+
+/// The written basis and the span that `condition` tests, where [`within`] made it.
+fn span_of(condition: &Expr) -> Option<(&Expr, SpanBytes)> {
+    let Expr::Binary { op, left, right } = condition else { return None };
+    let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right.as_ref() else { return None };
+    let (written, from) = match (op, left.as_ref()) {
+        (BinaryOp::And, Expr::Binary { op: BinaryOp::GtEq, left: version, right: from }) => {
+            let Expr::Call { args, .. } = version.as_ref() else { return None };
+            (args.first()?, Some(literal_bytes(from)?))
+        }
+        (BinaryOp::Or, Expr::Unary { op: UnaryOp::IsNull, expr: written }) => (written.as_ref(), None),
+        _ => return None,
+    };
+    let span = SpanBytes { from, added: literal_bytes(added)? };
+    within(written.clone(), span).is_ok_and(|made| made == *condition).then_some((written, span))
 }
 
 /// Whether `expr` shows a backfill over a scanned cell. Such an expression fails for no row.
@@ -56,12 +91,45 @@ pub(crate) fn shows_backfill(expr: &Expr) -> bool {
         Expr::Coalesce(items) => matches!(items.as_slice(), [Expr::Column { .. }, Expr::Literal(_)]),
         Expr::Case { branches, otherwise } => {
             let ([(condition, Expr::Literal(_))], Expr::Column { .. }) = (branches.as_slice(), otherwise.as_ref()) else { return false };
-            let Expr::Binary { op: BinaryOp::Or, left, right } = condition else { return false };
-            let Expr::Unary { op: UnaryOp::IsNull, expr: written } = left.as_ref() else { return false };
-            let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right.as_ref() else { return false };
-            let (Expr::Column { .. }, Expr::Literal(Value::Binary(added))) = (written.as_ref(), added.as_ref()) else { return false };
-            predates(written.as_ref().clone(), added.clone()).is_ok_and(|expected| expected == *condition)
+            span_of(condition).is_some_and(|(written, _)| matches!(written, Expr::Column { .. }))
         }
+        _ => false,
+    }
+}
+
+/// The test of the stored cells that every row passes whose shown cell passes `predicate`, a comparison of one backfilled
+/// output of `expressions` with constants: the stored cell passes it, or the row has none and the backfill passes it. The
+/// scan can skip pages by it, and `predicate` stays above to decide.
+pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> Option<Expr> {
+    if !compares_with_constants(predicate) { return None; }
+    let columns = predicate.referenced_columns();
+    let (Some(id), 1) = (columns.first(), columns.len()) else { return None };
+    let shown = &expressions.iter().find(|named| named.field.id == *id)?.expr;
+    if !shows_backfill(shown) { return None; }
+    let (stored, value) = match shown {
+        Expr::Coalesce(items) => (items.first()?, items.last()?),
+        Expr::Case { branches, otherwise } => (otherwise.as_ref(), &branches.first()?.1),
+        _ => return None,
+    };
+    let of = |cell: &Expr| {
+        let mut test = predicate.clone();
+        test.rewrite(&mut |expr| if matches!(expr, Expr::Column { id: column, .. } if *column == *id) { *expr = cell.clone(); });
+        test
+    };
+    let missing = Expr::binary(BinaryOp::And, Expr::unary(UnaryOp::IsNull, stored.clone()), of(value));
+    // A column that no version stores yet has no cell to compare.
+    if stored.data_type() == LogicalType::Null { return Some(missing); }
+    Some(Expr::binary(BinaryOp::Or, of(stored), missing))
+}
+
+fn compares_with_constants(predicate: &Expr) -> bool {
+    let column = |expr: &Expr| matches!(expr, Expr::Column { .. });
+    let constant = |expr: &Expr| matches!(expr, Expr::Literal(_) | Expr::Parameter { .. });
+    match predicate {
+        Expr::Binary { op: BinaryOp::Or, left, right } => compares_with_constants(left) && compares_with_constants(right),
+        Expr::Binary { op: BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, left, right } =>
+            column(left) && constant(right) || constant(left) && column(right),
+        Expr::In { expr, values, negated: false } => column(expr) && values.iter().all(constant),
         _ => false,
     }
 }
@@ -85,19 +153,40 @@ impl TableBinding {
         self
     }
 
+    /// This binding of a table whose name earlier, dropped tables had.
+    pub fn following(mut self, dropped: DroppedTable) -> Self {
+        self.dropped = dropped;
+        self
+    }
+
+    pub fn dropped(&self) -> &DroppedTable { &self.dropped }
+
+    /// The version of the drop whose earlier rows a scan at `system_time` can reach.
+    fn reaches_dropped(&self, system_time: &TemporalFilter) -> Option<u64> {
+        (self.dropped.before > 0 && *system_time != TemporalFilter::Default).then_some(self.dropped.before)
+    }
+
+    /// Whether a plan made for `other` reads this table as it was made to.
+    pub fn reads_as(&self, other: &Self) -> bool {
+        self.oid == other.oid && self.columns == other.columns && self.backfilled == other.backfilled && self.dropped == other.dropped
+    }
+
     pub fn backfilled(&self) -> &BTreeMap<String, BackfilledColumn> { &self.backfilled }
 
-    /// The type of the column `name` as a query reads it.
-    pub fn shown_column_type(&self, name: &str) -> LogicalType {
-        self.backfilled.get(name).map_or_else(|| self.scan_column_type(name), BackfilledColumn::shown_type)
+    /// The type of the column `name` as a scan at `system_time` gives it. A scan that names a system time can reach the rows
+    /// of a table that was dropped, which can lack a cell that this one requires.
+    pub fn shown_column_type(&self, name: &str, system_time: &TemporalFilter) -> LogicalType {
+        let shown = self.backfilled.get(name).map_or_else(|| self.scan_column_type(name), BackfilledColumn::shown_type);
+        if self.reaches_dropped(system_time).is_some() && SystemColumn::from_name(name).is_none() { shown.maybe() } else { shown }
     }
 
     /// The type of the stored cells of `name`, where it has a backfill.
     pub(crate) fn stored_type(&self, name: &str) -> Option<&LogicalType> { self.backfilled.get(name).map(|column| &column.stored) }
 
-    /// The heap memory of the backfills.
+    /// The heap memory of the backfills and of what is known of dropped tables.
     pub fn backfill_bytes(&self) -> Result<usize> {
-        self.backfilled.iter().try_fold(0usize, |bytes, (name, column)| {
+        let retyped = self.dropped.retyped.values().flatten().fold(0usize, |bytes, name| bytes.saturating_add(name.capacity()).saturating_add(128));
+        self.backfilled.iter().try_fold(retyped, |bytes, (name, column)| {
             Ok(bytes.saturating_add(name.capacity()).saturating_add(size_of::<BackfilledColumn>()).saturating_add(256)
                 .saturating_add(column.backfill.value.retained_bytes()?).saturating_add(column.stored.retained_bytes()?))
         })
@@ -119,13 +208,14 @@ impl Relation {
                 column
             }
         };
+        let dropped = scan.table.reaches_dropped(&scan.system_time);
         let mut expressions = Vec::with_capacity(shown.len());
         for output in shown {
             let expr = match scan.table.backfilled.get(&output.name) {
                 None => output.expression(),
                 Some(column) => {
                     let stored = field(&output.name, column.stored.clone())?;
-                    let expr = column.shown(stored.expression(), &written)?;
+                    let expr = column.shown(stored.expression(), &written, dropped)?;
                     if let Some(scanned) = scan.columns.iter_mut().find(|scanned| scanned.id == output.id) { *scanned = stored; }
                     expr
                 }
@@ -141,7 +231,7 @@ mod tests {
     use rtdb_value::{id::TableRef, logical::ScalarType, ordered::StructFields};
 
     use super::*;
-    use crate::{Binder, QualifiedTable, RelationNode, TemporalFilter};
+    use crate::{Binder, QualifiedTable, RelationNode};
 
     const INT: LogicalType = LogicalType::Scalar(ScalarType::I64);
 
@@ -152,11 +242,13 @@ mod tests {
             .with_backfills(&[("late".to_owned(), Backfill { value: Value::I64(7), added: 5, required })].into())
     }
 
-    fn shown(table: TableBinding, names: &[&str]) -> Relation {
+    fn shown(table: TableBinding, names: &[&str]) -> Relation { shown_at(table, names, TemporalFilter::Default) }
+
+    fn shown_at(table: TableBinding, names: &[&str], system_time: TemporalFilter) -> Relation {
         let mut binder = Binder::default();
-        let columns = names.iter().map(|name| binder.field(*name, None, table.shown_column_type(name)).unwrap()).collect();
+        let columns = names.iter().map(|name| binder.field(*name, None, table.shown_column_type(name, &system_time)).unwrap()).collect();
         Relation::shown_scan(Scan {
-            table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default, clamp_valid_time: false,
+            table, columns, valid_time: TemporalFilter::Default, system_time, clamp_valid_time: false,
             access: Default::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false,
         }, |name, ty| binder.field(name, None, ty)).unwrap()
     }
@@ -188,6 +280,99 @@ mod tests {
             assert_eq!(scan.columns[2].name, "_rtdb_written_basis");
             assert!(scan.columns[2].data_type.nullable());
         }
+    }
+
+    #[test]
+    fn only_a_scan_that_can_reach_a_dropped_table_makes_its_columns_nullable() {
+        for (before, system_time, nullable) in [
+            (0, TemporalFilter::All, false), (3, TemporalFilter::Default, false), (3, TemporalFilter::All, true),
+        ] {
+            let table = table(true, Some(INT)).following(DroppedTable { before, ..Default::default() });
+            for name in ["a", "late"] {
+                assert_eq!(table.shown_column_type(name, &system_time).nullable(), nullable, "{name} {before} {system_time:?}");
+            }
+            assert_eq!(table.shown_column_type("_system_from", &system_time), table.scan_column_type("_system_from"));
+        }
+    }
+
+    #[test]
+    fn a_scan_that_can_reach_a_dropped_table_fills_only_the_versions_from_the_drop_on() {
+        for required in [true, false] {
+            let table = table(required, Some(INT)).following(DroppedTable { before: 3, ..Default::default() });
+            let relation = shown_at(table, &["late"], TemporalFilter::All);
+            let RelationNode::Project { expressions, .. } = relation.node() else { panic!("{relation:?}") };
+            let Expr::Case { branches, .. } = &expressions[0].expr else { panic!("{expressions:?}") };
+            let [(condition, _)] = branches.as_slice() else { panic!("{branches:?}") };
+            assert_eq!(span_of(condition).unwrap().1, BackfillSpan { dropped: Some(3), added: 5 }.bytes());
+            assert!(relation.schema().fields()[0].data_type.nullable());
+            assert!(passes_rows(expressions));
+        }
+    }
+
+    /// The truth of a test that [`within`] makes for a row of the written basis `written`.
+    fn truth(test: &Expr, written: Option<&[u8]>) -> Option<bool> {
+        fn bytes<'a>(expr: &'a Expr, written: Option<&'a [u8]>) -> Option<&'a [u8]> {
+            match expr {
+                Expr::Literal(Value::Binary(bytes)) => Some(bytes),
+                Expr::Column { .. } => written,
+                Expr::Call { args, .. } => {
+                    let [cell, Expr::Literal(Value::I64(start))] = args.as_slice() else { panic!("{args:?}") };
+                    bytes(cell, written).map(|cell| &cell[usize::try_from(*start).unwrap() - 1..])
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        match test {
+            Expr::Unary { op: UnaryOp::IsNull, expr } => Some(bytes(expr, written).is_none()),
+            Expr::Binary { op: BinaryOp::And, left, right } => rtdb_value::truth::and(truth(left, written), truth(right, written)),
+            Expr::Binary { op: BinaryOp::Or, left, right } => rtdb_value::truth::or(truth(left, written), truth(right, written)),
+            Expr::Binary { op: BinaryOp::GtEq, left, right } => Some(bytes(left, written)? >= bytes(right, written)?),
+            Expr::Binary { op: BinaryOp::Lt, left, right } => Some(bytes(left, written)? < bytes(right, written)?),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_row_shows_the_backfill_exactly_where_its_version_lies_between_the_drop_and_the_definition() {
+        let written = Expr::column(crate::ColumnId(1), LogicalType::Scalar(ScalarType::Binary).maybe());
+        // Versions whose bytes stand in another order than the numbers would by any one byte.
+        let versions = [0, 1, 2, 127, 128, 255, 256, 257, 65_535, 65_536, 1 << 32, (1 << 63) - 1, 1 << 63, u64::MAX - 1, u64::MAX];
+        for added in versions {
+            for dropped in versions.into_iter().filter(|dropped| *dropped <= added).map(Some).chain([None]) {
+                let test = within(written.clone(), BackfillSpan { dropped, added }.bytes()).unwrap();
+                let shows = |written: Option<&[u8]>| truth(&test, written) == Some(true);
+                assert_eq!(shows(None), dropped.is_none(), "a row without a version is of a dropped table");
+                for version in versions {
+                    for database in [[0; 16], [255; 16]] {
+                        let basis = rtdb_value::coord::Cut::new(database, version).to_bytes();
+                        let expected = version < added && dropped.is_none_or(|dropped| dropped <= version);
+                        assert_eq!(shows(Some(&basis)), expected, "{version} {dropped:?} {added}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_comparison_of_a_backfilled_column_tests_the_stored_cell_and_the_backfill_of_a_missing_one() {
+        for required in [true, false] {
+            let relation = shown(table(required, Some(INT.maybe())), &["a", "late"]);
+            let RelationNode::Project { input, expressions } = relation.node() else { panic!("{relation:?}") };
+            let equals = |cell: Expr, value| Expr::binary(BinaryOp::Eq, cell, Expr::Literal(Value::I64(value)));
+            let late = expressions[1].field.expression();
+            let stored = input.schema().fields()[1].expression();
+            let expected = Expr::binary(BinaryOp::Or, equals(stored.clone(), 7), Expr::binary(
+                BinaryOp::And, Expr::unary(UnaryOp::IsNull, stored), equals(Expr::Literal(Value::I64(7)), 7),
+            ));
+            assert_eq!(beneath_backfill(&equals(late.clone(), 7), expressions), Some(expected));
+            assert_eq!(beneath_backfill(&equals(expressions[0].field.expression(), 7), expressions), None);
+            assert_eq!(beneath_backfill(&Expr::unary(UnaryOp::IsNull, late.clone()), expressions), None);
+            assert_eq!(beneath_backfill(&equals(Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), late), 7), expressions), None);
+        }
+        let relation = shown(table(true, None), &["late"]);
+        let RelationNode::Project { expressions, .. } = relation.node() else { panic!("{relation:?}") };
+        let late = Expr::binary(BinaryOp::Eq, expressions[0].field.expression(), Expr::Literal(Value::I64(7)));
+        assert!(matches!(beneath_backfill(&late, expressions), Some(Expr::Binary { op: BinaryOp::And, .. })));
     }
 
     #[test]

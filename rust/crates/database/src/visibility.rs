@@ -7,7 +7,7 @@ use {
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
-    rtdb_value::{labels::{LabelScope, ReaderScope}, error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{labels::{LabelScope, ReaderScope}, error::{ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
 };
 
@@ -22,6 +22,15 @@ use super::{
     read_selector::{ReadPoint, ReadSelector},
 };
 
+/// Refuses a floor in projected coordinates that the head does not hold. One that a restore undid is refused with that restore.
+async fn scoped_floor(
+    head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, labels: &LabelScope, floor: Basis,
+) -> Result<()> {
+    storage.source_cut(head, memory, labels, floor).await.map(drop).map_err(|refusal| {
+        if refusal.is(&Kind::Conflict(ConflictKind::CutUndone)) { refusal.with_context("floor", floor.position().into()) } else { refusal }
+    })
+}
+
 /// A label-filtered read admitted at the raw cut that `at`, in projected coordinates, selects (Pass J §3.2: the
 /// projected position is translated to a raw point before admission), with the hold `hold` names checked at it.
 /// Returns the admitted read, the projected cut its reply names, and the raw basis it reads.
@@ -33,7 +42,7 @@ pub async fn admit_scoped(
     let selector = match at.point {
         ReadPoint::Exact(projected) => {
             if let Some(floor) = at.floor {
-                storage.scoped_cut(head, memory, labels, floor).await?;
+                scoped_floor(head, storage, memory, labels, floor).await?;
                 if rtdb_value::cut_selection::cut_ahead(projected.position(), floor.position()) {
                     return Err(read_capture::snapshot_before_floor(projected, floor));
                 }
@@ -43,7 +52,7 @@ pub async fn admit_scoped(
         }
         ReadPoint::Head | ReadPoint::Linearizable | ReadPoint::AsOf(_) => {
             if let Some(floor) = at.floor {
-                storage.scoped_cut(head, memory, labels, floor).await?;
+                scoped_floor(head, storage, memory, labels, floor).await?;
             }
             at.with_floor(None)
         }

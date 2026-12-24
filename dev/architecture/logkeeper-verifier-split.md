@@ -65,7 +65,7 @@ Paths are below `rust/crates`.
 | `writer/src/recovery.rs`, `writer/src/pipeline/writer/recovery.rs`, `flush.rs` (`advance`, `boundary_checkpoint`), `fork/boundary.rs` | Replay base, predecessors, boundaries | KEPT |
 | `cell/src/head_access.rs`, `head_evidence.rs`, `lifecycle/incident.rs`, `lifecycle/seats/quarantine.rs`, `lifecycle/seats/wake.rs` | Births, parked ends, disputes and heads as read | KEPT |
 | `erasure/src/passes/collection.rs` (`ship_recovery_checkpoint`), `collection/history_floor.rs` | The checkpoint of the registered root, a head | KEPT |
-| `history/src/audit.rs`, `adapter-server/src/protocol/seal_evidence.rs` (`verify_terminal_fence`, `verify_parked_fence`) | Receipts and parked ends, judged offline | KEPT |
+| `history/src/audit.rs`, `adapter-server/src/protocol/seal_evidence.rs` (`verify_parked_fence`) | Receipts and parked ends, judged offline | KEPT |
 | `log/src/served.rs`, `log/src/keeper/tier.rs`, `host/src/{logkeeper_logs,providers,process,follower}.rs`, `deploy/src/providers.rs`, `deploy/src/providers/{keepers,recovery}.rs` | Nothing: they build or pass the verifier | full verifier |
 
 `LocalSingleKeeperVerifier::new` in `log/src/keeper/tier.rs` stays, because one local keeper has no retired CA.

@@ -17,12 +17,12 @@ impl BoundHeads {
     pub(super) async fn sealed_snapshot_read(&self, request: DecodedSealedRead) -> Reply<(Cleared<proto::ReadPage>, AnswerRelease)> {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let queries = request.queries;
-        let (pool, scope) = self.sealed_read_scope(id).await?;
+        let (admitted, pool, scope) = self.sealed_read_scope(id).await?;
         if scope != ReaderScope::Unrestricted && queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()) {
             return Err(Reason::Unauthorized(Default::default()));
         }
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error())?;
+        let sealed = self.heads.access.open_sealed_changes(reader, &pool, admitted).await.map_err(sealed_error())?;
         let tokens = sealed.read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let at = request.at;
@@ -69,7 +69,7 @@ impl BoundHeads {
                     }
                 }
             };
-            let mut page = typed_read_page(cut, &read, Some(evidence), &[], &tokens).await?;
+            let mut page = typed_read_page(cut, &read, Some(evidence), Some(&[]), &tokens).await?;
             if let Some(cut) = page.cut.as_ref() {
                 let bounds = sealed.fleet_clock_bounds();
                 if !bounds.is_valid() {
@@ -90,8 +90,8 @@ impl BoundHeads {
         // The hold and the authority are confirmed again after the read, so a page never outlives either; the page is
         // released by the authority confirmed then.
         let current = async {
-            self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error())?;
-            if self.sealed_read_scope(id).await? != (pool, scope) {
+            self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
+            if self.sealed_read_scope(id).await? != (admitted, pool, scope) {
                 return Err(Reason::Unavailable(Empty {}));
             }
             let release = self.sealed_read_release(id).await?;

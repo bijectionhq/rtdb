@@ -127,7 +127,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let current = fixture.log.head(&address(allowed)).await.unwrap().unwrap().version.0;
     let lookup = |db, expected_head_version| CensusQuery {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
-        expected_head_version: std::num::NonZeroU64::new(expected_head_version).unwrap(),
+        expected_head_version: std::num::NonZeroU64::new(expected_head_version),
+        final_at: None,
     };
     let (entries, release) = bound.logical_census(vec![lookup(allowed, current), lookup(denied, current)]).await.into_parts();
     assert_eq!(release.unwrap().windows().len(), 2);
@@ -209,7 +210,7 @@ async fn the_right_to_footprints_is_judged_before_what_a_footprint_read_asks() {
     for holder in [chain(Right::ReadFootprint), footprint_reader(&["orders"]).await] {
         assert_eq!(asks(holder.clone(), Vec::new()).await, Outcome::Read(proto::RetainedFootprints::default()));
         let Outcome::Read(read) = asks(holder, vec![b"fifteen bytes..".as_slice()]).await else { panic!("each malformed id has its own refusal") };
-        assert_eq!(read.databases[0].outcome, Some(Entry::Refusal(not_applied(Reason::InvalidRequest(Empty {})))));
+        assert_eq!(read.databases[0].outcome, Some(Entry::Refusal(not_applied(Reason::InvalidRequest(Default::default())))));
     }
     for stranger in [
         chain(Right::Read),
@@ -359,7 +360,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     assert_eq!(bound_epoch.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Forbidden(Empty {})));
 
     let wrong_grant = fixture.heads.bind(reader(&["other"]).await, None);
-    assert_eq!(wrong_grant.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
+    assert_eq!(wrong_grant.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(crate::protocol::gone(proto::refusal::GoneCause::Unspecified)));
 
     let public = configured_reader(&["sealed"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await;
     let public = fixture.heads.bind(public, None);
@@ -605,10 +606,9 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
 
-    // Authorization matches heads: unauthorized principal is refused Unauthorized.
     assert_eq!(
         denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }.try_into().unwrap()).await.map(|(page, _)| page),
-        Err(Reason::Unauthorized(Default::default())),
+        Err(crate::protocol::gone(proto::refusal::GoneCause::Unspecified)),
     );
     let bad_marker = proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(0), writer_epoch: None };
     let status = crate::verbs::restore_chain(&route, bad_marker).await.unwrap_err();

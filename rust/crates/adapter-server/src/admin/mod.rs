@@ -25,7 +25,7 @@ use rtdb_domain::tenant::TenantSelector;
 use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, database_id};
 use crate::cell::lifecycle::InstallationLifecycle;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
-use rtdb_value::{ending::WriteState, error::Anomaly};
+use rtdb_value::ending::{Stop, WriteState};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;
 use tonic::{
@@ -36,8 +36,8 @@ use tonic::{
 use tonic_prost::ProstCodec;
 
 use crate::protocol::{
-    RefusalEffect, requirement::require_known_features,
-    status::{cancelled_status, status_from_anomaly, status_from_external, unsupported_status, write_of},
+    RefusalEffect, Verb, requirement::require_known_features,
+    status::{cancelled_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_verb_anomaly, unsupported_status, write_of},
 };
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
@@ -83,23 +83,25 @@ impl AdminService {
     }
 
     async fn create_installation(&self, request: Request<proto::CreateInstallationRequest>) -> Result<Response<proto::Installation>, Status> {
-        let admitted = Admitted::of(&request)?;
+        let before = |status| status_before_handoff(Verb::CreateInstallation, status);
+        let admitted = Admitted::of(&request).map_err(before)?;
         let request = request.into_inner();
-        let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Create { installation: &request.installation })?;
-        request.database_id.as_deref().map(database_id).transpose()?;
+        let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Create { installation: &request.installation }).map_err(before)?;
+        request.database_id.as_deref().map(database_id).transpose().map_err(before)?;
         let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, &actor)).await
             .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
-            .map_err(|error| crate::protocol::status::status_from_verb_anomaly(crate::protocol::Verb::CreateInstallation, error, true))?;
+            .map_err(|error| status_from_verb_anomaly(Verb::CreateInstallation, error, true))?;
         Ok(Response::new(created))
     }
 
     async fn delete_installation(&self, request: Request<proto::DeleteInstallationRequest>) -> Result<Response<proto::ErasureProof>, Status> {
-        let admitted = Admitted::of(&request)?;
+        let before = |status| status_before_handoff(Verb::DeleteInstallation, status);
+        let admitted = Admitted::of(&request).map_err(before)?;
         let request = request.into_inner();
-        let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation })?;
+        let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation }).map_err(before)?;
         let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_installation(request, &actor)).await
             .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
-            .map_err(|error| crate::protocol::status::status_from_verb_anomaly(crate::protocol::Verb::DeleteInstallation, error, true))?;
+            .map_err(|error| status_from_verb_anomaly(Verb::DeleteInstallation, error, true))?;
         Ok(Response::new(proof))
     }
 }
@@ -116,13 +118,18 @@ impl AdmittedRoutes for AdminService {
         }
     }
 
-    fn refusal(_path: &str, status: Status) -> Status {
-        status_from_external(status, RefusalEffect::NotApplied)
+    fn refusal(path: &str, status: Status) -> Status {
+        match Verb::from_path(path) {
+            Some(verb) => status_before_handoff(verb, status),
+            None => status_from_external(status, RefusalEffect::NotApplied),
+        }
     }
 
     fn write_state(path: &str) -> WriteState { write_of(path) }
 
-    fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
+    fn stopped(stop: Stop, write: WriteState) -> Status { status_from_anomaly(rtdb_grpc::status::stopped(stop, write), RefusalEffect::NotApplied) }
+    /// No SQL statement runs here, so only the time that the caller gives limits a call.
+    fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
 }
 
 fn unimplemented() -> http::Response<Body> {

@@ -1,4 +1,6 @@
 //! Messages of which every field stands, each once and in the order of its number.
+//! A message with one field may also leave it out ([`write_maybe`]), hold text ([`write_text`]) or repeat a message of two
+//! fields ([`write_many`]).
 //!
 //! A section with such a message says which values its fields hold. That the message reads back, that two sections never share
 //! their bytes and that no other bytes are read is proved here once, for every kind of field ([`Field`]) and every count of
@@ -6,11 +8,17 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::proto_field::{FieldError, end, put_bytes, put_number, put_signed, take_fixed, take_number, take_signed};
+use rtdb_value::{
+    proto_field::{FieldError, end, put_bytes, put_number, put_signed, take_bytes, take_fixed, take_number, take_signed},
+    submessage::{append, unpack},
+};
 #[cfg(verus_keep_ghost)]
 use {
-    rtdb_value::proto_field::{bytes_spec, lemma_fixed_read, lemma_number_read, lemma_signed_read, number_spec, signed_spec},
-    vstd::prelude::*,
+    rtdb_value::proto_field::{
+        bytes_spec, lemma_bytes_read, lemma_fixed_read, lemma_number_read, lemma_signed_read, number_spec, signed_spec,
+    },
+    rtdb_value::submessage::{borrowed, next_row, prefix_bound, rows as rows_spec, scan, utf8, with_rows},
+    vstd::{prelude::*, utf8::{decode_utf8_encode_utf8, encode_utf8, encode_utf8_valid_utf8}},
 };
 
 #[cfg(not(verus_keep_ghost))]
@@ -29,6 +37,10 @@ pub trait Image: Sized {
     proof fn splits(number: u8, a: Self, b: Self, after_a: Seq<u8>, after_b: Seq<u8>)
         requires 0 < number <= 15, a.image(number) + after_a == b.image(number) + after_b,
         ensures a == b, after_a == after_b;
+
+    /// A field that stands has bytes.
+    proof fn stands(self, number: u8)
+        ensures self.image(number).len() > 0;
 }
 
 pub open spec fn number_key(number: u8) -> u8 { (number * 8) as u8 }
@@ -42,6 +54,19 @@ impl Image for u64 {
         lemma_number_read(number_key(number), a, after_a);
         lemma_number_read(number_key(number), b, after_b);
     }
+
+    proof fn stands(self, number: u8) {}
+}
+
+impl Image for u32 {
+    open spec fn image(self, number: u8) -> Seq<u8> { number_spec(number_key(number), self as u64) }
+
+    proof fn splits(number: u8, a: Self, b: Self, after_a: Seq<u8>, after_b: Seq<u8>) {
+        lemma_number_read(number_key(number), a as u64, after_a);
+        lemma_number_read(number_key(number), b as u64, after_b);
+    }
+
+    proof fn stands(self, number: u8) {}
 }
 
 impl Image for i64 {
@@ -51,6 +76,8 @@ impl Image for i64 {
         lemma_signed_read(number_key(number), a, after_a);
         lemma_signed_read(number_key(number), b, after_b);
     }
+
+    proof fn stands(self, number: u8) {}
 }
 
 pub open spec fn truth(held: bool) -> u64 { if held { 1 } else { 0 } }
@@ -62,6 +89,8 @@ impl Image for bool {
         lemma_number_read(number_key(number), truth(a), after_a);
         lemma_number_read(number_key(number), truth(b), after_b);
     }
+
+    proof fn stands(self, number: u8) {}
 }
 
 impl<const N: usize> Image for [u8; N] {
@@ -73,6 +102,8 @@ impl<const N: usize> Image for [u8; N] {
         lemma_fixed_read(bytes_key(number), b@, after_b);
         assert(a =~= b);
     }
+
+    proof fn stands(self, number: u8) {}
 }
 
 pub open spec fn one<A: Image>(a: A) -> Seq<u8> { a.image(1) }
@@ -109,6 +140,61 @@ pub proof fn ends<A: Image>(number: u8, a: A, b: A)
     assert(a.image(number) + none =~= a.image(number));
     assert(b.image(number) + none =~= b.image(number));
     A::splits(number, a, b, none, none);
+}
+
+/// A message whose one field may be left out.
+pub open spec fn maybe_one<A: Image>(a: Option<A>) -> Seq<u8> {
+    match a { Some(a) => one(a), None => Seq::empty() }
+}
+
+pub proof fn maybe_form<A: Image>(a: Option<A>, b: Option<A>)
+    requires maybe_one(a) == maybe_one(b),
+    ensures a == b,
+{
+    if let Some(a) = a { a.stands(1); }
+    if let Some(b) = b { b.stands(1); }
+    if let (Some(a), Some(b)) = (a, b) { ends(1, a, b); }
+}
+
+/// A message whose one field is text.
+pub open spec fn text_one(text: Seq<char>) -> Seq<u8> { bytes_spec(bytes_key(1), encode_utf8(text)) }
+
+pub open spec fn bodies<A: Image, B: Image>(rows: Seq<(A, B)>) -> Seq<Seq<u8>> {
+    rows.map_values(|row: (A, B)| two(row.0, row.1))
+}
+
+/// A message that repeats a message of two fields.
+pub open spec fn many<A: Image, B: Image>(rows: Seq<(A, B)>) -> Seq<u8> { rows_spec(bytes_key(1), bodies(rows)) }
+
+proof fn scanned<A: Image, B: Image>(rows: Seq<(A, B)>)
+    requires many(rows).len() <= u64::MAX,
+    ensures scan(bytes_key(1), many(rows), Seq::empty()) == Some((bodies(rows), Seq::<u8>::empty())),
+{
+    let key = bytes_key(1);
+    let all = bodies(rows);
+    assert forall|i: int| 0 <= i < all.len() implies #[trigger] all[i].len() <= u64::MAX by {
+        next_row(key, all, i);
+        prefix_bound(key, all, i + 1);
+        assert(bytes_spec(key, all[i]).len() >= all[i].len());
+    }
+    let none = Seq::<u8>::empty();
+    with_rows(key, all, none);
+    assert(rows_spec(key, all) + none =~= many(rows));
+}
+
+pub proof fn many_form<A: Image, B: Image>(a: Seq<(A, B)>, b: Seq<(A, B)>)
+    requires many(a) == many(b), many(a).len() <= u64::MAX,
+    ensures a == b,
+{
+    scanned(a);
+    scanned(b);
+    assert(bodies(a).len() == a.len() && bodies(b).len() == b.len());
+    assert forall|i: int| 0 <= i < a.len() implies a[i] == b[i] by {
+        assert(bodies(a)[i] == two(a[i].0, a[i].1));
+        assert(bodies(b)[i] == two(b[i].0, b[i].1));
+        one_form((a[i].0, a[i].1, 0u64), (b[i].0, b[i].1, 0u64));
+    }
+    assert(a =~= b);
 }
 
 }
@@ -152,6 +238,34 @@ impl Field for u64 {
             }
         }
         read
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Field for u32 {
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + self.image(number)))]
+    fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, self as u64); }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Ok((value, rest)) ==> bytes@ == value.image(number) + rest@,
+        out is Err ==> forall|value: Self, rest: Seq<u8>| bytes@ != #[trigger] (value.image(number) + rest),
+    ))]
+    fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {
+        let read = take_number(bytes, number * 8);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|value: u32, rest: Seq<u8>| bytes@ == #[trigger] (value.image(number) + rest)
+                implies (read matches Ok((held, _)) && held == value as u64) by {
+                lemma_number_read(number_key(number), value as u64, rest);
+            }
+        }
+        match read {
+            Ok((held, rest)) => {
+                if held > u32::MAX as u64 { return Err(FieldError::Malformed(number * 8)); }
+                Ok((held as u32, rest))
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -358,6 +472,165 @@ pub fn read_three<A: Field, B: Field, C: Field>(bytes: &[u8]) -> Result<(A, B, C
     match c { Ok(c) => Ok((a, b, c)), Err(error) => Err(error) }
 }
 
+/// The message with the field `a`, or without it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == maybe_one(a)))]
+pub fn write_maybe<A: Field>(a: Option<A>) -> Vec<u8> {
+    match a { Some(a) => write_one(a), None => Vec::new() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Ok(a) ==> bytes@ == maybe_one(a),
+    out is Err ==> forall|a: Option<A>| bytes@ != #[trigger] maybe_one(a),
+))]
+pub fn read_maybe<A: Field>(bytes: &[u8]) -> Result<Option<A>, FieldError> {
+    if bytes.is_empty() {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(bytes@ =~= Seq::<u8>::empty()); }
+        return Ok(None);
+    }
+    match read_one::<A>(bytes) {
+        Ok(a) => Ok(Some(a)),
+        Err(error) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|a: Option<A>| bytes@ != #[trigger] maybe_one(a) by {
+                    match a {
+                        Some(a) => assert(bytes@ != one(a)),
+                        None => assert(bytes@.len() > 0),
+                    }
+                }
+            }
+            Err(error)
+        }
+    }
+}
+
+/// The message with the one text field `text`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == text_one(text@)))]
+pub fn write_text(text: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    put_bytes(&mut out, 10, text.as_bytes());
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(out@ =~= text_one(text@)); }
+    out
+}
+
+/// `decode` gives the text of bytes that are UTF-8.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires utf8(decode),
+    ensures
+        out matches Ok(text) ==> bytes@ == text_one(text@),
+        out is Err ==> forall|text: Seq<char>| bytes@ != #[trigger] text_one(text),
+))]
+pub fn read_text<F: Fn(&[u8]) -> Option<String>>(bytes: &[u8], decode: F) -> Result<String, FieldError> {
+    let read = take_bytes(bytes, 10);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(vstd::slice::spec_slice_len(bytes) == bytes@.len());
+        let none = Seq::<u8>::empty();
+        assert forall|text: Seq<char>| bytes@ == #[trigger] text_one(text)
+            implies (read matches Ok((raw, rest)) && raw@ == encode_utf8(text) && rest@ == none) by {
+            assert(text_one(text).len() >= encode_utf8(text).len());
+            lemma_bytes_read(bytes_key(1), encode_utf8(text), none);
+            assert(text_one(text) + none =~= text_one(text));
+        }
+    }
+    let (raw, rest) = match read { Ok(read) => read, Err(error) => return Err(error) };
+    if let Err(error) = end(rest) { return Err(error); }
+    let text = decode(raw);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(bytes@ =~= bytes_spec(bytes_key(1), raw@));
+        match text {
+            Some(_) => decode_utf8_encode_utf8(raw@),
+            None => {
+                assert forall|text: Seq<char>| bytes@ != #[trigger] text_one(text) by { encode_utf8_valid_utf8(text); }
+            }
+        }
+    }
+    match text { Some(text) => Ok(text), None => Err(FieldError::Malformed(10)) }
+}
+
+/// The message that repeats the message of the fields of each row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == many(rows@)))]
+pub fn write_many<A: Field + Copy, B: Field + Copy>(rows: &[(A, B)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bodies(rows@).take(0) =~= Seq::<Seq<u8>>::empty()); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= rows.len(), out@ == rows_spec(bytes_key(1), bodies(rows@).take(i as int)),
+        decreases rows.len() - i,
+    ))]
+    while i < rows.len() {
+        let (a, b) = rows[i];
+        let body = write_two(a, b);
+        append(&mut out, 10, &body);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(bodies(rows@)[i as int] == two(a, b));
+            next_row(bytes_key(1), bodies(rows@), i as int);
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bodies(rows@).take(i as int) =~= bodies(rows@)); }
+    out
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Ok(rows) ==> bytes@ == many(rows@),
+    out is Err ==> forall|rows: Seq<(A, B)>| bytes@ != #[trigger] many(rows),
+))]
+pub fn read_many<A: Field, B: Field>(bytes: &[u8]) -> Result<Vec<(A, B)>, FieldError> {
+    let read = unpack(bytes, 10);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(vstd::slice::spec_slice_len(bytes) == bytes@.len());
+        assert forall|rows: Seq<(A, B)>| bytes@ == #[trigger] many(rows)
+            implies (read matches Some((found, rest)) && borrowed(found@) == bodies(rows) && rest@.len() == 0) by {
+            scanned(rows);
+        }
+    }
+    let (found, rest) = match read { Some(read) => read, None => return Err(FieldError::Malformed(10)) };
+    if let Err(error) = end(rest) { return Err(error); }
+    let mut rows: Vec<(A, B)> = Vec::new();
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= found.len(), rows@.len() == i,
+            bytes@ == rows_spec(bytes_key(1), borrowed(found@)) + rest@, rest@.len() == 0,
+            forall|others: Seq<(A, B)>| bytes@ == #[trigger] many(others) ==> borrowed(found@) == bodies(others),
+            forall|j: int| 0 <= j < i ==> (#[trigger] found@[j])@ == two(rows@[j].0, rows@[j].1),
+        decreases found.len() - i,
+    ))]
+    while i < found.len() {
+        match read_two::<A, B>(found[i]) {
+            Ok(row) => rows.push(row),
+            Err(error) => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|others: Seq<(A, B)>| bytes@ != #[trigger] many(others) by {
+                        if bytes@ == many(others) {
+                            assert(borrowed(found@).len() == found@.len() && bodies(others).len() == others.len());
+                            assert(borrowed(found@)[i as int] == found@[i as int]@);
+                            assert(bodies(others)[i as int] == two(others[i as int].0, others[i as int].1));
+                        }
+                    }
+                }
+                return Err(error);
+            }
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(borrowed(found@) =~= bodies(rows@));
+        assert(bytes@ =~= many(rows@));
+    }
+    Ok(rows)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use prost::Message;
@@ -372,6 +645,56 @@ mod tests {
         signed: Option<i64>,
         #[prost(bytes = "vec", optional, tag = "3")]
         digest: Option<Vec<u8>>,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct DeclaredRow {
+        #[prost(uint32, optional, tag = "1")]
+        number: Option<u32>,
+        #[prost(sint64, optional, tag = "2")]
+        signed: Option<i64>,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct DeclaredRows {
+        #[prost(message, repeated, tag = "1")]
+        rows: Vec<DeclaredRow>,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct DeclaredText {
+        #[prost(string, optional, tag = "1")]
+        text: Option<String>,
+    }
+
+    fn decode(raw: &[u8]) -> Option<String> { String::from_utf8(raw.to_vec()).ok() }
+
+    #[test]
+    fn a_repeated_message_has_the_bytes_of_its_schema_and_reads_back() {
+        for rows in [vec![], vec![(0, 0)], vec![(3, 150), (u32::MAX, i64::MIN), (3, 150)]] {
+            let bytes = write_many(&rows);
+            let declared = rows.iter().map(|(number, signed)| DeclaredRow { number: Some(*number), signed: Some(*signed) }).collect();
+            assert_eq!(bytes, DeclaredRows { rows: declared }.encode_to_vec());
+            assert_eq!(read_many(&bytes), Ok(rows));
+        }
+        assert_eq!(read_many::<u32, i64>(&[10, 2, 8, 1]), Err(FieldError::Absent(16)));
+        assert_eq!(read_many::<u32, i64>(&[10, 3, 8, 1]), Err(FieldError::Malformed(10)));
+        assert_eq!(read_many::<u32, i64>(&[10, 2, 8, 1, 8, 1]), Err(FieldError::Trailing));
+        assert_eq!(read_one::<u32>(&write_one(u64::from(u32::MAX) + 1)), Err(FieldError::Malformed(8)));
+    }
+
+    #[test]
+    fn a_field_may_be_left_out_or_hold_text() {
+        assert_eq!((write_maybe::<i64>(None), read_maybe::<i64>(&[])), (vec![], Ok(None)));
+        assert_eq!(read_maybe(&write_maybe(Some(-7i64))), Ok(Some(-7i64)));
+        assert_eq!(read_maybe::<i64>(&[16, 1]), Err(FieldError::Absent(8)));
+        for text in ["", "nightly", "n\u{e4}chtlich"] {
+            assert_eq!(write_text(text), DeclaredText { text: Some(text.into()) }.encode_to_vec());
+            assert_eq!(read_text(&write_text(text), decode), Ok(text.to_owned()));
+        }
+        assert_eq!(read_text(&[], decode), Err(FieldError::Absent(10)));
+        assert_eq!(read_text(&[10, 1, 255], decode), Err(FieldError::Malformed(10)));
+        assert_eq!(read_text(&[10, 0, 8, 1], decode), Err(FieldError::Trailing));
     }
 
     #[test]

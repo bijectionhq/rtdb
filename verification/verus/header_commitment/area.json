@@ -133,6 +133,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "decided_current_confuses_body_encoded_body": {
+      "defect": "`current` answers `None` where it must answer `Some(body)` for `Body::Encoded(body)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "match &self.body { Body::Encoded(body) => Some(body), _ => None }",
+          "replace": "match &self.body { Body::Encoded(body) => None, _ => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "function": "current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decided_seal_forgets_some_stated_body": {
+      "defect": "`seal` answers `None` in place of `Some((stated, body))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "(Some((stated, body)), Self { decision, body: Body::Sealed })",
+          "replace": "(None, Self { decision, body: Body::Sealed })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "function": "seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -7,9 +7,11 @@
 //! format-version segment (each record's format lives only in its register envelope).
 
 use crate::standing::ReceiptKey;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_database::attached::TenantAccess;
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms, DatabaseClass};
 use rtdb_identity::issuer_records::PoolDomainRecord;
+use rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW;
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
@@ -26,13 +28,15 @@ use rtdb_store::register::{
 };
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace, Tag};
 use rtdb_store::register::{CasOutcome, RegisterRead};
+use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::standing::{SuspensionCut, SuspensionId};
+use crate::standing::{KeptSeal, SuspensionCut, SuspensionId};
 use crate::pool_class::PoolClass;
+use crate::timing::ReadBefore;
 
 mod control_members;
 pub use control_members::{ControlRoster, MemberStanding};
@@ -44,6 +48,7 @@ mod fork;
 pub mod fork_step;
 mod founder_authority;
 pub use founder_authority::{ControlStatementCheck, FounderRaise, OpenedFounder};
+mod history_window;
 mod domain_media;
 mod keeper_release;
 pub use keeper_release::{DestroyedKeeperStore, HeldPoolSegments, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};
@@ -71,7 +76,7 @@ pub use rebuildable::Rebuildable;
 mod restore;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod restore_step;
-pub use restore_step::{AdmittedRestore, SuspensionOrder};
+pub use restore_step::{AdmittedRestore, RestoreRefusal, SuspensionOrder};
 mod reservation_limits;
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 mod pool_kek;
@@ -80,7 +85,7 @@ mod store_admission;
 pub use store_admission::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit, StoreAdmissionRecord};
 pub use drop::{DropHolds, DropOrigin, DropRecord, FenceTold, HoldDecision, HoldStatement, MAX_DROP_CALLER_LABEL_BYTES};
 pub use ended::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, UnbornBirth};
-pub use fork::{DiscardedBirth, ENDED_ATTACH_KEPT_MILLIS, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, attach_told};
+pub use fork::{DiscardedBirth, ENDED_ATTACH_KEPT_MILLIS, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, attach_start, attach_told};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
 pub use restore::{RestoreBasis, RestoreReceipt, RestoreStatement, RestoredCut, later_commit};
@@ -405,12 +410,12 @@ impl ControlFamily {
     }
 }
 
-/// Per-pool cap and default on database history windows, replacing `Tier` (Pass C §3.1, T6).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// The history windows that a pool lets a database have, and the one of a new database that names none (Pass C §3.1, T6).
+/// Each is at least the longest horizon of a retry key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HistoryPolicy {
-    pub default_window: Duration,
-    pub max_window: Duration,
+    default_window: Duration,
+    max_window: Duration,
 }
 
 impl Default for HistoryPolicy {
@@ -424,22 +429,27 @@ impl Default for HistoryPolicy {
 
 impl HistoryPolicy {
     pub fn new(default_window: Duration, max_window: Duration) -> Result<Self> {
-        if default_window.is_zero() || max_window.is_zero() || default_window > max_window
-            || max_window > rtdb_history::history_pin::MAX_HISTORY_WINDOW
-        {
+        let most = rtdb_history::history_pin::MAX_HISTORY_WINDOW;
+        if !history_window::bounds_admitted(
+            DEFAULT_MAX_RETRY_WINDOW.as_nanos(), most.as_nanos(), default_window.as_nanos(), max_window.as_nanos(),
+        ) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, "Invalid pool HistoryPolicy bounds"));
         }
         Ok(Self { default_window, max_window })
     }
 
-    /// Validates an explicitly requested history window against this pool's policy.
+    pub fn max_window(&self) -> Duration { self.max_window }
+
+    /// Refuses a requested history window outside this pool's policy. A database that already keeps a shorter window than
+    /// the policy admits goes on with it: only setting one is refused.
     pub fn check(&self, window: Duration) -> Result<()> {
-        if window.is_zero() || window > self.max_window {
+        if !history_window::window_admitted(
+            DEFAULT_MAX_RETRY_WINDOW.as_nanos(), self.max_window.as_nanos(), window.as_nanos(),
+        ) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, format!(
-                    "History window {} s is outside pool policy (1..={} s)",
-                    window.as_secs(),
-                    self.max_window.as_secs()
-                )));
+                "A history window is at least {} s, the longest horizon of a retry key, and at most {} s in this pool; {:?} was asked",
+                DEFAULT_MAX_RETRY_WINDOW.as_secs(), self.max_window.as_secs(), window,
+            )));
         }
         Ok(())
     }
@@ -747,11 +757,13 @@ pub fn terminal_predecessor(end_version: u64) -> Result<u64> {
 pub struct TerminalSealEvidenceRecord {
     pub database: Db,
     pub successor: Uuid,
-    pub cut_position: u64,
+    /// The version of the final cut. The End stands at a log position, which [`Self::sealed_batch`] states.
+    pub cut_version: Version,
     pub cut_time_micros: Option<i64>,
     pub capture_digest: [u8; 32],
-    /// The writer's exact seal of the batch holding the cut, which the node that ends the database finds and records.
-    pub sealed_batch: Option<Vec<u8>>,
+    /// The writer's exact seal of the batch that holds the cut, and the frame at the cut. The node that ends the database finds
+    /// and records them. Only version zero has none.
+    pub sealed_batch: Option<KeptSeal>,
     /// Ordered `(child_db, filter_digest)` successors when this decision is a multi-child split;
     /// empty for a single-successor terminal seal.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -778,7 +790,7 @@ impl TerminalSealEvidenceRecord {
         }
         let mut ids = BTreeSet::new();
         let min_children = if self.split_source.is_some() { 1 } else { 2 };
-        if self.cut_position == 0
+        if self.cut_version == Version(0)
             || self.cut_time_micros.is_none()
             || !(min_children..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&self.split_children.len())
             || self.split_children.iter().any(|(child, _)| *child == self.database || child.0.is_nil() || !ids.insert(*child))
@@ -797,10 +809,10 @@ impl TerminalSealEvidenceRecord {
     /// and the retention deadline: a request names neither, and the seal proves itself under the genesis that it inlines.
     pub fn digest(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
-        hasher.update(b"rtdb/terminal-seal-evidence/v2\0");
+        hasher.update(b"rtdb/terminal-seal-evidence/v3\0");
         hasher.update(self.database.0.as_bytes());
         hasher.update(self.successor.as_bytes());
-        hasher.update(self.cut_position.to_be_bytes());
+        hasher.update(self.cut_version.0.to_be_bytes());
         match self.cut_time_micros {
             Some(micros) => {
                 hasher.update([1]);
@@ -907,7 +919,7 @@ pub fn check_receipt_admission(key: &ReceiptKey, now_millis: i64, max_future_ske
         return Err(crate::errors::receipt_expired());
     }
     if key.issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
-        return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));
+        return Err(crate::errors::receipt_skew());
     }
     Ok(())
 }
@@ -1041,7 +1053,7 @@ impl ControlRecords {
     }
 
     pub async fn forget_parked_seal(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(self.parked_seal_key(cell, db)?.as_str()).await
+        self.parked_seals().delete(&self.parked_seal_key(cell, db)?).await
     }
 
     pub fn named_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
@@ -1059,7 +1071,7 @@ impl ControlRecords {
         let prefix = ControlFamily::NameBinding.prefix(cell.as_str(), &[])?;
         let mut databases = self.name_bindings().list_all(&prefix).await?.into_iter().map(|key| {
             key.strip_prefix(prefix.as_str()).and_then(rtdb_value::ordered_hex::parse_simple_uuid).map(Db)
-                .ok_or_else(|| Anomaly::from_code(crate::errors::DATABASE_ID, "A birth record key names no database"))
+                .ok_or_else(|| Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "A birth record key names no database"))
         }).collect::<Result<Vec<_>>>()?;
         databases.sort_unstable_by_key(|db| db.0);
         databases.dedup();
@@ -1183,21 +1195,6 @@ impl ControlRecords {
         self.names().read(&key).await
     }
 
-    /// Names in hashed-key order, including dropped names and names that moved.
-    pub async fn name_page(&self, pool: &Pool, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
-        let prefix = ControlFamily::Name.prefix(pool.as_str(), &[])?;
-        let after = after.map(|name| self.name_key(pool, name)).transpose()?;
-        let keys = self.store.list(prefix.as_str(), after.as_ref().map(RegisterKey::as_str), limit).await?;
-        Ok(keys
-            .into_iter()
-            .filter_map(|key| {
-                key.strip_prefix(prefix.as_str())
-                    .and_then(|suffix| suffix.split_once('/'))
-                    .map(|(_, name)| name.to_owned())
-            })
-            .collect())
-    }
-
     /// A CAS on a name by a node of `pool`, from `observed` (absent: create-only).
     pub async fn put_name(
         &self,
@@ -1245,6 +1242,9 @@ impl ControlRecords {
     }
 
     /// Advances `db`'s census read fence to at least `at` by bounded monotone CAS and returns the resulting fence.
+    ///
+    /// Only a parked head needs it: nothing in its log carries the keeper time that its census promised, and keepers that lost
+    /// their media can witness an earlier one to the next writer, which reads the fence once, after the head names it.
     pub async fn advance_census_fence(&self, cell: &Cell, db: Db, at: i64) -> Result<i64> {
         let key = self.census_fence_key(cell, db)?;
         match self
@@ -1441,19 +1441,19 @@ impl ControlRecords {
         }
     }
 
-    async fn read_scanned_member(&self, pool: &Pool, node: NodeId) -> (NodeId, Result<Option<MemberRecord>>) {
-        let deadline = tokio::time::Instant::now() + MEMBER_READ_WITHIN;
+    async fn read_scanned_member(&self, pool: &Pool, node: NodeId, clock: &dyn Monotonic) -> (NodeId, Result<Option<MemberRecord>>) {
+        let until = ReadBefore::within(clock, MEMBER_READ_WITHIN);
         let expired = || Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "The member advertisement read exceeded its deadline");
         let read = tokio::select! {
             biased;
-            _ = tokio::time::sleep_until(deadline) => Err(expired()),
+            () = until.elapsed() => Err(expired()),
             value = self.read_member(pool, &node) => value,
         };
         let result = match read {
             Ok(None) if !self.store.space().certifies_tagged_absence() => Err(Anomaly::from_code(
                 crate::errors::MEMBERSHIP_LOG, "The register provider cannot establish the member's absence",
             )),
-            Ok(member) if tokio::time::Instant::now() < deadline => Ok(member.map(|tagged| tagged.value)),
+            Ok(member) if !until.is_over() => Ok(member.map(|tagged| tagged.value)),
             read => Err(read.err().unwrap_or_else(expired)),
         };
         (node, result)
@@ -1463,7 +1463,7 @@ impl ControlRecords {
     /// admitted page and the exact-key remainder with a deadline per key; only
     /// a lookup abandons pending reads at the caller's deadline.
     async fn scan_member_advertisements<T>(
-        &self, pool: &Pool, scope: MemberScan, deadline: tokio::time::Instant,
+        &self, pool: &Pool, scope: MemberScan, until: ReadBefore<'_>,
         coverage: &mut MemberScanCoverage, mut visit: impl FnMut(MemberRecord) -> ControlFlow<T>,
     ) -> Result<Option<T>> {
         if pool.as_str() == rtdb_identity::CONTROL_POOL {
@@ -1487,17 +1487,17 @@ impl ControlRecords {
                 let request = request?;
                 tokio::task::consume_budget().await;
                 let expired = || Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "Listing member names exceeded its deadline");
-                let listed = if tokio::time::Instant::now() >= deadline {
+                let listed = if until.is_over() {
                     Err(expired())
                 } else {
                     tokio::select! {
                         biased;
-                        _ = tokio::time::sleep_until(deadline) => Err(expired()),
+                        () = until.elapsed() => Err(expired()),
                         page = register.list_children(prefix, request) => page,
                     }
                 };
                 let mut page = match listed {
-                    Ok(page) if tokio::time::Instant::now() < deadline => page,
+                    Ok(page) if !until.is_over() => page,
                     result => {
                         let error = result.err().unwrap_or_else(expired);
                         let page = MemberPage { keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: true, end: Err(error) };
@@ -1535,17 +1535,18 @@ impl ControlRecords {
         let mut known_keys = Vec::new().into_iter();
         let mut reads = FuturesUnordered::new();
         let mut known_reads = FuturesUnordered::new();
+        let read_member = |node| self.read_scanned_member(pool, node, until.clock());
         if let Some(owner) = recovery {
             outstanding.extend(known.take().into_iter().flatten());
             outstanding.insert(owner.clone());
-            known_reads.push(self.read_scanned_member(pool, owner));
+            known_reads.push(read_member(owner));
         }
         let mut listing_error = None;
-        let limit = tokio::time::sleep_until(deadline);
+        let limit = until.elapsed();
         let expired = || Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "The member lookup exceeded its deadline");
         tokio::pin!(limit);
         loop {
-            if lookup && tokio::time::Instant::now() >= deadline {
+            if lookup && until.is_over() {
                 return Err(expired());
             }
             if listing_finished && let Some(known) = known.take() {
@@ -1555,16 +1556,16 @@ impl ControlRecords {
             }
             while reads.len() + known_reads.len() < MEMBER_READS {
                 if known_reads.len() < MEMBER_READS / 2 && let Some(node) = known_keys.next() {
-                    known_reads.push(self.read_scanned_member(pool, node));
+                    known_reads.push(read_member(node));
                 } else if let Some(mut page) = waiting.pop_front() {
                     if let Some(node) = page.next() {
-                        reads.push(self.read_scanned_member(pool, node));
+                        reads.push(read_member(node));
                     }
                     if page.len() != 0 {
                         waiting.push_back(page);
                     }
                 } else if let Some(node) = known_keys.next() {
-                    known_reads.push(self.read_scanned_member(pool, node));
+                    known_reads.push(read_member(node));
                 } else {
                     break;
                 }
@@ -1575,7 +1576,7 @@ impl ControlRecords {
             }
             let (node, read) = tokio::select! {
                 biased;
-                _ = &mut limit, if lookup => return Err(expired()),
+                () = &mut limit, if lookup => return Err(expired()),
                 Some(read) = known_reads.next(), if !known_reads.is_empty() => read,
                 Some(read) = reads.next(), if !reads.is_empty() => read,
                 page = pages.next(), if !listing_finished => {
@@ -1617,7 +1618,7 @@ impl ControlRecords {
                     continue;
                 }
             };
-            if lookup && tokio::time::Instant::now() >= deadline {
+            if lookup && until.is_over() {
                 return Err(expired());
             }
             match read {
@@ -1638,10 +1639,10 @@ impl ControlRecords {
 
     /// Releases each validated advertisement as it settles within one bounded name page.
     pub async fn observe_member_page(
-        &self, pool: &Pool, deadline: tokio::time::Instant, mut observe: impl FnMut(MemberRecord),
+        &self, pool: &Pool, until: ReadBefore<'_>, mut observe: impl FnMut(MemberRecord),
     ) -> Result<ProbeCoverage> {
         let mut coverage = MemberScanCoverage::default();
-        self.scan_member_advertisements(pool, MemberScan::Probe, deadline, &mut coverage, |member| {
+        self.scan_member_advertisements(pool, MemberScan::Probe, until, &mut coverage, |member| {
             observe(member);
             ControlFlow::<std::convert::Infallible>::Continue(())
         }).await?;
@@ -1654,11 +1655,11 @@ impl ControlRecords {
 
     /// Reads the pool's independent advertisements and settles unlisted known keys
     /// under the same deadline. A partial census keeps verified members and no inferred withdrawals.
-    pub async fn list_members(&self, pool: &Pool, request: MemberCensusRequest) -> Result<MemberCensus> {
-        let deadline = tokio::time::Instant::now() + crate::timing::ACT_TIMEOUT;
+    pub async fn list_members(&self, pool: &Pool, request: MemberCensusRequest, clock: &dyn Monotonic) -> Result<MemberCensus> {
+        let until = ReadBefore::within(clock, crate::timing::ACT_TIMEOUT);
         let mut members = Vec::new();
         let mut coverage = MemberScanCoverage::default();
-        let scanned = self.scan_member_advertisements(pool, MemberScan::Census(request), deadline, &mut coverage, |member| {
+        let scanned = self.scan_member_advertisements(pool, MemberScan::Census(request), until, &mut coverage, |member| {
             members.push(member);
             ControlFlow::<std::convert::Infallible>::Continue(())
         }).await;
@@ -1685,10 +1686,10 @@ impl ControlRecords {
         pool: &Pool,
         writer_key: [u8; 32],
         now_millis: impl Fn() -> Millis,
-        deadline: tokio::time::Instant,
+        until: ReadBefore<'_>,
     ) -> Result<Option<MemberRecord>> {
         let mut coverage = MemberScanCoverage::default();
-        let found = self.scan_member_advertisements(pool, MemberScan::FindWriter, deadline, &mut coverage, |member| {
+        let found = self.scan_member_advertisements(pool, MemberScan::FindWriter, until, &mut coverage, |member| {
             if member.writer_key() == Some(writer_key) && member.expires_at_millis > now_millis() {
                 ControlFlow::Break(member)
             } else {

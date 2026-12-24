@@ -41,6 +41,9 @@ pub(crate) mod reaction_layout;
 pub use reaction_layout::{LayoutRead, seal_layout_read};
 pub(crate) use reaction_layout::{LayoutWitness, open_layout_witness};
 
+mod effect_use;
+pub use effect_use::{Does, EffectUse};
+
 mod identity;
 mod slot_order;
 pub use identity::TxKey;
@@ -201,6 +204,23 @@ impl GuardRound {
     }
 }
 
+/// The lowest cut whose held answers a writer still judges a guard with. The writer and every request that it opened share it,
+/// so an answer that was opened before the floor passed its cut is refused too. Otherwise a repeat, whose answer is gone,
+/// could be refused while an earlier send of the same request still commits.
+///
+/// It never falls. A new writer starts at none: it opens each answer against the stored floor, so it refuses what that one
+/// passed. It may accept a cut that its predecessor refused before it stored the floor. The predecessor recorded nothing for
+/// that refusal, and the answer still stands.
+#[derive(Clone, Debug, Default)]
+pub struct AnswerFloor(Arc<std::sync::atomic::AtomicU64>);
+
+impl AnswerFloor {
+    pub fn raise(&self, floor: u64) { self.0.fetch_max(floor, std::sync::atomic::Ordering::AcqRel); }
+
+    /// Whether no guard may be judged any more with an answer of the cut `position`.
+    pub fn passed(&self, position: u64) -> bool { position < self.0.load(std::sync::atomic::Ordering::Acquire) }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum OpenedWitness {
     Derived(rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
@@ -247,6 +267,7 @@ pub struct AdapterSubmission {
     /// the received seals and exclude this request-local evidence.
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,
     pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
+    pub(crate) answer_floor: AnswerFloor,
     /// The caller's optional attempt and standing at the ordering authority.
     /// This request-local admission is outside the canonical transaction bytes. The default denotes a public writer.
     pub(crate) turn: rtdb_typed::reservation::Turn,
@@ -531,8 +552,11 @@ impl GuardedWrite {
     /// units. Such a request is decided only at a keeper-witnessed grant, where its time is stamped at the witness
     /// ceiling ([`crate::time_window::erase_stamp`]).
     pub fn uses_erasure(&self) -> bool {
-        self.then.erases() || self.otherwise.erases() || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
+        self.effect_use().erases || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
     }
+
+    /// What the effects of both branches do. A typed submission names its own.
+    pub fn effect_use(&self) -> EffectUse { self.then.used().and(self.otherwise.used()) }
 
     /// Carries the trusted adapter's authorization to request a SPAN turn.
     pub fn with_span(mut self, span: bool) -> Self {
@@ -817,7 +841,15 @@ impl RowEffect {
         }
     }
 
-    pub fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. } | Self::ErasePlaced { .. }) }
+    /// What the effect does, as far as the rights of its write depend on it.
+    pub fn does(&self) -> Does {
+        match self {
+            Self::Erase { .. } | Self::ErasePlaced { .. } => Does::Erases,
+            Self::Put { .. } | Self::Delete { .. } | Self::DeletePlaced { .. } => Does::Writes,
+        }
+    }
+
+    pub fn is_erase(&self) -> bool { matches!(self.does(), Does::Erases) }
 }
 
 impl CatalogEffect {
@@ -850,7 +882,11 @@ impl Effects {
         self.catalog.iter().map(CatalogEffect::table).chain(self.rows.iter().map(RowEffect::table))
     }
 
-    pub fn erases(&self) -> bool { self.rows.iter().any(RowEffect::is_erase) }
+    /// What the effects of the branch do. Each catalog effect writes.
+    pub fn used(&self) -> EffectUse {
+        let catalog = EffectUse { erases: false, writes: !self.catalog.is_empty() };
+        self.rows.iter().fold(catalog, |used, effect| used.with(effect.does()))
+    }
 }
 
 /// Several branches as one: their catalog effects, then their row effects, each in the order given.

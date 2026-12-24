@@ -9,8 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::key::number_of_word": "rust/crates/typed/src/submit/reaction/key.rs",
-    "proof::key::word_of_number": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::big_endian::value_bytes32": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value32": "rust/crates/value/src/big_endian.rs",
     "proof::key::a_key_reads_back": "rust/crates/typed/src/submit/reaction/key.rs",
     "proof::key::a_key_that_reads_is_the_key": "rust/crates/typed/src/submit/reaction/key.rs",
     "proof::key::start_of": "rust/crates/typed/src/submit/reaction/key.rs",
@@ -31,6 +31,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "rust/crates/typed/src/submit/reaction/key.rs",
           "function": "start_of",
@@ -85,6 +90,40 @@
         {
           "file": "rust/crates/typed/src/submit/reaction/key.rs",
           "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "start_of_layout_always_vec_new": {
+      "defect": "`start_of_layout` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "proof! { assert(out@ =~= head(id@, true) + big_endian::bytes(generation)); }\n    out",
+          "replace": "proof! { assert(out@ =~= head(id@, true) + big_endian::bytes(generation)); }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "start_of_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_always_vec_new": {
+      "defect": "`write` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "proof! { assert(out@ =~= spelled(Parts { id: id@, lane, place: place@ })); }\n    out",
+          "replace": "proof! { assert(out@ =~= spelled(Parts { id: id@, lane, place: place@ })); }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "write",
           "category": "postcondition not satisfied"
         }
       ]

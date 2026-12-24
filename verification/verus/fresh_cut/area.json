@@ -191,6 +191,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "readthrough_through_always_0": {
+      "defect": "`through` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "pub(crate) fn through(&self) -> u64 { self.through }",
+          "replace": "pub(crate) fn through(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "turns_idle_answers_true": {
+      "defect": "`idle` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "pub(super) const fn idle() -> Self { Self { next_id: 0, running: false, waiting: None } }",
+          "replace": "pub(super) const fn idle() -> Self { Self { next_id: 0, running: true, waiting: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "function": "idle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "turns_land_answers_true": {
+      "defect": "`land` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "pub(super) fn land(&mut self) { self.running = false; }",
+          "replace": "pub(super) fn land(&mut self) { self.running = true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "function": "land",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_through_database_answers_no_database": {
+      "defect": "`ReadThrough::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "    pub(crate) fn database(&self) -> DatabaseId { self.database }",
+          "replace": "    pub(crate) fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -9,6 +9,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::driver::HostDriver;
 use crate::handle::HostHandle;
+#[cfg(feature = "servers")]
 use crate::health::{HealthConfig, HealthDriver};
 use crate::providers::Providers;
 use crate::spec::{ProcessSpec, Role};
@@ -43,6 +44,7 @@ pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHa
         _ => {}
     }
     let mut supervision = HostDriver::supervise();
+    #[cfg(feature = "servers")]
     if let Some(address) = spec.probe {
         let network = match &providers {
             Providers::Node(p) => &p.network,
@@ -60,12 +62,28 @@ pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHa
         };
         supervision.driver.probe = Some(HealthDriver::bind(config, network.as_ref(), memory, &supervision.driver.cancellation()).await?);
     }
+    #[cfg(not(feature = "servers"))]
+    if spec.probe.is_some() {
+        return Err(Anomaly::from_code(
+            crate::errors::NOT_SERVING,
+            "Health probe server requires the rtdb-host `servers` feature",
+        ));
+    }
     match (spec.role, providers) {
         (Role::Node(sections), Providers::Node(providers)) => crate::process::start_node(sections, providers, supervision).await,
         (Role::Worker(sections), Providers::Worker(providers)) => crate::worker::start_worker(sections, providers, supervision).await,
+        #[cfg(feature = "servers")]
         (Role::Ingress(sections), Providers::Ingress(providers)) => crate::process::start_ingress(sections, providers, supervision).await,
         (Role::Control(sections), Providers::Control(providers)) => crate::control::start_control(sections, providers, supervision).await,
+        #[cfg(feature = "servers")]
         (Role::Follower(sections), Providers::Follower(providers)) => crate::follower::start_follower(sections, providers, supervision).await,
+        #[cfg(not(feature = "servers"))]
+        (Role::Ingress(_), Providers::Ingress(_)) | (Role::Follower(_), Providers::Follower(_)) => {
+            Err(Anomaly::from_code(
+                crate::errors::NOT_SERVING,
+                "Ingress and follower roles require the rtdb-host `servers` feature",
+            ))
+        }
         (role, providers) => Err(mismatched(&role, &providers)),
     }
 }

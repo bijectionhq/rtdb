@@ -1,5 +1,6 @@
 // How a write keys a row of a placed table (Lean `RTDB.Writer.PlacedKeys`).
 use crate::placing::{addressed, keyed, locality, Addressed, Keyed, Locality, PlacedBy};
+use crate::{place::Place, placement_class::{PlacementClass, placed_under}};
 use vstd::prelude::*;
 
 verus! {
@@ -33,6 +34,22 @@ pub fn an_id_placed_row_ignores_other_values(id: u64, held: Option<u64>) {
 pub fn a_named_place_wins(named: u64, noted: Option<u64>) {
     let at = addressed(PlacedBy::Column, Some(named), noted);
     assert(at == Addressed::At(named));
+}
+
+/// Two tables whose places are taken under one name put one locality value at one place, whichever columns place them.
+/// `one` and `other` are the derivation of a lineage at that value.
+pub fn tables_under_one_name_share_a_place<F: FnOnce(&str) -> [u8; 4], G: FnOnce(&str) -> [u8; 4]>(
+    left: &PlacementClass, right: &PlacementClass, one: F, other: G, Ghost(derived): Ghost<spec_fn(Seq<char>) -> [u8; 4]>,
+) -> (out: (Place, Place))
+    requires
+        placed_under(*left) == placed_under(*right),
+        forall|name: &str| call_requires(one, (name,)),
+        forall|name: &str| call_requires(other, (name,)),
+        forall|name: &str, bytes: [u8; 4]| #[trigger] call_ensures(one, (name,), bytes) ==> bytes == derived(name@),
+        forall|name: &str, bytes: [u8; 4]| #[trigger] call_ensures(other, (name,), bytes) ==> bytes == derived(name@),
+    ensures out.0 == out.1, out.0 is Home == (placed_under(*left) is None),
+{
+    (left.place(one), right.place(other))
 }
 
 }

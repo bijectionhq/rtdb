@@ -20,23 +20,50 @@ use watched::{Gaps, Look};
 pub(crate) const READ_CUT_WAIT: Duration = Duration::from_secs(30);
 
 /// Progress of an attached database, without a lease on the attachment.
-pub struct AppliedProgress(AppliedWatch);
+pub struct AppliedProgress(Applied);
+
+enum Applied {
+    Seat(AppliedWatch),
+    /// A replica drives its own log reads and publishes what it applied. A record that it has not published is no progress
+    /// here: a waiter that asked the log for one would find it again at once, for as long as the replica holds it back.
+    Replica { applied: watch::Receiver<AppliedHead>, seen: (Lsn, bool) },
+}
+
+/// What a waiter for a replica can notice: the position it published, and that it follows no further.
+fn published(head: &AppliedHead) -> (Lsn, bool) { (head.position, head.ended) }
 
 impl AppliedProgress {
     pub(crate) fn watch(applied: AppliedWatch) -> Self {
-        Self(applied)
+        Self(Applied::Seat(applied))
+    }
+
+    pub(crate) fn follow(applied: watch::Receiver<AppliedHead>) -> Self {
+        let seen = published(&applied.borrow());
+        Self(Applied::Replica { applied, seen })
     }
 
     pub fn mark_seen(&mut self) {
-        self.0.mark_seen();
+        match &mut self.0 {
+            Applied::Seat(applied) => applied.mark_seen(),
+            Applied::Replica { applied, seen } => *seen = published(&applied.borrow()),
+        }
     }
 
     pub async fn changed(&mut self, until: Instant) -> Result<()> {
-        self.0.changed(until).await
+        if let Applied::Seat(applied) = &mut self.0 { return applied.changed(until).await; }
+        tokio::select! {
+            biased;
+            changed = self.local_changed() => changed,
+            () = tokio::time::sleep_until(until) => Ok(()),
+        }
     }
 
     pub async fn local_changed(&mut self) -> Result<()> {
-        self.0.local_changed().await
+        match &mut self.0 {
+            Applied::Seat(applied) => applied.local_changed().await,
+            Applied::Replica { applied, seen } => applied.wait_for(|head| published(head) != *seen).await
+                .map(drop).map_err(|_| crate::replica::replica_closed()),
+        }
     }
 }
 
@@ -351,6 +378,27 @@ pub enum FeedAdvance {
     FamilyMaskAdvanced,
 }
 
+pub use rtdb_fold_core::errors::ERASED_SINCE_BASIS;
+
+/// Whether `error` says that an erase outran the masks of a read. A new read at a fresh basis takes the masks again.
+/// An error that came over gRPC has the code of its kind and keeps the name of this one beside it, so the name decides.
+pub fn erased_since_basis(error: &Anomaly) -> bool { error.busy_code() == Some(ERASED_SINCE_BASIS.name) }
+
+/// The answer of `read`, which admits, captures and reads on its own. It runs once more where an erase outran the masks of its
+/// first run, because nothing of that run left the server. What the first run counted into `report` is dropped.
+pub(crate) async fn read_past_erase<T, F: Future<Output = Result<T>>>(
+    report: Option<&rtdb_typed::read::ReadReport>, read: impl Fn() -> F,
+) -> Result<T> {
+    let first = read().await;
+    match first {
+        Err(error) if erased_since_basis(&error) => {
+            if let Some(report) = report { report.discard(); }
+            read().await
+        }
+        answered => answered,
+    }
+}
+
 impl InflightBasis {
     pub fn of(basis: &impl EraseBasis) -> Self {
         let (head, restore) = basis.erase_head();
@@ -380,8 +428,7 @@ pub(crate) async fn check_erased_since(
     use rtdb_erase_ledger::retirement;
     let writes = &database.writes;
     let (meta, own_deadline, keeper_time) = writes.erase_inflight(basis.head, basis.restore).await?;
-    let admission = database.admit_replica_read(None).await?;
-    let masks = admission.family_closure();
+    let masks = &database.observe_family_mask().await?;
     basis.require_family_unchanged(masks)?;
     let site = writes.erase_site().await?;
     retirement::require_basis(&site.store, &site.domain, site.database, basis.head.position()).await?;
@@ -509,4 +556,26 @@ fn an_empty_erase_suffix_requires_the_captured_history() {
     ] {
         assert!(head.erases_since(stale.head, stale.restore).is_err());
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_read_that_an_erase_outran_runs_once_more_and_then_refuses() {
+    let outran = || Anomaly::from_code(ERASED_SINCE_BASIS, "An erase outran the read");
+    let other = || Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled");
+    for (refusals, runs, answers) in [(0, 1, true), (1, 2, true), (2, 2, false)] {
+        let ran = std::cell::Cell::new(0);
+        let answer = read_past_erase(None, || async {
+            ran.set(ran.get() + 1);
+            if ran.get() <= refusals { Err(outran()) } else { Ok(()) }
+        }).await;
+        assert_eq!((ran.get(), answer.is_ok()), (runs, answers));
+        assert!(answer.err().is_none_or(|error| erased_since_basis(&error)));
+    }
+    let ran = std::cell::Cell::new(0);
+    let refused = read_past_erase::<(), _>(None, || async {
+        ran.set(ran.get() + 1);
+        Err(other())
+    }).await.unwrap_err();
+    assert_eq!((ran.get(), refused.code), (1, crate::errors::OPERATION_CANCELLED));
 }

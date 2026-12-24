@@ -1,5 +1,6 @@
 #![allow(clippy::disallowed_types, reason = "keys are looked up by hash or row and never walked; the rows of one hash stay in row order")]
 
+use crate::invalid;
 use crate::BatchShape;
 use std::{borrow::Cow, collections::{HashMap, hash_map::Entry}, convert::Infallible, mem::size_of, ops::Range, sync::Arc};
 
@@ -15,6 +16,7 @@ use {
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
 use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
 use crate::row_chains::{Row, Runs};
+use crate::take_once::{Held, Search, Step, take};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
 use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
@@ -569,11 +571,10 @@ impl<'a> Key<'a> {
 struct Position {
     batch: usize,
     row: usize,
-    consumed: bool,
 }
 
 struct Positions {
-    rows: Runs<Position>,
+    rows: Runs<Held<Position>>,
     /// The first position of each bucket.
     firsts: HashMap<u64, usize>,
 }
@@ -584,13 +585,13 @@ impl Default for Positions {
 
 impl Positions {
     fn allocation_bound(rows: usize) -> Result<usize> {
-        rows.checked_mul(4 * (size_of::<Row<Position>>() + size_of::<u32>()) + 4 * (size_of::<(u64, usize)>() + 1))
+        rows.checked_mul(4 * (size_of::<Row<Held<Position>>>() + size_of::<u32>()) + 4 * (size_of::<(u64, usize)>() + 1))
             .and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(size_error)
     }
 
     fn push(&mut self, bucket: u64, batch: usize, row: usize) -> Result<()> {
-        let position = Position { batch, row, consumed: false };
+        let position = Held { item: Position { batch, row }, taken: false };
         match self.firsts.entry(bucket) {
             Entry::Occupied(first) => { self.rows.extend(*first.get(), position).ok_or_else(size_error)?; }
             Entry::Vacant(first) => { first.insert(self.rows.start(position).ok_or_else(size_error)?); }
@@ -605,21 +606,20 @@ impl Positions {
         context: &dyn KeyWork,
         mut equal: impl FnMut(usize, Position) -> Result<bool>,
     ) -> Result<Option<usize>> {
-        let mut next = self.firsts.get(&bucket).copied();
+        let mut search = Search { next: self.firsts.get(&bucket).copied(), all };
         let mut checked = 0usize;
-        while let Some(index) = next {
+        loop {
+            let step = search.step(self.rows.rows());
+            if matches!(step, Step::Done) { return Ok(None); }
             context.check_cancelled_at(checked)?;
             checked += 1;
-            let position = self.rows.rows().item(index);
-            if (!all || !position.consumed) && equal(index, position)? {
-                if all {
-                    self.rows.keep(index, Position { consumed: true, ..position });
-                }
+            if let Step::Ask(index) = step
+                && equal(index, self.rows.rows().item(index).item)?
+            {
+                take(&mut self.rows, index, all);
                 return Ok(Some(index));
             }
-            next = self.rows.rows().after(index);
         }
-        Ok(None)
     }
 }
 
@@ -737,7 +737,7 @@ impl DecodedKeys {
         };
         match result {
             Ok(()) => Ok(true),
-            Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(false),
+            Err(error) if error.is_memory_exhausted() => Ok(false),
             Err(error) => Err(error),
         }
     }
@@ -802,7 +802,7 @@ impl BatchKeyIndex {
         drop((firsts, decoded));
         let positions = positions.finish().into_rows();
         let batch_bytes = batches.capacity().checked_mul(size_of::<(ColumnBatch, BatchShape)>()).ok_or_else(size_error)?;
-        let retained = positions.capacity().checked_mul(size_of::<Row<Position>>())
+        let retained = positions.capacity().checked_mul(size_of::<Row<Held<Position>>>())
             .and_then(|bytes| bytes.checked_add(batch_bytes))
             .ok_or_else(size_error)?;
         let lease = crate::sole(&mut reservation)?;
@@ -822,7 +822,7 @@ impl BatchKeyIndex {
             })
             .ok_or_else(size_error)?;
         let _scratch = context.memory().reserve(bytes)?;
-        let rows: Vec<_> = positions.iter().map(|position| (position.item.batch, position.item.row)).collect();
+        let rows: Vec<_> = positions.iter().map(|position| (position.item.item.batch, position.item.item.row)).collect();
         drop(positions);
         lease.shrink_to(batch_bytes)?;
         let sources: Vec<_> = batches.iter().map(|(batch, _)| batch).collect();
@@ -991,24 +991,24 @@ impl BatchKeyIndex {
         let bytes = count.checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
         let _scratch = match context.memory().reserve(bytes) {
             Ok(scratch) => scratch,
-            Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(()),
+            Err(error) if error.is_memory_exhausted() => return Ok(()),
             Err(error) => return Err(error),
         };
         let mut picks = Vec::with_capacity(count);
         for index in 0..count {
             context.check_cancelled_at(index)?;
-            picks.push((0, positions.rows().item(start + index).row));
+            picks.push((0, positions.rows().item(start + index).item.row));
         }
         match select_keys(source, &picks, context.memory()) {
             Ok(keys) => {
                 *source = keys;
                 for row in 0..count {
-                    let position = positions.rows().item(start + row);
-                    positions.keep(start + row, Position { row, ..position });
+                    let held = positions.rows().item(start + row);
+                    positions.keep(start + row, Held { item: Position { row, ..held.item }, ..held });
                 }
                 Ok(())
             }
-            Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(()),
+            Err(error) if error.is_memory_exhausted() => Ok(()),
             Err(error) => Err(error),
         }
     }
@@ -1132,7 +1132,7 @@ impl BatchKeyIndex {
         if current.rows.len() == 0 {
             return Ok(());
         }
-        let picks: Vec<_> = current.rows.finish().into_rows().iter().map(|position| (0, position.item.row)).collect();
+        let picks: Vec<_> = current.rows.finish().into_rows().iter().map(|position| (0, position.item.item.row)).collect();
         drop((current.firsts, current_decoded));
         let remaining = picks.len().checked_mul(size_of::<(usize, usize)>())
             .and_then(|picks| picks.checked_add(bytes)).ok_or_else(size_error)?;
@@ -1155,9 +1155,6 @@ fn size_error() -> rtdb_value::error::Anomaly {
 pub fn validate_distinct_types(schema: &rtdb_plan::Schema) -> Result<()> {
     for field in schema.fields() { rtdb_plan::validate_equality_types(&field.data_type, &field.data_type)?; }
     Ok(())
-}
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
 
 /// Test-only seam: makes a chosen key cell hash fail, standing in for a key whose hashing fails after it was packed.
@@ -1394,6 +1391,28 @@ mod tests {
                 let l = Key::for_columns(left, 0, BatchShape::Native, &[0], &context).unwrap();
                 let r = Key::for_columns(right, 0, BatchShape::Native, &[0], &context).unwrap();
                 assert_eq!(l.equal_at(&r, 0, NullEquality::Unknown, &context, None).unwrap(), None);
+            }
+        }
+    }
+
+    /// A direct cell and one read as a value, each with and without a key, as a table that joins and one that groups meet them.
+    #[test]
+    fn rows_without_a_key_join_nothing_and_make_one_group() {
+        let context = context();
+        let page = |values: &[Value]| {
+            let (column, lease) = rtdb_columnar::pack_evaluated_column(values, &context.memory).unwrap();
+            ColumnBatch::settled(vec![column], values.len(), lease).unwrap()
+        };
+        let direct = page(&[Value::I64(1), Value::Null]);
+        let read = page(&[Value::list(vec![Value::I64(1), Value::Utf8("a".into())]), Value::Null]);
+        for page in [&direct, &read] {
+            for (left, right) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let [l, r] = [left, right].map(|row| Key::for_columns(page, row, BatchShape::Native, &[0], &context).unwrap());
+                for (hashing, together) in [(KeyHash::join(context.timezone), left == 0 && right == 0), (KeyHash::group(context.timezone), left == right)] {
+                    let met = l.equal_at(&r, 0, hashing.equality(), &context, None).unwrap() == Some(true);
+                    assert_eq!(met, together, "{left} {right}");
+                    if together { assert_eq!(l.hash(hashing).unwrap(), r.hash(hashing).unwrap()); }
+                }
             }
         }
     }
@@ -2213,7 +2232,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_uri_alias_keys_keep_raw_hash_preflight_and_borrow_the_text() {
+    fn selected_uri_alias_keys_borrow_the_text_and_meet_by_uri_equality() {
         use arrow_array::{Array, UnionArray};
         use arrow_schema::UnionFields;
         use rtdb_value::logical::{LogicalType, ScalarType};
@@ -2240,7 +2259,7 @@ mod tests {
         assert!(second.values.is_empty());
         assert_eq!(hash, super::super::equality::group_hash(&expected, context.timezone));
         assert_eq!(first.equal_at(&second, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
-        assert!(!first.equals(ArrowKey { columns: &batch.columns, row: 1, shape: BatchShape::Native }, None, KeyHash::group(context.timezone), &context).unwrap());
+        assert!(first.equals(ArrowKey { columns: &batch.columns, row: 1, shape: BatchShape::Native }, None, KeyHash::group(context.timezone), &context).unwrap());
         let seed = rtdb_keys::memory::stats_seed();
         assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap().hashes, (
             rtdb_columnar::hash_value(&expected[0], seed.bloom.0).unwrap(),
@@ -2249,7 +2268,6 @@ mod tests {
     }
 
 }
-
 
 /// The hash a grouping spill partitions its rows by, so that one partition holds every row of a group.
 pub(crate) fn partition_hashes(

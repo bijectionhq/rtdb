@@ -4,7 +4,7 @@ use parking_lot::Mutex;
 use rtdb_keys::family_head::recovery::{
     Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window,
     cell::{
-        CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, WriterFence, WriterGeneration,
+        CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, WriterFence, WriterGeneration,
         verify_cell_cut,
     },
 };
@@ -40,6 +40,7 @@ fn certificate() -> CellCertificate {
         partner_region: "west".into(),
         prefix: "recovery/east/7".into(),
         barrier: NonZeroU64::new(7).unwrap(),
+        census: Timestamp(14),
         databases: vec![DatabaseCut {
             bucket: bucket(),
             writer_epoch: NonZeroU64::MIN,
@@ -50,6 +51,7 @@ fn certificate() -> CellCertificate {
             certificate_locator: "recovery/east/7/1/certificate".into(),
             certificate_digest: [7; 32],
         }],
+        behind: Default::default(),
     };
     CellCertificate { manifest, before: IssuerMark { issuer: Uuid::from_u128(41), position: 1, chain: [1; 32] }, successors: Vec::new() }
 }
@@ -64,9 +66,9 @@ fn view(certificate: &CellCertificate) -> CellRecoveryView {
         live_buckets: vec![LiveBucket {
             bucket: bucket(),
             window: Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(30).unwrap() },
-            restorable_floor: 0,
+            restorable_floor: rtdb_value::coord::Version(0),
         }],
-        writer: WriterGeneration::Retired(fence(certificate, 12)),
+        writer: WriterGeneration::Retired(ReaderGrant { fence: fence(certificate, 12), expires_at: Timestamp(30) }),
     }
 }
 
@@ -81,7 +83,6 @@ fn fence(certificate: &CellCertificate, operation: u128) -> WriterFence {
             expected_writer_generation: NonZeroU64::new(4).unwrap(),
         },
         generation: NonZeroU64::new(5).unwrap(),
-        reader_expires_at: Timestamp(30),
     }
 }
 
@@ -277,7 +278,7 @@ async fn settled_birth_requires_the_same_history_and_fence_before_admission() {
     let other = import_intent(fence(&certificate, 13), REPLACEMENT);
     let signed = other.bind_birth(proof.binding.replacement_birth_digest).sign(&cut, installer.signer.as_ref()).unwrap();
     assert!(installer.admit(&intent, &cut, &view, Sha256::digest(REPLACEMENT.as_bytes()).into(), signed).await.is_err());
-    view.writer = WriterGeneration::Retired(other.fence);
+    view.writer = WriterGeneration::Retired(ReaderGrant { fence: other.fence, expires_at: Timestamp(30) });
     assert!(installer.admit(&intent, &cut, &view, Sha256::digest(REPLACEMENT.as_bytes()).into(), proof.clone()).await.is_err());
     view.live_buckets.clear();
     assert!(verify_cell_cut(&certificate, "source", &view).is_err());

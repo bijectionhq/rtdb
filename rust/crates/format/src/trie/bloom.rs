@@ -1,9 +1,7 @@
 use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 
-use super::{filter_frame::{MAX_BITS, Misread, read_filter, write_filter}, filter_step::{admits_entry, mark_entry}};
+use super::{filter_frame::{Misread, bits_for, read_filter, write_filter}, filter_step::{admits_entry, mark_entry}};
 use crate::packed_bits::PackedBits;
-
-const BITS_PER_ENTRY: u32 = 10;
 
 /// The two halves of an IID, little-endian.
 fn halves(iid: &Iid) -> (u64, u64) {
@@ -20,8 +18,7 @@ pub struct Bloom {
 impl Bloom {
     /// A filter sized for `entries` IIDs at about one percent false positives.
     pub fn with_capacity(entries: usize) -> Self {
-        let bits = u32::try_from(entries).unwrap_or(u32::MAX).saturating_mul(BITS_PER_ENTRY).clamp(64, MAX_BITS);
-        Self { marks: PackedBits::new(bits as usize) }
+        Self { marks: PackedBits::new(bits_for(entries) as usize) }
     }
 
     /// At most `MAX_BITS`.
@@ -59,6 +56,7 @@ fn invalid(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::trie::filter_frame::MAX_BITS;
 
     fn iid(seed: u64) -> Iid {
         let scattered = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);

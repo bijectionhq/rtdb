@@ -30,7 +30,7 @@
       ],
       "require": {
         "the erase judge selects held versions by the unit posting set": "units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| by_unit\\.get\\(unit\\.as_slice\\(\\)\\)\\)[\\s\\S]*?for source in erased\\.carrying\\(view, &erase\\.units\\)\\? \\{",
-        "the erase writes the original image before applying source masks": "Value::Binary\\(held_image\\(image\\)\\)[\\s\\S]*?match kept_copy\\(view, hold, source, image, &closing, None\\)\\? \\{\\s*Some\\(copy\\) => \\{ losses\\.copied\\(u64::from\\(held_keys\\.insert\\(copy\\.key\\(\\)\\)\\)\\); copies\\.push\\(copy\\) \\}\\s*None => losses\\.add\\(LossKind::NotCopied, &hold\\.id\\),\\s*\\}[\\s\\S]*?view\\.require_hold_destinations\\(copies\\.iter\\(\\)\\.map\\(Row::key\\)\\.collect\\(\\)\\)\\?;\\s*let table = legal_hold_definition\\(\\)\\.table;\\s*emitted\\.extend\\(copies\\.into_iter\\(\\)\\.map\\(\\|row\\| Write::Put \\{ table: table\\.clone\\(\\), row \\}\\)\\);[\\s\\S]*?emitted\\.push\\(Write::Erase",
+        "the erase writes the original image before applying source masks": "Value::Binary\\(held_image\\(image\\)\\)[\\s\\S]*?match kept_copy\\(view, hold, source, image, &closing, None\\)\\? \\{\\s*Some\\(copy\\) => \\{\\s*let first = held_keys\\.insert\\(copy\\.key\\(\\)\\);\\s*losses\\.copied\\(u64::from\\(first\\)\\);\\s*if first \\{ copies\\.push\\(copy\\); \\}\\s*\\}\\s*None => losses\\.add\\(LossKind::NotCopied, &hold\\.id\\),\\s*\\}[\\s\\S]*?view\\.require_hold_destinations\\(copies\\.iter\\(\\)\\.map\\(Row::key\\)\\.collect\\(\\)\\)\\?;\\s*let table = legal_hold_definition\\(\\)\\.table;\\s*emitted\\.extend\\(copies\\.into_iter\\(\\)\\.map\\(\\|row\\| Write::Put \\{ table: table\\.clone\\(\\), row \\}\\)\\);[\\s\\S]*?emitted\\.push\\(Write::Erase",
         "a new held image drops only the generations its decision closes": "let mut units = held_attachments\\(&hold\\.id, image\\);\\s*units\\.retain\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_none\\(\\) \\|\\| !closing\\.contains\\(unit\\)\\);"
       }
     },
@@ -47,7 +47,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {
-        "hosted erase decisions recheck the posting candidates by the same membership": "carrying_versions\\(view, definitions, &ranges, \\|carried\\| !carried\\.is_disjoint\\(units\\)\\)"
+        "hosted erase decisions recheck the posting candidates by the same membership": "CarrierRead \\{ table, iid, units, told: Told::Sought, most \\}[\\s\\S]*?if !units\\.is_disjoint\\(erased\\) \\{"
       }
     },
     {
@@ -95,7 +95,7 @@
         "rust/crates/value/src/unit_digest.rs"
       ],
       "require": {
-        "generation selection binds both the protection and the exact generation": "\\[Self::DOMAIN, &self\\.protection, &self\\.generation\\.to_be_bytes\\(\\)\\]\\.concat\\(\\)"
+        "generation selection binds both the protection and the exact generation": "\\[Self::DOMAIN, &image\\(&self\\)\\]\\.concat\\(\\)"
       }
     },
     {

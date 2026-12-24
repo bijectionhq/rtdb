@@ -10,7 +10,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::ExecutionSample;
 use rtdb_plan::{Catalog, Expr, PhysicalNode, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
-use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 use rtdb_value::claim::ClaimFootprint;
 
 use crate::{QueryBinding, QueryContext, context::cancelled, execution::Execution, invalid, trace::CursorTrace};
@@ -175,7 +175,12 @@ impl PreparedQuery {
         let keys = rtdb_plan::access::ScanKeys::of(self.relation(), &crate::scan_admission::ScanParameters(arguments), |name| {
             Ok(Arc::new(context.catalog.database(&name.database)?.row_iids(&name.table)?))
         });
-        keys.map_or_else(|_| ClaimFootprint::default(), |keys| keys.claim_footprint(&context.catalog.default_database))
+        let database = &context.catalog.default_database;
+        // A cap below the cut shows versions that have ended at the cut.
+        let at_cut = context.catalog.database(database).is_ok_and(|read| read.snapshots().all(|snapshot| {
+            snapshot.system_time_cap().is_none_or(|cap| snapshot.tx_basis().is_some_and(|head| cap >= head.system_time))
+        }));
+        keys.map_or_else(|_| ClaimFootprint::default(), |keys| keys.claim_footprint(database, at_cut))
     }
     /// Emits result fields against the pinned catalog using the parameter types in the plan.
     pub fn result_schema(&self, binding: QueryBinding<'_>) -> Result<Arc<RuntimeSchema>> {
@@ -375,7 +380,7 @@ impl PreparedQuery {
                 if dependency.oid.is_none() && dependency.columns.is_empty() { continue; }
                 return Err(invalid(crate::errors::STALE_PLAN, "Prepared table is no longer present"));
             };
-            if current.oid != dependency.oid || current.columns != dependency.columns || current.backfilled() != dependency.backfilled() {
+            if !current.reads_as(dependency) {
                 return Err(invalid(crate::errors::STALE_PLAN, "Prepared table OID or column types changed; prepare against the execution snapshot"));
             }
         }
@@ -915,7 +920,12 @@ impl QueryCursor {
                 };
                 Ok(batch)
             }
-            Err(error) => { self.position = Position::Lost(error.clone()); self.record_error(); Err(error) }
+            Err(error) => {
+                let error = self.context.ended_by(error);
+                self.position = Position::Lost(error.clone());
+                self.record_error();
+                Err(error)
+            }
         }
     }
     fn record_error(&self) { if let Some(observer) = &self.context.tracing.observer { observer.record_error(ExecutionError::Query); } }
@@ -1250,8 +1260,9 @@ mod tests {
         assert!(retained.upgrade().is_some());
         drop(pull);
         assert!(retained.upgrade().is_none());
-        assert!(cursor.next_batch().await?.is_none());
-        assert!(cursor.next_batch().await?.is_none());
+        for _ in 0..2 {
+            assert_eq!(cursor.next_batch().await.err().unwrap().code, cancelled().code, "a cursor without its rows never reads as a finished one");
+        }
         assert!(!parent.is_cancelled());
         Ok(())
     }
@@ -1305,6 +1316,9 @@ mod tests {
     /// A pull that fails, and one that its caller drops, leave rows behind.
     #[tokio::test]
     async fn a_cursor_that_lost_its_rows_never_says_that_it_gave_them_all() -> Result<()> {
+        use rtdb_columnar::{BatchCursor, ColumnBatch};
+        use rtdb_value::timestamp::Timestamp;
+
         struct Failing(Option<ColumnBatch>, bool);
         #[async_trait]
         impl BatchCursor for Failing {
@@ -1335,6 +1349,37 @@ mod tests {
             };
             for _ in 0..2 { assert_eq!(cursor.next_batch().await.unwrap_err().code, lost); }
         }
+        Ok(())
+    }
+
+    /// The answer to a client ends for good where no retry can help. The query of a write does not.
+    #[tokio::test]
+    async fn only_a_read_that_can_never_fit_ends_for_good() -> Result<()> {
+        use rtdb_columnar::{BatchCursor, ColumnBatch};
+        use rtdb_value::timestamp::Timestamp;
+
+        struct Asks(Arc<MemoryBudget>, usize);
+        #[async_trait]
+        impl BatchCursor for Asks {
+            async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { self.0.reserve(self.1).map(|_| None) }
+        }
+
+        let memory = MemoryBudget::new(1 << 20);
+        let write = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::QueryOptions::default(),
+            &tokio_util::sync::CancellationToken::new())?;
+        let read = Arc::clone(&write).as_one_read();
+        let other = memory.reserve(512 << 10)?;
+        for (context, bytes, lasts) in [(&write, 2 << 20, false), (&read, 768 << 10, false), (&read, 2 << 20, true)] {
+            let runtime = RuntimeSchema::fixed(&Schema::new(vec![])?, &context.memory)?;
+            let input = QueryInput::Columns(ColumnOutput { input: Box::new(Asks(Arc::clone(&context.memory), bytes)), limit: usize::MAX, pending: None });
+            let mut cursor = QueryCursor {
+                schema: Arc::clone(&runtime), runtime_schema: runtime, position: Position::At(PositionedInput::new(input)),
+                context: context.execution_child(), sample: None, trace: None, query_span: None, plan_reservation: None,
+            };
+            let expected = if lasts { rtdb_budget::errors::READ_OVER_MEMORY } else { rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED };
+            assert_eq!(cursor.next_batch().await.unwrap_err().code, expected);
+        }
+        drop(other);
         Ok(())
     }
 }

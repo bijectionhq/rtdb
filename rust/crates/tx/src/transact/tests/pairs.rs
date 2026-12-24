@@ -5,6 +5,7 @@
 //! append, and the follower replays the entry from the predecessor's head and must reach the same rows and the same head.
 //! A second follower reads each record as a build with another text analyzer wrote it, which names the statistics of a text index
 //! by another identity. It must reach the same rows, and then it takes over as the writer.
+//! An erase by unit stages no event, so each state takes the masks of its ledger entry before the next record, as a writer does.
 //! The settlement of an owner counter needs a counter that has closed, so its own tests cover it.
 //!
 //! The seeded test runs many batches, and a failure names its seed. `RTDB_PAIRS_SEED=<n>` repeats that one:
@@ -15,11 +16,11 @@
 mod batches;
 
 use super::*;
-use batches::{ACTOR, Batch, Batches, FENCE, Feature, ISSUER, PLACE, possible};
+use batches::{ACTOR, Batch, Batches, DESCENDANT, FENCE, Feature, ISSUER, PLACE, possible};
 use rtdb_typed::{
-    erase::binding::{self, AdoptionBirth, AdoptionEvidence, DescendantBindingProbe},
+    erase::binding::{self, AdoptionBirth, AdoptionEvidence, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe},
     fence::FenceRegister,
-    submit::{Alternative, BoundSeedPage, ExpiryEntry, LedgerRow, Lineage, Mutation, SWEEP_PRINCIPAL, Submit, Write},
+    submit::{Alternative, BoundSeedPage, Evidence, ExpiryEntry, LedgerRow, Lineage, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, Write},
 };
 use rtdb_fold_persisted::sections::{TextEraseCorrections, TextWriteUpdates};
 use rtdb_history::admission::SchemaAdmitted;
@@ -66,6 +67,10 @@ struct Pairs {
     /// The follower of the other build's log, and whether that log goes on.
     other: TransactState,
     other_build: bool,
+    /// What the erases so far hide.
+    masks: rtdb_fold_core::erasure::LineageErasures,
+    /// What the last request that wrote nothing was answered.
+    answered: Option<Evidence>,
 }
 
 /// `record` as a build with another analyzer wrote it. `names` gives its identity of each text index.
@@ -117,20 +122,91 @@ impl Pairs {
         GuardedWrite::adapter_admitted(SWEEP_PRINCIPAL, submit, DecisionVisibility::unrestricted())
     }
 
+    /// The cause of the last refusal, where the last request that wrote nothing was refused.
+    fn refusal(&self) -> Option<&Refusal> {
+        match self.answered.as_ref()? {
+            Evidence::Refused(refusal) | Evidence::Unrecorded(refusal) => Some(refusal.site_and_cause().1),
+            Evidence::Applied { .. } | Evidence::Validated { .. } => None,
+        }
+    }
+
+    /// A unit that `subject` can bind at [`PLACE`].
+    fn unit(&self, subject: [u8; 32], random: [u8; 10]) -> Result<BoundUnit> {
+        let place = crate::typed::placer::place_row(self.seats.author.head(), &binding::table(), &row_key(PLACE, &subject))?;
+        let rtdb_value::cell::Cell::At(cell) = place else { panic!("a binding has a cell") };
+        Ok(BoundUnit::new_dated(cell, 0, random).expect("a dated unit"))
+    }
+
+    /// What `result` holds. An error stops the test and tells the text statistics that `states` held, and those that `record`
+    /// corrects.
+    fn done<T>(
+        &self, step: &str, at: u64, record: Option<&ResolvedTransact>, states: &[(&str, &TransactState)], result: Result<T>,
+    ) -> T {
+        let error = match result { Ok(done) => return done, Err(error) => error };
+        let short = |key: &SectionKey| format!("{:02x?} of generation {}", &key.identity[..4], key.generation);
+        let def = self.batches.with_staged_text();
+        let mut told = Vec::new();
+        for projection in def.indexes.iter().filter_map(|index| rtdb_typed::index_projection::projection(&def, index, &[])) {
+            let others: Vec<_> = projection.other_identities().iter().map(|name| format!("{:02x?}", &name[..4])).collect();
+            told.push(format!("an index is {:02x?} here and {others:?} elsewhere", &projection.identity()[..4]));
+        }
+        let evidence = record.and_then(|record| record.appended.as_ref()).and_then(|sections| sections.text_erase.as_ref());
+        if let Some(moved) = record.and_then(|record| record.appended.as_ref()).and_then(|sections| sections.text_writes.as_ref()) {
+            told.extend(moved.projections().iter().map(|(key, places)| format!("the record moves {}: {places:?}", short(key))));
+        }
+        for (name, state) in states {
+            let meta = &state.head().meta;
+            for (key, epochs) in meta.text_checkpoints_at(&Batches::table().table_ref(), PLACE) {
+                let counted = epochs.counted();
+                let versions: Vec<_> = epochs.source_iids().flat_map(move |iid| epochs.source_versions(iid)).collect();
+                told.push(format!("{name} holds {} through {}: {} rows, {} terms, {versions:?}",
+                    short(key), epochs.through().0, counted.rows, counted.terms));
+            }
+            let Some(evidence) = evidence else { continue };
+            let (recorded, sources) = evidence.clone().into_transitions();
+            for (address, edit) in &sources {
+                let held = meta.text_epochs(&address.0, &address.1).map(|epochs| epochs.source_erasure(evidence.cut(), edit));
+                told.push(format!("the record corrects {} by {edit:?}\n  recorded {:?}\n  {name} finds {held:?}",
+                    short(&address.0), recorded.get(address)));
+            }
+        }
+        panic!("{step} fails at {at}: {error:?}\n{}", told.join("\n"));
+    }
+
+    /// Decides `ops` with the evidence of the descendant that they name.
+    async fn land(&mut self, ops: Vec<Mutation>) -> Result<Option<Vec<Write>>> {
+        let evidence = descendant_evidence(&ops);
+        let request = self.submission(ops).with_binding_adoption(evidence);
+        self.decide(&request).await
+    }
+
     /// Decides `request`, and answers the writes of its record where it applied.
     async fn decide(&mut self, request: &GuardedWrite) -> Result<Option<Vec<Write>>> {
         let at = self.position + 1;
-        let append = match resolve_typed(&self.seats.author, &self.seats.buffers, request, at, None).await? {
+        let resolved = resolve_typed(&self.seats.author, &self.seats.buffers, request, at, None).await;
+        let append = match self.done("the decision", at, None, &[("author", &self.seats.author)], resolved) {
             Resolved::Decided(append) => append,
-            Resolved::Answered(_) => return Ok(None),
+            Resolved::Answered(receipt) => {
+                self.answered = receipt.adapter;
+                // The test holds all that the judge can ask for. Evidence that is missing was not read by the engine.
+                assert!(self.refusal() != Some(&Refusal::EvidenceUnavailable), "the judge lacks a read at {at}");
+                return Ok(None);
+            }
             Resolved::NeedReads(_) | Resolved::NotYet { .. } => panic!("the request has its reads and no lower time bound"),
         };
         self.follow_other_build(&append, at).await?;
         let TransactionRecord::Tx(tx) = append.record();
         let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().expect("a typed record has its frame"))?;
-        let receipt = self.seats.adopt_and_replay_prepared(append, at).await?;
+        let record = tx.clone();
+        let folded = self.seats.adopt_and_replay_prepared(append, at).await;
+        let states = [("author", &self.seats.author), ("follower", &self.seats.follower)];
+        let receipt = self.done("the author's fold and its replay", at, Some(&record), &states, folded);
         self.position = at;
-        let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else { return Ok(None) };
+        self.mask(&record);
+        let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
+            self.answered = receipt.adapter;
+            return Ok(None);
+        };
         assert_eq!(receipt.outcome, Outcome::Then);
         assert_eq!(self.other.cut(), self.seats.author.cut());
         self.ledger.extend(writes.iter().filter_map(|write| match write {
@@ -138,6 +214,29 @@ impl Pairs {
             _ => None,
         }));
         Ok(Some(writes.clone()))
+    }
+
+    /// Hides what `record` erased from the next decision and the next replay of every state.
+    fn mask(&mut self, record: &ResolvedTransact) {
+        let closed = crate::record_effect::closed_by(record.effects());
+        self.masks.close_units(closed.into_iter().map(|unit| unit.0), record.receipt.system_time);
+        self.mask_versions(record);
+    }
+
+    /// Gives each state the masks of the versions that `record` names, and leaves the units of an inherited erase open. The
+    /// writer reads its next part so ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]).
+    fn mask_versions(&mut self, record: &ResolvedTransact) {
+        let erased = record.effects().iter().any(|effect| matches!(effect, Effect::EraseVersions { .. }));
+        if !erased && crate::record_effect::closed_by(record.effects()).is_empty() { return; }
+        let time = record.receipt.system_time;
+        for effect in record.effects() {
+            let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
+            for version in versions { self.masks.erase_version(table, *iid, *version, (time, record.receipt.basis.position())); }
+        }
+        let masks = Arc::new(self.masks.clone());
+        for state in [&mut self.seats.author, &mut self.seats.follower, &mut self.other] {
+            *state = TransactState::new(state.head().with_lineage_erasures(Arc::clone(&masks)), Arc::clone(state.memory()));
+        }
     }
 
     /// The other follower stages the rows of `append` from its record as the other build wrote it.
@@ -151,11 +250,15 @@ impl Pairs {
         }
         // A follower that opens from a root of the predecessor reaches the same head as the one that replayed every record.
         let before = self.other.head().clone();
-        let root = before.meta.snapshots()?;
-        let restored = DbHead::restore(&root, &rtdb_fold_persisted::catalog::roots::base_inventory())?;
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let root = before.catalog().with_head_image_with(&before.meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
+        let restored = root.head_image_with(&rtdb_fold_persisted::BaseHead, &inventory);
+        let restored = self.done("the root", at, None, &[("other", &self.other)], restored).expect("the root records its head");
         let mut opened = TransactState::new(before.with_meta(Arc::new(restored)), Arc::clone(self.other.memory()));
-        opened.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record.clone())).await?;
-        let staged = self.other.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record)).await?.staged;
+        let from_root = opened.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record.clone())).await;
+        self.done("the fold over a root", at, Some(&record), &[("opened", &opened)], from_root);
+        let folded = self.other.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record.clone())).await;
+        let staged = self.done("the other build's follower", at, Some(&record), &[("other", &self.other)], folded).staged;
         let sections = |state: &TransactState| -> Result<Vec<_>> {
             let root = state.head().meta.snapshots()?;
             Ok(root.sections().iter().map(|section| (section.family().to_owned(), section.bytes().to_vec())).collect())
@@ -203,7 +306,7 @@ impl Pairs {
         let other = TransactState::new(seats.author.head().clone(), rtdb_budget::memory::MemoryBudget::new(4 << 20));
         let mut pairs = Self {
             seats, batches: Batches::over(run, on, Self::QUARTER), position: 1, requests: 1, ledger: Default::default(),
-            other, other_build: true,
+            other, other_build: true, masks: Default::default(), answered: None,
         };
         let request = pairs.submission(Batches::define_shared());
         assert!(pairs.decide(&request).await?.is_some(), "the bindings and the series have their tables");
@@ -259,7 +362,7 @@ impl Pairs {
         let put = self.next().ops(Batch::PutTwice);
         let request = self.submission(put);
         self.decide(&request).await?;
-        if self.next().now < stage.expires_at_micros { return Ok(()); }
+        if rtdb_index::lifecycle::stage_live_at(self.next().now, stage.expires_at_micros) { return Ok(()); }
         let expiry = stage.expiry(&Batches::table())?;
         let request = self.page(|database, _| Submit::expire_index_stage(database, expiry, [9; 32]));
         self.decide(&request).await?;
@@ -289,15 +392,98 @@ fn tables() -> BTreeSet<BTreeSet<Feature>> {
 }
 
 #[tokio::test]
-async fn what_the_judge_writes_over_two_features_the_check_admits_and_a_replay_repeats() -> Result<()> {
+async fn what_the_judge_writes_over_two_features_the_check_admits_and_a_replay_repeats() {
+    use futures::FutureExt as _;
+
+    let mut failed = Vec::new();
     for on in tables() {
         for batch in Batch::ALL {
-            let mut pairs = Pairs::opened("one batch".into(), on.clone()).await?;
-            if !pairs.batches.applies(batch) { continue; }
-            for &batch in std::iter::once(&batch).chain(followers(batch)) {
-                assert!(pairs.run(batch).await?, "{batch:?} applies over {on:?}");
+            match std::panic::AssertUnwindSafe(one_batch(&on, batch)).catch_unwind().await {
+                Ok(Ok(())) => {}
+                Ok(Err(refused)) => failed.push(format!("{batch:?} over {on:?}: {refused}")),
+                Err(panic) => failed.push(format!("{batch:?} over {on:?}: {}", first_line(panic.as_ref()))),
             }
         }
+    }
+    assert!(failed.is_empty(), "{} pairs failed:\n{}", failed.len(), failed.join("\n"));
+}
+
+async fn one_batch(on: &BTreeSet<Feature>, batch: Batch) -> Result<()> {
+    let mut pairs = Pairs::opened("one batch".into(), on.clone()).await?;
+    if !pairs.batches.applies(batch) { return Ok(()); }
+    for &batch in std::iter::once(&batch).chain(followers(batch)) {
+        assert!(pairs.run(batch).await?, "{batch:?} applies: {:?}", pairs.answered);
+    }
+    Ok(())
+}
+
+fn first_line(panic: &(dyn std::any::Any + Send)) -> &str {
+    let text = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied());
+    text.and_then(|text| text.lines().next()).unwrap_or("a panic without a text")
+}
+
+/// Row 2 has text before it is bound, and the erase of its unit takes the bound version alone. The next put of the row takes back
+/// neither version's text a second time.
+#[tokio::test]
+async fn a_row_with_text_is_put_again_after_the_unit_of_its_last_version_is_erased() -> Result<()> {
+    let mut pairs = Pairs::opened("a row put again".into(), BTreeSet::from([Feature::Units, Feature::Text])).await?;
+    for batch in [Batch::Put, Batch::Bind, Batch::Unbind, Batch::Put] {
+        assert!(pairs.run(batch).await?, "{batch:?} applies: {:?}", pairs.answered);
+    }
+    let (table, meta) = (Batches::table().table_ref(), &pairs.seats.author.head().meta);
+    let counted: Vec<_> = meta.text_checkpoints_at(&table, PLACE).map(|(_, epochs)| epochs.counted().rows).collect();
+    assert!(!counted.is_empty() && counted.iter().all(|rows| *rows == 2), "each index counts both rows once: {counted:?}");
+    Ok(())
+}
+
+/// Row 1 expired and no sweep removed it, and only the erase reaches it. Its count moves to what the total keeps.
+#[tokio::test]
+async fn an_erase_folds_an_expired_row_that_its_batch_does_not_name() -> Result<()> {
+    for batch in [Batch::Erase, Batch::EraseThenPut] {
+        let mut pairs = Pairs::opened("an expired row".into(), BTreeSet::from([Feature::Units, Feature::Folds])).await?;
+        let ops = pairs.next().ops(batch);
+        let writes = pairs.land(ops).await?;
+        let folded: Vec<_> = writes.iter().flatten().filter_map(|write| match write {
+            Write::FoldExpired { events, .. } => Some(events.iter().map(|event| event.key.clone()).collect::<Vec<_>>()),
+            _ => None,
+        }).collect();
+        assert_eq!(folded, [vec![row_key(PLACE, &[1])]], "{batch:?}: {:?}", pairs.answered);
+    }
+    Ok(())
+}
+
+/// The resolution of an ancestor's erase in one record, and in parts that name one row each. Row 1 has expired at the first
+/// record, and row 2 at the second.
+#[tokio::test]
+async fn each_part_of_an_inherited_erase_folds_the_expired_rows_that_it_ends() -> Result<()> {
+    use crate::{decide::Dispatched, request::FamilyResolution};
+
+    for (budget, expected) in [
+        (rtdb_typed::erase::parts::ERASE_PART_BYTES, vec![vec![1u8]]),
+        (1, vec![vec![1], vec![2]]),
+    ] {
+        let mut pairs = Pairs::opened("an inherited erase".into(), BTreeSet::from([Feature::Units, Feature::Folds])).await?;
+        let erase = rtdb_fold_core::erasure::FamilyErase {
+            issuer: [1; 16], position: 9, units: [rtdb_value::unit_digest::UnitDigest::of(batches::UNIT).0].into(),
+        };
+        let first = pairs.position + 1;
+        let mut folded = Vec::new();
+        for part in 0..expected.len() as u64 {
+            let resolution = FamilyResolution { budget, ..FamilyResolution::new(BoundedSeats::DATABASE.0, erase.clone(), part) };
+            let granted_after = pairs.seats.author.cut().predecessor_time();
+            let Dispatched::Decided(append) = pairs.seats.resolve_part(granted_after, resolution, first + part).await?
+                else { panic!("part {part} appends") };
+            let TransactionRecord::Tx(tx) = append.record();
+            folded.extend(tx.effects().iter().filter_map(|effect| match effect {
+                Effect::FoldExpired { events, .. } => Some(events.iter().map(|event| event.key.clone()).collect::<Vec<_>>()),
+                _ => None,
+            }));
+            let record = tx.clone();
+            pairs.seats.adopt_and_replay_prepared(append, first + part).await?;
+            pairs.mask_versions(&record);
+        }
+        let expected: Vec<Vec<_>> = expected.iter().map(|ids| ids.iter().map(|id| row_key(PLACE, &[*id])).collect()).collect();
+        assert_eq!(folded, expected, "a budget of {budget}");
     }
     Ok(())
 }
@@ -315,7 +501,7 @@ async fn a_log_of_a_build_with_another_analyzer_replays_and_the_next_writer_goes
         &[Batch::BindAdd, Batch::Erase, Batch::Unbind, Batch::Put],
         &[Batch::StageText, Batch::BindAdd, Batch::Erase, Batch::Put, Batch::Unbind],
     ] {
-        let mut pairs = Pairs::opened("a log of another build".into(), on.clone()).await?;
+        let mut pairs = Pairs::opened(format!("a log of another build, {log:?},"), on.clone()).await?;
         for &batch in log { assert!(pairs.run(batch).await?, "{batch:?} applies in {log:?}"); }
         let told = pairs.ranked_by(pairs.other.head());
         assert!(!told.is_empty() && told.iter().all(|names| *names != [true, true]), "one name at most has counts after {log:?}: {told:?}");
@@ -331,12 +517,83 @@ async fn a_log_of_a_build_with_another_analyzer_replays_and_the_next_writer_goes
     Ok(())
 }
 
+/// A branch attaches the units of its rows first, and its landing adopts them. `Attach` and `Adopt` name one descendant.
+#[tokio::test]
+async fn a_landing_adopts_the_units_that_its_branch_attached_beside_others_and_beside_ordinary_puts() -> Result<()> {
+    /// What the writes do to the live bindings and to the attachments: the subjects bound, the units attached and the ends.
+    fn bindings(writes: &[Write]) -> [usize; 3] {
+        let count = |of: &dyn Fn(&Write) -> bool| writes.iter().filter(|&write| of(write)).count();
+        [
+            count(&|write| matches!(write, Write::Put { table, .. } if *table == binding::table())),
+            count(&|write| matches!(write, Write::Put { table, .. } if *table == binding::attachment_table())),
+            count(&|write| matches!(write, Write::Delete { table, .. } if *table == binding::attachment_table())),
+        ]
+    }
+    let adopt = |unit| BindingIntent::Adopt { unit, descendant: DESCENDANT };
+    let attach = |unit| BindingIntent::Attach { unit, descendant: DESCENDANT };
+    let named = |subject: u8, intent| BindingRef { place: PLACE.to_vec(), subject: [subject; 32], intent };
+
+    for on in [BTreeSet::new(), BTreeSet::from([Feature::Bound, Feature::Units, Feature::Deadline])] {
+        let mut pairs = Pairs::opened("a landing".into(), on.clone()).await?;
+        let Some(Mutation::PutBound { table, row, .. }) = pairs.next().ops(Batch::Bind).pop() else { panic!("a bound put") };
+        let put = |id: u8| Mutation::Put { table: table.clone(), row: rtdb_typed::submit::PutRow { id: vec![id], ..row.clone() } };
+        let bound = |id: u8, bindings| {
+            Mutation::PutBound { table: table.clone(), row: rtdb_typed::submit::PutRow { id: vec![id], ..row.clone() }, bindings }
+        };
+        let [first, second, third, fourth, fifth] = [1, 2, 3, 4, 5].map(|n: u8| pairs.unit([n; 32], [n; 10]).expect("a unit"));
+
+        // Two rows carry the first unit, and one row carries two units.
+        let attached = pairs.land(vec![
+            bound(1, vec![named(1, attach(first)), named(2, attach(second))]), bound(2, vec![named(1, attach(first))]),
+        ]).await?;
+        assert_eq!(attached.as_deref().map(bindings), Some([0, 2, 0]), "over {on:?}: {:?}", pairs.answered);
+
+        // The third unit was never attached. The rows are also put without a unit, before and after.
+        let landed = pairs.land(vec![
+            put(1), bound(1, vec![named(1, adopt(first)), named(3, adopt(third)), named(2, adopt(second))]),
+            bound(2, vec![named(1, adopt(first))]), put(2),
+        ]).await?;
+        assert_eq!(landed.as_deref().map(bindings), Some([3, 0, 2]), "over {on:?}: {:?}", pairs.answered);
+
+        // Another key adopts what stands, and changes no binding.
+        let again = pairs.land(vec![bound(1, vec![named(1, adopt(first)), named(2, adopt(second))])]).await?;
+        assert_eq!(again.as_deref().map(bindings), Some([0, 0, 0]), "over {on:?}: {:?}", pairs.answered);
+        // Another unit of a bound subject is told the unit that stands.
+        let rival = named(1, adopt(pairs.unit([1; 32], [9; 10])?));
+        assert!(pairs.land(vec![bound(1, vec![rival.clone()])]).await?.is_none(), "the subject has a unit over {on:?}");
+        assert_eq!(pairs.refusal(), Some(&Refusal::BindingConflict {
+            mutation: 0, current: first, binding_ref_index: 0, binding_ref: rival,
+        }));
+
+        // An erase closes an attached unit, so no later adoption brings it back. Another unit of the subject can follow it.
+        assert!(pairs.land(vec![bound(3, vec![named(4, attach(fourth))])]).await?.is_some(), "over {on:?}: {:?}", pairs.answered);
+        let erase = rtdb_typed::submit::EraseUnits { units: [fourth.bytes()].into(), permit: [7; 32], hold: None, requested_at: None };
+        assert!(pairs.land(vec![Mutation::Erase(erase)]).await?.is_some(), "over {on:?}: {:?}", pairs.answered);
+        let closed = named(4, adopt(fourth));
+        assert!(pairs.land(vec![bound(3, vec![closed.clone()])]).await?.is_none(), "the unit is erased over {on:?}");
+        assert_eq!(pairs.refusal(), Some(&Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, binding_ref: closed }));
+        let next = pairs.unit([4; 32], [8; 10])?;
+        let landed = pairs.land(vec![bound(3, vec![named(4, adopt(next))])]).await?;
+        assert_eq!(landed.as_deref().map(bindings), Some([1, 0, 0]), "over {on:?}: {:?}", pairs.answered);
+
+        // One batch attaches a unit and adopts it.
+        let both = pairs.land(vec![bound(4, vec![named(5, attach(fifth))]), bound(5, vec![named(5, adopt(fifth))])]).await?;
+        assert_eq!(both.as_deref().map(bindings), Some([1, 1, 1]), "over {on:?}: {:?}", pairs.answered);
+    }
+    Ok(())
+}
+
 /// The check of a record looks each binding up by its key. A walk over all of them for each one would stop the writer here.
 #[tokio::test]
 async fn a_batch_that_binds_many_units_passes_the_check_and_a_replay() -> Result<()> {
-    use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-
     let mut pairs = Pairs::opened("many bindings".into(), BTreeSet::new()).await?;
+    // A binding stages about five events: its row, the two index entries of a put, a posting of its unit and one of its carrier's.
+    // Each takes 4 KiB and its own bytes from the budget, so the 6,400 need some 200 MiB. One event for each pair of them would
+    // ask for 160 GiB.
+    let Pairs { seats: BoundedSeats { author, follower, .. }, other, .. } = &mut pairs;
+    for state in [author, follower, other] {
+        *state = TransactState::new(state.head().clone(), rtdb_budget::memory::MemoryBudget::new(512 << 20));
+    }
     let Some(Mutation::PutBound { table, row, .. }) = pairs.next().ops(Batch::Bind).pop() else { panic!("a bound put") };
     let mut ops = Vec::new();
     for carrier in 1..=200u8 {
@@ -345,10 +602,7 @@ async fn a_batch_that_binds_many_units_passes_the_check_and_a_replay() -> Result
             let (mut subject, mut random) = ([0; 32], [0; 10]);
             subject[..2].copy_from_slice(&[carrier, nth]);
             random[..2].copy_from_slice(&[carrier, nth]);
-            let key = row_key(PLACE, &subject);
-            let place = crate::typed::placer::place_row(pairs.seats.author.head(), &binding::table(), &key)?;
-            let rtdb_value::cell::Cell::At(cell) = place else { panic!("a binding has a cell") };
-            let unit = BoundUnit::new_dated(cell, 0, random).expect("a dated unit");
+            let unit = pairs.unit(subject, random)?;
             bindings.push(BindingRef { place: PLACE.to_vec(), subject, intent: BindingIntent::Propose(unit) });
         }
         let row = rtdb_typed::submit::PutRow { id: vec![carrier, 0], ..row.clone() };

@@ -1,5 +1,5 @@
 {
-  "summary": "The window of the XOR float codec. Each changed value has one form (coded): the open window where its bits lie within it, and else a window of its own bounds. The writer stores that form (step), its bits fit the length and give the value back, and the reader gives a value only for its one form (kept, opened).",
+  "summary": "The window of the XOR float codec. Each changed value has one form (coded): the open window where its bits lie within it, and else a window of its own bounds. The writer stores that form (step), its bits fit the length and give the value back, and the reader gives a value only for its one form (kept, opened). A whole stream has one stored form (value_stream): it reads back as written, and refused bytes store no stream of so many values.",
   "caller_sources": [
     "rust/crates/format/src/float_xor.rs"
   ],
@@ -17,7 +17,26 @@
     "proof::window_step::step": "rust/crates/format/src/float_xor/window_step.rs",
     "proof::window_step::kept": "rust/crates/format/src/float_xor/window_step.rs",
     "proof::window_step::opened": "rust/crates/format/src/float_xor/window_step.rs",
-    "proof::laws::a_written_value_reads_back": "verification/verus/xor_window/laws.rs"
+    "proof::laws::a_written_value_reads_back": "verification/verus/xor_window/laws.rs",
+    "proof::window_step::coded_is_whole": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::value_stream::a_field_is_read": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::the_last_field_is_read": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::a_field_is_joined": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::marks": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::fields_are_narrow": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::fits_its_window": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::one_more_value": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::a_value_takes_a_bit": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::the_first_values_stand_first": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::a_value_stands_behind_the_others": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::one_stored_form": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::Reader::next_xor": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::Reader::next_value": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::read_values": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::write_value": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::value_stream::write_values": "rust/crates/format/src/float_xor/value_stream.rs",
+    "proof::laws::written_values_read_back": "verification/verus/xor_window/laws.rs",
+    "proof::laws::values_have_one_stored_form": "verification/verus/xor_window/laws.rs"
   },
   "controls": {
     "a_trailing_bit_is_lost": {
@@ -85,6 +104,193 @@
           "file": "rust/crates/format/src/float_xor/window_step.rs",
           "function": "named",
           "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "bytes_behind_the_values_are_read": {
+      "defect": "A stream is read although a byte follows its last value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "    if reader.input.has_spare_byte() { return Err(Misread::Spare); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "function": "read_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_set_bit_behind_the_values_is_read": {
+      "defect": "A stream is read although a bit is set behind its last value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "    if reader.input.has_set_padding() { return Err(Misread::Padding); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "function": "read_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stream_without_values_is_refused": {
+      "defect": "No bytes are refused as the stream of no values.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "if count / 8 > bytes.len() {",
+          "replace": "if count / 8 >= bytes.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "function": "read_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_open_window_is_forgotten": {
+      "defect": "The reader opens a window and does not keep it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "                self.open = Some(window);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "function": "next_xor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_length_is_written_whole": {
+      "defect": "A window is written with its length and not with one less.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "out.write(window.len() - 1, 6);",
+          "replace": "out.write(window.len(), 6);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "function": "write_value",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "window_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "pub(super) fn len(self) -> u64 { 64 - self.leading - self.trailing }",
+          "replace": "pub(super) fn len(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_of_omits_leading_max_leading": {
+      "defect": "`of` never takes the branch of `leading > MAX_LEADING`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "leading: if leading > MAX_LEADING { MAX_LEADING } else { leading },",
+          "replace": "leading: if false && leading > MAX_LEADING { MAX_LEADING } else { leading },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_forgets_some_xor": {
+      "defect": "`kept` answers `None` in place of `Some(xor)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "if xor == 0 { return None; }\n    #[cfg(verus_keep_ghost)]\n    proof! { bits_stay_in_their_window(window, bits); }\n    Some(xor)",
+          "replace": "if xor == 0 { return None; }\n    #[cfg(verus_keep_ghost)]\n    proof! { bits_stay_in_their_window(window, bits); }\n    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reader_next_value_forgets_some_value": {
+      "defect": "`next_value` answers `None` in place of `Some(value)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "self.previous = Some(value);",
+          "replace": "self.previous = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "function": "next_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_values_forgets_the_last_value": {
+      "defect": "`write_values` does not keep the value before.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "        previous = Some(value);\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "function": "write_values",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "step_loses_the_change": {
+      "defect": "`step` says that a changed value is the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "    Coded::Opened(window, xor >> window.trailing)\n",
+          "replace": "    Coded::Same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
         }
       ]
     }

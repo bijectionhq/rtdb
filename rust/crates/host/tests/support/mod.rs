@@ -255,9 +255,9 @@ impl SegmentKeys for FaultySegmentKeys {
 
 fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process: &ProcessIdentity) -> StorageMedia {
     let StorageMedia { domain, opened, objects, keys, keyrings, key_home, recovery_history } = storage;
-    let OpenedObjects { opened, retirement } = objects;
+    let OpenedObjects { opened: opened_objects, retirement } = objects;
     let objects = OpenedObjects {
-        opened: opened.faulty(consultation.clone(), process.clone()),
+        opened: opened_objects.faulty(consultation.clone(), process.clone()),
         retirement,
     };
     let keys = match keys {

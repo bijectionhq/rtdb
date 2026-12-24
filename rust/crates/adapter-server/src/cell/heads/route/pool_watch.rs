@@ -209,17 +209,19 @@ impl PoolWatch {
         Ok(Bytes::from(ticket.into_bytes()))
     }
 
+    /// Mints the release of one directory page under the caller's `renewed` chain.
     pub(super) fn release_directory(
-        &self, node: &NodeHeads, capability: &AdmittedCapability, page: DirectoryRead<'_>,
+        &self, node: &NodeHeads, renewed: Renewed<'_>, page: DirectoryRead<'_>,
     ) -> Reply<AnswerRelease> {
+        let capability = renewed.capability().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
         let (sampled, now) = (self.monotonic.now(), self.wall.now());
         capability.authorize_directory_page(node.access.cell(), page, now)
             .and_then(|permit| permit.into_answer_release(sampled, now))
             .map_err(|error| refusal(&error))
     }
 
-    fn release_feed(&self, node: &NodeHeads, capability: &AdmittedCapability, ranges: &[KeyRange]) -> Reply<AnswerRelease> {
-        self.release_directory(node, capability, DirectoryRead::Feed { pool: &self.pool, ranges })
+    fn release_feed(&self, node: &NodeHeads, renewed: Renewed<'_>, ranges: &[KeyRange]) -> Reply<AnswerRelease> {
+        self.release_directory(node, renewed, DirectoryRead::Feed { pool: &self.pool, ranges })
     }
 
     pub(super) async fn position(
@@ -229,7 +231,7 @@ impl PoolWatch {
         request: DecodedFeedPosition,
     ) -> Reply<(proto::PoolWatchPosition, AnswerRelease)> {
         let target_ranges = key_ranges(&request.intervals)?;
-        let capability = self.admit(node, principal, request.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
+        self.admit(node, principal, request.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
         let feed = node
             .access
             .pool_feed(&self.pool)
@@ -245,7 +247,7 @@ impl PoolWatch {
             root_set_version: self.roots.versions().cell,
             feed_position: encoded.into(),
         };
-        let release = self.release_feed(node, &capability, &target_ranges)?;
+        let release = self.release_feed(node, node.renewed(principal).await?, &target_ranges)?;
         Ok((position, release))
     }
 
@@ -257,7 +259,7 @@ impl PoolWatch {
         target: AccessTarget<'_>,
     ) -> Reply<AdmittedCapability> {
         if pool != self.pool.as_str() {
-            return Err(Reason::InvalidRequest(Empty {}));
+            return Err(Reason::InvalidRequest(Default::default()));
         }
         let capability = principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
         if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
@@ -277,12 +279,12 @@ impl PoolWatch {
         request: DecodedPoolWatch,
     ) -> Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)> {
         // One poll reads no head, so it could only stay silent about a database asked for by id.
-        if !request.follow.is_empty() { return Err(Reason::InvalidRequest(Empty {})); }
+        if !request.follow.is_empty() { return Err(Reason::InvalidRequest(Default::default())); }
         let cursors = database_cursors(request.databases);
         let ranges = key_ranges(&request.feed.intervals)?;
-        let capability = principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
+        if !principal.is_capability() { return Err(Reason::Forbidden(Empty {})); }
         let read = self.poll_interval(node, principal, request.feed, None, &cursors, request.owner_counters).await?;
-        let release = self.release_feed(node, capability, &ranges)?;
+        let release = self.release_feed(node, node.renewed(principal).await?, &ranges)?;
         Ok((read.closure.over(read.page), release))
     }
 
@@ -359,7 +361,7 @@ impl PoolWatch {
             position: Some(position),
         };
         changes.check_transport(prost::encoding::message::encoded_len(1, &reply))?;
-        let release = self.release_feed(node, &capability, &target_ranges)?;
+        let release = self.release_feed(node, node.renewed(principal).await?, &target_ranges)?;
         Ok((reply, release))
     }
 
@@ -435,7 +437,7 @@ impl PoolWatch {
         Box::pin(async move {
             let ranges = &request.intervals;
             let target_ranges = key_ranges(ranges)?;
-            let Some(first) = ranges.first() else { return Err(Reason::InvalidRequest(Empty {})) };
+            let Some(first) = ranges.first() else { return Err(Reason::InvalidRequest(Default::default())) };
             let target = database.map_or(AccessTarget::Feed(&target_ranges), |db| AccessTarget::FeedOf {
                 id: *db.as_bytes(),
                 birth_key: &first.start,
@@ -1053,18 +1055,18 @@ fn request_position<'a>(cell: &str, selection: &'a PoolWatchSelection) -> Reply<
     if prior.cell.as_str() != cell
         || !selection.intervals.iter().all(|range| prior.intervals.iter().any(|existing| existing.covers(range)))
     {
-        return Err(Reason::InvalidRequest(Empty {}));
+        return Err(Reason::InvalidRequest(Default::default()));
     }
     Ok(prior.cursor.as_ref())
 }
 
 fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {
     if ranges.is_empty() {
-        return Err(Reason::InvalidRequest(Empty {}));
+        return Err(Reason::InvalidRequest(Default::default()));
     }
     ranges
         .iter()
-        .map(|range| KeyRange::new(range.start.clone(), range.end.clone()).map_err(|_| Reason::InvalidRequest(Empty {})))
+        .map(|range| KeyRange::new(range.start.clone(), range.end.clone()).map_err(|_| Reason::InvalidRequest(Default::default())))
         .collect()
 }
 
@@ -1082,7 +1084,7 @@ fn expired() -> Reason {
 
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
     match error {
-        FeedPollError::InvalidReplaySpan => Reason::InvalidRequest(Empty {}),
+        FeedPollError::InvalidReplaySpan => Reason::InvalidRequest(Default::default()),
         FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)
         | FeedPollError::MalformedFrame { .. } => incomplete(),
         FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed) => Reason::Internal(Empty {}),

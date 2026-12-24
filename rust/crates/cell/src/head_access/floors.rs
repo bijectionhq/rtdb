@@ -175,8 +175,9 @@ impl HeadAccess {
     /// footprint is; past [`MAX_INCARNATIONS`] incarnations or [`MAX_RESTORE_TARGETS`] promotable descendants it is
     /// refused `rtdb.cell/restore-targets`.
     pub async fn incarnation_floors(
-        &self, pool: &str, database: Uuid, history: &SealHistory,
+        &self, pool: &str, database: AdmittedDatabase, history: &SealHistory,
     ) -> std::result::Result<IncarnationFloors, HistoryError> {
+        let database = database.uuid();
         let db = Db(database);
         let here = Pool::new(pool);
         let logs = self.logs.of(&here).await?;

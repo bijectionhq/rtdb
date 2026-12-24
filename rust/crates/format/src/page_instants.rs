@@ -9,6 +9,8 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::timestamp::Timestamp;
+
+use crate::trie::reach_step::Extent;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -19,6 +21,15 @@ verus! {
 pub open spec fn within(least: Option<Timestamp>, most: Option<Timestamp>, time: i64) -> bool {
     &&& match least { Some(least) => least.0 <= time, None => true }
     &&& match most { Some(most) => time <= most.0, None => true }
+}
+
+impl LeafTimes {
+    /// The bounds enclose a row of these times.
+    pub open spec fn encloses(self, valid_from: i64, valid_to: i64, system_from: i64) -> bool {
+        &&& within(self.least_valid_from, None, valid_from)
+        &&& within(None, self.most_valid_to, valid_to)
+        &&& within(self.least_system_from, self.most_system_from, system_from)
+    }
 }
 
 }
@@ -37,11 +48,7 @@ pub struct LeafTimes {
 impl LeafTimes {
     /// Whether the bounds enclose a row of these times. A read can pass over a row that they do not enclose.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == {
-            &&& within(self.least_valid_from, None, valid_from.0)
-            &&& within(None, self.most_valid_to, valid_to.0)
-            &&& within(self.least_system_from, self.most_system_from, system_from.0)
-        },
+        out == self.encloses(valid_from.0, valid_to.0, system_from.0),
     ))]
     pub fn hold(&self, valid_from: Timestamp, valid_to: Timestamp, system_from: Timestamp) -> bool {
         let starts = match self.least_valid_from { Some(least) => least.0 <= valid_from.0, None => true };
@@ -49,6 +56,19 @@ impl LeafTimes {
         let after = match self.least_system_from { Some(least) => least.0 <= system_from.0, None => true };
         let before = match self.most_system_from { Some(most) => system_from.0 <= most.0, None => true };
         starts && ends && after && before
+    }
+
+    /// The bounds that a scan passes the page over by. A page that misses one of them has none, and is read.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(extent) ==> forall|valid_from: i64, valid_to: i64, system_from: i64|
+            #[trigger] self.encloses(valid_from, valid_to, system_from) ==> extent.valid.0 <= valid_from
+                && valid_to <= extent.valid.1 && extent.system.0 <= system_from <= extent.system.1,
+    ))]
+    pub(crate) fn extent(&self) -> Option<Extent> {
+        match (self.least_valid_from, self.most_valid_to, self.least_system_from, self.most_system_from) {
+            (Some(from), Some(to), Some(least), Some(most)) => Some(Extent { valid: (from.0, to.0), system: (least.0, most.0) }),
+            _ => None,
+        }
     }
 }
 
@@ -108,6 +128,20 @@ mod tests {
         assert!(hold(times, 2, 9, 4) && hold(times, 3, 5, 6));
         for (from, to, system) in [(1, 9, 5), (2, 10, 5), (2, 9, 3), (2, 9, 7)] { assert!(!hold(times, from, to, system)); }
         assert!(hold(LeafTimes::default(), i64::MIN, i64::MAX, 0));
+    }
+
+    #[test]
+    fn a_page_has_an_extent_only_where_every_bound_is_known() {
+        let bound = |time| Some(Timestamp(time));
+        let times = LeafTimes { least_valid_from: bound(2), most_valid_to: bound(9), least_system_from: bound(4), most_system_from: bound(6) };
+        let extent = times.extent().unwrap();
+        assert_eq!((extent.valid, extent.system), ((2, 9), (4, 6)));
+        for times in [
+            LeafTimes { least_valid_from: None, ..times }, LeafTimes { most_valid_to: None, ..times },
+            LeafTimes { least_system_from: None, ..times }, LeafTimes { most_system_from: None, ..times },
+        ] {
+            assert!(times.extent().is_none());
+        }
     }
 
     #[test]

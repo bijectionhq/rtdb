@@ -9,13 +9,13 @@ use std::cmp::Ordering;
 
 use rtdb_value::lex_native::compare;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex::before;
+use rtdb_value::{big_endian, lex::before};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use crate::field;
 #[cfg(verus_keep_ghost)]
-use crate::field::{be_number, prefixed_field};
+use crate::field::prefixed_field;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -28,11 +28,7 @@ pub open spec fn proper(units: Seq<Seq<u8>>) -> bool {
     &&& forall|i: int, j: int| 0 <= i && j == i + 1 && j < units.len() ==> before(#[trigger] units[i], #[trigger] units[j])
 }
 
-pub open spec fn length_field(length: u32) -> Seq<u8> {
-    seq![(length >> 24u32) as u8, (length >> 16u32) as u8, (length >> 8u32) as u8, length as u8]
-}
-
-pub open spec fn framed(unit: Seq<u8>) -> Seq<u8> { length_field(unit.len() as u32) + unit }
+pub open spec fn framed(unit: Seq<u8>) -> Seq<u8> { big_endian::bytes32(unit.len() as u32) + unit }
 
 /// The units one after another.
 pub open spec fn encoded(units: Seq<Seq<u8>>) -> Seq<u8>
@@ -70,32 +66,13 @@ pub open spec fn ascends_after(last: Option<Seq<u8>>, bytes: Seq<u8>) -> bool
     }
 }
 
-proof fn a_length_reads_back(length: u32)
-    ensures be_number(length_field(length)) == length,
-{
-    assert((((length >> 24u32) as u8) as u32) << 24u32 | (((length >> 16u32) as u8) as u32) << 16u32
-        | (((length >> 8u32) as u8) as u32) << 8u32 | ((length as u8) as u32) == length) by (bit_vector);
-}
-
-/// Four bytes are the field of the number that they give.
-proof fn a_length_has_one_field(field: Seq<u8>)
-    requires field.len() == 4,
-    ensures length_field(be_number(field)) == field,
-{
-    let (a, b, c, d) = (field[0], field[1], field[2], field[3]);
-    let n = ((a as u32) << 24u32) | ((b as u32) << 16u32) | ((c as u32) << 8u32) | d as u32;
-    assert(n == ((a as u32) << 24u32) | ((b as u32) << 16u32) | ((c as u32) << 8u32) | d as u32
-        ==> (n >> 24u32) as u8 == a && (n >> 16u32) as u8 == b && (n >> 8u32) as u8 == c && n as u8 == d) by (bit_vector);
-    assert(length_field(be_number(field)) =~= field);
-}
-
 proof fn a_unit_reads_back(unit: Seq<u8>, tail: Seq<u8>)
     requires unit.len() <= u32::MAX,
     ensures prefixed_field(framed(unit) + tail) == Some((unit, tail)),
 {
     let bytes = framed(unit) + tail;
-    let length = length_field(unit.len() as u32);
-    a_length_reads_back(unit.len() as u32);
+    let length = big_endian::bytes32(unit.len() as u32);
+    big_endian::value_bytes32(unit.len() as u32);
     assert(bytes.take(4) =~= length);
     assert(bytes.skip(4) =~= unit + tail);
     assert((unit + tail).take(unit.len() as int) =~= unit);
@@ -133,7 +110,9 @@ pub proof fn one_encoding(bytes: Seq<u8>)
             one_encoding(rest);
             if let Some(units) = read(rest) {
                 let all = seq![unit] + units;
-                a_length_has_one_field(bytes.take(4));
+                let length = bytes.take(4);
+                big_endian::bytes_value32(length);
+                assert(length.take(4) =~= length);
                 assert(all[0] == unit);
                 assert(all.skip(1) =~= units);
                 assert(framed(unit) + rest =~= bytes);
@@ -185,7 +164,9 @@ proof fn one_more_unit(units: Seq<Seq<u8>>, unit: Seq<u8>)
 {
     let all = units.push(unit);
     if units.len() == 0 {
+        assert(all[0] == unit);
         assert(all.skip(1) =~= Seq::empty());
+        assert(encoded(all.skip(1)) =~= Seq::empty());
         assert(encoded(all) =~= encoded(units) + framed(unit));
     } else {
         assert(all[0] == units[0]);

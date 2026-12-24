@@ -180,7 +180,7 @@ theorem link_stands (history : List Past) (version : Nat) (at_ : Int) :
 
 theorem link_at_basis (history : List Past) (basis : Nat) (span : Span) :
     at_basis history basis span ↔ RowHistory.AtBasis (history.map pastOf) basis (sliceOf span) := by
-  simp only [at_basis, and_assoc]
+  simp only [at_basis]
   constructor
   · rintro ⟨some_, inside, start, stop⟩
     exact ⟨some_, fun t low high => (link_on_top _ _ _ _).mp (inside t ⟨low, high⟩),
@@ -191,7 +191,7 @@ theorem link_at_basis (history : List Past) (basis : Nat) (span : Span) :
 
 theorem link_at_head (history : List Past) (span : Span) :
     at_head history span ↔ RowHistory.AtHead (history.map pastOf) (sliceOf span) := by
-  simp only [at_head, and_assoc]
+  simp only [at_head]
   constructor
   · rintro ⟨some_, inside, start, stop⟩
     exact ⟨some_, fun t low high => (link_stands _ _ _).mp (inside t ⟨low, high⟩),

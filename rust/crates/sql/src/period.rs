@@ -1,9 +1,16 @@
-use rtdb_plan::{BinaryOp as B, Expr, ScalarId as F};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_plan::{BinaryOp as B, Expr, ScalarId as F, UnaryOp};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
-fn lower(period: &Expr) -> Result<Expr> { Expr::call(F::Lower, vec![period.clone()]) }
-fn upper(period: &Expr) -> Result<Expr> {
-    Ok(Expr::Coalesce(vec![Expr::call(F::Upper, vec![period.clone()])?, timestamp_literal(i64::MAX)]))
+/// The start of a period, before every instant where it is open. NULL for a period that is NULL.
+fn lower(period: &Expr) -> Result<Expr> { bound(period, F::Lower, i64::MIN) }
+
+/// The end of a period, after every instant where it is open. NULL for a period that is NULL.
+fn upper(period: &Expr) -> Result<Expr> { bound(period, F::Upper, i64::MAX) }
+
+/// LOWER and UPPER are NULL for an open end as for a missing period, which a comparison must tell apart.
+fn bound(period: &Expr, side: F, open: i64) -> Result<Expr> {
+    let known = Expr::Coalesce(vec![Expr::call(side, vec![period.clone()])?, timestamp_literal(open)]);
+    Ok(Expr::Case { branches: vec![(Expr::unary(UnaryOp::IsNotNull, period.clone()), known)], otherwise: Box::new(Expr::Literal(Value::Null)) })
 }
 
 pub(crate) fn predicate(name: &str, left: Expr, right: Expr) -> Result<Expr> {
@@ -43,10 +50,10 @@ pub(crate) fn overlaps(periods: Vec<Expr>) -> Result<Expr> {
 pub(crate) fn instant_type() -> rtdb_value::logical::LogicalType {
     rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp {
         unit: rtdb_value::logical::TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
+        timezone: Some("UTC".to_owned()),
     })
 }
 
 pub(crate) fn timestamp_literal(value: i64) -> Expr {
-    Expr::Literal(rtdb_value::value::Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+    Expr::Literal(rtdb_value::value::Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) })
 }

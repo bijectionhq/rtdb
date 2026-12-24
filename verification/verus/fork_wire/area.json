@@ -114,6 +114,312 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "forkfilteropeningrecord_encode_always_vec_new": {
+      "defect": "`encode` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "put_bytes(&mut out, 18, self.filter);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        out",
+          "replace": "put_bytes(&mut out, 18, self.filter);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forkpinnedrecord_encode_always_vec_new": {
+      "defect": "`encode` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "put_bytes(&mut out, 26, &self.root);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        out",
+          "replace": "put_bytes(&mut out, 26, &self.root);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forkreleasedrecord_encode_always_vec_new": {
+      "defect": "`encode` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "put_bytes(&mut out, 10, &self.child);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        out",
+          "replace": "put_bytes(&mut out, 10, &self.child);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forkmaterializedrecord_encode_always_vec_new": {
+      "defect": "`encode` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "put_number(&mut out, 8, self.at);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        out",
+          "replace": "put_number(&mut out, 8, self.at);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "has_inverts_input_0_key": {
+      "defect": "`has` compares `input[0] == key` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "!input.is_empty() && input[0] == key",
+          "replace": "!input.is_empty() && input[0] != key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "has",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "put_signed_omits_put_number_out_key_varint_zigzag": {
+      "defect": "`put_signed` omits `put_number(out, key, varint::zigzag(n))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "put_number(out, key, varint::zigzag(n));",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "put_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "take_bytes_confuses_some_value_rest": {
+      "defect": "`take_bytes` answers `Err(FieldError::Malformed(key))` where it must answer `Ok((value, rest))` for `Some((value, rest))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "Some((value, rest)) => Ok((value, rest)),",
+          "replace": "Some((value, rest)) => Err(FieldError::Malformed(key)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "take_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_has_no_key": {
+      "defect": "A numeric field is written without its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "    out.push(key);\n    varint::append(out, n);\n",
+          "replace": "    varint::append(out, n);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "put_number",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "fork_catalog_record_refuses_its_own_form": {
+      "defect": "`ForkCatalogRecord::decode` refuses the bytes of every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        end(rest)?;\n        let out = Self { through, root, cap_time };\n",
+          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { through, root, cap_time };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_filter_opening_record_refuses_its_own_form": {
+      "defect": "`ForkFilterOpeningRecord::decode` refuses the bytes of every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        end(rest)?;\n        let out = Self { salt, filter };\n",
+          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { salt, filter };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_pinned_record_refuses_its_own_form": {
+      "defect": "`ForkPinnedRecord::decode` refuses the bytes of every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        end(rest)?;\n        let out = Self { child, at, root };\n",
+          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { child, at, root };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_released_record_refuses_its_own_form": {
+      "defect": "`ForkReleasedRecord::decode` refuses the bytes of every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        end(rest)?;\n        let out = Self { child };\n",
+          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { child };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_materialized_record_refuses_its_own_form": {
+      "defect": "`ForkMaterializedRecord::decode` refuses the bytes of every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        end(rest)?;\n        let out = Self { at };\n",
+          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { at };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "put_bytes_omits_submessage_append_out_key_value": {
+      "defect": "`put_bytes` omits `submessage::append(out, key, value)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "submessage::append(out, key, value);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "put_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "append_omits_out_push_tag": {
+      "defect": "`append` omits `out.push(tag)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "out.push(tag);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "split_answers_nothing": {
+      "defect": "`split` finds no field in the bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "    Some((&data[..size as usize], &data[size as usize..]))",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_leaves_out_a_value": {
+      "defect": "`pack` passes over a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "        append(&mut out, tag, &values[i]);\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "pack",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "unpack_answers_nothing": {
+      "defect": "`unpack` refuses fields that it has read.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "    Some((values, rest))\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "unpack",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

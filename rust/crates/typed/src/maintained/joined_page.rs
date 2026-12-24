@@ -229,6 +229,12 @@ pub(super) fn page<R, P: Partners<R>>(mode: Mode, limit: usize, partners: &P) ->
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(*found@[at as int] == all[left as int][at as int]);
+                    let last = pairs@.len() - 1;
+                    let now = pairs@.take(last);
+                    assert(shown(now) == before + gives.take(at as int));
+                    assert(shown(pairs@)[last] == gives[at as int]);
+                    assert(shown(pairs@) =~= shown(now).push(gives[at as int]));
+                    assert(gives.take(at + 1) =~= gives.take(at as int).push(gives[at as int]));
                     assert(shown(pairs@) =~= before + gives.take(at + 1));
                 }
                 at += 1;

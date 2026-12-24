@@ -64,6 +64,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "sealed_over_inverts_sealed_observed_1": {
+      "defect": "`sealed_over` compares `sealed - observed == 1` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "pub(super) fn sealed_over(observed: u64, sealed: u64) -> bool { observed < sealed && sealed - observed == 1 }",
+          "replace": "pub(super) fn sealed_over(observed: u64, sealed: u64) -> bool { observed < sealed && sealed - observed != 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "sealed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

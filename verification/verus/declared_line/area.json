@@ -74,6 +74,108 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "declaredline_replacing_always_empty": {
+      "defect": "`replacing` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "find": "pub fn replacing(&self) -> &[(Version, (Timestamp, T))] { self.later.entries() }",
+          "replace": "pub fn replacing(&self) -> &[(Version, (Timestamp, T))] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "function": "replacing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "declaredline_at_confuses_some_entry": {
+      "defect": "`at` answers `&self.oldest.value` where it must answer `&entry.1` for `Some(entry)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "find": "Some(entry) => &entry.1,",
+          "replace": "Some(entry) => &self.oldest.value,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "declaredline_newest_confuses_some_entry": {
+      "defect": "`newest` answers `&self.oldest.value` where it must answer `&entry.1.1` for `Some(entry)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "find": "Some(entry) => &entry.1.1,",
+          "replace": "Some(entry) => &self.oldest.value,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "declaredline_since_confuses_some_last": {
+      "defect": "`since` answers `self.oldest.at` where it must answer `last` for `Some(last)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "find": "Some(last) => last,",
+          "replace": "Some(last) => self.oldest.at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "function": "since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "declaredline_forget_below_omits_oldest_declared_at_time_value": {
+      "defect": "`forget_below` omits `self.oldest = Declared { at, time, value }`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "find": "self.oldest = Declared { at, time, value };\n            #[cfg(verus_keep_ghost)]",
+          "replace": ";\n            #[cfg(verus_keep_ghost)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "function": "forget_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "declared_line_starting_starts_at_zero": {
+      "defect": "`DeclaredLine::starting` answers a line from version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "find": "{ at, time, value }, later",
+          "replace": "{ at: Version(0), time, value }, later"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "function": "starting",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

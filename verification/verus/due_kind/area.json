@@ -1,0 +1,130 @@
+{
+  "summary": "What holds for every due of one kind. A due that outlives the disposal of its database never moves with the database. A due whose token names what it asks for keeps its id when it is retimed, so the queue can read it again, and no other due answers for it. A due that keeps failing is told of within a day unless its kind has an alert of its own, and none of the later times to tell is lost or told twice, however far the attempts lie apart.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_queue.rs",
+    "rust/crates/cell-due/src/due_runner/firing.rs",
+    "rust/crates/cell/src/disposal.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::due_kind::DueKind::follows_database": "rust/crates/cell-due/src/due_kind.rs",
+    "proof::due_kind::DueKind::outlives_disposal": "rust/crates/cell-due/src/due_kind.rs",
+    "proof::due_kind::DueKind::told": "rust/crates/cell-due/src/due_kind.rs",
+    "proof::due_kind::DueKind::pays_all_owed": "rust/crates/cell-due/src/due_kind.rs",
+    "proof::due_kind::DueKind::keeps_id_when_retimed": "rust/crates/cell-due/src/due_kind.rs",
+    "proof::due_kind::Told::not_handed_over": "rust/crates/cell-due/src/due_kind.rs",
+    "proof::due_kind::Told::tells": "rust/crates/cell-due/src/due_kind.rs",
+    "proof::laws::what_outlives_the_disposal_does_not_move": "verification/verus/due_kind/laws.rs",
+    "proof::laws::a_retimed_due_can_be_read_again": "verification/verus/due_kind/laws.rs",
+    "proof::laws::an_arm_is_answered_only_by_its_own_obligation": "verification/verus/due_kind/laws.rs",
+    "proof::laws::no_due_fails_for_a_day_in_silence": "verification/verus/due_kind/laws.rs",
+    "proof::laws::an_attempt_in_between_loses_no_telling": "verification/verus/due_kind/laws.rs",
+    "proof::laws::one_time_is_told_once": "verification/verus/due_kind/laws.rs"
+  },
+  "controls": {
+    "an_index_expiry_loses_its_token": {
+      "defect": "A retimed index expiry takes a generation as its token, which the queue does not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "find": "            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry | Self::HeldCopies => true,\n            _ => false,",
+          "replace": "            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::HeldCopies => true,\n            _ => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "function": "keeps_id_when_retimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_edge_moves": {
+      "defect": "The due that closes a fork edge moves with the child, and the pool of the edge forgets it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "find": "            Self::Unbound | Self::Fork | Self::ForkStaging\n            | Self::ForkEdge | Self::LateBirth",
+          "replace": "            Self::ForkEdge => true,\n            Self::Unbound | Self::Fork | Self::ForkStaging\n            | Self::LateBirth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "function": "follows_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_birth_ends_with_the_database": {
+      "defect": "The disposal drops the due that takes back what a late birth still writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "find": "            Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,\n            Self::Awake |",
+          "replace": "            Self::ForkStaging | Self::ForkEdge | Self::RegisterDisposal => true,\n            Self::LateBirth | Self::Awake |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "function": "outlives_disposal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_arm_for_now_answers_a_scope_job": {
+      "defect": "A hold close is taken for armed because another issuer's is.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "find": "            Self::Collect | Self::Maintenance => true,",
+          "replace": "            Self::Collect | Self::Maintenance | Self::ScopeJob => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "function": "pays_all_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_due_is_told_of_after_two_days": {
+      "defect": "An operator hears of an unbound database a day late.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "find": "const DAY: i64 = 86_400_000;",
+          "replace": "const DAY: i64 = 172_800_000;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_is_told_twice": {
+      "defect": "Two attempts within one week both tell.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "find": "                before < self.after || (before - self.after) as u64 / every < told",
+          "replace": "                before < self.after || (before - self.after) as u64 / every <= told"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "function": "tells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

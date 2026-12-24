@@ -17,6 +17,14 @@ The coordinator of the lanes decided this on 2026-12-23, and the owner can veto 
 
 The definition at the cut gives the columns, their types and whether they can be null (`columns_at` in `query/src/context/snapshot.rs`).
 So `SELECT *` at one cut has the same columns for ever, a column that a later define added is unknown there, and a nullable column is declared nullable also while every row has a value.
+A required column is never nullable at a cut whose definition requires it, although a later definition relaxed it.
+Once an earlier table of the name was dropped, a scan with `FOR SYSTEM_TIME` can reach its rows, so that scan alone declares every column nullable.
+It shows a backfill only in the versions from the drop on (`DroppedTable`), since a row of a dropped table never had the later column.
+Where its system time shows the rows of an earlier table and it reads a column that this table stored with another type, it is refused with `rtdb.query/dropped-column-type` (`check_dropped_types`).
+`DefinedColumns::retyped` lists these columns for each earlier table, so a drop long ago refuses no read of a later time.
+The registry keeps the versions of each time that a read may name, so the definition of the table that such a read shows is there.
+A typed table is unknown at a cut before its first definition (`ReadDefinitions::reaches_definition`), because only typed submissions write it and none is older.
+A dropped table has the columns of its last definition, since an earlier system time still shows its rows.
 A name that a dropped table stored with another type keeps both types, because the files of both are still read.
 
 ## How a plan shows it
@@ -31,13 +39,18 @@ A name that a dropped table stored with another type keeps both types, because t
 
 ## What it costs
 
-A filter on a backfilled column reads every page of the table's range, because no page statistic knows the rule.
-EXPLAIN lists such columns of a scan under `backfilled-without-page-pruning`.
+A comparison of a backfilled column with constants puts a weaker test into the scan (`beneath_backfill`): the stored cell passes, or it is missing and the backfill passes.
+The scan skips a page by it where no stored value passes and the backfill fails, or where the page counts as many values as rows (`holds_every_row`).
+The comparison itself stays above the projection and decides.
+Any other test of such a column, and a join on it, reads every page of the table's range.
+EXPLAIN lists such columns of a scan under `backfilled`.
 Other columns keep their page tests.
 
 ## What is open
 
-- The `rtdb.v1` feed gives the stored cells.
-  A client that copies a table by SQL and follows it by that feed must apply the backfill itself to an image without the cell, or follow the typed feed.
+- The `rtdb.v1` feed shows the backfills in its images and has no event for a definition.
+  A follower that was past a row before the definition added a column must read the table again to get the value.
+- A statement after a drop whose `FOR SYSTEM_TIME` reaches back before it has the columns of the later table.
+  A column that only the dropped table had is unknown there, and a read at a cut before the drop shows it.
 - A table outside `app` and `sys` has no definition, and its column types are kept only as the join of all writes.
   An older cut there can show a later column, with null. [Row 27](format-changes-before-first-data.md) says what a repair would store.

@@ -30,7 +30,7 @@ pub(crate) fn has_feature(name: &str) -> bool {
 /// Judges one requirement of a call to `callee`. `served` is the commit compiled into this process, so no reconnect or pool
 /// change can come between this check and the work that the process then does.
 pub(crate) fn require(
-    callee: Callee, requirement: &Requirement<'_>, served: &str, offered: impl Fn(&str) -> bool,
+    callee: Callee, requirement: &Requirement<'_>, served: &str, offered: impl Fn(&str) -> Option<bool>,
 ) -> Result<(), Status> {
     let asked = match requirement {
         Requirement::Feature(name) => Asked::Feature { known: has_feature(name), offered: offered(name) },
@@ -56,12 +56,12 @@ pub(crate) fn require(
 
 /// Judges the names of a Data call at a listener that serves the features that `offered` admits.
 pub(crate) fn require_data_features(headers: &http::HeaderMap, offered: impl Fn(&str) -> bool) -> Result<(), Status> {
-    judge_requirements(headers, |requirement| require(Callee::Data, &requirement, crate::verbs::served_revision(), &offered))
+    judge_requirements(headers, |requirement| require(Callee::Data, &requirement, crate::verbs::served_revision(), |name| Some(offered(name))))
 }
 
-/// Judges the names of a call outside the Data service.
+/// Judges the names of a call outside the Data service, whose listeners have no features of their own.
 pub(crate) fn require_known_features(headers: &http::HeaderMap) -> Result<(), Status> {
-    judge_requirements(headers, |requirement| require(Callee::Other, &requirement, crate::verbs::served_revision(), |_| true))
+    judge_requirements(headers, |requirement| require(Callee::Other, &requirement, crate::verbs::served_revision(), |_| None))
 }
 
 #[cfg(test)]

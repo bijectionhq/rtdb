@@ -13,6 +13,8 @@ use rtdb_store::register::{Db, NodeId};
 use crate::lifecycle::acts::ActDispatch;
 use crate::peer::{self, Answer, Handler, Request, control_entries::Seen};
 
+pub use super::relay_admission::RelayAdmission;
+
 pub trait AdapterIngress: Send + Sync {
     fn peer(
         &self,
@@ -324,14 +326,6 @@ pub struct FollowerHandler {
     pub relays: Arc<FollowerRelays>,
 }
 
-/// Where a follower's relayed reads stand: while it admits, each relayed read in flight holds a [`RelayPermit`]; once it
-/// drains, it refuses new relays and the ones in flight finish.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RelayAdmission {
-    Admitting { in_flight: usize },
-    Draining { in_flight: usize },
-}
-
 /// Monitor Object: a read follower's relayed reads in flight. The follower's peer end takes a [`RelayPermit`] for each
 /// relayed read it admits and holds it on the read's stream until the stream closes; its drain closes admission and
 /// waits until every permit is back ([`FollowerRelays::drained`]), so a follower scaled in stops taking relays and
@@ -348,39 +342,34 @@ impl FollowerRelays {
 
     /// A permit for one more relayed read, or `None` once the follower drains.
     pub fn admit(self: &Arc<Self>) -> Option<RelayPermit> {
-        let mut admitted = false;
-        self.0.send_if_modified(|admission| match admission {
-            RelayAdmission::Admitting { in_flight } => {
-                *in_flight += 1;
-                admitted = true;
+        let admitted = self.0.send_if_modified(|admission| match admission.admitted() {
+            Some(next) => {
+                *admission = next;
                 true
             }
-            RelayAdmission::Draining { .. } => false,
+            None => false,
         });
         admitted.then(|| RelayPermit(Arc::clone(self)))
     }
 
     /// Stops admitting relayed reads; the ones in flight go on.
     pub fn close(&self) {
-        self.0.send_if_modified(|admission| match *admission {
-            RelayAdmission::Admitting { in_flight } => {
-                *admission = RelayAdmission::Draining { in_flight };
-                true
-            }
-            RelayAdmission::Draining { .. } => false,
+        self.0.send_if_modified(|admission| {
+            let closed = admission.closed();
+            let changed = closed != *admission;
+            *admission = closed;
+            changed
         });
     }
 
     /// Waits until the follower drains with no relayed read in flight.
     pub async fn drained(&self) {
         let mut admission = self.0.subscribe();
-        let _ = admission.wait_for(|admission| matches!(admission, RelayAdmission::Draining { in_flight: 0 })).await;
+        let _ = admission.wait_for(|admission| admission.is_drained()).await;
     }
 
     fn release(&self) {
-        self.0.send_modify(|admission| match admission {
-            RelayAdmission::Admitting { in_flight } | RelayAdmission::Draining { in_flight } => *in_flight -= 1,
-        });
+        self.0.send_modify(|admission| *admission = admission.released());
     }
 }
 

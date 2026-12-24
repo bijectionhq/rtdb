@@ -11,7 +11,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     coord::Version,
-    error::{Anomaly, BusyKind, Kind, Result as TxResult},
+    error::{Anomaly, BusyKind, CurrentLineage, Kind, Result as TxResult},
 };
 
 use super::fence_premise::{FencePremise, fence_premise};
@@ -162,9 +162,9 @@ fn fence_lineage_refusal(refusal: FenceAuthorityRefusal, current: rtdb_typed::fe
     if refusal != FenceAuthorityRefusal::Superseded {
         return error;
     }
-    error.with_context("fence-lineage", serde_json::json!(current.lineage.bytes()))
-        .with_context("fence-generation", current.generation.get().into())
-        .with_context("fence-store-epoch", current.store_epoch.into())
+    error.with_current_lineage(CurrentLineage {
+        lineage: current.lineage.bytes(), generation: current.generation.get(), store_epoch: current.store_epoch,
+    })
 }
 
 #[cfg(test)]

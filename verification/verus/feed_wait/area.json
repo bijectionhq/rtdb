@@ -121,6 +121,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "gaps_look_omits_through_after": {
+      "defect": "`look` omits the check `through <= after`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watched.rs",
+          "find": "if through <= after { return Look::Nothing; }",
+          "replace": "if false && through <= after { return Look::Nothing; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watched.rs",
+          "function": "look",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

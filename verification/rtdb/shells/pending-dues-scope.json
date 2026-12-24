@@ -21,7 +21,7 @@
         "a watermark is read back only under the selection it was issued for (R78)": "if\\ \\&watermark\\.selection_digest\\ !=\\ binding\\ \\|\\|\\ watermark\\.after\\.is_empty\\(\\)\\ \\{\\ return\\ Err\\(invalid_cursor\\(\\)\\);\\ \\}",
         "a pending continuation or watermark is opened only through its authenticated envelope": "let payload = tokens\\.open_pending_dues\\(bytes\\)\\.await\\.map_err\\(\\|_\\| reopen_pending_dues\\(\\)\\)\\?;",
         "a pending continuation or watermark leaves through its authenticated envelope": "\\.seal_pending_dues\\(&payload\\)\\.map\\(Bytes::from\\)",
-        "pending due delivery confirms both the capture and the admitted reader scope": "let page = capture\\.clear\\(page\\)\\.await\\.map_err\\(capture_error\\)\\?;\\s*if self\\.sealed_read_scope\\(database\\)\\.await\\? != \\(pool, reader_scope\\)",
+        "pending due delivery confirms both the capture and the admitted reader scope": "let page = capture\\.clear\\(page\\)\\.await\\.map_err\\(capture_error\\)\\?;\\s*if self\\.sealed_read_scope\\(database\\)\\.await\\? != \\(admitted, pool, reader_scope\\)",
         "pending due tickets are signed only from the projected page": "for due in page\\.rows \\{\\s*dues\\.push\\(watch\\.wire_row_due\\(&self\\.heads, &self\\.principal, due, page\\.lineage\\)\\?\\);"
       }
     },

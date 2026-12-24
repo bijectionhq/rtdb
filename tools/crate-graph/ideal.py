@@ -15,24 +15,24 @@ ALLOW = HERE / 'inversions.allow'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'budget columnar crypto domain effects format geometry history index index-witness layout observe pg-codec seal sql-ident sql-syntax text text-epochs typed value wire',
+    'Foundation': 'budget codec-derive columnar crypto domain effects format geometry history index index-witness layout observe pg-codec seal sql-ident sql-syntax text text-epochs typed value wire',
     'Storage and log': 'azure gcs blob cow-tree delivery identity identity-aws keys lineage log log-release net outbound read-tiers reclaim reclaim-ledger s3 scratch store store-fs trust unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan resolve sql sql-indexes xtql',
     'Database serving': 'database typed-memory',
-    'Control plane': 'cell-records cell-membership cell-due cell pool-feed',
+    'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
-    'Roots': 'acceptance conformance deploy ffi host identity-issuer cli',
+    'Roots': 'acceptance conformance deploy ffi host identity-issuer sim cli',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
 
 BACKENDS = {'azure', 'gcs', 's3', 'store-fs'}
 TEST_SUPPORT = set()
-TEST_ROOTS = {'acceptance'}
+TEST_ROOTS = {'acceptance', 'sim'}
 UPWARD_TEST_USES = set()
 PLUGINS = {'sql-indexes'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
@@ -83,20 +83,21 @@ USES = {
     'query-operators': 'eval keys lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'resolve': 'sql tx',
-    'cell-records': 'database',  # Birth records use the shared attachment access contract.
+    'cell-records': 'database head-look',  # Birth records use the shared attachment access contract.
     'cell-membership': 'cell-records',
     'cell-due': 'cell-records cell-membership database',  # Reaction conversion reads the attached database head.
-    'cell': 'cell-records cell-membership cell-due database pool-feed',
+    'cell': 'cell-records cell-membership cell-due database pool-feed head-look',
     'auth': 'net outbound trust',
     'session': 'auth database keys log tx',
     'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
-    'adapter-server': 'cell cell-records cell-membership cell-due grpc identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'cell cell-records cell-membership cell-due grpc head-look identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'flight-sql': 'grpc lang outbound trust',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc': 'net tx',  # The HTTP/2 listener serves NetStream connections.
     'native-api': 'grpc keys tx',
     'deploy': 'host',
     'ffi': 'deploy host',
+    'sim': 'host',
     'cli': 'deploy host',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}

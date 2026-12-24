@@ -5,7 +5,7 @@ use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
 use rtdb_format::census::COUNTER_FIELD;
-use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal};
+use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal, reaction::MemberStart};
 use rtdb_index::total::Overflow;
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
@@ -14,13 +14,18 @@ use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind, OutcomeEffect};
 use super::*;
 use crate::pipeline::writer::TransactionOrder;
 
+mod erase_gate;
 mod erased_everywhere;
+mod guard_seeks;
 
 crate::pipeline::test_support::cases::typed_submission_fixture!();
 
 /// The erasure unit the versions an erase reaches carry.
 const UNIT: &[u8] = b"unit/subject";
 const OTHER_UNIT: &[u8] = b"unit/other";
+
+/// A unit of the row `id` alone. A unit has at least eight bytes.
+fn unit_of(id: &[u8]) -> Vec<u8> { [b"unit/", id].concat() }
 
 #[tokio::test]
 async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
@@ -82,7 +87,7 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     let next = submission(&cell, &writer, 95, vec![], vec![carrier(b"next", different.clone())]);
     assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, next, blind.clone()).await.unwrap().adapter, Some(Evidence::Applied { .. })));
     assert_eq!(read_unit(stored_rows(&writer).await), fresh);
-    let twice = submission(&cell, &writer, 97, vec![], vec![put_unit(b"next", b"replaced", b"plain"), carrier(b"next", different)]);
+    let twice = submission(&cell, &writer, 97, vec![], vec![put_unit(b"next", b"replaced", b"unit/plain"), carrier(b"next", different)]);
     assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, twice, blind).await.unwrap().adapter, Some(Evidence::Applied { .. })));
     assert_eq!(read_unit(stored_rows(&writer).await), fresh);
     assert_eq!(read_unit(stored_rows(&cell.reader(DATABASE).await).await), fresh);
@@ -1130,6 +1135,53 @@ async fn a_table_is_told_of_once_before_a_fork_of_it_refuses_writes() {
     assert_eq!(refused.code, rtdb_log::errors::RECORD_TOO_LARGE, "{refused}");
 }
 
+/// The counts that the fork would have to record with any write to the text table fit no record.
+#[tokio::test(start_paused = true)]
+async fn an_expired_row_whose_removal_fits_no_record_holds_up_no_other() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableName, Value as CellValue};
+
+    const TERMS: usize = 30_000;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut plain = adapter_definition();
+    plain.expires = true;
+    let mut text = plain.clone();
+    text.table = TableName::new(&plain.table.schema, "texts").unwrap();
+    text.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    text.indexes.push(IndexDef {
+        name: "text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
+    let texts = text.table.clone();
+    let define = submission(&cell, &parent, 1, vec![], vec![
+        adapter::Mutation::Define(plain), adapter::Mutation::Define(text),
+        expiring_put(ADAPTER_PLACE, b"before", 2_000), expiring_put(ADAPTER_PLACE, b"behind", 2_200),
+    ]);
+    assert!(matches!(submit(&mut parent, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+    for id in 1..=5u8 {
+        let adapter::Mutation::Put { mut row, .. } = put_value(&[id], b"row") else { unreachable!() };
+        row.expires = (id == 1).then_some(adapter::Instant::At(2_100));
+        let words = (0..TERMS).map(|term| format!("t{:x}", usize::from(id) * TERMS + term)).collect::<Vec<_>>().join(" ");
+        row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8(words)));
+        let write = submission(&cell, &parent, 1 + id, vec![], vec![adapter::Mutation::Put { table: texts.clone(), row }]);
+        assert!(matches!(submit(&mut parent, epoch, write).await.adapter, Some(Evidence::Applied { .. })), "row {id}");
+    }
+
+    let (mut child, _) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+    cell.at(3_000);
+    let mut steps = Vec::new();
+    for _ in 0..5 {
+        let wrote = child.sweep_row_expiry_page().await.unwrap();
+        steps.push((wrote, cell.incidents.count(crate::incidents::ROW_EXPIRY_STUCK_TOTAL)));
+    }
+    assert_eq!(steps, [(true, 0), (false, 1), (true, 1), (false, 1), (false, 2)]);
+    assert_eq!(child.row_expiry_due(), Some(2_100));
+}
+
 #[tokio::test(start_paused = true)]
 async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_row_cut() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
@@ -1147,7 +1199,7 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
         kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
     });
     let document = |id: &[u8]| {
-        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", id) else { unreachable!() };
+        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", &unit_of(id)) else { unreachable!() };
         row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8("fox".into())));
         adapter::Mutation::Put { table, row }
     };
@@ -1169,7 +1221,7 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
 
     end_idle_hold(&child).await;
     cell.at(2_000);
-    let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(b"gone")]);
+    let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(&unit_of(b"gone"))]);
     assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     child.erasure_work().hold_family_closure().await.unwrap();
     let resolved = child.head().cut();
@@ -1200,7 +1252,7 @@ async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_row
         kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
     });
     let document = |id: &[u8]| {
-        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", id) else { unreachable!() };
+        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", &unit_of(id)) else { unreachable!() };
         row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8("fox".into())));
         adapter::Mutation::Put { table, row }
     };
@@ -1210,7 +1262,7 @@ async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_row
         (key.clone(), move |head: &HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE)
             .map(|epochs| epochs.statistics(head.cut().basis.version(), &[]).unwrap().1.documents))
     };
-    for (first, unseen) in [(document(b"child-only"), false), (erase_unit(b"kept"), true)] {
+    for (first, unseen) in [(document(b"child-only"), false), (erase_unit(&unit_of(b"kept")), true)] {
         let other_build = rtdb_index::projection::OtherBuild::enter();
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -1227,7 +1279,7 @@ async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_row
         assert!(matches!(submit(&mut child, child_epoch, write).await.adapter, Some(Evidence::Applied { .. })));
         end_idle_hold(&child).await;
         cell.at(2_000);
-        let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(b"gone")]);
+        let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(&unit_of(b"gone"))]);
         assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
         while child.apply_lineage_masks().await.unwrap() {}
         let written = child.head();
@@ -1838,6 +1890,15 @@ async fn the_first_expiring_row_arms_one_due_and_a_failed_arm_refuses_nothing() 
             }
             Box::pin(async { Ok(()) })
         }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
     }
 
     for silent in [false, true] {
@@ -2218,58 +2279,56 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     assert_eq!((counter.value as u128).wrapping_mul(t).wrapping_sub(counter.moment.value()), brute_counter as u128);
 }
 
+/// The register's fence is read once, when a writer opens, and holds for every batch of that writer.
 #[tokio::test]
-async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
-    use std::collections::BTreeMap;
-    use std::sync::Mutex;
+async fn a_writer_reads_the_census_fence_when_it_opens_and_never_again() {
+    use std::sync::atomic::{AtomicI64, AtomicUsize};
     use rtdb_store::register::{Cell as DirectoryCell, Db};
 
     #[derive(Default)]
-    struct TestCensusFence(Mutex<BTreeMap<(DirectoryCell, Db), i64>>);
-
-    impl TestCensusFence {
-        fn advance(&self, cell: DirectoryCell, db: Db, at: i64) {
-            let mut map = self.0.lock().unwrap();
-            let entry = map.entry((cell, db)).or_insert(at);
-            *entry = (*entry).max(at);
-        }
-    }
+    struct Fence { at: AtomicI64, reads: AtomicUsize }
 
     #[async_trait::async_trait]
-    impl crate::CensusFenceReader for TestCensusFence {
+    impl crate::CensusFenceReader for Fence {
         async fn read(&self, cell: &DirectoryCell, db: Db) -> Result<Option<i64>> {
-            Ok(self.0.lock().unwrap().get(&(cell.clone(), db)).copied())
+            assert_eq!((cell.as_str(), db), ("cell", Db(DATABASE)));
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(self.at.load(Ordering::SeqCst)))
         }
     }
 
     let cell = Cell::new();
-    let fence = Arc::new(TestCensusFence::default());
+    let fence = Arc::new(Fence::default());
     let shared_logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>)));
     shared_logs.create(DATABASE).await.unwrap();
-    let mut writer = shared_logs.writer(DATABASE, 1).await.unwrap();
-    let epoch = define_rows(&cell, &mut writer).await;
     shared_logs.set_time(10_000);
-    let first = submission_with_current_clocks(&writer, 1, vec![], vec![put_value(b"k1", b"one")]);
-    submit(&mut writer, epoch, first).await;
-    assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10_000));
-
-    // Decide an in-flight batch at keeper time 10_000, then advance the durable read fence to 75_000 before append.
-    let second = submission_with_current_clocks(&writer, 2, vec![], vec![put_value(b"k2", b"two")]);
-    let request = GuardedWrite::adapter(PRINCIPAL, second);
-    let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
-        writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
-    ).await;
-    let crate::pipeline::writer::Planned::Append(write) = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
-        else { panic!("expected append plan") };
-    let writer_epoch = writer.authority().unwrap();
-    fence.advance(DirectoryCell::new("cell"), Db(DATABASE), 75_000);
-    let refused = writer.writes().commit_one(writer_epoch, write).await.unwrap_err();
-    assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadFenceAdvanced)), "{refused:?}");
-    writer.writes().recover_after_failure().await;
-
-    // Retrying the transaction re-decides at or above the durable fence even while keeper time stays at 10_000.
-    writer.apply_transaction(&request).await.unwrap();
+    fence.at.store(75_000, Ordering::SeqCst);
+    let mut writer = shared_logs.writer(DATABASE, 1).await.unwrap();
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(75_000));
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    assert!(writer.head().meta.census_fold().moment_time() >= Timestamp(75_000));
+    assert_eq!(fence.reads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn no_writer_opens_over_a_census_fence_that_it_cannot_read() {
+    use rtdb_store::register::{Cell as DirectoryCell, Db};
+
+    struct Unavailable;
+
+    #[async_trait::async_trait]
+    impl crate::CensusFenceReader for Unavailable {
+        async fn read(&self, _: &DirectoryCell, _: Db) -> Result<Option<i64>> {
+            Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The register does not answer"))
+        }
+    }
+
+    let cell = Cell::new();
+    let shared_logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.census_fence_reader = Some(Arc::new(Unavailable))));
+    shared_logs.create(DATABASE).await.unwrap();
+    let refused = shared_logs.writer(DATABASE, 1).await.err().expect("the fence is unknown");
+    assert_eq!(refused.code, rtdb_value::errors::FOLLOWER_UNAVAILABLE);
 }
 
 #[tokio::test]
@@ -2539,6 +2598,7 @@ async fn filtered_child(cell: &Cell, cut: rtdb_value::coord::TimedCut, filter: &
     use rtdb_history::lineage::{Audience, BirthStatement};
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None, terms).await.unwrap();
@@ -2756,6 +2816,7 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![adapter_entry(family(b"left"), None)]).unwrap();
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
@@ -2809,6 +2870,7 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
     let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
     parent.flush_writer().park().await.unwrap();
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let from = ForkFrom::Bitemporal {
         position: Some(cut.basis.position()), system_time: None, valid_time: Timestamp(200),
     };
@@ -2890,6 +2952,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     // Entries of one place select disjoint id ranges; the family entry selects its members beside them.
     let home = || places(&[ADAPTER_PLACE]);
@@ -2954,6 +3017,7 @@ async fn the_drop_of_a_lost_birth_segment_takes_the_staged_filter_of_its_fork() 
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((b"a/", Some(b"a0"))))]).unwrap();
     let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
@@ -3295,6 +3359,8 @@ async fn an_erase_of_a_unit_that_trained_a_router_commits_and_opens_again() {
     let stage = RouterCommit { basis: written.basis, change: RouterChange::Stage { scope, training } };
     pipeline.commit_router(epoch, LedgerMark::empty(), stage).await.unwrap();
 
+    let (last, ..) = pipeline.speculative_head(Some(epoch), None).await.unwrap();
+    cell.reach(last.cut().system_time.0 + 1);
     let (erased, _) = submit(erase).await.unwrap();
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
     let (later, _) = submit(after).await.unwrap();
@@ -3468,6 +3534,7 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
 
     let (applied, _) = submit(write.clone(), Some(generation), &sent).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    cell.reach(applied.system_time.0 + 1);
     let (erased, _) = submit(erase, None, &erasing).await.unwrap();
     assert!(sent.is_decided() && erasing.is_decided());
     let (_, current, _) = writer.speculative_head(Some(epoch), None).await.unwrap();
@@ -3489,8 +3556,8 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
-        attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
-        stock: StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
+        attempt_lease_micros: NonZeroU64::new(10_000_000).unwrap(),
+        stock: StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(10_000_000).unwrap() },
     }));
     let earlier_predecessor = writer.head().cut().basis.position();
     writer.apply_transaction(&put(9, 9, "different predecessor")).await.unwrap();
@@ -3501,7 +3568,7 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
         database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
         incarnation, position: basis.position(), attempt: [attempt; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let deadline = Timestamp(head.cut().system_time.0 + 500);
+    let deadline = Timestamp(head.cut().system_time.0 + 5_000_000);
     let issued = writer.redeem_local_conflict(epoch, conflict_at(4), deadline).await.unwrap();
     let repeated = writer.redeem_local_conflict(epoch, conflict_at(4), deadline).await.unwrap();
     assert_eq!(issued.ticket, repeated.ticket);
@@ -3549,6 +3616,21 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0, "the replay reopens no turn");
 }
 
+#[tokio::test]
+async fn a_table_drop_yields_to_the_turn_of_another_caller() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.reservation_policy = long_turns();
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 5_000_000);
+    let conflict = conflict_over(&writer, b"k");
+    writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
+    let before = writer.head().cut();
+    let drop = rtdb_tx::transact::GuardedWrite::adapter([7; 32], submission(&cell, &writer, 1, vec![], vec![drop_adapter_table()]));
+    assert_eq!(writer.apply_transaction(&drop).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    assert_eq!(writer.head().cut(), before);
+}
+
 /// A conflict of [`PRINCIPAL`] at the head of `writer` over the adapter row `id`.
 fn conflict_over(writer: &WriterCore, id: &[u8]) -> rtdb_typed::reservation::AfterConflict {
     use rtdb_typed::reservation::{AfterConflict, DecidingConflict, Footprint};
@@ -3561,7 +3643,8 @@ fn conflict_over(writer: &WriterCore, id: &[u8]) -> rtdb_typed::reservation::Aft
     }, vec![Footprint::Predicate(absent(id).predicate().unwrap().clone())])
 }
 
-fn short_turns() -> crate::ReservationPolicy { turns_of(1_000) }
+/// Longer than a write may be timed ahead of the clock.
+fn short_turns() -> crate::ReservationPolicy { turns_of(10_000_000) }
 
 fn long_turns() -> crate::ReservationPolicy { turns_of(3_600_000_000) }
 
@@ -3588,7 +3671,7 @@ async fn a_root_holds_no_lapsed_turn_and_a_writer_opened_from_it_still_refuses_a
     let mut grants = Vec::new();
     for id in [b"a", b"b"] {
         let conflict = conflict_over(&writer, id);
-        let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+        let deadline = Timestamp(writer.head().cut().system_time.0 + 5_000_000);
         grants.push((conflict.clone(), writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap()));
         writer.apply_transaction(&put(id[0], i64::from(id[0]), "moves the head")).await.unwrap();
     }
@@ -3620,6 +3703,16 @@ async fn a_root_holds_no_lapsed_turn_and_a_writer_opened_from_it_still_refuses_a
     }
 }
 
+/// Three collections, each after the claims of the uploads before it have lapsed. A replaced file goes only then, since its
+/// writer lives.
+async fn collect_past_uploads(cell: &Cell, log: &rtdb_log::DatabaseLog) {
+    let lapse = i64::try_from(crate::pipeline::flush::WRITER_UPLOAD_LEASE.as_micros()).unwrap() + CLOCK_BOUND;
+    for _ in 0..3 {
+        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + lapse);
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(log).await.unwrap();
+    }
+}
+
 /// A quiet database: the root cut after the erase holds a turn from before it, and nothing is ever written again. The erase
 /// is not reported complete until the member published a root past the lapse and collection deleted the older one.
 #[tokio::test]
@@ -3633,7 +3726,7 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     let subject = submission(&cell, &writer, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
     submit(&mut writer, epoch, subject).await;
     let conflict = conflict_over(&writer, b"other");
-    let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 5_000_000);
     let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     submit(&mut writer, epoch, erase).await;
@@ -3646,10 +3739,7 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     drop(writer);
 
     let log = cell.logs.observer(DATABASE);
-    let collect = async || for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    };
+    let collect = async || collect_past_uploads(&cell, &log).await;
     collect().await;
     assert!(cell.time.load(std::sync::atomic::Ordering::SeqCst) > grant.lapse.0);
     let standing = collector().review_images(&log, DATABASE, position).await.unwrap();
@@ -3667,7 +3757,7 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
 fn suspended_at(writer_epoch: u64, position: u64) -> crate::SeatGrant {
     crate::SeatGrant::from_admission(crate::WriterAdmission::Suspended {
         scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch },
-        fence: Some(rtdb_value::coord::TerminalCut { position, time_micros: None }),
+        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(position), version: rtdb_value::coord::Version(position), time_micros: None }),
         retired_through: 0,
     })
 }
@@ -3677,14 +3767,14 @@ fn suspended_at(writer_epoch: u64, position: u64) -> crate::SeatGrant {
 /// records the lapse.
 #[tokio::test]
 async fn a_suspended_database_leaves_a_lapsed_turn_for_the_first_flush_after_its_resume() {
-    use rtdb_format::log_record::{ContinuingRecord, ReservationEvent, ReservationRecord};
+    use rtdb_format::log_record::{ContinuingRecord, reservation::{ReservationEvent, ReservationRecord}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     writer.options.reservation_policy = short_turns();
     let conflict = conflict_over(&writer, b"other");
-    let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 5_000_000);
     let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
     let fence = writer.head().cut().basis.position();
@@ -3722,7 +3812,8 @@ async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     writer.options.reservation_policy = long_turns();
-    submit(&mut writer, epoch, submission(&cell, &writer, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)])).await;
+    let first = submission(&cell, &writer, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
+    submit(&mut writer, epoch, first).await;
     let conflict = conflict_over(&writer, b"other");
     let deadline = Timestamp(writer.head().cut().system_time.0 + 60_000_000);
     let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
@@ -3735,9 +3826,9 @@ async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn
     let ticketed = |write| rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write)
         .with_turn(Turn { attempt: Some(grant.ticket.clone()) });
     let erase = ticketed(submission(&cell, &suspended, 2, vec![], vec![erase_unit(UNIT)]));
-    let erased = suspended.apply_transaction(&erase).await.unwrap();
+    let erased = cell.erase(&mut suspended, &erase).await.unwrap();
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })) && !erased.replayed, "{erased:?}");
-    assert!(suspended.apply_transaction(&erase).await.unwrap().replayed, "a retry reads its receipt");
+    assert!(cell.erase(&mut suspended, &erase).await.unwrap().replayed, "a retry reads its receipt");
     assert_eq!(suspended.head().meta.reservation_register().reservations().count(), 1);
     let write = ticketed(submission(&cell, &suspended, 3, vec![], vec![put_value(b"k", b"v")]));
     assert_eq!(suspended.apply_transaction(&write).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
@@ -3751,14 +3842,14 @@ async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn
     resumed.options.reservation_policy = long_turns();
     let turns = |writer: &WriterCore| writer.head().meta.reservation_register().reservations().count();
     let before = resumed.require_prefix().unwrap().head;
-    assert!(resumed.apply_transaction(&erase).await.unwrap().replayed, "the erase is not applied again after the resume");
+    assert!(cell.erase(&mut resumed, &erase).await.unwrap().replayed, "the erase is not applied again after the resume");
     assert_eq!((resumed.require_prefix().unwrap().head, turns(&resumed)), (before, 1), "a retry writes nothing and ends no turn");
     let write = ticketed(submission(&cell, &resumed, 4, vec![], vec![put_value(b"k", b"v")]));
     assert!(!resumed.apply_transaction(&write).await.unwrap().replayed);
     assert_eq!(turns(&resumed), 0, "the next commit under the ticket ends the turn");
     let late = ticketed(submission(&cell, &resumed, 5, vec![], vec![put_value(b"k", b"w")]));
     assert_eq!(resumed.apply_transaction(&late).await.unwrap_err().code.name, rtdb_tx::errors::RESERVATION_INVALID.name);
-    assert!(resumed.apply_transaction(&erase).await.unwrap().replayed, "an ended turn does not hide the receipt");
+    assert!(cell.erase(&mut resumed, &erase).await.unwrap().replayed, "an ended turn does not hide the receipt");
 }
 
 /// A live history pin from before an erase holds no erase: the member parks, collection runs, and the review settles while
@@ -3784,10 +3875,7 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let log = cell.logs.observer(DATABASE);
-    for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    }
+    collect_past_uploads(&cell, &log).await;
 
     let now = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst));
     assert_eq!(writer.head().meta.live_pins(Some(now)).count(), 1, "the pin still stands");
@@ -3814,10 +3902,7 @@ async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     let log = cell.logs.observer(DATABASE);
-    let collect = async || for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    };
+    let collect = async || collect_past_uploads(&cell, &log).await;
     collect().await;
     let ImageStanding::Owed { held, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
         panic!("the group spells the place of the erased row");
@@ -3857,10 +3942,7 @@ async fn a_counter_on_a_row_that_an_erase_by_unit_emptied_holds_the_erase_until_
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     let log = cell.logs.observer(DATABASE);
-    let collect = async || for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    };
+    let collect = async || collect_past_uploads(&cell, &log).await;
     collect().await;
     let ImageStanding::Owed { held, erase_by, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
         panic!("a counter names the key of a row that has no version left");
@@ -3898,10 +3980,7 @@ async fn one_register_edit_ends_the_wait_of_an_erase_once_the_history_floor_pass
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     let log = cell.logs.observer(DATABASE);
-    let collect = async || for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    };
+    let collect = async || collect_past_uploads(&cell, &log).await;
 
     writer.edit_census_register(CensusRegister::with_counters(3, Vec::new(), Vec::new()).unwrap()).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
@@ -3963,10 +4042,7 @@ async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() 
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     assert_eq!(position, erased);
-    for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    }
+    collect_past_uploads(&cell, &log).await;
     assert!(cell.time.load(std::sync::atomic::Ordering::SeqCst) < grant.lapse.0);
     assert!(!writer.head().meta.reservation_register().holds_turn_from(position));
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
@@ -4121,7 +4197,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
+    let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(10_000_000).unwrap() };
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
     let head = writer.head().cut();
     let conflict = AfterConflict::admitted(DecidingConflict {
@@ -4129,7 +4205,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
         incarnation: writer.head().meta.incarnation_at(head.basis.position()), position: head.basis.position(),
         attempt: [4; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let grant = writer.redeem_local_conflict(epoch, conflict.clone(), Timestamp(head.system_time.0 + 100_000)).await.unwrap();
+    let grant = writer.redeem_local_conflict(epoch, conflict.clone(), Timestamp(head.system_time.0 + 10_000_000)).await.unwrap();
     let ticketed = |write| GuardedWrite::adapter(PRINCIPAL, write).with_turn(Turn { attempt: Some(grant.ticket.clone()) });
     let request = ticketed(submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]));
     let kept = writer.apply_transaction(&request).await.unwrap();
@@ -4160,7 +4236,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
     assert_eq!(writer.head().cut(), before);
     assert_eq!(writer.head().meta.reservation_register(), &book);
 
-    let redemption = writer.redeem_local_conflict(epoch, conflict, Timestamp(before.system_time.0 + 100_000)).await.unwrap_err();
+    let redemption = writer.redeem_local_conflict(epoch, conflict, Timestamp(before.system_time.0 + 10_000_000)).await.unwrap_err();
     assert_eq!(redemption.code, rtdb_tx::errors::RESERVATION_RESTORED);
     assert_eq!(redemption.effect(), OutcomeEffect::NotApplied);
     assert_eq!(redemption.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
@@ -4168,7 +4244,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
         database: before.basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
         incarnation: marker, position: restored.ordering_position(), attempt: [6; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let fresh = writer.redeem_local_conflict(epoch, renewed, Timestamp(before.system_time.0 + 100_000)).await.unwrap();
+    let fresh = writer.redeem_local_conflict(epoch, renewed, Timestamp(before.system_time.0 + 10_000_000)).await.unwrap();
     assert!(fresh.ticket.sequence() > marker);
 }
 
@@ -4225,14 +4301,14 @@ async fn an_erase_that_releases_a_staged_part_signs_the_evidence_it_records() {
 
     let erase = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]))
         .with_decision(Some(rtdb_typed::submit::decision::Binding { salt: [7; 32], request: [9; 32] }));
-    let erased = writer.apply_transaction(&erase).await.unwrap();
+    let erased = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(matches!(&erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
 
     let reopened = cell.reader(DATABASE).await;
     assert_eq!(reopened.head().cut(), writer.head().cut());
     assert_eq!(reopened.head().meta.staging_root().charged_bytes(), 0);
-    let replayed = writer.apply_transaction(&erase).await.unwrap();
+    let replayed = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed.adapter, erased.adapter);
 }
@@ -4251,11 +4327,11 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let stock = StockLimit { count: std::num::NonZeroU32::MIN, lease_micros: NonZeroU64::new(100_000).unwrap() };
+    let stock = StockLimit { count: std::num::NonZeroU32::MIN, lease_micros: NonZeroU64::new(10_000_000).unwrap() };
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
     let head = writer.head();
     let cut = head.cut();
-    let expiry = Timestamp(cut.system_time.0 + 100_000);
+    let expiry = Timestamp(cut.system_time.0 + 10_000_000);
     let conflict = AfterConflict::admitted(DecidingConflict {
         database: cut.basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
         incarnation: head.meta.incarnation_at(cut.basis.position()), position: cut.basis.position(),
@@ -4301,7 +4377,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
     assert_eq!(refused.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
 
-    cell.reach(expiry.0);
+    cell.reach(expiry.0 + CLOCK_BOUND);
     let replayed = publish(&mut writer, &id, turn).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!((replayed.basis, replayed.system_time, replayed.adapter.as_ref()),
@@ -4316,30 +4392,42 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     assert_eq!(head.meta.named_generation(register, restored.basis.version()), Some(original.basis.version()));
 }
 
-#[tokio::test]
-async fn a_missing_receipt_with_a_predecessor_ticket_leaves_prior_use_unknown() {
-    use rtdb_typed::reservation::{Succession, Ticket, Turn};
+#[tokio::test(start_paused = true)]
+async fn a_fork_refuses_the_ticket_and_the_conflict_of_its_parent_by_name() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::reservation::{AfterConflict, DecidingConflict, Ticket, Turn};
     use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (mut writer, _) = writer_with_history(&cell).await;
+    let (mut root, _) = writer_with_history(&cell).await;
+    let (mut writer, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let stock = rtdb_typed::reservation::StockLimit {
         count: std::num::NonZeroU32::MIN, lease_micros: std::num::NonZeroU64::MIN,
     };
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(rtdb_typed::reservation::ChargingLimits {
         attempt_lease_micros: stock.lease_micros, stock,
     }));
-    let before = writer.head().cut();
-    let predecessor = [7; 16];
-    writer.succeed_reservations(Succession { predecessor, successor: before.basis.database_id(), cut: 3, cut_time: None });
+    let (parent, before) = (*DATABASE.as_bytes(), writer.head().cut());
+    let cut = writer.head().meta.shared_ancestor_through(parent).expect("the fork names its parent");
+    let order = |ticket: Ticket, write| GuardedWrite::adapter(PRINCIPAL, write).with_turn(Turn { attempt: Some(ticket) });
+
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"vacant")]);
-    let request = GuardedWrite::adapter(PRINCIPAL, write)
-        .with_turn(Turn { attempt: Some(Ticket::new(predecessor, 2, Timestamp(i64::MAX))) });
-    let refused = writer.apply_transaction(&request).await.unwrap_err();
+    let refused = writer.apply_transaction(&order(Ticket::new(parent, 2, Timestamp(i64::MAX)), write)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
     assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
-    assert_eq!(refused.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(3));
+    assert_eq!(refused.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(cut));
+
+    let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"vacant")]);
+    let refused = writer.apply_transaction(&order(Ticket::new([7; 16], 2, Timestamp(i64::MAX)), write)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "a database outside its history is no predecessor");
+
+    let deciding = DecidingConflict {
+        database: parent, principal: PRINCIPAL, scope: [3; 32], incarnation: 0, position: 1, attempt: [6; 32], guard: 0,
+    };
+    let conflict = AfterConflict::admitted(deciding, Vec::new());
+    let refused = writer.redeem_local_conflict(epoch, conflict, Timestamp(i64::MAX)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
     assert_eq!(writer.head().cut(), before);
 }
 
@@ -4481,6 +4569,15 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
 
         fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -5388,6 +5485,27 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
 }
 
 #[tokio::test]
+async fn a_handoff_whose_fence_has_no_answer_may_have_applied() {
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::{FaultLog, LogCall};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    writer.apply_transaction(&put(1, 1, "history")).await.unwrap();
+    let epoch = define_rows(&cell, &mut writer).await;
+
+    let elsewhere = writer.seat_lifecycle().adapter_handoff(Some(epoch + 1)).await.unwrap_err();
+    assert_eq!(elsewhere.effect(), OutcomeEffect::NotApplied, "nothing is fenced for another epoch");
+    faults.inject(LogCall::Fence, WriteError::Definite(Refusal::Unreachable));
+    let open = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap_err();
+    assert_eq!(faults.pending(LogCall::Fence), 0);
+    assert_eq!(open.effect(), OutcomeEffect::MayHaveApplied);
+    assert!(writer.apply_transaction(&put(2, 2, "after the fence")).await.is_err());
+}
+
+#[tokio::test]
 async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -5427,7 +5545,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     assert!(writer.seat.phase.writer().is_none(), "the writer is withdrawn");
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Conflict, WRITER_QUARANTINED));
-    let report = writer.seat_lifecycle().take_equivocation().expect("the writer reports equivocation to the acting cell");
+    let report = writer.seat.equivocation.take().expect("the writer reports equivocation to the acting cell");
     assert!(!report.genesis.is_empty());
     assert!(report.held.is_some());
     assert!(!report.sent.is_empty());
@@ -5808,6 +5926,14 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
                 Ok(())
             })
         }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
     }
 
     let cell = Cell::new();
@@ -5891,6 +6017,15 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
             self.0.lock().unwrap().push(timer.clone());
             Box::pin(async { Ok(()) })
         }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
     }
 
     let cell = Cell::new();
@@ -5955,6 +6090,15 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
                 self.0.lock().unwrap().push(timer.clone());
                 Ok(())
             })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -6035,6 +6179,14 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
                 Ok(())
             })
         }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
     }
 
     let cell = Cell::new();
@@ -6097,6 +6249,15 @@ use rtdb_row_deadlines::RowDeadlineIndex;
 
         fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -6171,6 +6332,14 @@ use rtdb_row_deadlines::RowDeadlineIndex;
         fn row_deadlines_ended<'a>(&'a self, _: Uuid, due: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move { self.0.lock().unwrap().extend_from_slice(due); Ok(()) })
         }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
     }
 
     let cell = Cell::new();
@@ -6235,6 +6404,15 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
 
         fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -6305,6 +6483,15 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
 
         fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -6404,6 +6591,15 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
             }
             Box::pin(async { Ok(()) })
         }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
     }
 
     let cell = Cell::new();
@@ -6435,7 +6631,7 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
     let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
     restorer.options.due_reporter = Some(armed.clone());
     // The parked root's object is written between the private park and the exposure.
-    cell.faults.fail_next_write(&format!("db/{DATABASE}/roots/"));
+    cell.faults.fail_next_write(&format!("{ROOTS_OF}{DATABASE}/roots/"));
     restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap_err();
     drop(restorer);
     assert!(log.head().await.is_err(), "the restored head is still hidden");
@@ -6468,6 +6664,15 @@ async fn a_writer_lost_after_a_restores_record_leaves_the_row_deadlines_rewound(
 
         fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -6553,6 +6758,14 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
                 self.reconciled_fired.lock().unwrap().push(slots.fired.iter().map(RowDeadlineDue::from).collect());
                 Ok(())
             })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -6724,6 +6937,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
 
     parent.flush_writer().park().await.unwrap();
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
 
     // (2) Capped shared fork of a parked parent starts moments at its independent birth time while keeping cut1's data time.
     let shared_child = Uuid::from_u128(0x5002);
@@ -6846,10 +7060,12 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
     let head = writer.head().make_resident(std::slice::from_ref(&table)).await.unwrap();
     let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap();
     let mut admission = budget.admit(0, 0).unwrap();
-    let seek = ReadKey::Seek { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
-    let retained = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from([seek]), head.cut(), &mut admission)
-        .await.unwrap();
-    let retained = retained.seek(&table, &[], &[]).unwrap().to_vec();
+    let keys = BTreeSet::from([
+        ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() },
+        ReadKey::Seek { table: table.clone(), lo: Vec::new(), hi: Vec::new() },
+    ]);
+    let reads = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &keys, head.cut(), &mut admission).await.unwrap();
+    let retained = reads.range(&table, &[], &[]).unwrap().to_vec();
     let whole = TypedRange::between(&EntityId::Binary(Vec::new()), None).unwrap();
     let mut admission = budget.admit(0, 0).unwrap();
     let visible = seek_ranges(
@@ -6863,11 +7079,16 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
 
     let defined = Defined::fresh(adapter_definition());
     let answer = |key: &[u8], events: &[rtdb_format::event::StoredEvent]| cells::visible_rows(&defined, key, events.iter()).unwrap();
-    assert_eq!(visible.iter().map(|(key, _)| key).collect::<Vec<_>>(), retained.iter().map(|(key, _)| key).collect::<Vec<_>>());
-    for ((key, held), (_, history)) in visible.iter().zip(&retained) {
+    // The read set of a decision holds the same versions of each row as a page.
+    let decided: Vec<_> = reads.seek(&table, &[], &[]).unwrap().iter()
+        .filter(|(key, _)| visible.iter().any(|(shown, _)| shown == key)).cloned().collect();
+    assert_eq!(decided, visible);
+    for (key, history) in &retained {
+        let held = visible.iter().find(|(shown, _)| shown == key).map_or(&[][..], |(_, events)| events.as_slice());
         assert_eq!(answer(key, held), answer(key, history), "{key:?}");
         assert!(held.len() <= history.len() && held.iter().zip(history).all(|(held, kept)| held == kept), "{key:?}: a newest-first prefix");
     }
+    assert!(visible.iter().all(|(key, _)| retained.iter().any(|(kept, _)| kept == key)));
     let held = |id: &[u8]| visible.iter().find(|(key, _)| *key == adapter_key(id)).map(|(_, events)| events.len());
     let history = |id: &[u8]| retained.iter().find(|(key, _)| *key == adapter_key(id)).map(|(_, events)| events.len());
     assert_eq!(held(b"hot"), Some(1), "a counter holds its newest version alone");
@@ -7256,7 +7477,7 @@ async fn an_erase_of_more_rows_than_one_record_names_hides_them_at_once_and_goes
         assert_eq!(rows.iter().map(|(id, _)| id.as_slice()).collect::<Vec<_>>(), [b"kept".as_slice()], "no cut shows a row of the unit");
     }
 
-    let owed = writer.erasure_reader.current().unresolved();
+    let owed = writer.erasure_reader.reading().unwrap().erasures().unresolved();
     assert_eq!(owed.len(), 1, "the issuer owes its own erase the rows");
     let first = rtdb_tx::request::FamilyResolution::new(*DATABASE.as_bytes(), owed[0].clone(), 1);
     writer.writes().apply_resolution(&first).await.unwrap();
@@ -7265,7 +7486,7 @@ async fn an_erase_of_more_rows_than_one_record_names_hides_them_at_once_and_goes
     let mut writer = cell.writer(DATABASE, 2).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     assert!(put_refused(&cell, &mut writer, epoch, 22, b"late", UNIT).await);
-    assert!(!writer.erasure_reader.current().has_unresolved(), "a write is decided only after the last part");
+    assert!(!writer.erasure_reader.reading().unwrap().erasures().has_unresolved(), "a write is decided only after the last part");
     let resolution = erase_ledger::resolution(store.as_ref(), &domain, DATABASE, DATABASE, position).await.unwrap();
     assert!(!resolution.parts.is_empty(), "one record did not name them all");
     let mut named = std::collections::BTreeSet::new();
@@ -7413,7 +7634,7 @@ async fn a_fork_born_after_its_parent_resolved_an_erase_resolves_it_too_and_take
     assert!(put_refused(&cell, &mut leaf, leaf_epoch, 1, b"late", UNIT).await);
     let own = resolution_of(&leaf, OTHER, DATABASE, position).await.expect("the fork records a resolution of its own");
     assert!(own > above, "the fork's own record lies above the parent's that it inherited");
-    assert!(!leaf.erasure_reader.current().has_unresolved());
+    assert!(!leaf.erasure_reader.reading().unwrap().erasures().has_unresolved());
     assert!(!put_refused(&cell, &mut leaf, leaf_epoch, 2, b"kept", b"unit/other").await);
     let authority = leaf.authority().unwrap();
     leaf.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
@@ -7708,6 +7929,79 @@ async fn an_inherited_mask_is_recorded_only_after_the_family_erase_is_resolved()
     assert_eq!(named.len(), 1, "the resolution names the fork's own row");
 }
 
+/// A resolution of the writer's own refunds the bound of a row that it ends. A member that cannot stage the refund repeats the
+/// resolution and takes no write until it succeeds.
+#[tokio::test(start_paused = true)]
+async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut root = cell.writer(DATABASE, 1).await;
+    let root_epoch = root.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "seat_count".into(), kind: IndexKind::Total {
+        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+        bound: Some(TotalBound::new(String::new(), 1, Vec::new())),
+    } });
+    let seat = |id: &[u8], units: &[&[u8]]| {
+        let adapter::Mutation::Put { table, mut row } = adapter_put(id, b"value", units) else { unreachable!("a put") };
+        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
+            group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() },
+            disposition: adapter::BoundDisposition::Refuse,
+        }]).unwrap();
+        adapter::Mutation::Put { table, row }
+    };
+    let define = submission(&cell, &root, 1, vec![], vec![adapter::Mutation::Define(definition)]);
+    assert!(matches!(submit(&mut root, root_epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+
+    let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let own = submission(&cell, &fork, 1, vec![], vec![seat(b"first", &[UNIT])]);
+    assert!(matches!(submit(&mut fork, epoch, own).await.adapter, Some(Evidence::Applied { .. })));
+    let full = submission(&cell, &fork, 2, vec![], vec![seat(b"second", &[])]);
+    assert!(matches!(submit(&mut fork, epoch, full).await.adapter, Some(Evidence::Refused(_))));
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    assert!(resolution_of(&fork, CHILD, DATABASE, position).await.is_some());
+    let next = submission(&cell, &fork, 3, vec![], vec![seat(b"second", &[])]);
+    let applied = submit(&mut fork, epoch, next).await;
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "the erased row gave its seat back: {applied:?}");
+    let over = submission(&cell, &fork, 4, vec![], vec![seat(b"third", &[])]);
+    assert!(matches!(submit(&mut fork, epoch, over).await.adapter, Some(Evidence::Refused(_))), "one seat came back");
+}
+
+/// A write whose decision reads more than the limit of unpublished bytes is refused for good. No receipt keeps the refusal, so a
+/// node with a larger limit decides the same request anew.
+#[tokio::test(start_paused = true)]
+async fn a_write_that_reads_more_than_the_unpublished_limit_is_refused_for_good_and_recorded_nowhere() {
+    use rtdb_catalog::{Limits, UnpublishedBudget};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let large = submission(&cell, &writer, 1, vec![], vec![put_value(b"large", &vec![b'x'; 64 << 10])]);
+    assert!(matches!(submit(&mut writer, epoch, large).await.adapter, Some(Evidence::Applied { .. })));
+    let before = writer.head().cut().basis;
+
+    let small = submission(&cell, &writer, 2, vec![], vec![put_value(b"large", b"small")]);
+    let limits = Limits { unpublished_bytes: 32 << 10, l0_files_per_table: 64 };
+    let usual = std::mem::replace(&mut writer.write_state.unpublished, UnpublishedBudget::new(limits).unwrap());
+    let refused = writer.writes().adapter_submit_as(
+        epoch, PRINCIPAL, Some(FENCE_ACTOR), small.clone(), rtdb_value::labels::DecisionVisibility::unrestricted(),
+    ).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_budget::errors::READ_OVER_MEMORY, "{refused:?}");
+    assert!(refused.context.is_empty(), "the bytes also count rows that the caller may not see");
+    assert_eq!(writer.head().cut().basis, before);
+
+    writer.write_state.unpublished = usual;
+    assert!(matches!(submit(&mut writer, epoch, small).await.adapter, Some(Evidence::Applied { .. })));
+}
+
 /// A flush resolves the family erase before it publishes, and only a flush makes room under the unpublished limit. So a
 /// fork that has none left still resolves, and its next flush can run.
 #[tokio::test(start_paused = true)]
@@ -7727,14 +8021,70 @@ async fn a_fork_without_unpublished_room_still_resolves_a_family_erase() {
 
     let budget = Arc::clone(&fork.write_state.unpublished);
     let room = budget.limits().unpublished_bytes - budget.unpublished();
-    let full = budget.admit_erasing(room, 0).unwrap();
-    assert!(budget.admit_erasing(1, 0).is_err(), "no byte is left");
+    let full = budget.admit_erasing(room, &fork.options.memory).unwrap();
+    assert!(budget.admit_erasing(1, &fork.options.memory).is_err(), "no byte is left");
 
     fork.erasure_work().hold_family_closure().await.unwrap();
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("a full budget does not hold the resolution back");
     let named = rtdb_erase_ledger::erase_ledger::places(cell.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
     assert_eq!(named.len(), 1, "the resolution names the fork's own row");
     drop(full);
+}
+
+/// A fork wrote an inherited row so often that its history is longer than the node may hold. The erase of its ancestor holds
+/// it back only until its own resolution, which needs no wake, and the fork takes writes again.
+#[tokio::test(start_paused = true)]
+async fn a_fork_whose_row_has_a_long_history_takes_writes_again_after_an_erase_of_its_ancestor() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    const VERSIONS: u8 = 48;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let written = submission(&cell, &root, 1, vec![], vec![put_in_family(b"ada", b"erase", &[UNIT])]);
+    assert!(matches!(submit(&mut root, root_epoch, written).await.adapter, Some(Evidence::Applied { .. })));
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let long = vec![b'x'; 512 << 10];
+    for retry in 1..=VERSIONS {
+        let again = submission(&cell, &fork, retry, vec![], vec![put_in_family(b"ada", &long, &[UNIT])]);
+        assert!(matches!(submit(&mut fork, fork_epoch, again).await.adapter, Some(Evidence::Applied { .. })));
+        if retry % 8 == 0 { fork.flush_writer().flush().await.unwrap(); }
+    }
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+
+    fork.options.memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+    assert!(!put_refused(&cell, &mut fork, fork_epoch, VERSIONS + 1, b"later", b"unit/other").await);
+    let whole = usize::from(VERSIONS) * long.len();
+    assert!(fork.options.memory.peak_bytes() < whole, "no read held the history: {}", fork.options.memory.peak_bytes());
+    let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("the write resolved the erase first");
+    let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
+    let named: usize = subjects.versions_of(&adapter_table().table_ref()).into_iter().flat_map(|rows| rows.values()).map(|marks| marks.len()).sum();
+    assert_eq!(named, usize::from(VERSIONS));
+    assert!(!adapter_rows(&fork).await.iter().any(|(id, _)| id == b"ada"));
+}
+
+/// An erase by unit reads of a row with a long history the names of its versions and none of their contents.
+#[tokio::test(start_paused = true)]
+async fn an_erase_by_unit_of_a_row_with_a_long_history_reads_only_the_names_of_its_versions() {
+    const VERSIONS: u8 = 48;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let long = vec![b'x'; 512 << 10];
+    for retry in 1..=VERSIONS {
+        let written = submission(&cell, &root, retry, vec![], vec![put_in_family(b"ada", &long, &[UNIT])]);
+        assert!(matches!(submit(&mut root, root_epoch, written).await.adapter, Some(Evidence::Applied { .. })));
+        if retry % 8 == 0 { root.flush_writer().flush().await.unwrap(); }
+    }
+    root.options.memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+    let erase = submission(&cell, &root, VERSIONS + 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let whole = usize::from(VERSIONS) * long.len();
+    assert!(root.options.memory.peak_bytes() < whole, "no read held the history: {}", root.options.memory.peak_bytes());
+    assert!(!adapter_rows(&root).await.iter().any(|(id, _)| id == b"ada"));
 }
 
 /// Unrun. A fork that fails before any record of its own names a row of its parent's erase refuses every write. Each attempt
@@ -7758,8 +8108,10 @@ async fn a_fork_that_cannot_name_the_first_row_of_an_erase_tells_the_operator_un
     let told = || cell.incidents.count(crate::incidents::ERASE_PARTS_STALLED_TOTAL);
     for attempt in 1..=2 {
         cell.faults.fail_next_write("/erase-ledger/");
-        assert!(fork.erasure_work().hold_family_closure().await.is_err(), "{attempt}");
-        assert!(fork.erasure_reader.current().has_unresolved());
+        let refused = fork.erasure_work().hold_family_closure().await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::FAMILY_ERASE_UNRESOLVED, "{attempt}: a caller learns what stops its write");
+        assert!(refused.message.as_deref().is_some_and(|told| told.contains("failed with")), "{attempt}: {refused}");
+        assert!(fork.erasure_reader.reading().unwrap().erasures().has_unresolved());
         assert_eq!(told(), attempt);
         assert!(due.has(CHILD, &DueKey::HeldCopies), "{attempt}: the next attempt is owed");
     }
@@ -7789,7 +8141,10 @@ async fn a_family_resolution_waits_for_the_writes_in_flight() {
         fork.options.database, fork.tokens.as_ref(), std::iter::empty(), None,
     ).await;
     let crate::pipeline::writer::Planned::Append(write) = fork.writes()
-        .decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+        .decide_one(
+            &rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, request), TransactionOrder::Local, &claims, None,
+            rtdb_tx::adapter::FreshPremises::NONE,
+        ).await.unwrap()
         else { panic!("expected append plan") };
 
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
@@ -7845,6 +8200,40 @@ async fn a_guard_sees_the_row_that_a_family_resolution_ended() {
             assert!(matches!(answer.adapter, Some(Evidence::Applied { .. })), "the erase named none of the fork's rows: {answer:?}");
         }
     }
+}
+
+/// A guard of a fork over a row that its parent erased fails at every basis until a record of the fork names the erase. The
+/// writer makes that record behind the refused write, without a maintenance pass.
+#[tokio::test(start_paused = true)]
+async fn a_write_refused_over_an_erase_of_the_parent_has_the_fork_record_it() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let inherited = submission(&cell, &root, 1, vec![], vec![put_unit(b"inherited", b"value", UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, inherited).await.adapter, Some(Evidence::Applied { .. })));
+    let (fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+
+    let write = submission(&cell, &fork, 3, vec![], vec![put_value(b"copy", b"x")]);
+    let guarded = |retry: u8, since| adapter::Submit {
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
+        guards: vec![Guard::Unchanged { predicate: ids_between(b"i", b"j"), since }], ..write.clone()
+    };
+    let fork = crate::WriterHandle::new(fork);
+    let since = fork.applied_head().await.unwrap().cut().basis.position();
+    let (refused, _) = fork.adapter_submit(epoch, PRINCIPAL, guarded(3, since), None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(!matches!(refused.adapter, Some(Evidence::Applied { .. })), "the guard read the row before the erase: {refused:?}");
+
+    let head = fork.applied_head().await.unwrap();
+    assert!(head.meta.erase_on_history(*DATABASE.as_bytes(), position).is_some(), "the fork orders the erase");
+    let since = head.cut().basis.position();
+    let (applied, _) = fork.adapter_submit(epoch, PRINCIPAL, guarded(4, since), None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "a plan made after the record commits: {applied:?}");
 }
 
 /// The memory that the writers of a node share is full, and nothing of this writer is in flight. A write and a flush wait for
@@ -7907,10 +8296,17 @@ async fn a_full_pipeline_drains_for_a_family_resolution() {
         let handle = std::sync::Arc::clone(&handle);
         tokio::spawn(async move { handle.transact(put(key, i64::from(key), "steady")).await })
     };
-    let first = write(11);
-    sent.wait_for(|count| *count == 1).await.unwrap();
-    let second = write(12);
-    sent.wait_for(|count| *count == 2).await.unwrap();
+    // A write that ends before the gate holds it would leave nothing to wait for.
+    let mut first = write(11);
+    tokio::select! {
+        reached = sent.wait_for(|count| *count == 1) => { reached.unwrap(); }
+        ended = &mut first => panic!("the first write ended unsent: {ended:?}"),
+    }
+    let mut second = write(12);
+    tokio::select! {
+        reached = sent.wait_for(|count| *count == 2) => { reached.unwrap(); }
+        ended = &mut second => panic!("the second write ended unsent: {ended:?}"),
+    }
 
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
@@ -7933,7 +8329,6 @@ async fn a_full_pipeline_drains_for_a_family_resolution() {
 
 #[tokio::test(start_paused = true)]
 async fn family_erasure_is_resolved_and_masked_in_flush_files() {
-    use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_persisted::persisted::{ReadKey, history::ForkFrom, read_with_limit};
     use rtdb_format::event::StoredOperation;
 
@@ -7966,7 +8361,7 @@ async fn family_erasure_is_resolved_and_masked_in_flush_files() {
         assert!(resolution_of(&member, CHILD, DATABASE, position).await.is_some());
 
         let table = adapter_table().table_ref();
-        let head = member.state().transactions.head().with_lineage_erasures(LineageErasures::none());
+        let head = member.state().transactions.head().without_masks();
         assert!(!head.live().oldest_rows().contains_key(&table));
         let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
         let read = read_with_limit(&head, &member.buffers, &[range].into_iter().collect(), head.cut(), 16 << 20).await.unwrap();
@@ -8176,7 +8571,7 @@ async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Resul
     let erase = submission(&cell, &root, 2, vec![], vec![erase]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let writer = child.authority().unwrap();
-    let outcome = child.writes().commit_group(writer, vec![write]).await;
+    let outcome = child.writes().commit_group(writer, vec![write]).await.map(|published| published.receipts());
     if outcome.is_ok() {
         assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"late"));
     }
@@ -8260,8 +8655,8 @@ async fn compact_except(cell: &Cell, writer: &mut WriterCore, spared: impl Fn(&r
         for request in cell.jobs.compaction_requests(Uuid::from_bytes(writer.database_id()), root).await.unwrap() {
             let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() else { continue };
             if built.publication().inputs.iter().any(|input| spared.contains(input)) { continue; }
-            writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
-            landed = true;
+            // The root can still offer a job whose files an earlier round replaced.
+            landed |= writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap() == Some(rtdb_catalog::Decision::Applied);
         }
         if !landed { return; }
     }
@@ -8292,10 +8687,10 @@ fn indexed_by_value() -> rtdb_typed::model::TableDef {
     definition
 }
 
-/// Unrun. A merge left out the row of the undone version before the erase, and the file with its retraction still waits for
-/// its own rewrite.
+/// Unrun. A merge that does not read the file with the retraction of an undone version keeps the version, whatever the
+/// horizon. The purge takes both.
 #[tokio::test]
-async fn a_purge_takes_the_retraction_of_an_undone_version_whose_row_a_merge_left_out() {
+async fn a_merge_that_leaves_a_retraction_unread_keeps_the_undone_version_and_a_purge_takes_both() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut root = cell.writer(DATABASE, 1).await;
@@ -8319,7 +8714,15 @@ async fn a_purge_takes_the_retraction_of_an_undone_version_whose_row_a_merge_lef
         compact_except(&cell, &mut root, |file| file.first.0 > undone).await;
     }
     collect_all(&cell).await;
-    purges_the_key_of_a_row_that_is_gone(&cell, &mut root, epoch, 4, undone).await;
+    assert!(stored_with_unit(&cell, &root, UNIT).await > 0, "the retraction lies in a file that no merge read");
+    assert!(versions_named_by_sections(&cell, &root).await.contains(&undone));
+
+    let erase = submission(&cell, &root, 4, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    root.forks().retained_root(None).await.unwrap();
+    purge_newest(&cell, &root).await;
+    assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0);
+    assert!(!versions_named_by_sections(&cell, &root).await.contains(&undone), "a key holds the erased value");
     assert!(versions_named_by_sections(&cell, &root).await.contains(&kept.basis.position()), "the entry of a row that stands is kept");
 }
 
@@ -8329,6 +8732,8 @@ async fn a_purge_takes_the_retraction_of_an_undone_version_whose_row_a_merge_lef
 async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_leaves_out() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 
+    // The rows start after every commit here, so the delete reaches the whole of its row.
+    const SECOND: i64 = 1_000_000;
     for merged in [false, true] {
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -8339,11 +8744,11 @@ async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_l
         let slice = |id: &[u8], from, units: &[&[u8]]| {
             let adapter::Mutation::Put { table, mut row } = adapter_put(id, b"secret", units) else { unreachable!() };
             row.valid_from = Some(adapter::Instant::At(from));
-            row.valid_to = Some(adapter::Instant::At(500));
+            row.valid_to = Some(adapter::Instant::At(500 * SECOND));
             adapter::Mutation::Put { table, row }
         };
         let written = submission(&cell, &root, 1, vec![], vec![
-            adapter::Mutation::Define(definition), slice(b"early", 100, &[]), slice(b"late", 300, &[UNIT]),
+            adapter::Mutation::Define(definition), slice(b"early", 100 * SECOND, &[]), slice(b"late", 300 * SECOND, &[UNIT]),
         ]);
         let written = submit(&mut root, epoch, written).await;
         assert!(matches!(written.adapter, Some(Evidence::Applied { .. })), "{written:?}");
@@ -8354,7 +8759,7 @@ async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_l
         assert!(matches!(ended.adapter, Some(Evidence::Applied { .. })), "{ended:?}");
         root.forks().retained_root(None).await.unwrap();
 
-        let from = ForkFrom::Bitemporal { system_time: None, position: None, valid_time: Timestamp(200) };
+        let from = ForkFrom::Bitemporal { system_time: None, position: None, valid_time: Timestamp(200 * SECOND) };
         let (mut fork, _) = forked_writer(&cell, &mut root, CHILD, from).await;
         fork.forks().retained_root(None).await.unwrap();
         if merged {
@@ -8362,7 +8767,7 @@ async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_l
             compact_except(&cell, &mut fork, |file| file.first.0 >= retraction).await;
             assert_eq!(stored_with_unit(&cell, &fork, UNIT).await, 0, "the merge left the row out");
         }
-        assert!(entries_starting_at(&cell, &fork, 300).await > 0, "the fork inherits an entry past its valid time");
+        assert!(entries_starting_at(&cell, &fork, 300 * SECOND).await > 0, "the fork inherits an entry past its valid time");
 
         end_idle_hold(&fork).await;
         let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
@@ -8373,9 +8778,9 @@ async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_l
         purge_newest(&cell, &root).await;
         for (writer, database) in [(&root, "root"), (&fork, "fork")] {
             assert_eq!(stored_with_unit(&cell, writer, UNIT).await, 0, "{database}, merged: {merged}");
-            assert_eq!(entries_starting_at(&cell, writer, 300).await, 0, "{database}, merged: {merged}: a key holds the erased value");
+            assert_eq!(entries_starting_at(&cell, writer, 300 * SECOND).await, 0, "{database}, merged: {merged}: a key holds the erased value");
         }
-        assert!(entries_starting_at(&cell, &root, 100).await > 0, "the entry of the other row of the commit is kept");
+        assert!(entries_starting_at(&cell, &root, 100 * SECOND).await > 0, "the entry of the other row of the commit is kept");
     }
 }
 
@@ -8442,9 +8847,9 @@ async fn a_purge_takes_the_retraction_of_a_dropped_table_s_row_out_of_an_archive
     }
 }
 
-/// Unrun. An older root still shows both undone versions, so their rows say whose they are: the entry of the erased unit goes
-/// and that of the other unit stays.
-#[tokio::test]
+/// Unrun. A fork still shows both versions that a restore undid at the root, so their rows say whose they are: the entry of
+/// the erased unit goes and that of the other unit stays.
+#[tokio::test(start_paused = true)]
 async fn a_purge_keeps_the_entry_of_another_unit_while_a_retained_root_shows_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -8456,7 +8861,9 @@ async fn a_purge_keeps_the_entry_of_another_unit_while_a_retained_root_shows_it(
     let erased = submit(&mut root, epoch, erased).await.basis.position();
     let other = submission(&cell, &root, 3, vec![], vec![put_unit(b"other", b"shown", OTHER_UNIT)]);
     let other = submit(&mut root, epoch, other).await.basis.position();
-    root.forks().retained_root(None).await.unwrap();
+    let (mut fork, _) = forked_writer(&cell, &mut root, CHILD, rtdb_fold_persisted::persisted::history::ForkFrom::Head).await;
+    fork.forks().retained_root(None).await.unwrap();
+    end_idle_hold(&fork).await;
     let ended = submission(&cell, &root, 4, vec![], vec![delete(b"erased"), delete(b"other")]);
     assert!(matches!(submit(&mut root, epoch, ended).await.adapter, Some(Evidence::Applied { .. })));
     root.forks().retained_root(None).await.unwrap();
@@ -8465,6 +8872,8 @@ async fn a_purge_keeps_the_entry_of_another_unit_while_a_retained_root_shows_it(
     let erase = submission(&cell, &root, 5, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     root.forks().retained_root(None).await.unwrap();
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    fork.forks().retained_root(None).await.unwrap();
     purge_newest(&cell, &root).await;
     let named = versions_named_by_sections(&cell, &root).await;
     assert!(!named.contains(&erased) && named.contains(&other), "{named:?}");
@@ -8529,6 +8938,8 @@ async fn a_dropped_table_still_names_its_erase_when_the_ledger_is_lost() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let (mut root, epoch) = writer_with_history(&cell).await;
+        // The next root drops sketches, so it owes a pass, and no due item is armed here. A pass needs a covered root.
+        root.forks().retained_root(None).await.unwrap();
         let mut steps = vec![put_unit(b"row", b"erase", UNIT), erase_unit(UNIT), drop_adapter_table()];
         if defined_again { steps.push(define()); }
         for (retry, step) in (1..).zip(steps) {
@@ -8828,7 +9239,7 @@ async fn flush_docs_with_units(writer: &mut WriterCore, units: &[(&str, &[u8])])
 /// no row there. The purge finds the row by its unit, and the receipt settles only over a pass that rewrote the database.
 #[tokio::test]
 async fn a_receipt_counts_the_row_of_an_untyped_table_that_an_earlier_build_stored_with_a_unit() {
-    use rtdb_erasure::{progress::EraseProgressRecords, receipt::{Discharge, Position, settle}};
+    use rtdb_erasure::{progress::EraseProgressRecords, receipt::{Position, settle}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -8853,7 +9264,8 @@ async fn a_receipt_counts_the_row_of_an_untyped_table_that_an_earlier_build_stor
     let evidence = EraseProgressRecords::new(root.store.as_ref(), &root.options.domain).evidence(DATABASE, position).await.unwrap();
     let units = [rtdb_value::unit_digest::UnitDigest::of(UNIT).0].into();
     let receipt = settle(position, &[(position, Position { units: &units, evidence: &evidence })].into()).unwrap();
-    assert!(matches!(receipt.discharged.get(DATABASE.as_bytes()), Some(Discharge::Rewritten { at, .. }) if *at == position), "{receipt:?}");
+    assert!(receipt.discharged.is_empty(), "the window of the erase is its issuer alone: {receipt:?}");
+    assert!(!receipt.passes.is_empty(), "{receipt:?}");
     assert!(receipt.work.patched > 0, "{receipt:?}");
 }
 
@@ -9163,6 +9575,27 @@ async fn an_n1_hold_erase_publishes_through_its_own_instance() {
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
+/// The erase is stored when its apply fails, so the answer may not name another refusal, and the family stays gated.
+#[tokio::test]
+async fn a_hold_erase_that_landed_and_could_not_be_applied_is_answered_as_unknown_and_keeps_its_instance() {
+    use rtdb_lineage::lineage::hold_fence::{FencePhase, SlotRecord};
+    use rtdb_value::error::{Anomaly, Code, FaultKind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
+    root.apply_fault = Some(Anomaly::from_code(Code::new("test/apply", Kind::Fault(FaultKind::Internal)), "The entry does not apply"));
+
+    let unknown = root.writes().adapter_submit(epoch, PRINCIPAL, erase, DecisionVisibility::unrestricted()).await.unwrap_err();
+
+    assert_eq!(unknown.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
+    assert_eq!(unknown.effect(), OutcomeEffect::MayHaveApplied);
+    assert_eq!(unknown.context["cause"], "test/apply");
+    let slot = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert_eq!(slot.instances.iter().map(|instance| instance.phase).collect::<Vec<_>>(), [FencePhase::Captured]);
+}
+
 /// §2.10-H.19 G2 (unrun; GUESSED: the fork's gate renews within one lease after the instance is added): a fork's own hold instance
 /// never gates the fork's own writes, while its descendant's write of a held unit is refused until the instance closes.
 #[tokio::test]
@@ -9227,7 +9660,14 @@ async fn write_unfinished_copies(writer: &mut WriterCore, preparation: [u8; 32],
         let mut copies = Vec::new();
         for copy in 0..2u8 {
             let id = [b"copied-".to_vec(), vec![part as u8, copy]].concat();
-            let adapter::Mutation::Put { table, row } = put_unit(&id, b"value", UNIT) else { unreachable!("a put") };
+            let adapter::Mutation::Put { table, row: put } = put_unit(&id, b"value", UNIT) else { unreachable!("a put") };
+            let row = rtdb_typed::model::Row {
+                id: put.id, place: put.place, units: put.units, valid: rtdb_typed::model::ValidTime::ALWAYS, expires: None,
+                columns: put.columns.into_iter().map(|(name, term)| match term {
+                    adapter::Term::Value(value) => (name, value),
+                    other => unreachable!("a constant, not {other:?}"),
+                }).collect(),
+            };
             let source = adapter::UnitVersion {
                 table, key: row.key(), version: adapter::VersionAt { system_from: Timestamp(1), version: 1, ordinal: 0 },
                 units: row.units.clone(), row: None, origin: 1,
@@ -9258,7 +9698,7 @@ async fn copy_positions(writer: &WriterCore) -> Vec<u64> {
     let read = read_with_limit(head, &writer.buffers, &[range].into_iter().collect(), head.cut(), 16 << 20).await.unwrap();
     read.range(&table, &[], &[]).unwrap().iter()
         .filter_map(|(_, events)| events.iter().find(|event| matches!(event.operation, StoredOperation::Put(_))))
-        .map(|event| event.position.expect("a stored copy has its position").transaction.0).collect()
+        .map(|event| u64::try_from(event.position.expect("a stored copy has its position").transaction.0).unwrap()).collect()
 }
 
 /// Unrun. The copies go in records of their own. The record that closes the unit is one decision and says how many stand.
@@ -9516,6 +9956,39 @@ async fn no_client_names_the_mark_of_a_preparation() {
     assert!(stored_rows(&writer).await.is_empty());
 }
 
+/// Unrun. A writer that dies while its hold stands leaves a timer that wakes the issuer. Without the timer no hold is taken.
+#[tokio::test]
+async fn a_legal_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_stored() {
+    use crate::due::{DueKey, HoldFenceClose, ScopeJobDue};
+    use rtdb_lineage::lineage::hold_fence::SlotRecord;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let put = submission(&cell, &writer, 1, vec![], vec![put_unit(b"held", b"row", UNIT)]);
+    assert!(matches!(
+        submit(&mut writer, epoch, put).await.adapter,
+        Some(Evidence::Applied { .. }),
+    ));
+    let timers = Arc::new(DueItems::default());
+    writer.options.due_reporter = Some(timers.clone());
+    let family = writer.family_lineage();
+    let hold = adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [UNIT.to_vec()].into(), permit: [1; 32], requested_at: None,
+        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source }),
+    });
+    let hold = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![hold]));
+
+    timers.failing.store(true, Ordering::SeqCst);
+    assert!(writer.prepare_family_hold(&hold).await.is_err());
+    assert!(SlotRecord::current(cell.store.as_ref(), family).await.unwrap().instances.is_empty());
+
+    timers.failing.store(false, Ordering::SeqCst);
+    assert!(writer.prepare_family_hold(&hold).await.unwrap().is_some());
+    assert_eq!(SlotRecord::current(cell.store.as_ref(), family).await.unwrap().instances.len(), 1);
+    assert!(timers.has(DATABASE, &DueKey::ScopeJob(ScopeJobDue::HoldFenceClose(HoldFenceClose(DATABASE)))));
+}
+
 /// §2.10-H.19 G7 (unrun): a standing hold instance gates a descendant's write of a held unit, and a birth during its
 /// capture is never refused; the post-create scan or the birth's own ancestry covers it.
 #[tokio::test]
@@ -9611,6 +10084,15 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
         fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move { self.0.lock().unwrap().push(timer.clone()); Ok(()) })
         }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
     }
 
     let cell = Cell::new();
@@ -9682,6 +10164,15 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
         fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
         }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
     }
 
     let cell = Cell::new();
@@ -9738,6 +10229,54 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     assert_eq!(index.reaction_layout(roots, id, PRINCIPAL).await.unwrap().count, count);
 }
 
+/// The author names the key column of the put that the newest version hides. A reopen takes it from the entry.
+#[tokio::test]
+async fn a_writer_reopens_after_a_change_whose_coordinates_lie_below_the_standing_version() {
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+
+    struct Timers;
+    impl DueReporter for Timers {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
+    for [change, last] in [[erase_unit(UNIT), delete(b"a")], [delete(b"a"), erase_unit(UNIT)]] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut writer, epoch) = writer_with_history(&cell).await;
+        writer.options.due_reporter = Some(Arc::new(Timers));
+        let interest = ReactionInterest::new_keyed(
+            Uuid::from_u128(74), adapter_table(), None, KeySelector::DeclaredColumn("value".into()), LaneCount::ONE,
+        ).unwrap();
+        let first = vec![put_unit(b"a", b"first", UNIT), adapter::Mutation::Reaction(ReactionMutation::Enroll(interest))];
+        for (retry, ops) in (73..).zip([first, vec![change], vec![last]]) {
+            if retry == 75 { writer.flush_writer().flush().await.unwrap(); }
+            let write = submission(&cell, &writer, retry, vec![], ops);
+            let receipt = submit(&mut writer, epoch, write).await;
+            assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        }
+        let (cut, rows) = (writer.head().cut(), stored_rows(&writer).await);
+        drop(writer);
+        let reopened = cell.writer(DATABASE, 2).await;
+        assert_eq!(reopened.head().cut(), cut);
+        assert_eq!(stored_rows(&reopened).await, rows);
+    }
+}
+
 #[tokio::test]
 async fn staged_reaction_edits_settle_only_at_publish() {
     use crate::{due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue}, publication::PublicationAdmission};
@@ -9755,6 +10294,15 @@ async fn staged_reaction_edits_settle_only_at_publish() {
         }
         fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -9851,6 +10399,15 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
         }
         fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -9955,6 +10512,15 @@ async fn non_keyed_firing(erase_source: bool) {
         }
         fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 
@@ -10061,6 +10627,15 @@ impl FollowedPlace {
             fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
                 Box::pin(async { Ok(()) })
             }
+            fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+            fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+            fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+            fn clear_ended_row_deadlines<'a>(
+                &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+                _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+            ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+                Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+            }
         }
 
         writer.options.due_reporter = Some(Arc::new(Timers));
@@ -10132,6 +10707,14 @@ impl FollowedPlace {
         (armed.event_id, after)
     }
 
+    /// Where the host of the pending `event` starts, if its cursor is complete through `host`.
+    async fn start(&self, event: Uuid, host: Version) -> MemberStart {
+        use rtdb_typed::{changes::WriterChangeCursor, submit::reaction::{MemberWake, ReactionAddress}};
+
+        let address = ReactionAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap();
+        self.writer.member_start(&MemberWake { address, event, host: WriterChangeCursor::commit(host) }, PRINCIPAL).await.unwrap()
+    }
+
     /// Consumes the place through `through` under the pending `event`, together with an effect, so the gate judges it.
     async fn consume(&mut self, event: Uuid, through: Version) -> Result<Version> {
         let mut effect = put_value(b"derived", b"effect");
@@ -10142,6 +10725,196 @@ impl FollowedPlace {
         };
         self.write(vec![effect, adapter::Mutation::Reaction(advance)]).await
     }
+}
+
+/// A keyed reaction over two lanes of the column `value`, whose row had a value of the lower lane, was deleted and has one of the
+/// upper lane.
+struct TwoValues(FollowedPlace);
+
+impl TwoValues {
+    const REACTION: Uuid = Uuid::from_u128(122);
+    const UPPER: u32 = 1 << 31;
+
+    async fn open() -> Self {
+        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+
+        let mut followed = FollowedPlace::open().await;
+        let [lower, upper] = Self::values(&followed.writer);
+        let interest = ReactionInterest::new_keyed(
+            Self::REACTION, adapter_table(), None, KeySelector::DeclaredColumn("value".into()), LaneCount::try_from(2).unwrap(),
+        ).unwrap();
+        followed.write(vec![adapter::Mutation::Reaction(ReactionMutation::Enroll(interest))]).await.unwrap();
+        followed.write(vec![put_unit(b"a", &lower, UNIT)]).await.unwrap();
+        followed.write(vec![delete(b"a")]).await.unwrap();
+        followed.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
+        Self(followed)
+    }
+
+    /// A value of the column with a coordinate in the lower half of the hash range, and one with a coordinate in the upper half.
+    fn values(writer: &WriterCore) -> [Vec<u8>; 2] {
+        use rtdb_typed::{changes::DeclaredReactionKey, model::{Row, ValidTime, Value as Cell}};
+
+        let key = DeclaredReactionKey::bind(&adapter_definition(), "value").unwrap();
+        let head = writer.head();
+        let coordinate = |value: &[u8]| {
+            let row = Row {
+                place: ADAPTER_PLACE.to_vec(), id: b"a".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+                columns: [("value".to_owned(), Cell::Binary(value.to_vec()))].into(),
+            };
+            head.snapshot().lineage_keys().change_column_coordinate(&adapter_table().table_ref(), "value", &key.encode_row(&row).unwrap())
+        };
+        [false, true].map(|upper| (0..=u8::MAX).map(|byte| vec![byte])
+            .find(|value| (coordinate(value) >= Self::UPPER) == upper).expect("a value in each half"))
+    }
+
+    /// Fires every armed wake, and gives the pending lanes by the start of their range, each with the version it stands at.
+    async fn firings(&self) -> Vec<(rtdb_typed::changes::lanes::LaneGuard, Uuid, Version)> {
+        use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+        use rtdb_log::deadline::RowDeadlineHead;
+        use rtdb_row_deadlines::RowDeadlineIndex;
+        use rtdb_store::register::Db;
+        use rtdb_typed::submit::reaction::ReactionFiring;
+
+        let writer = &self.0.writer;
+        let database = writer.options.database;
+        let log = self.0.cell.logs.observer(database);
+        let objects = writer.options.row_deadline_store.clone().unwrap();
+        let index = RowDeadlineIndex::new(&objects, &writer.options.memory, log.db.cell.as_str(), Db(database))
+            .with_lineage(writer.head().snapshot().lineage_keys());
+        let observed = log.head().await.unwrap();
+        let RowDeadlineHead::Open(before) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+        let (mut roots, mut pending) = (before, Vec::new());
+        for (row, slots) in index.all_slots(roots).await.unwrap() {
+            let Some(slot) = slots.get(REACTION_PURPOSE) else { continue };
+            let event = slot.schedule().event_id;
+            let Some(firing) = ReactionFiring::new(row.table.clone(), &row.row_key, event) else { continue };
+            if matches!(slot, Slot::Armed(_)) {
+                roots = index.stage_fire(roots, row, REACTION_PURPOSE, event, 1 << 40).await.unwrap().unwrap().0;
+            }
+            pending.push(firing);
+        }
+        if roots != before { log.publish_row_deadline_fire(observed, roots).await.unwrap(); }
+        let at = writer.head().cut().basis.version();
+        let mut lanes = Vec::new();
+        for firing in pending {
+            let lane = index.reaction_firing_lane(roots, &firing, PRINCIPAL, at).await.unwrap().lane;
+            lanes.push((lane.guard(), firing.event(), lane.retained_after().version()));
+        }
+        lanes.sort_by_key(|(guard, ..)| guard.start);
+        lanes
+    }
+
+    async fn woken(&self) -> Vec<u32> { self.firings().await.into_iter().map(|(guard, ..)| guard.start).collect() }
+
+    /// A table that no reaction follows.
+    fn quiet_table() -> rtdb_typed::model::TableName { rtdb_typed::model::TableName::new("app", "quiet").unwrap() }
+
+    /// Both lanes with every change consumed, and the last version that they consumed.
+    async fn consumed() -> (Self, Version) {
+        let mut rows = Self::open().await;
+        let quiet = rtdb_typed::model::TableDef { table: Self::quiet_table(), ..adapter_definition() };
+        let written = rows.0.write(vec![adapter::Mutation::Define(quiet)]).await.unwrap();
+        rows.advance(0, written).await;
+        rows.advance(Self::UPPER, written).await;
+        assert!(rows.woken().await.is_empty());
+        (rows, written)
+    }
+
+    /// Commits `count` rows of [`Self::quiet_table`], and answers the last version.
+    async fn quiet(&mut self, count: u8) -> Version {
+        let mut last = self.0.writer.head().cut().basis.version();
+        for id in 0..count {
+            let mut put = put_value(&[b'q', id], b"quiet");
+            let adapter::Mutation::Put { table, .. } = &mut put else { panic!("a put") };
+            *table = Self::quiet_table();
+            last = self.0.write(vec![put]).await.unwrap();
+        }
+        last
+    }
+
+    async fn advance(&mut self, start: u32, through: Version) {
+        use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::reaction::{ReactionLaneMutation, ReactionMutation}};
+
+        let (lane, firing, _) = self.firings().await.into_iter().find(|(guard, ..)| guard.start == start).expect("a pending wake");
+        let commit = LaneCommit::Advance { lane, firing, through: WriterChangeCursor::commit(through), lost: None };
+        self.0.write(vec![adapter::Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
+            reaction: Self::REACTION, place: ADAPTER_PLACE.to_vec(), commit,
+        }))]).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_erase_of_a_row_that_had_two_key_values_wakes_each_lane_until_its_frontier_passes_it() {
+    let mut rows = TwoValues::open().await;
+    let written = rows.0.writer.head().cut().basis.version();
+    assert_eq!(rows.woken().await, [0, TwoValues::UPPER]);
+    rows.advance(0, written).await;
+    assert_eq!(rows.woken().await, [TwoValues::UPPER]);
+
+    let erased = rows.0.write(vec![erase_unit(UNIT)]).await.unwrap();
+    assert_eq!(rows.woken().await, [0, TwoValues::UPPER], "one lane had consumed the delete and the other had not");
+    rows.advance(TwoValues::UPPER, written).await;
+    assert_eq!(rows.woken().await, [0, TwoValues::UPPER], "the lane consumed its change, and the erase is still to be told");
+    rows.advance(0, erased).await;
+    rows.advance(TwoValues::UPPER, erased).await;
+    assert!(rows.woken().await.is_empty(), "nothing is owed past the erase");
+}
+
+#[tokio::test]
+async fn an_erase_of_a_row_that_kept_its_key_value_wakes_its_lane_alone() {
+    let mut rows = TwoValues::open().await;
+    let written = rows.0.writer.head().cut().basis.version();
+    rows.advance(0, written).await;
+    rows.advance(TwoValues::UPPER, written).await;
+    rows.0.write(vec![erase_unit(OTHER_UNIT)]).await.unwrap();
+    assert_eq!(rows.woken().await, [TwoValues::UPPER]);
+}
+
+/// An idle lane held the history from its last change on, so the floor of a busy database never passed it.
+#[tokio::test]
+async fn the_floor_passes_a_quiet_reaction_and_its_next_wake_sees_exactly_its_own_change() {
+    let (mut rows, written) = TwoValues::consumed().await;
+    let quiet = rows.quiet(5).await;
+    let raised = rows.0.writer.raise_floor(quiet.0).await.unwrap();
+    assert!(quiet > written);
+    assert_eq!((raised.raised_to, raised.clamp), (quiet.0, None), "a reaction that is owed nothing holds nothing");
+
+    let [_, upper] = TwoValues::values(&rows.0.writer);
+    let changed = rows.0.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
+    let pending = rows.firings().await;
+    assert_eq!(pending.iter().map(|(guard, _, after)| (guard.start, *after)).collect::<Vec<_>>(),
+        [(TwoValues::UPPER, Version(changed.0 - 1))]);
+    let later = rows.quiet(2).await;
+    let held = rows.0.writer.raise_floor(later.0).await.unwrap();
+    assert_eq!(held.raised_to, changed.0 - 1, "the woken lane holds from its own change on");
+    // No history is lost to it, so it states no loss.
+    rows.advance(TwoValues::UPPER, changed).await;
+    assert!(rows.woken().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_second_change_leaves_a_woken_lane_before_the_first_one() {
+    let (mut rows, _) = TwoValues::consumed().await;
+    rows.quiet(2).await;
+    let [_, upper] = TwoValues::values(&rows.0.writer);
+    let first = rows.0.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
+    rows.quiet(2).await;
+    rows.0.write(vec![put_unit(b"b", &upper, OTHER_UNIT)]).await.unwrap();
+    let pending = rows.firings().await;
+    assert_eq!(pending.iter().map(|(_, _, after)| *after).collect::<Vec<_>>(), [Version(first.0 - 1)]);
+}
+
+#[tokio::test]
+async fn a_restore_between_two_wakes_leaves_the_lane_where_it_stood() {
+    let (mut rows, written) = TwoValues::consumed().await;
+    let time = rows.0.writer.head().cut().system_time;
+    rows.quiet(2).await;
+    rows.0.cell.reach(time.0 + 10_000);
+    rows.0.writer.forks().restore_to(time).await.unwrap();
+    let [_, upper] = TwoValues::values(&rows.0.writer);
+    rows.0.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
+    let pending = rows.firings().await;
+    assert_eq!(pending.iter().map(|(guard, _, after)| (guard.start, *after)).collect::<Vec<_>>(), [(TwoValues::UPPER, written)]);
 }
 
 /// The gate counted the versions of the whole database, so the next change of a quiet place was refused on every retry.
@@ -10163,6 +10936,10 @@ async fn a_firing_passes_after_more_quiet_versions_than_the_gate_takes_changes()
     assert_eq!(after, Some(quiet));
     let stale = followed.consume(event, quiet).await.unwrap_err();
     assert_eq!(stale.code, crate::errors::ROW_DEADLINE_EDIT, "a cursor that consumes no version stays refused");
+    assert_eq!(stale.remedy(), None);
+    let ahead = followed.consume(event, Version(quiet.0 + 1_000)).await.unwrap_err();
+    assert_eq!(ahead.code, crate::errors::ROW_DEADLINE_EDIT);
+    assert_eq!(ahead.remedy(), Some(rtdb_value::error::Remedy::CutPastHead { greatest: None }));
     followed.consume(event, second).await.unwrap();
 }
 
@@ -10340,11 +11117,10 @@ async fn a_firing_steps_over_the_versions_that_a_restore_undid() {
 }
 
 #[tokio::test]
-async fn a_firing_over_history_below_the_raised_floor_is_refused() {
+async fn a_firing_over_an_unconsumed_change_below_the_raised_floor_is_refused() {
     let mut followed = FollowedPlace::open().await;
-    let first = followed.change(ADAPTER_PLACE, 1).await;
-    let (event, _) = followed.fire().await;
-    followed.consume(event, first).await.unwrap();
+    let enrolled = followed.writer.head().cut().basis.version();
+    followed.change(ADAPTER_PLACE, 1).await;
     let quiet = followed.change(b"elsewhere", 3).await;
     let second = followed.change(ADAPTER_PLACE, 1).await;
     let (event, _) = followed.fire().await;
@@ -10353,6 +11129,86 @@ async fn a_firing_over_history_below_the_raised_floor_is_refused() {
         let refused = followed.consume(event, through).await.unwrap_err();
         assert_eq!(refused.kind, Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired), "through {through:?}");
     }
+    assert_eq!(followed.start(event, enrolled).await, MemberStart::OwnCursor);
+}
+
+#[tokio::test]
+async fn a_quiet_reaction_passes_the_raised_floor_and_its_host_learns_where_to_start() {
+    let mut followed = FollowedPlace::open().await;
+    let first = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, _) = followed.fire().await;
+    let consuming = followed.consume(event, first).await.unwrap();
+    let quiet = followed.change(b"elsewhere", 3).await;
+    let second = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, Some(first));
+    followed.writer.raise_floor(quiet.0).await.unwrap();
+
+    let start = MemberStart::After(Version(second.0 - 1));
+    assert_eq!(followed.start(event, first).await, start);
+    assert_eq!(followed.start(event, consuming).await, start);
+    assert_eq!(followed.start(event, Version(first.0 - 1)).await, MemberStart::OwesEarlier { through: first },
+        "the host consumed ahead of its cursor and still owes itself the first change");
+    assert_eq!(followed.start(event, second).await, MemberStart::OwnCursor, "its own cursor is as good");
+    followed.consume(event, second).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_first_wake_of_a_reaction_names_its_start_too() {
+    let mut followed = FollowedPlace::open().await;
+    let enrolled = followed.writer.head().cut().basis.version();
+    let quiet = followed.change(b"elsewhere", 3).await;
+    let change = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, after) = followed.fire().await;
+    assert_eq!(after, None);
+    followed.writer.raise_floor(quiet.0).await.unwrap();
+    assert_eq!(followed.start(event, enrolled).await, MemberStart::After(Version(change.0 - 1)));
+    followed.consume(event, change).await.unwrap();
+}
+
+/// The head goes on naming an erased row's change and the erase itself, so both prove their wake.
+#[tokio::test]
+async fn a_change_whose_row_is_erased_and_an_erase_each_prove_the_wake_that_they_armed() {
+    let mut followed = FollowedPlace::open().await;
+    let enrolled = followed.writer.head().cut().basis.version();
+    followed.change(b"elsewhere", 1).await;
+    let written = followed.write(vec![put_unit(b"subject", b"erased", UNIT)]).await.unwrap();
+    let first = followed.write(vec![erase_unit(UNIT)]).await.unwrap();
+    let (event, _) = followed.fire().await;
+    assert_eq!(followed.start(event, enrolled).await, MemberStart::After(Version(written.0 - 1)), "the change stays owed");
+    // The erased change refuses every effect, so the host only settles it.
+    followed.write(vec![adapter::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Advance {
+        interest: FollowedPlace::REACTION, place: ADAPTER_PLACE.to_vec(), event, through: first, lost: None,
+    })]).await.unwrap();
+
+    let kept = followed.write(vec![put_unit(b"subject", b"again", OTHER_UNIT)]).await.unwrap();
+    let (event, _) = followed.fire().await;
+    followed.consume(event, kept).await.unwrap();
+    followed.change(b"elsewhere", 1).await;
+    let erase = followed.write(vec![erase_unit(OTHER_UNIT)]).await.unwrap();
+    let (event, _) = followed.fire().await;
+    assert_eq!(followed.start(event, kept).await, MemberStart::After(Version(erase.0 - 1)));
+}
+
+#[tokio::test]
+async fn a_wake_of_a_consume_in_parts_and_a_restore_leave_the_host_at_its_cursor() {
+    let mut followed = FollowedPlace::open().await;
+    let first = followed.change(ADAPTER_PLACE, 1).await;
+    let second = followed.change(ADAPTER_PLACE, 1).await;
+    let (event, _) = followed.fire().await;
+    followed.consume(event, first).await.unwrap();
+    let (event, _) = followed.fire().await;
+    assert_eq!(followed.start(event, first).await, MemberStart::OwnCursor, "the consume armed this wake, and no change did");
+    followed.consume(event, second).await.unwrap();
+
+    let time = followed.writer.head().cut().system_time;
+    followed.change(b"elsewhere", 1).await;
+    followed.cell.reach(time.0 + 2_000);
+    followed.writer.forks().restore_to(time).await.unwrap();
+    followed.change(b"elsewhere", 1).await;
+    followed.change(ADAPTER_PLACE, 1).await;
+    let (event, _) = followed.fire().await;
+    assert_eq!(followed.start(event, second).await, MemberStart::OwnCursor, "the host has to meet the restore");
 }
 
 #[tokio::test]
@@ -10372,6 +11228,15 @@ async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_
         }
         fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
+        }
+        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }
     }
 

@@ -82,7 +82,7 @@ pub fn collect_lists(
     let schema = rtdb_plan::Schema::new(vec![child_field])?;
     let record = if batch.len == 0 { None } else { match crate::owned_record(batch, &schema, memory) {
         Ok(record) => record,
-        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => None,
+        Err(error) if error.is_memory_exhausted() => None,
         Err(error) => return Err(error),
     } };
     let (child, item, mut reservation) = match record {
@@ -107,7 +107,7 @@ pub fn collect_lists(
 fn finish_list(physical: &ArrowField, offsets: Vec<i32>, valid: Vec<bool>, child: ArrayRef, item: Arc<ArrowField>) -> Result<Column> {
     use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
     let array = ListArray::try_new(item, OffsetBuffer::new(ScalarBuffer::from(offsets)), child, Some(NullBuffer::from(valid)))
-        .map_err(|error| invalid(crate::errors::COLUMN_LIST, error))?;
+        .map_err(|error| invalid(crate::errors::COLUMN_LIST, error.to_string()))?;
     let field = Arc::new(ArrowField::new(physical.name(), array.data_type().clone(), physical.is_nullable() || array.null_count() != 0));
     let logical = rtdb_columnar::from_field(&field)?;
     Ok(Column::Arrow { array: Arc::new(array), field, logical: Some(logical) })

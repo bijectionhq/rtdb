@@ -54,6 +54,13 @@ impl KeyedRowAddress {
         }
     }
 
+    /// Whether this is the address of an erase of its row in `table`.
+    pub fn erases_in(&self, table: &TableRef) -> bool {
+        use rtdb_format::event::{ChangeEventOrder, change_event_key};
+
+        self.writer_receipt[0] == 0 && self.writer_receipt == change_event_key(table, ChangeEventOrder::Ledger, &[&self.iid.0])
+    }
+
     pub(crate) fn coordinates(&self) -> impl Iterator<Item = (KeySelector, u32)> + '_ {
         std::iter::once((KeySelector::RowId, self.row_hash)).chain(
             self.column_coordinates.iter().map(|(column, hash)| (KeySelector::DeclaredColumn(column.clone()), *hash)),
@@ -195,12 +202,6 @@ impl RowAddresses {
         self.keyed_rows.values().map(|row| {
             (self.table_for_receipt(row.writer_receipt).expect("a keyed route has a signed address or slot"), row)
         })
-    }
-
-    /// Whether a row event was authored at this exact storage IID.
-    pub fn has_keyed_iid(&self, table: &TableRef, iid: Iid) -> bool {
-        self.keyed_rows().any(|(held, row)| held == table && row.iid == iid
-            && rtdb_format::event::is_writer_change_key(&row.writer_receipt))
     }
 
     /// The point route signed at this exact writer receipt.
@@ -357,7 +358,6 @@ mod tests {
         let reopened = RowAddresses::try_decode(&addresses.encode().unwrap()).unwrap();
         assert_eq!(reopened.local_writer_slots().unwrap(), &slots[1..2]);
         assert_eq!(reopened.keyed_rows().map(|(_, route)| route.clone()).collect::<Vec<_>>(), routes);
-        assert!(!reopened.has_keyed_iid(&table, iid));
     }
 
     #[test]

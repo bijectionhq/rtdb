@@ -243,3 +243,10 @@ pub const fn canonical(bits: u64) -> u64 { if is_nan(bits) { QUIET_NAN } else { 
 pub const fn numeric(bits: u64) -> u64 {
     if is_nan(bits) { QUIET_NAN } else if bits == SIGN { 0 } else { bits }
 }
+
+/// Whether the range of a comparison with this order word answers it. Keys hold the zeros apart and `=` does not, so a
+/// zero bounds no range. A NaN bounds none either.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (word != 0xffff_ffff_ffff_ffff && word != 0x8000_0000_0000_0000 && word != 0x7fff_ffff_ffff_ffff),
+))]
+pub const fn bounds_a_range(word: u64) -> bool { word != u64::MAX && word != SIGN && word != MAGNITUDE }

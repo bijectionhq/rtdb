@@ -58,17 +58,6 @@ pub proof fn cut_leads(value: Seq<u8>)
     }
 }
 
-/// `low <= mid <= high`.
-proof fn between(low: Seq<u8>, mid: Seq<u8>, high: Seq<u8>)
-    requires !lex::before(mid, low), !lex::before(high, mid),
-    ensures !lex::before(high, low),
-{
-    lex::order(low, mid);
-    lex::order(mid, high);
-    lex::order(low, high);
-    if low != mid && mid != high { lex::transitive(low, mid, high); }
-}
-
 /// Whether a page with these bounds may hold a key of `[lo, hi)`. An empty `hi` leaves the range unbounded.
 pub open spec fn overlaps(bounds: (Seq<u8>, Seq<u8>), lo: Seq<u8>, hi: Seq<u8>) -> bool {
     !lex::before(bounds.1, cut(lo)) && (hi.len() == 0 || lex::before(bounds.0, hi))
@@ -81,10 +70,10 @@ pub proof fn a_key_in_range_keeps_its_page(bounds: (Seq<u8>, Seq<u8>), value: Se
 {
     let v = cut(value);
     if lex::before(v, cut(lo)) { cuts_order(value, lo); }
-    between(cut(lo), v, bounds.1);
+    lex::chained(cut(lo), v, bounds.1);
     if hi.len() != 0 {
         cut_leads(value);
-        between(bounds.0, v, value);
+        lex::chained(bounds.0, v, value);
         lex::order(bounds.0, value);
         if bounds.0 != value { lex::transitive(bounds.0, value, hi); }
     }
@@ -175,8 +164,8 @@ proof fn wider(inner: (Seq<u8>, Seq<u8>), outer: (Seq<u8>, Seq<u8>))
     ensures forall|value: Seq<u8>| #[trigger] encloses(inner, value) ==> encloses(outer, value),
 {
     assert forall|value: Seq<u8>| #[trigger] encloses(inner, value) implies encloses(outer, value) by {
-        between(outer.0, inner.0, cut(value));
-        between(cut(value), inner.1, outer.1);
+        lex::chained(outer.0, inner.0, cut(value));
+        lex::chained(cut(value), inner.1, outer.1);
     }
 }
 
@@ -309,15 +298,15 @@ pub proof fn an_accepted_value_keeps_its_page(bounds: (Seq<u8>, Seq<u8>), order:
 {
     let v = cut(value);
     cut_leads(value);
-    between(bounds.0, v, value);
+    lex::chained(bounds.0, v, value);
     lex::order(bounds.0, value);
     lex::order(named, value);
     match order {
         ByteOrder::Below => { if bounds.0 != value { lex::transitive(bounds.0, value, named); } },
-        ByteOrder::AtMost => { between(bounds.0, value, named); },
+        ByteOrder::AtMost => { lex::chained(bounds.0, value, named); },
         _ => {
             if lex::before(v, cut(named)) { cuts_order(value, named); }
-            between(cut(named), v, bounds.1);
+            lex::chained(cut(named), v, bounds.1);
             if order is Above && named.len() < BYTE_BOUND_PREFIX {
                 assert(v != named) by { if v == named { assert(value.len() <= BYTE_BOUND_PREFIX); } }
                 lex::order(named, v);

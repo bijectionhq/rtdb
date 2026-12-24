@@ -1,0 +1,16 @@
+[
+  {
+    "name": "an_answer_counts_for_a_later_root",
+    "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+    "find": "    newest < read_for || (newest == read_for && same)",
+    "replace": "    read_for < newest || (newest == read_for && same)",
+    "theorem": "link_answer_covers"
+  },
+  {
+    "name": "an_older_point_claims_beside_a_complete_one",
+    "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+    "find": "        Some(whole) => whole <= at,",
+    "replace": "        Some(whole) => at <= whole,",
+    "theorem": "link_claims_beside"
+  }
+]

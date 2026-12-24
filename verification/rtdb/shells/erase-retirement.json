@@ -76,14 +76,14 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "a parent drops a child hold only on that child's settled receipt": "(?s)fn prune_settled_disposing_children\\(.*?for child in lineage::disposing_children\\(store, parent\\)\\.await\\? \\{\\s*let result = async \\{\\s*if !records\\.release_disposed_child\\(parent, child\\)\\.await\\? \\{ pending \\+= 1; \\}",
-        "disposal keeps its retirement membership from unlink through the settled receipt": "lineage::hold_disposing_child\\(store, parent, db_id\\)\\.await\\?;\\s*if !lineage::forget_child\\(store, parent, db_id\\)\\.await\\? \\{[\\s\\S]*?if let Some\\(parent\\) = parent && collection\\.release_disposed_child\\(parent, db_id\\)\\.await\\? \\{"
+        "a parent drops a child hold only on that child's settled receipt": "(?s)fn prune_settled_disposing_children\\(.*?for child in lineage::disposing_children\\(store, parent\\)\\.await\\? \\{\\s*let result = async \\{\\s*if !records\\.release_disposed_child\\(parent, child, self\\.storage\\.object_retirement\\(\\)\\)\\.await\\? \\{ pending \\+= 1; \\}",
+        "disposal keeps its retirement membership from unlink through the settled receipt": "lineage::hold_disposing_child\\(store, parent, db_id\\)\\.await\\?;\\s*if !lineage::forget_child\\(store, parent, db_id\\)\\.await\\? \\{[\\s\\S]*?if let Some\\(parent\\) = parent && collection\\.release_disposed_child\\(parent, db_id, self\\.storage\\.object_retirement\\(\\)\\)\\.await\\? \\{"
       }
     },
     {
       "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
       "require": {
-        "a disposing child leaves the family only on its settled receipt": "pub async fn release_disposed_child\\(&self, parent: Uuid, child: Uuid\\) -> Result<bool> \\{\\s*if self\\.finish_disposal\\(child\\)\\.await\\?\\.is_none\\(\\) \\{ return Ok\\(false\\); \\}\\s*lineage::release_disposing_child\\(self\\.store, parent, child\\)\\.await\\?;"
+        "a disposing child leaves the family only on its settled receipt": "pub async fn release_disposed_child\\(&self, parent: Uuid, child: Uuid, retirement: &ObjectRetirement\\) -> Result<bool> \\{\\s*if self\\.finish_disposal\\(child, retirement\\)\\.await\\?\\.is_none\\(\\) \\{ return Ok\\(false\\); \\}\\s*lineage::release_disposing_child\\(self\\.store, parent, child\\)\\.await\\?;"
       }
     },
     {

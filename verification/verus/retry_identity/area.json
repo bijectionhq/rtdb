@@ -115,6 +115,9 @@
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
     "proof::address::directory_end": "rust/crates/tx/src/publication/address.rs",
+    "proof::address::PartCell::span": "rust/crates/tx/src/publication/address.rs",
+    "proof::address::PartCell::holds": "rust/crates/tx/src/publication/address.rs",
+    "proof::a_span_holds_its_range": "verification/verus/retry_identity/proof.rs",
     "proof::address::PartCell::encoded_len": "rust/crates/tx/src/publication/address.rs",
     "proof::address::PartCell::encode": "rust/crates/tx/src/publication/address.rs",
     "proof::address::PartKey::encode_entry": "rust/crates/tx/src/publication/address.rs",
@@ -127,7 +130,9 @@
     "proof::custody::staging_range": "rust/crates/fold-persisted/src/history/staging/custody.rs",
     "proof::custody::unit_custody_address": "rust/crates/fold-persisted/src/history/staging/custody.rs",
     "proof::custody_charge": "verification/verus/retry_identity/proof.rs",
-    "proof::stock::part_charge": "rust/crates/writer/src/publication/stock.rs"
+    "proof::stock::part_charge": "rust/crates/writer/src/publication/stock.rs",
+    "proof::key_admission::judge_key": "rust/crates/tx/src/ledger/key_admission.rs",
+    "proof::an_admitted_key_is_inside_both_limits": "verification/verus/retry_identity/proof.rs"
   },
   "controls": {
     "replacement_forgets_floor": {
@@ -1111,6 +1116,62 @@
         }
       ]
     },
+    "admit_empty_span": {
+      "defect": "A stage names a span with no cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "if end <= start",
+          "replace": "if end < start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "span",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "span_keeps_its_end": {
+      "defect": "A part takes a row of the cell behind its span.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "end - 1\n",
+          "replace": "end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "span_loses_its_last_cell": {
+      "defect": "A part refuses a row of its last cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "\n            (Some((start, last)), Some(cell)) => start <= cell && cell <= last",
+          "replace": "\n            (Some((start, last)), Some(cell)) => start <= cell && cell < last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_single_cell": {
       "defect": "A one-cell span disappears.",
       "mutate": [
@@ -1243,6 +1304,244 @@
         {
           "file": "rust/crates/writer/src/publication/stock.rs",
           "function": "part_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "budget_backoff_always_0": {
+      "defect": "`backoff` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "pub(super) fn backoff(self) -> u64 { self.backoff_us }",
+          "replace": "pub(super) fn backoff(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "backoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partcell_encoded_len_asks_is_some_for_is_none": {
+      "defect": "`encoded_len` calls `is_some` in place of `is_none` in `self.0.is_none()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "if self.0.is_none() { 1 } else { 17 }",
+          "replace": "if self.0.is_some() { 1 } else { 17 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "encoded_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partcell_encode_always_vec_new": {
+      "defect": "`encode` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "match self.0 {\n            None => vec![HOME_TAG],\n            Some((start, last)) => {\n                let mut bytes = Vec::with_capacity(self.encoded_len());\n                bytes.push(RANGE_TAG);\n                bytes.extend_from_slice(&big_endian::encode(start));\n                bytes.extend_from_slice(&big_endian::encode(last));\n                bytes\n            }\n        }",
+          "replace": "Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "perpetualidentity_payload_always_empty": {
+      "defect": "`payload` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "&self.bytes[1..]",
+          "replace": "&[]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "boundedidentity_nonce_always_empty": {
+      "defect": "`nonce` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "&self.bytes[HORIZON_BYTES..]",
+          "replace": "&[]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "nonce",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "boundedidentity_expired_always_true": {
+      "defect": "`expired` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "expired(Some(self.horizon()), witnessed)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retryidentity_horizon_always_none": {
+      "defect": "`horizon` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "match self {\n            Self::Perpetual(_) => None,\n            Self::Bounded(bounded) => Some(bounded.horizon()),\n        }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retryidentity_expired_asks_is_none_for_is_some": {
+      "defect": "`expired` calls `is_none` in place of `is_some` in `self.expired_horizon(witnessed).is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "self.expired_horizon(witnessed).is_some()",
+          "replace": "self.expired_horizon(witnessed).is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retryidentity_as_bytes_always_empty": {
+      "defect": "`as_bytes` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "match self {\n            Self::Perpetual(perpetual) => perpetual.as_bytes(),\n            Self::Bounded(bounded) => bounded.as_bytes(),\n        }",
+          "replace": "&[]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retryidentity_into_bytes_always_vec_new": {
+      "defect": "`into_bytes` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "match self {\n            Self::Perpetual(perpetual) => perpetual.into_bytes(),\n            Self::Bounded(bounded) => bounded.into_bytes(),\n        }",
+          "replace": "Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "has_payload_omits_bytes_i_0": {
+      "defect": "`has_payload` omits the check `bytes[i] != 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "if bytes[i] != 0 {",
+          "replace": "if false && bytes[i] != 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "has_payload",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "bounded_refuses_every_nonce": {
+      "defect": "`bounded` refuses a nonce that it has judged good.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "    Ok(BoundedIdentity { bytes })\n",
+          "replace": "    Err(Invalid::ZeroNonce)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_window_forgotten": {
+      "defect": "A key is admitted past the history window that a database keeps from before the policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/ledger/key_admission.rs",
+          "find": "let cap = if history_micros < longest_micros { history_micros } else { longest_micros };",
+          "replace": "let cap = longest_micros;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/ledger/key_admission.rs",
+          "function": "judge_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hour_forgotten": {
+      "defect": "A long history window admits a horizon of days, and its row stays that long.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/ledger/key_admission.rs",
+          "find": "let cap = if history_micros < longest_micros { history_micros } else { longest_micros };",
+          "replace": "let cap = history_micros;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/ledger/key_admission.rs",
+          "function": "judge_key",
           "category": "postcondition not satisfied"
         }
       ]

@@ -532,11 +532,13 @@ impl BoundedCatalog {
             for entry in manifest.entries {
                 let source = entry.source.ok_or_else(|| corrupt("Missing cold erasure source"))?;
                 let original = Arc::new(source.file()?);
-                let descriptor = source.read_through(self.successors.follow(&original).await?)?;
+                let rtdb_catalog::FollowedFile { file: followed, patched_by } = self.successors.follow(&original).await?;
+                let descriptor = source.read_through(followed)?;
                 descriptor.require_held_unit_evidence(table)?;
                 all.files.push(super::CatalogFile {
                     meta: rtdb_catalog::file_meta(&original)?,
                     metadata_followed: descriptor.metadata != original.metadata,
+                    patched_by,
                     descriptor,
                     first: entry.first.ok_or_else(|| corrupt("Missing cold first version"))?,
                     admitted: if source.producer == self.root.database_id { source.admitted } else { Version(0) },

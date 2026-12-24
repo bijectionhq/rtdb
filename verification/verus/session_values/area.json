@@ -1,0 +1,532 @@
+{
+  "summary": "The small values that a session decides by: whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of its transaction with what each phase shows of itself. The payloads that no function inspects are opaque carriers. That each phase is entered at the right statement is the matter of `transaction_basis` and of the shell. Whether an applied history covers the time that a reader asks for, and whether an admitted read is the one that a snapshot token names. When the time of a statement has run out, and whether a held read records the claims of a transaction. Whether a commit wrote, by the result that the writer gave. That a clone of a scope is that scope is assumed.",
+  "caller_sources": [
+    "rust/crates/session/src/txn.rs",
+    "rust/crates/session/src/settings.rs",
+    "rust/crates/session/src/session.rs",
+    "rust/crates/session/src/session/state.rs",
+    "rust/crates/tx/src/transaction_result.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::submission_key::SubmissionKey::identity": "rust/crates/session/src/txn/submission_key.rs",
+    "proof::submission_key::SubmissionKey::resumable": "rust/crates/session/src/txn/submission_key.rs",
+    "proof::characteristics::TxnCharacteristics::read_only": "rust/crates/session/src/txn/characteristics.rs",
+    "proof::characteristics::TxnCharacteristics::read_write": "rust/crates/session/src/txn/characteristics.rs",
+    "proof::characteristics::TxnCharacteristics::key": "rust/crates/session/src/txn/characteristics.rs",
+    "proof::characteristics::TxnCharacteristics::is_read_only": "rust/crates/session/src/txn/characteristics.rs",
+    "proof::clock::SessionClock::from_option": "rust/crates/session/src/settings/clock.rs",
+    "proof::clock::SessionClock::fixed": "rust/crates/session/src/settings/clock.rs",
+    "proof::clock::SessionClock::is_fixed": "rust/crates/session/src/settings/clock.rs",
+    "proof::option_update::OptionUpdate::apply": "rust/crates/session/src/session/option_update.rs",
+    "proof::option_update::OptionUpdate::is_unchanged": "rust/crates/session/src/session/option_update.rs",
+    "proof::phase::TxnState::is_open": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::scope": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::stands": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::status": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::is_read_only": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::is_read_write": "rust/crates/session/src/session/state/phase.rs",
+    "proof::instant::Instant::at_or_before": "rust/crates/value/src/instant_text/instant.rs",
+    "proof::applied::head_covers": "rust/crates/session/src/session/state/applied.rs",
+    "proof::named::is_named": "rust/crates/session/src/snapshot_token/named.rs",
+    "proof::limit::Limit::of": "rust/crates/session/src/statement_time/limit.rs",
+    "proof::limit::Limit::end": "rust/crates/session/src/statement_time/limit.rs",
+    "proof::limit::Limit::lapsed": "rust/crates/session/src/statement_time/limit.rs",
+    "proof::capture_kind::QueryCapture::is_log": "rust/crates/session/src/capture/kind.rs",
+    "proof::capture_kind::QueryCapture::claim_reads": "rust/crates/session/src/capture/kind.rs",
+    "proof::phase::TxnState::failed_by": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::await_floor": "rust/crates/session/src/session/state/phase.rs",
+    "proof::phase::TxnState::fail": "rust/crates/session/src/session/state/phase.rs",
+    "proof::outcome::TransactionResult::tx_key": "rust/crates/tx/src/transaction_result/outcome.rs",
+    "proof::outcome::TransactionResult::committed": "rust/crates/tx/src/transaction_result/outcome.rs",
+    "proof::commit_result::CommitResult::committed": "rust/crates/session/src/session/commit_result.rs",
+    "proof::laws::a_clock_keeps_its_instant": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_read_only_transaction_has_no_key": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_client_hears_the_phase_that_stands": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_later_head_covers_what_an_earlier_one_did": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_statement_has_its_whole_time": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_failure_has_a_reason": "verification/verus/session_values/laws.rs",
+    "proof::laws::a_failure_ends_no_transaction": "verification/verus/session_values/laws.rs",
+    "proof::laws::no_transaction_commits_nothing": "verification/verus/session_values/laws.rs"
+  },
+  "controls": {
+    "a_minted_key_outlives_its_call": {
+      "defect": "A key that the session minted for one commit call is held for one that an earlier call may have used.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/submission_key.rs",
+          "find": "matches!(self, Self::Client(_))",
+          "replace": "matches!(self, Self::Client(_) | Self::Session(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/submission_key.rs",
+          "function": "resumable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_write_transaction_loses_its_key": {
+      "defect": "A read-write transaction tells no retry key, so a retry of its commit can write twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "find": "Self::ReadWrite { key } => key.as_ref(),",
+          "replace": "Self::ReadWrite { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "function": "key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fixed_clock_runs": {
+      "defect": "A clock that was fixed at an instant is live.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "Some(at) => Self::Fixed(at),",
+          "replace": "Some(_) => Self::Live,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "function": "from_option",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cleared_option_stays": {
+      "defect": "An option that a statement clears keeps its old value.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "find": "Self::Clear => None,",
+          "replace": "Self::Clear => old.clone(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "function": "apply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_declared_read_can_still_write": {
+      "defect": "A transaction that is declared read-only is not told as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "!matches!(&txn.pin, ReadPin::Undeclared)",
+          "replace": "matches!(&txn.pin, ReadPin::Pinned { .. })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "is_read_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_transaction_is_told_as_open": {
+      "defect": "The client is told that a failed transaction still takes work.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "Self::Failed(_) => TransactionStatus::Failed,",
+          "replace": "Self::Failed(_) => TransactionStatus::Pending,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_loses_its_nanoseconds": {
+      "defect": "A reader that asks for a time within a microsecond is answered from before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "find": "(self.seconds as i128) * 1_000_000_000 + (self.nanos as i128)",
+          "replace": "(self.seconds as i128) * 1_000_000_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "function": "at_or_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_history_covers_every_time": {
+      "defect": "A database that has applied nothing answers a reader that asks for a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/applied.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/applied.rs",
+          "function": "head_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_token_names_a_read_of_another_history": {
+      "defect": "A snapshot token is redeemed against a history that its issuer never saw.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/snapshot_token/named.rs",
+          "find": "same && held.is_at",
+          "replace": "held.is_at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/snapshot_token/named.rs",
+          "function": "is_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "optionupdate_is_unchanged_always_true": {
+      "defect": "`is_unchanged` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "find": "pub fn is_unchanged(&self) -> bool { matches!(self, Self::Unchanged) }",
+          "replace": "pub fn is_unchanged(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "function": "is_unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "txnstate_is_open_inverts_matches_idle": {
+      "defect": "`is_open` takes `!matches!(self, Self::Idle)` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "pub fn is_open(&self) -> bool { !matches!(self, Self::Idle) }",
+          "replace": "pub fn is_open(&self) -> bool { matches!(self, Self::Idle) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "txnstate_is_read_write_always_true": {
+      "defect": "`is_read_write` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "pub(super) fn is_read_write(&self) -> bool { matches!(self, Self::Writing(_)) }",
+          "replace": "pub(super) fn is_read_write(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "is_read_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sessionclock_is_fixed_always_true": {
+      "defect": "`is_fixed` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "pub fn is_fixed(self) -> bool { matches!(self, Self::Fixed(_)) }",
+          "replace": "pub fn is_fixed(self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "function": "is_fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "txncharacteristics_is_read_only_always_true": {
+      "defect": "`is_read_only` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "find": "pub fn is_read_only(&self) -> bool { matches!(self, Self::ReadOnly) }",
+          "replace": "pub fn is_read_only(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "function": "is_read_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_statement_runs_past_its_last_instant": {
+      "defect": "A statement without a limit is ended at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "find": "            None => false,",
+          "replace": "            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "function": "lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_limit_ends_now": {
+      "defect": "A statement without a limit ends at the instant it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "find": "None => Self(None)",
+          "replace": "None => Self(Some(now))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_log_read_is_a_transaction": {
+      "defect": "A read inside an open transaction is taken for one of the log, so its claims are not recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/kind.rs",
+          "find": "matches!(self, Self::Log(_))",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/kind.rs",
+          "function": "is_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_abort_counts_as_committed": {
+      "defect": "A transaction that the writer aborted counts as committed, so the session keeps its settings.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "find": "matches!(self, Self::Committed { .. })",
+          "replace": "matches!(self, Self::Committed { .. } | Self::Aborted { .. })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "function": "committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unasked_outcome_counts_as_committed": {
+      "defect": "A commit whose caller did not ask to wait counts as committed although the writer aborted it.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/commit_result.rs",
+          "find": "Self::Submitted(submitted) => submitted.result.committed(),",
+          "replace": "Self::Submitted(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/commit_result.rs",
+          "function": "committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pinned_read_forgets_its_floor": {
+      "defect": "A read transaction drops its read floor once its first statement pinned it.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "ReadPin::Pinned { await_floor, .. } => await_floor.as_ref(),",
+          "replace": "ReadPin::Pinned { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "await_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_failure_counts_as_told": {
+      "defect": "A transaction that failed by its snapshot is held for one whose client was told, so its COMMIT answers ROLLBACK without an error.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "*self = Self::Failed(FailedTxn { scope, by });",
+          "replace": "*self = Self::Failed(FailedTxn { scope, by: FailedBy::Statement });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "fail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "limit_end_always_none": {
+      "defect": "A statement with a time limit tells that it has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "find": "pub(super) fn end(self) -> Option<Tick> { self.0 }",
+          "replace": "pub(super) fn end(self) -> Option<Tick> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_untold_failure_counts_as_told": {
+      "defect": "A transaction whose client was never told of its failure counts as one whose client was.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "Self::Failed(txn) => Some(txn.by),",
+          "replace": "Self::Failed(_) => Some(FailedBy::Statement),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "failed_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "querycapture_claim_reads_confuses_transaction_tx": {
+      "defect": "`claim_reads` answers `None` where it must answer `Some(&tx.claim_reads)` for `Self::Transaction(tx)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/kind.rs",
+          "find": "Self::Transaction(tx) => Some(&tx.claim_reads),",
+          "replace": "Self::Transaction(tx) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/kind.rs",
+          "function": "claim_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "txnstate_scope_confuses_reading_txn": {
+      "defect": "`scope` answers `None` where it must answer `Some(&txn.scope)` for `Self::Reading(txn)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "Self::Reading(txn) => Some(&txn.scope),",
+          "replace": "Self::Reading(txn) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "txnstate_stands_asks_is_none_for_is_some": {
+      "defect": "`stands` calls `is_none` in place of `is_some` in `txn.key.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "None => Stands::Unopened { keyed: txn.key.is_some() },",
+          "replace": "None => Stands::Unopened { keyed: txn.key.is_none() },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sessionclock_fixed_confuses_fixed_instant": {
+      "defect": "`fixed` answers `None` where it must answer `Some(instant)` for `Self::Fixed(instant)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "Self::Fixed(instant) => Some(instant),",
+          "replace": "Self::Fixed(instant) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "function": "fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "transaction_result_tx_key_loses_an_aborted_key": {
+      "defect": "`TransactionResult::tx_key` answers another key for an aborted transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "find": "Self::Aborted { tx_key, .. } => *tx_key,",
+          "replace": "Self::Aborted { tx_key, .. } => { let mut other = *tx_key; other.tx_id.0 = 0; other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "function": "tx_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

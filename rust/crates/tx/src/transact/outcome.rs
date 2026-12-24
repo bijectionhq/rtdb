@@ -1352,22 +1352,9 @@ mod tests {
         };
         for adapter in [
             applied, conditional_denial,
-            Evidence::Refused(Refusal::BasisRetired { guard: 1, floor: LogVersion(4) }),
-            Evidence::Refused(Refusal::Erased { mutation: 2, unit: b"subject".to_vec() }),
-            Evidence::Refused(Refusal::GenerationBelowFloor {
-                mutation: 2, protection: [8; 32], generation: u64::MAX,
-                floor: rtdb_typed::generation_floor::GenerationFloor::Exhausted,
-            }),
-            Evidence::Refused(Refusal::Expired { mutation: 2 }),
-            Evidence::Refused(Refusal::RowAbsent { mutation: 3 }),
-            Evidence::Refused(Refusal::IndexBuilding {
-                mutation: 1, coverage: SectionCoverage { held: 2, missing: 1, owners: 2 },
-            }.at(SubmitSite::Alternative)),
-            Evidence::Refused(Refusal::StageHeld { mutation: 1, owner: b"owner".to_vec() }),
-            Evidence::Refused(Refusal::UnknownTable { table: rtdb_typed::model::TableName::new("app", "t").unwrap() }),
-            Evidence::Refused(Refusal::IncompatibleDefinition {
-                mutation: 2, table: rtdb_typed::model::TableName::new("app", "t").unwrap(),
-            }),
+            Evidence::Refused(Refusal::OutsideWindow(rtdb_typed::submit::WindowSide::Early)),
+            Evidence::Refused(Refusal::OutsideWindow(rtdb_typed::submit::WindowSide::Late)),
+            Evidence::Refused(Refusal::ClockExhausted),
         ] {
             let outcome = match &adapter {
                 Evidence::Refused(cause) => Outcome::Refused { error: super::adapter_resolve::recorded_refusal(cause) },
@@ -1392,6 +1379,32 @@ mod tests {
             assert_eq!(receipt_of(&receipt(&stored).unwrap().encode_to_vec()).unwrap(), stored);
         }
         assert!(evidence(&Evidence::Unrecorded(Refusal::KeyConflict)).is_err(), "an unrecorded refusal is never stored");
+    }
+
+    #[test]
+    fn a_refusal_that_no_submission_records_has_no_receipt() {
+        for cause in [
+            Refusal::BasisRetired { guard: 1, floor: LogVersion(4) },
+            Refusal::Erased { mutation: 2, unit: b"subject".to_vec() },
+            Refusal::GenerationBelowFloor {
+                mutation: 2, protection: [8; 32], generation: u64::MAX,
+                floor: rtdb_typed::generation_floor::GenerationFloor::Exhausted,
+            },
+            Refusal::Expired { mutation: 2 },
+            Refusal::RowAbsent { mutation: 3 },
+            Refusal::IndexBuilding { mutation: 1, coverage: SectionCoverage { held: 2, missing: 1, owners: 2 } }.at(SubmitSite::Alternative),
+            Refusal::StageHeld { mutation: 1, owner: b"owner".to_vec() },
+            Refusal::UnknownTable { table: rtdb_typed::model::TableName::new("app", "t").unwrap() },
+            Refusal::IncompatibleDefinition { mutation: 2, table: rtdb_typed::model::TableName::new("app", "t").unwrap() },
+        ] {
+            assert_eq!(adapter_refusal_of(adapter_refusal(&cause).unwrap()).unwrap(), cause);
+            let clock = super::adapter_resolve::recorded_refusal(&Refusal::ClockExhausted);
+            let stored = Receipt {
+                outcome: Outcome::Refused { error: clock }, adapter: Some(Evidence::Refused(cause)),
+                ..record(Vec::new(), Metadata::default()).receipt
+            };
+            assert!(check_adapter_receipt(&stored).unwrap_err().prior_use_unknown());
+        }
     }
 
     #[test]

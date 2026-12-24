@@ -11,7 +11,7 @@
 //! batch, or returns the marker of the restore the cursor sits in once every read table passes it.
 
 use rtdb_adapter_api::evidence::edep;
-use rtdb_adapter_api::typed::{self as typed_wire, changes::{EncodedChanges, HostedChange, InterestChange}};
+use rtdb_adapter_api::typed::{self as typed_wire, FootprintWitness, changes::{EncodedChanges, HostedChange, InterestChange}};
 use std::{collections::BTreeMap, sync::Arc};
 
 use {
@@ -43,7 +43,7 @@ pub trait TypedChangeSource: Send + Sync {
         Err(Reason::Unindexed(proto::Empty {}))
     }
 
-    async fn seal_positioned_page(&self, _page: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
+    async fn seal_positioned_page(&self, page: &mut proto::RowChangePage) -> Outcome<()>;
 }
 
 /// One typed change page's selection: the feed's interests, each under its own admission, the exclusive cursor, the
@@ -55,6 +55,8 @@ pub struct TypedChangesRead<'a, A> {
     pub limit_groups: u32,
     pub after_event: Option<&'a proto::ChangeEventPosition>,
     pub event_pages: Option<ChangeLimits>,
+    /// [`AdapterChangesRequest::holds_nothing_at`].
+    pub holds_nothing_at: Option<u64>,
 }
 
 /// The typed change page `read` selects from `source`, each interest's events read as its own label scope reads them,
@@ -66,7 +68,7 @@ pub async fn project_typed_changes<A>(
     read: TypedChangesRead<'_, A>,
 ) -> Outcome<RowChangeResponse> {
     if read.interests.is_empty() {
-        return Err(Reason::InvalidRequest(proto::Empty {}));
+        return Err(Reason::InvalidRequest(Default::default()));
     }
     let mut scanned = None;
     let mut mask_covers = Vec::new();
@@ -102,7 +104,7 @@ async fn project_change_window<A>(
     mask_covers: &mut Vec<u64>,
 ) -> Outcome<ProjectedChanges> {
     let after_event = read.after_event.map(|after| after.event_key.as_ref().try_into()).transpose()
-        .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+        .map_err(|_| Reason::InvalidRequest(Default::default()))?;
     let scan_after = scanned.map_or(read.after, |(at, _)| at);
     let scan_receipt = scanned.map(|(_, key)| key).or(after_event);
     let mut tables = BTreeMap::new();
@@ -119,7 +121,7 @@ async fn project_change_window<A>(
     let defined = |name: &TableName| tables.get(name).ok_or(Reason::Internal(proto::Empty {}));
     for rows in read.interests.latest_rows() {
         if read.event_pages.is_none() || tables.get(&rows.selection().table).is_some_and(|table| table.def.valid_time()) {
-            return Err(Reason::InvalidRequest(proto::Empty {}));
+            return Err(Reason::InvalidRequest(Default::default()));
         }
     }
     let mut seen = u64::MAX;
@@ -153,7 +155,7 @@ async fn project_change_window<A>(
         let columns = if !tables.contains_key(name) {
             Some(std::collections::BTreeSet::new())
         } else if let Some((_, interest)) = keyed {
-            if defined(name)?.def.instant_series() { return Err(Reason::InvalidRequest(proto::Empty {})); }
+            if defined(name)?.def.instant_series() { return Err(Reason::InvalidRequest(Default::default())); }
             let selection = &interest.rows.selection;
             selection.check_projection(&defined(name)?.def).map_err(|error| Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
             let mut columns = Some(std::collections::BTreeSet::new());
@@ -167,6 +169,7 @@ async fn project_change_window<A>(
             table: name.table_ref(), ranges, after: scan_after, after_event: scan_receipt,
             pinned_rows: if keyed.is_some() { Default::default() } else { read.interests.pinned_rows(name) },
             through: page_end, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
+            holds_nothing_at: read.holds_nothing_at,
         };
         let changes = match keyed {
             Some((_, interest)) => source.keyed_touches(request, interest).await?,
@@ -251,15 +254,15 @@ async fn project_change_window<A>(
             }
             let touch = &touch;
             // The lower bound of a whole table is the empty key, below every stored one. The least key a place can have names it.
-            // An erased edit of a series that lost its place has the empty key as well.
-            let any_place = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None } | AdapterChange::ErasedSample);
+            // An erased edit of a series that lost its place has the empty key as well, and so has an erase before it names its rows.
+            let any_place = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None } | AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed);
             let (place, id) = if any_place || matches!(touch.change, AdapterChange::Schema) { (&[][..], &[][..]) } else {
                 rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?
             };
             let into_row = |valid, cells, budget: &mut rtdb_database::read_files::ReadBudget| {
                 rtdb_tx::typed::cells::projected_row(def.ok_or_else(incomplete)?, &touch.key, valid, cells, columns.as_ref(), |bytes| budget.charge(bytes))
                     .map(Arc::new).map_err(|error| {
-                        if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) {
+                        if error.is_memory_exhausted() {
                             crate::protocol::lifecycle::refusal(&error)
                         } else { incomplete() }
                     })
@@ -287,6 +290,7 @@ async fn project_change_window<A>(
                 }
                 AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
                 AdapterChange::ErasedSample => HostedChange::ErasedAddress { table: name.clone() },
+                AdapterChange::ErasedUnnamed => HostedChange::ErasedUnnamed { table: name.clone() },
                 AdapterChange::InstantSeries(edit) => row_change(ChangeAction::InstantSeries(edit.clone()), &mut defaults)?,
                 AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
@@ -327,7 +331,7 @@ async fn project_change_window<A>(
                         select(selection, read.interests.valid(interest)).map_err(|_| incomplete())?
                             .map(|selected| (HostedChange::Row(selected.change), selected.replaced))
                     }
-                    HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } =>
+                    HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } | HostedChange::ErasedUnnamed { .. } =>
                         touch.visible.then(|| (change.clone(), Replaced::NotStated)),
                 };
                 if let Some((selected, replaced)) = selected {
@@ -568,8 +572,8 @@ pub fn cursor_expired(floor: proto::Cut, restores: MissedRestores) -> Reason {
 /// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.
 pub fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
-    let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
-    Ok(crate::protocol::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
+    let exact = exact.ok_or_else(unavailable)?;
+    crate::protocol::seal_evidence::exact_evidence(&exact).map_err(|_| unavailable())
 }
 
 /// An applied submit's Exact evidence as its reply carries it: the seal of the batch holding its frame, genesis
@@ -668,9 +672,10 @@ fn aligned_visit_rejects_a_truncated_last_row_before_delivery() {
 
 /// A typed read's one page at `cut`: each query's answer in request order, the definition of each table the queries
 /// name, the cut's evidence and any requested logical work. Live and sealed reads use the same projection.
+/// `witnesses` holds the sealed dependency of each answer, or is absent for a read that asked for none.
 pub async fn typed_read_page(
     cut: proto::Cut, read: &AdapterRows, evidence: Option<proto::ReadCutEvidence>,
-    witnesses: &[Option<Vec<u8>>], tokens: &rtdb_database::read_tokens::ReadTokens,
+    witnesses: Option<&[Option<Vec<u8>>]>, tokens: &rtdb_database::read_tokens::ReadTokens,
 ) -> Outcome<proto::ReadPage> {
     use rtdb_typed::query::Answer;
     let opening = match evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref()) {
@@ -688,10 +693,14 @@ pub async fn typed_read_page(
             }
             _ => None,
         };
+        let witness = match witnesses {
+            Some(sealed) => FootprintWitness::sealed(sealed.get(index).and_then(Option::as_deref)),
+            None => FootprintWitness::Unasked,
+        };
         let mut wire = if let Some(columnar) = read.columnar_answers.get(&index) {
-            typed_wire::columnar_answer_to_wire(answer, columnar, witnesses.get(index).and_then(Option::as_deref), resume)
+            typed_wire::columnar_answer_to_wire(answer, columnar, witness, resume)
         } else {
-            typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
+            typed_wire::sealed_answer_to_wire(answer, witness, resume)
         }.map_err(|_| Reason::Unavailable(proto::Empty {}))?;
         set_witness_edep(&mut wire, edep_evidence.as_ref());
         answers.push(wire);
@@ -943,6 +952,7 @@ mod tests {
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
+        async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
     }
 
     fn selection(name: &str, places: &[&[u8]]) -> rtdb_typed::interest::Selection {
@@ -964,7 +974,7 @@ mod tests {
 
     async fn read(interests: &InterestIndex) -> Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)> {
         let source = Recording::default();
-        let read = TypedChangesRead { interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
+        let read = TypedChangesRead { interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
         project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap();
         source.0.into_inner().unwrap()
     }
@@ -989,6 +999,7 @@ mod tests {
                 assert_eq!(request.columns, Some(Default::default()));
                 self.0.touches(request).await
             }
+            async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
         }
 
         let range = KeyHashRange::new(0, 100).unwrap();
@@ -1010,7 +1021,7 @@ mod tests {
         };
         let source = KeyedMarkers(Recording(Mutex::default(), Vec::new(), vec![marker]));
         let read = TypedChangesRead {
-            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()),
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
         };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("expected a keyed page"); };
@@ -1041,6 +1052,7 @@ mod tests {
                 *named_by = Some(DbHead::genesis([1; 16]).named_line());
                 Ok(page)
             }
+            async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
         }
 
         let marker = rtdb_database::feeds::events::Marker {
@@ -1065,7 +1077,7 @@ mod tests {
             }
             let read = TypedChangesRead {
                 interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
-                event_pages: Some(ChangeLimits::default()),
+                event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
             };
             let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
                 else { panic!("expected a page"); };
@@ -1110,7 +1122,7 @@ mod tests {
         ], Vec::new());
         let mut interests = InterestIndex::default();
         interests.register_scoped(1, selection("items", &[place]), ReaderScope::Unrestricted, None).unwrap();
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("expected a page") };
         let [range, point] = page.groups[0].events.as_slice() else { panic!("expected a range and a point") };
@@ -1139,7 +1151,7 @@ mod tests {
         let mut interests = InterestIndex::default();
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("expected a page") };
         let events = &page.groups[0].events;
@@ -1180,6 +1192,7 @@ mod tests {
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
+        async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
     }
 
     #[tokio::test]
@@ -1190,7 +1203,7 @@ mod tests {
         interests.register_scoped(2, selection("items", &[b"home"]), ReaderScope::scoped(red.clone()), None).unwrap();
         interests.register_scoped(3, selection("items", &[b"home"]), ReaderScope::PublicOnly, None).unwrap();
         let source = Labelled::default();
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap() else {
             panic!("expected a page")
         };
@@ -1223,7 +1236,7 @@ mod tests {
             interests.register(interest, selection("items", &[place]), 0, None).unwrap();
         }
         let read = TypedChangesRead {
-            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()),
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
         };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("a row change page") };
@@ -1279,6 +1292,7 @@ mod tests {
                 };
                 Recording(Mutex::default(), vec![touch], Vec::new()).touches(request).await
             }
+            async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
         }
 
         let mut interests = InterestIndex::with_scope(ReaderScope::Unrestricted);
@@ -1294,7 +1308,7 @@ mod tests {
             let source = Products { width, full: false, masked: false };
             let read = TypedChangesRead {
                 interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
-                event_pages: Some(ChangeLimits::default()),
+                event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
             };
             let RowChangeResponse::Page(page) = project_typed_changes(&source, database, read).await.unwrap()
                 else { panic!("projected change") };
@@ -1312,7 +1326,7 @@ mod tests {
         let narrow = narrow.unwrap();
         let mut source = Products { width: 16384, full: false, masked: true };
         let read = TypedChangesRead {
-            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None,
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None,
         };
         assert!(matches!(project_typed_changes(&source, database, read).await, Err(Reason::IncompleteHistory(_))));
 
@@ -1321,7 +1335,7 @@ mod tests {
         source.masked = false;
         let read = TypedChangesRead {
             interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
-            event_pages: Some(ChangeLimits::default()),
+            event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
         };
         let RowChangeResponse::Page(mut page) = project_typed_changes(&source, database, read).await.unwrap()
             else { panic!("mixed page") };
@@ -1345,7 +1359,7 @@ mod tests {
         assert!(!change.before[0].columns.contains_key("title"));
         let read = TypedChangesRead {
             interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
-            event_pages: Some(ChangeLimits { events: 2, ..Default::default() }),
+            event_pages: Some(ChangeLimits { events: 2, ..Default::default() }), holds_nothing_at: None,
         };
         let RowChangeResponse::Page(prefix) = project_typed_changes(&source, database, read).await.unwrap()
             else { panic!("partial commit") };
@@ -1356,7 +1370,7 @@ mod tests {
         assert_eq!(prefix.groups, split);
         let suffix = TypedChangesRead {
             interests: &interests, after: 1, through: None, limit_groups: 0, after_event: prefix.through_event.as_ref(),
-            event_pages: Some(ChangeLimits::default()),
+            event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
         };
         let RowChangeResponse::Page(suffix) = project_typed_changes(&source, database, suffix).await.unwrap()
             else { panic!("resumed commit") };
@@ -1389,7 +1403,7 @@ mod tests {
         let source = Labelled(Mutex::default(), 3);
         let database = DatabaseId([1; 16]);
         let limits = ChangeLimits { events: 1, ..Default::default() };
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits), holds_nothing_at: None };
         let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap()
             else { panic!("first fragment") };
         let first_event = &first.groups[0].events[0];
@@ -1399,7 +1413,7 @@ mod tests {
 
         let bytes = prost::encoding::message::encoded_len(3, &first.groups[0]) as u32;
         let limits = ChangeLimits { bytes: bytes - 1, ..Default::default() };
-        let resume = TypedChangesRead { interests: &interests, after: 1, through: Some(1), limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
+        let resume = TypedChangesRead { interests: &interests, after: 1, through: Some(1), limit_groups: 0, after_event: Some(after), event_pages: Some(limits), holds_nothing_at: None };
         let RowChangeResponse::Page(next) = project_typed_changes(&source, database, resume).await.unwrap()
             else { panic!("resumed fragment") };
         assert_eq!(next.after_event.as_ref(), Some(after));
@@ -1492,7 +1506,7 @@ mod tests {
         let source = Recording(Mutex::default(), touches, Vec::new());
         let database = DatabaseId([1; 16]);
         let limits = ChangeLimits { events: 1, ..Default::default() };
-        let read = TypedChangesRead { interests: &interests, after: 8, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
+        let read = TypedChangesRead { interests: &interests, after: 8, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits), holds_nothing_at: None };
         let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap() else { panic!("expected a page") };
         let event = first.through_event.as_ref().unwrap();
         let decoded = |page: &proto::RowChangePage| page.range_completeness.iter().map(|mark| {
@@ -1500,7 +1514,7 @@ mod tests {
             (mark.interest, (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec())), mark.complete_through)
         }).collect::<Vec<_>>();
         assert_eq!(decoded(&first), [(1, place_range(b"home"), 8), (2, place_range(b"idle"), 8)]);
-        let resume = TypedChangesRead { interests: &interests, after: 9, through: None, limit_groups: 0, after_event: Some(event), event_pages: Some(limits) };
+        let resume = TypedChangesRead { interests: &interests, after: 9, through: None, limit_groups: 0, after_event: Some(event), event_pages: Some(limits), holds_nothing_at: None };
         let RowChangeResponse::Page(second) = project_typed_changes(&source, database, resume).await.unwrap() else { panic!("expected a page") };
         assert!(second.through_event.is_none());
         assert_eq!(decoded(&second), [(1, place_range(b"home"), 9), (2, place_range(b"idle"), 9)]);
@@ -1533,22 +1547,33 @@ mod tests {
         let mut readable = touch(1, AdapterChange::Delete, true);
         readable.admission = Some(rtdb_format::event::EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&recorded)).unwrap());
         let first = Recording(Mutex::default(), vec![readable], Vec::new());
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits), holds_nothing_at: None };
         let RowChangeResponse::Page(first) = project_typed_changes(&first, database, read).await.unwrap()
             else { panic!("expected first page") };
         let original = first.groups[0].events[0].writer_receipt.as_ref().unwrap();
         let admission = original.write_admission.as_ref().expect("the readable event carries its admission");
         assert_eq!(rtdb_wire::admission::open_write_admission(admission, &realm).unwrap(), recorded);
 
+        let mut unnamed = touch(1, AdapterChange::ErasedUnnamed, true);
+        unnamed.key.clear();
+        let every = Recording(Mutex::default(), vec![unnamed], Vec::new());
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
+        let RowChangeResponse::Page(page) = project_typed_changes(&every, database, read).await.unwrap()
+            else { panic!("expected the page of an erase before it names its rows") };
+        let told = page.groups.iter().flat_map(|group| &group.events).collect::<Vec<_>>();
+        assert_eq!(told.iter().map(|event| event.interest).collect::<std::collections::BTreeSet<_>>(), [1, 2, 3].into(), "whatever place it follows");
+        assert!(told.len() == 3 && told.iter().all(|event| event.rows_named_later
+            && event.event == Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
+
         let sample = Recording(Mutex::default(), vec![touch(1, AdapterChange::ErasedSample, true)], Vec::new());
         for event_pages in [None, Some(limits)] {
-            let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages };
+            let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages, holds_nothing_at: None };
             let RowChangeResponse::Page(page) = project_typed_changes(&sample, database, read).await.unwrap()
                 else { panic!("expected the page of an erased sample") };
             let events = page.groups.iter().flat_map(|group| &group.events).collect::<Vec<_>>();
             assert!(!events.is_empty());
             assert!(events.iter().all(|event| event.event == Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))
-                && event.place.is_empty() && event.id.is_empty()));
+                && !event.rows_named_later && event.place.is_empty() && event.id.is_empty()));
         }
 
         let erased = Recording(Mutex::default(), vec![
@@ -1556,7 +1581,7 @@ mod tests {
             touch(2, AdapterChange::ErasedImage, false),
         ], Vec::new());
         let after = first.through_event.as_ref().unwrap();
-        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
+        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits), holds_nothing_at: None };
         let RowChangeResponse::Page(next) = project_typed_changes(&erased, database, read).await.unwrap()
             else { panic!("expected resumed page") };
         let [event] = next.groups[0].events.as_slice() else { panic!("expected only the second delivery") };
@@ -1589,7 +1614,7 @@ mod tests {
         }]);
 
         for event_pages in [None, Some(ChangeLimits::default())] {
-            let read = || TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages };
+            let read = || TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages, holds_nothing_at: None };
             let RowChangeResponse::Page(page) = project_typed_changes(&named, DatabaseId([1; 16]), read()).await.unwrap()
                 else { panic!("the change page") };
             let mut told = page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>();
@@ -1607,7 +1632,7 @@ mod tests {
                 else { panic!("the page of signed addresses") };
             let [event] = page.groups[0].events.as_slice() else { panic!("only the whole-table interest") };
             assert_eq!((event.interest, &event.event), (3, &Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
-            assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+            assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty() && !event.rows_named_later);
             assert_eq!(event.writer_receipt, receipt);
         }
     }
@@ -1626,13 +1651,13 @@ mod tests {
         let source = Recording(Mutex::default(), Vec::new(), vec![marker]);
         let limits = ChangeLimits { events: 1, ..Default::default() };
         let db = DatabaseId([1; 16]);
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits), holds_nothing_at: None };
         let RowChangeResponse::Page(first) = project_typed_changes(&source, db, read).await.unwrap()
             else { panic!("expected first page") };
         let after = first.through_event.as_ref().unwrap();
         assert_eq!((after.event_key.as_ref(), after.interest), (&[7; 32][..], 1));
 
-        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
+        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits), holds_nothing_at: None };
         let RowChangeResponse::Page(second) = project_typed_changes(&source, db, read).await.unwrap()
             else { panic!("expected second page") };
         let [event] = second.groups[0].events.as_slice() else { panic!("expected the second interest only") };
@@ -1643,7 +1668,7 @@ mod tests {
         assert!(second.rows.is_empty());
         assert!(second.through_event.is_none());
 
-        let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
         let RowChangeResponse::Page(whole) = project_typed_changes(&source, db, read).await.unwrap()
             else { panic!("expected a whole-commit page") };
         assert_eq!(whole.groups[0].events, [first.groups[0].events[0].clone(), event.clone()]);
@@ -1679,6 +1704,7 @@ mod tests {
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
+        async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
     }
 
     #[tokio::test]
@@ -1712,7 +1738,7 @@ mod tests {
         interests.register_target(2, Target::LatestRows(rows), 0, None).unwrap();
         let read = |after| TypedChangesRead {
             interests: &interests, after, through: None, limit_groups: 0, after_event: None,
-            event_pages: Some(ChangeLimits::default()),
+            event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
         };
         let database = DatabaseId([1; 16]);
         let RowChangeResponse::Page(page) = project_typed_changes(&source, database, read(0)).await.unwrap()
@@ -1734,7 +1760,7 @@ mod tests {
         let limits = ChangeLimits { events: 1, ..Default::default() };
         let database = DatabaseId([1; 16]);
         let read = |after, after_event| TypedChangesRead {
-            interests: &interests, after, through: None, limit_groups: 0, after_event, event_pages: Some(limits),
+            interests: &interests, after, through: None, limit_groups: 0, after_event, event_pages: Some(limits), holds_nothing_at: None,
         };
         let RowChangeResponse::Page(first) = project_typed_changes(&BoundedOwnerSource, database, read(0, None)).await.unwrap()
             else { panic!("expected first page") };

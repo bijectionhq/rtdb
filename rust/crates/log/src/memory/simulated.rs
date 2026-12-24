@@ -5,7 +5,7 @@
 //! `Instant::now()` calls. This file owns only the leaf: the disks, the clocks, the identities and the port.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io,
     sync::{Arc, OnceLock},
 };
@@ -25,8 +25,14 @@ use logkeeper_contract::effects::{Entropy, Monotonic, Skew, Skewed, Tick, WallCl
 use rtdb_effects::Effects;
 use rtdb_value::error::{Anomaly, Result};
 
+use super::keeper_time::{Elapsed, KeeperTime};
 use super::{KeeperBackend, KeeperSet, KeyReads, SimWalCut, KeeperMedia, KeeperPublicKeys, KeeperSigningKey, WriterIdentity, scoped_message};
 use crate::keeper::{KeeperBoundary, Placement};
+
+/// The size of a preallocated log file of a simulated keeper. It holds the largest append, as the files of a real keeper do:
+/// a keeper that cannot take a record stops, and its writer then takes no further append.
+const PREALLOCATED_LOG: u64 = 20 << 20;
+const _: () = assert!(PREALLOCATED_LOG >= logkeeper_contract::MAX_APPEND_BYTES as u64 + (4 << 20));
 
 /// The first matching wire attempt, including refusals. Only a disk hit
 /// identifies a physical cut. A local sync says nothing about a quorum.
@@ -97,7 +103,7 @@ impl KeeperSet {
             })?.lock();
             (Arc::new(slot.disk.clone_snapshot()), slot.cfg.clone())
         };
-        let now = sim.now_ms();
+        let now = sim.now_ms(&mut sim.slots[&keeper].lock());
         let wall_us = sim.wall.now().as_micros();
         let open_error = |err: io::Error| Anomaly::from_code(crate::errors::KEEPER_OPEN, err.to_string());
         // Rotate even when the last live append already triggered a checkpoint.
@@ -157,11 +163,11 @@ impl KeeperSet {
     pub fn checkpoint_turn(&self, member: &Member, cut: SimWalCut) -> Option<(io::Result<()>, Option<SimWalCut>)> {
         let KeeperBackend::Simulated(sim) = &self.backend else { return None };
         let mut slot = sim.slots.get(&member.keeper)?.lock();
-        let running = slot.running.as_mut()?;
         if !sim.members.read().contains(member) {
             return None;
         }
-        let now = sim.now_ms();
+        let now = sim.now_ms(&mut slot);
+        let running = slot.running.as_mut()?;
         let wall_us = running.clock.now().as_micros();
         running.store.disk().schedule_checkpoint(cut);
         let turn = running.store.tick_maintenance(now, wall_us, ClockReading::Synced { wall_us, max_error_us: 0 });
@@ -186,6 +192,8 @@ struct KeeperSlot {
     disk: Arc<SimDisk>,
     /// The store configuration its next process opens with (its incarnation's mint among it).
     cfg: SimKeeperConfig,
+    /// The elapsed time it counts beside a wall clock that a test sets.
+    elapsed: Option<Elapsed>,
 }
 
 pub(super) struct SimulatedKeepers {
@@ -204,6 +212,8 @@ pub(super) struct SimulatedKeepers {
     default_disk_faults: Mutex<SimDiskFaults>,
     keys: KeyReads,
     slots: BTreeMap<KeeperId, Mutex<KeeperSlot>>,
+    /// The bytes of every record a keeper was asked to store, once a test asked for them.
+    appended: OnceLock<Mutex<BTreeSet<bytes::Bytes>>>,
 }
 
 impl SimulatedKeepers {
@@ -215,6 +225,7 @@ impl SimulatedKeepers {
         clock_bounds: ClockBounds,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
+        time: KeeperTime,
         entropy: Arc<dyn Entropy>,
         mut signer_for: impl FnMut(KeeperId) -> Result<Signer>,
     ) -> Result<Arc<Self>> {
@@ -281,7 +292,7 @@ impl SimulatedKeepers {
             // Alternate buffered and preallocated 4 KiB O_DIRECT WAL modes across keepers so
             // simulated crashes exercise both buffered tail tears and multi-sector O_DIRECT tears.
             if idx % 2 == 1 {
-                cfg.wal_mode = SimWalMode::Prealloc { prealloc_bytes: 64 * 1024 };
+                cfg.wal_mode = SimWalMode::Prealloc { prealloc_bytes: PREALLOCATED_LOG };
             }
             slots.insert(
                 member.keeper,
@@ -290,6 +301,10 @@ impl SimulatedKeepers {
                     crashed_skew: None,
                     disk: Arc::new(SimDisk::new(disk_seed(member.store), SimDiskFaults::calm())),
                     cfg,
+                    elapsed: match time {
+                        KeeperTime::Virtual => None,
+                        KeeperTime::Set => Some(Elapsed::starting(&monotonic, &wall)),
+                    },
                 }),
             );
         }
@@ -307,6 +322,7 @@ impl SimulatedKeepers {
             default_disk_faults: Mutex::new(SimDiskFaults::calm()),
             keys: KeyReads::default(),
             slots,
+            appended: OnceLock::new(),
         });
         for &keeper in shared.slots.keys() {
             shared.start(keeper, KeeperMedia::Retained, Skew::NONE)?;
@@ -330,6 +346,7 @@ impl SimulatedKeepers {
             clock_bounds,
             Arc::clone(effects.monotonic()),
             Arc::clone(effects.wall()),
+            KeeperTime::Virtual,
             Arc::clone(effects.entropy()),
             |_| {
                 let mut seed = [0; 32];
@@ -370,6 +387,7 @@ impl SimulatedKeepers {
                 crashed_skew: slot.crashed_skew,
                 disk,
                 cfg: slot.cfg.clone(),
+                elapsed: slot.elapsed.as_ref().map(|elapsed| elapsed.on(effects.monotonic(), effects.wall())),
             }));
         }
         Ok(Arc::new(Self {
@@ -386,10 +404,24 @@ impl SimulatedKeepers {
             default_disk_faults: Mutex::new(*self.default_disk_faults.lock()),
             keys: KeyReads::default(),
             slots,
+            appended: self.appended.get().map_or_else(OnceLock::new, |parts| OnceLock::from(Mutex::new(parts.lock().clone()))),
         }))
     }
 
-    fn now_ms(&self) -> u64 {
+    pub(super) fn files_holding(&self, needle: &[u8]) -> Vec<String> {
+        self.slots.iter()
+            .filter_map(|(keeper, slot)| slot.lock().disk.scan_all_files_for(needle).map(|place| format!("keeper {} {place}", keeper.0)))
+            .collect()
+    }
+
+    pub(super) fn keep_appended(&self) { self.appended.get_or_init(Mutex::default); }
+
+    pub(super) fn appended(&self) -> Vec<bytes::Bytes> {
+        self.appended.get().map(|kept| kept.lock().iter().cloned().collect()).unwrap_or_default()
+    }
+
+    fn now_ms(&self, slot: &mut KeeperSlot) -> u64 {
+        if let Some(elapsed) = &mut slot.elapsed { return elapsed.read(&self.monotonic, &self.wall); }
         if let Some(elapsed) = self.monotonic.through_suspend() {
             return u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
         }
@@ -409,12 +441,13 @@ impl SimulatedKeepers {
     /// fault posture.
     fn run(&self, keeper: KeeperId, slot: &mut KeeperSlot, skew: Skew) -> Result<()> {
         let clock = Skewed::new(Arc::clone(&self.wall), skew);
+        let now_ms = self.now_ms(slot);
         let faults_enabled = self.default_disk_faults.lock().enabled;
         slot.disk.set_faults_enabled(false);
         let opened = SimKeeperStore::open_with_entropy(
             Arc::clone(&slot.disk),
             slot.cfg.clone(),
-            self.now_ms(),
+            now_ms,
             clock.now().as_micros(),
             self.entropy.clone(),
         );
@@ -427,6 +460,8 @@ impl SimulatedKeepers {
         })?;
         slot.running = Some(RunningKeeper { process: Arc::new(()), store, clock });
         slot.crashed_skew = None;
+        // A process that has just started compares its clock with no earlier signature.
+        if let Some(elapsed) = &mut slot.elapsed { elapsed.signed(); }
         Ok(())
     }
 
@@ -580,12 +615,13 @@ impl SimulatedKeepers {
         &self, process: &Arc<()>, caller: &Caller, keeper: KeeperId, key: RetiredKey<SegmentKeyName>,
     ) -> std::result::Result<SegReply, PortError> {
         let mut guard = self.slots.get(&keeper).ok_or(PortError::Unreachable)?.lock();
+        let now_ms = self.now_ms(&mut guard);
         let Some(running) = guard.running.as_mut().filter(|running| Arc::ptr_eq(process, &running.process)) else {
             return Err(PortError::Unreachable);
         };
         let wall_us = running.clock.now().as_micros();
         let reading = ClockReading::Synced { wall_us, max_error_us: 0 };
-        match running.store.drop_retired(caller, key, self.now_ms(), wall_us, reading) {
+        match running.store.drop_retired(caller, key, now_ms, wall_us, reading) {
             Ok(reply) => Ok(reply),
             Err(_) => Err(Self::crash_on_disk_fault(&mut guard)),
         }
@@ -594,14 +630,30 @@ impl SimulatedKeepers {
     /// Takes the checkpoint that `keeper`'s interval would start, which leaves its files without the dropped records.
     fn checkpoint(&self, process: &Arc<()>, keeper: KeeperId) -> std::result::Result<(), PortError> {
         let mut guard = self.slots.get(&keeper).ok_or(PortError::Unreachable)?.lock();
+        let now_ms = self.now_ms(&mut guard);
         let Some(running) = guard.running.as_mut().filter(|running| Arc::ptr_eq(process, &running.process)) else {
             return Err(PortError::Unreachable);
         };
         let wall_us = running.clock.now().as_micros();
-        match running.store.checkpoint(self.now_ms(), wall_us) {
+        match running.store.checkpoint(now_ms, wall_us) {
             Ok(()) => Ok(()),
             Err(_) => Err(Self::crash_on_disk_fault(&mut guard)),
         }
+    }
+
+    /// Lets a keeper sign its time before its count of elapsed time leads the wall clock too far, as the witnesses that the nodes
+    /// of a cell keep asking for do.
+    fn sign_in_time(&self, slot: &mut KeeperSlot, caller: &Caller, now_ms: u64) -> std::result::Result<(), PortError> {
+        let KeeperSlot { running: Some(running), elapsed: Some(elapsed), .. } = slot else { return Ok(()) };
+        if !elapsed.needs_signature() { return Ok(()); }
+        let wall_us = running.clock.now().as_micros();
+        let request = SegRequest::Witness { cell: self.cell.clone(), nonce: [0; 32] };
+        match running.store.step(caller, request, now_ms, wall_us, ClockReading::Synced { wall_us, max_error_us: 0 }) {
+            Ok(SegReply::Witnessed(_)) => elapsed.signed(),
+            Ok(_) => {}
+            Err(_) => return Err(Self::crash_on_disk_fault(slot)),
+        }
+        Ok(())
     }
 
     fn step(
@@ -614,13 +666,17 @@ impl SimulatedKeepers {
     ) -> std::result::Result<Held, PortError> {
         let slot = self.slots.get(&keeper).ok_or(PortError::Unreachable)?;
         let mut guard = slot.lock();
+        if !guard.running.as_ref().is_some_and(|running| Arc::ptr_eq(process, &running.process)) {
+            return Err(PortError::Unreachable);
+        }
+        let now_ms = self.now_ms(&mut guard);
+        self.sign_in_time(&mut guard, caller, now_ms)?;
         let Some(running) = guard.running.as_mut() else {
             return Err(PortError::Unreachable);
         };
-        if !Arc::ptr_eq(process, &running.process) {
-            return Err(PortError::Unreachable);
+        if let (Some(kept), SegRequest::Append { records, .. }) = (self.appended.get(), &request) {
+            kept.lock().extend(records.iter().map(|record| record.bytes.clone()));
         }
-        let now_ms = self.now_ms();
         let wall_us = running.clock.now().as_micros();
         let reading = ClockReading::Synced {
             wall_us,

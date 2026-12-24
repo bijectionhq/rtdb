@@ -157,20 +157,49 @@ pub(crate) fn require_counts_fit(
 /// their counts, as stored in its record.
 pub(crate) const FIRST_WRITE_BYTES: usize = 1024 * 1024;
 
+/// What a record that counts waiting rows keeps for all that it holds beside its rows and their counts.
+const BESIDE_COUNTS: usize = 256 * 1024;
+
+/// Whether a record that counts waiting rows leaves [`BESIDE_COUNTS`] beside its rows and `updates`. The rows count twice,
+/// because the record can hold the request too.
+pub(crate) fn leaves_room(write: &StagedWrite, updates: &TextWriteUpdates) -> Result<bool> {
+    let rows = write.tables().values().filter_map(|written| written.batch())
+        .fold(0_usize, |bytes, batch| bytes.saturating_add(batch.arrow().get_array_memory_size()));
+    let counts = Framed::encode(updates)?.bytes().len();
+    Ok(rows.saturating_mul(2).saturating_add(counts).saturating_add(BESIDE_COUNTS) <= RecordRoom::STORED)
+}
+
+/// Refuses a SQL row that begins at a later valid time and whose own counts would then fit no record beside
+/// [`FIRST_WRITE_BYTES`]. A row that stands is counted in the record that writes it, which measures it. Only an author asks.
+pub(crate) fn require_later_counts_fit(write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState, meta: &DbHead) -> Result<()> {
+    let room = RecordRoom::STORED - FIRST_WRITE_BYTES;
+    let largest = index_derive::largest_later_counts(write, base.snapshot(), meta, meta.head().basis.position())?;
+    let Some((key, bytes)) = largest.filter(|(_, bytes)| *bytes > room) else { return Ok(()) };
+    let name = counted_index(write, histories, meta, &key)?;
+    Err(Anomaly::from_code(rtdb_log::errors::RECORD_TOO_LARGE, format!(
+        "Nothing was written. A row of {} begins at a later time, and a write has to record its counts for the text index {name} then. They \
+        take {bytes} bytes of one log record, where {room} bytes are left for them. No setting raises that. Shorten the text of the row", key.table))
+        .with_context("index", name.into()).with_context("table", key.table.to_string().into()))
+}
+
 /// Refuses a definition that begins a text index over rows whose counts no later write could record.
 ///
 /// The first write to a place without counts records those of every row there. No row is added before that write, so what is
-/// judged here is what it has to record, and [`FIRST_WRITE_BYTES`] is left for the write itself. Text indexes of the table that
-/// were defined earlier and hold no counts yet are judged with it, because one write counts them all. Only an author asks.
+/// judged here is what it has to record, and [`FIRST_WRITE_BYTES`] is left for the write itself. The record of a SQL definition
+/// counts the rows that stand now, and is judged all the same: after a fork or a restore one write counts them all, with those
+/// that have begun by then.
+/// Text indexes of the table that were defined earlier and hold no counts yet are judged with it, because one write counts them
+/// all. Only an author asks.
 pub(crate) fn require_definitions_countable(
     defines: &[(TableRef, BranchTable)], write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState, meta: &DbHead,
 ) -> Result<()> {
     let (cut, time) = (meta.head(), write.tx_key().system_time.0);
     let baseline = base.cut();
     for (table, definition) in defines {
-        if sql::begun_text_sections(base.meta.table(table), definition, time).is_empty() { continue; }
+        let begun = sql::begun_text_sections(base.meta.table(table), definition, time);
+        if begun.is_empty() { continue; }
         let mut room = RecordRoom::whole();
-        let counted = index_derive::uncounted_rows(table, histories, base.snapshot(), meta, cut.basis.position(), time, &mut room);
+        let counted = index_derive::uncounted_rows(table, &begun, histories, base.snapshot(), meta, cut.basis.position(), time, &mut room);
         require_countable(table, counted, write, histories, meta, |rows| TextWriteUpdates::new(cut, BTreeMap::new(),
             edits(rows, SqlTextWriteEdit::Initialize)))?;
     }
@@ -265,8 +294,12 @@ mod tests {
         }
 
         impl RowHistories for PredecessorHistories {
-            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> {
-                Ok(&[])
+            fn believed(&self, _: &TableRef, _: Iid, _: Timestamp) -> Result<&[StoredEvent]> { Ok(&[]) }
+
+            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
+
+            fn shown(&self, _: &rtdb_fold_persisted::persisted::ShownRead) -> Result<&rtdb_fold_persisted::persisted::Shown> {
+                panic!("a put takes no row whole")
             }
 
             fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
@@ -360,6 +393,7 @@ mod tests {
         let sql_cells = StructFields::from([
             ("_id".into(), Stored::I64(1)),
             ("body".into(), Stored::Utf8("gamma delta".into())),
+            (rtdb_format::SystemColumn::WrittenBasis.name().into(), Stored::Binary(now.basis.to_bytes().to_vec())),
         ]);
         buffer.put(sql_table, sql_cells, Interval::ALL)?;
         let write = buffer.stage()?;
@@ -392,7 +426,9 @@ mod tests {
             &base,
             &mut meta,
             None,
-            TextPublication::Author { writes: &mut typed_writes, sql: &mut sql_writes, erases: &mut erases },
+            TextPublication::Author {
+                writes: &mut typed_writes, sql: &mut sql_writes, erases: &mut erases, due: &mut index_derive::DueRoom::beside(&[]),
+            },
             None,
         )?;
 
@@ -478,7 +514,7 @@ mod tests {
         let mut both = left_behind.clone();
         let (mut typed_again, mut sql_again) = (TextWriteProjections::new(), SqlTextWriteProjections::new());
         settle_write(&write, now.basis.position(), &histories, &base, &mut left_behind, None, TextPublication::Author {
-            writes: &mut typed_again, sql: &mut sql_again, erases: &mut TextEraseSources::new(),
+            writes: &mut typed_again, sql: &mut sql_again, erases: &mut TextEraseSources::new(), due: &mut index_derive::DueRoom::beside(&[]),
         }, None)?;
         assert_eq!((&typed_again, &sql_again), (&typed_writes, &sql_writes), "each place is counted from its rows again");
         assert!(left_behind.text_epochs(&typed_other, b"home").is_none() && left_behind.text_epochs(&sql_other, b"").is_none());

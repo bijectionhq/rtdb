@@ -9,8 +9,6 @@ pub const BIRTH_EVIDENCE_MISSING: Code =
     Code::new("rtdb/birth-evidence-missing", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const BOUND_RECLAIM: Code = Code::new("rtdb.writer/bound-reclaim", Kind::Fault(FaultKind::Internal));
 pub const BOUND_SEED: Code = Code::new("rtdb.writer/bound-seed", Kind::Fault(FaultKind::Internal));
-pub const CHANGE_BASIS_AHEAD: Code =
-    Code::new("rtdb/change-basis-ahead", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CUT_NOT_APPLIED: Code =
     Code::new("rtdb.writer/cut-not-applied", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CUT_IN_PROGRESS: Code = Code::new("rtdb/cut-in-progress", Kind::Busy(BusyKind::Busy));
@@ -20,9 +18,19 @@ pub const ERASURE_DEADLINE_UNKNOWN: Code =
     Code::new("rtdb.multi/erasure-deadline-unknown", Kind::Fault(FaultKind::Internal));
 /// Busy and not flush pressure: no cut or roll makes room, only the passing of the oldest retries' horizon.
 pub const EVIDENCE_FULL: Code = Code::new("rtdb/evidence-full", Kind::Busy(BusyKind::Busy));
+/// One erase reads more than an erase may hold in memory. Nothing of it applied, and the request is not at fault.
+pub const ERASE_HISTORY_TOO_LONG: Code = Code::new("rtdb.erasure/history-too-long", Kind::Fault(FaultKind::UnrecordableDecision));
+/// A page of a file that an erase has to go through is larger than an erase may hold in memory. Nothing of it applied, and the
+/// request is not at fault. A merge of the file cuts the page.
+pub const ERASE_PAGE_TOO_LARGE: Code = Code::new("rtdb.erasure/page-too-large", Kind::Fault(FaultKind::UnrecordableDecision));
 pub const EXPIRY_SWEEP: Code = Code::new("rtdb.writer/expiry-sweep", Kind::Fault(FaultKind::Internal));
-/// A read of a fork family member that has not yet resolved an erase by unit its family's root issued, and has no
-/// writer to resolve it: retried once its writer resolves.
+/// The writer has not published an erase of its own log yet, so its masks still show the erased rows. Nothing was decided, and
+/// the same request is decided once the erase is published. The writer goes on trying by itself. A seat without a writer refuses
+/// its head by the same code.
+pub const ERASE_UNFINISHED: Code = Code::new("rtdb/erase-unfinished", Kind::Busy(BusyKind::ErasurePending));
+/// A fork family member has not yet resolved an erase by unit that its family's root issued. A write or a flush that met a failed
+/// attempt is refused with the code of the cause, and nothing of it applied. A read without a writer to resolve the erase is
+/// retried once its writer resolves.
 pub const FAMILY_ERASE_UNRESOLVED: Code = Code::new("rtdb.multi/family-erase-unresolved", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
 /// A recovery export names a cut below the database's first root of its own: retried after its first flush.
@@ -35,6 +43,10 @@ pub const RECOVERY_CUT_UNREACHABLE: Code =
 /// The record at a recovery cut was written under another writer tenure than the cut names.
 pub const RECOVERY_WRITER_EPOCH: Code =
     Code::new("rtdb.writer/recovery-writer-epoch", Kind::Conflict(ConflictKind::Fenced));
+/// The suffix of a recovery image holds an erase that the family head does not. A replacement would hide the erased rows, but
+/// nothing would tell the other databases of the family, which can hold them too. So no replacement is born from the image.
+pub const RECOVERY_ERASE_UNSEALED: Code =
+    Code::new("rtdb.writer/recovery-erase-unsealed", Kind::NotFound(NotFoundKind::IncompleteHistory));
 /// A fresh attempt under a key a definite refusal fenced while the placements it freed would still hold: never applied,
 /// so no freed placement is recorded by a later retry (RTDB.Core.PinSettlement `freed_placement_never_recorded`).
 pub const PIN_REQUEST_REFUSED: Code = Code::new("rtdb.writer/pin-request-refused", Kind::Conflict(ConflictKind::KeyConflict));
@@ -62,7 +74,6 @@ pub const FLUSH_CHAIN: Code = Code::new("rtdb/flush-chain", Kind::Fault(FaultKin
 pub const FLUSH_IO: Code = Code::new("rtdb.replication/flush-io", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_UNSETTLED: Code = Code::new("rtdb/flush-unsettled", Kind::Busy(BusyKind::Busy));
 pub const FORK_BASIS: Code = Code::new("rtdb/fork-basis", Kind::Fault(FaultKind::Internal));
-pub const FORK_CAP_UNCUT: Code = Code::new("rtdb.writer/fork-cap-uncut", Kind::Fault(FaultKind::Internal));
 pub const FORK_CATALOG: Code = Code::new("rtdb/fork-catalog", Kind::Fault(FaultKind::Internal));
 pub const FORK_PARENT: Code = Code::new("rtdb/fork-parent", Kind::Fault(FaultKind::Internal));
 pub const FORK_ROOT_BEHIND: Code = Code::new("rtdb/fork-root-behind", Kind::Fault(FaultKind::Internal));
@@ -88,11 +99,9 @@ pub const PARK_TAIL_MOVING: Code = Code::new("rtdb/park-tail-moving", Kind::Busy
 pub const PARK_TAIL_RETAINED: Code = Code::new("rtdb/park-tail-retained", Kind::Busy(BusyKind::Busy));
 pub const PARK_UNSETTLED: Code = Code::new("rtdb/park-unsettled", Kind::Busy(BusyKind::ParkUnsettled));
 pub const PIN_POSITION: Code = Code::new("rtdb/pin-position", Kind::Fault(FaultKind::Internal));
-pub const PIN_UNKNOWN: Code = Code::new("rtdb/pin-unknown", Kind::NotFound(NotFoundKind::NotFound));
 pub const PIPELINE_FULL: Code = Code::new("rtdb/pipeline-full", Kind::Busy(BusyKind::Busy));
 pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Fault(FaultKind::Internal));
 pub const PUBLISH_UNSETTLED: Code = Code::new("rtdb/publish-unsettled", Kind::Busy(BusyKind::Busy));
-pub const READ_FENCE: Code = Code::new("rtdb.census/read-fence", Kind::Conflict(ConflictKind::ReadFenceAdvanced));
 pub const RECORDED_CUT: Code = Code::new("rtdb.multi/recorded-cut", Kind::Fault(FaultKind::Internal));
 pub const RESTORE_AWAKE: Code = Code::new("rtdb/restore-awake", Kind::Conflict(ConflictKind::Conflict));
 pub const RESTORE_CUT: Code = Code::new("rtdb.multi/restore-cut", Kind::Incorrect(IncorrectKind::Invalid));
@@ -146,14 +155,16 @@ pub const WORKLOAD_GRANT: Code =
     Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const WRITER_EPOCH_STALE: Code =
     Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::WriterEpochStale));
+/// `writer_epoch` of `database` in the pool and the cell of `db`.
+pub(crate) fn held_scope(db: &logkeeper_contract::DbRef, database: [u8; 16], writer_epoch: u64) -> rtdb_value::error::HeldScope {
+    rtdb_value::error::HeldScope { database, writer_epoch, pool: db.pool.name.as_str().to_owned(), cell: db.cell.as_str().to_owned() }
+}
+
 /// An order named a writer epoch that does not serve `db`. The refusal carries the scope that does, or the suspended one,
 /// so a caller can see what moved. It is definite: the same order is refused again.
 pub fn writer_epoch_stale(db: &logkeeper_contract::DbRef, current_epoch: u64, message: String) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(WRITER_EPOCH_STALE, message)
-        .with_context("database", rtdb_log::log_address::database(db).simple().to_string().into())
-        .with_context("writer-epoch", current_epoch.into())
-        .with_context("pool", db.pool.name.as_str().into())
-        .with_context("cell", db.cell.as_str().into())
+        .with_held_scope(&held_scope(db, *rtdb_log::log_address::database(db).as_bytes(), current_epoch))
 }
 pub const WRITER_EQUIVOCATED: Code = rtdb_log::errors::WRITER_EQUIVOCATED;
 pub const WRITER_QUARANTINED: Code = rtdb_log::errors::WRITER_QUARANTINED;

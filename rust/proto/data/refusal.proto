@@ -59,6 +59,10 @@ message Refusal {
     // the database whole. A chain under a root that the pool's configuration names in censusClientRoots needs no place in
     // the audience. The refusal is the same for a database that does not exist, so it never tells that one does.
     bool outside_footprint_audience = 5;
+    // Set when the chain may read the database and its pool ceiling does not cover the pool that serves it. The pool is not
+    // named. The same question under a chain with a wider ceiling is answered. Set by Route, ServingScope,
+    // WriterContinuation and the reads that field 5 lists.
+    bool outside_pool_ceiling = 6;
   }
 
   message VectorUncalibrated {
@@ -116,7 +120,7 @@ message Refusal {
     repeated uint32 contributing_condition_add_indices = 6;
     // Present only in a cleared disclosure with a single submitted order.
     Crossing first_crossing = 7;
-    // The ordered refusal left the cleared bound in exact mode.
+    // The ordered refusal left the cleared bound without leased headroom: in exact mode, or without an account.
     bool exact_bound = 8;
     OrderedBoundAttempt ordered_attempt = 9;
     // R45: set only when a history pin's register class is full, naming that class. The request's own pin id names the
@@ -203,6 +207,15 @@ message Refusal {
     DedicatedTurnGrant dedicated_turn = 4;
     // The competing commit version at which the deciding guard conflicted, when known.
     optional uint64 competitor_version = 5;
+  }
+  // DEFINITE: a read witness or a held answer can't be judged: it is too old, or it is invalid (forged, of another scope,
+  // or lost). It is final for this handle and leaves no outcome open: read again and use the new handle.
+  message InvalidReadWitness {
+    // On a Submit: the guard that presents it. Counts like AssertFailed.guard_index.
+    optional uint32 guard_index = 1;
+    // The lowest position whose answers can still be held, where a genuine held answer is too old, or where a read asks to
+    // record an answer at a cut below it. Absent, the refusal does not say whether age is the cause.
+    optional uint64 answer_floor = 2;
   }
   message CounterBound { uint32 mutation_index = 1; }
   message BasisAfterPredecessor { optional uint32 guard_index = 1; uint64 predecessor = 2; }
@@ -364,11 +377,106 @@ message Refusal {
   // node. hint names the node holding the database when known so the client
   // can group its entries by route.
   message NotResident { Redirect hint = 1; }
-  // A pin's until is absent or lies more than the maximum history window after
-  // the pinned time. The database's own window does not bound it.
+  // A pin's until is absent, or not after the pinned time, or more than the
+  // maximum history window after it. The database's own window does not bound it.
   message OutOfWindow {
     // The latest until the database admits now, when known.
     optional sint64 latest_until_micros = 1;
+    // Set only if the until is not after the pinned time. Read it as that of
+    // Remedy.
+    optional sint64 earliest_until_micros = 2;
+  }
+  // A field that a client does not know leaves a plain invalid request.
+  message InvalidRequest {
+    // Absent if no repeat cures the request, or if the node does not know one.
+    // Never repeat such a request.
+    Remedy remedy = 1;
+  }
+  // The first work that was found left in the pool. More can be left. The server leaves out
+  // what it does not know, and one of an earlier build sends no field at all.
+  message PoolNotEmpty {
+    enum Kind {
+      // Never sent.
+      KIND_UNSPECIFIED = 0;
+      // The route of a database names the pool. Move or drop the database.
+      KIND_ROUTE = 1;
+      // The attach of a fork that was prepared in the pool is open. Finish it or
+      // discard the fork.
+      KIND_ATTACH = 2;
+      // A timer is armed in the pool, for a fork that expires or for what a dropped
+      // database still owes. Only a node of the pool fires it, so keep one running.
+      KIND_TIMER = 3;
+      // A database that left the pool still has segments on its keepers. Keep a node
+      // of the pool running until it has freed them.
+      KIND_SEGMENTS = 4;
+    }
+    optional Kind kind = 1;
+    // The database that the work is for. Set only for a chain that may also list the
+    // databases of the cell: every pool, coverage of the whole cell, and Read.
+    optional bytes database_id = 2;
+    // When that timer fires next. Another one can fire earlier. Absent for the other
+    // kinds.
+    optional sint64 next_at_micros = 3;
+    // True if the pool drains: it takes nothing new and never opens again. False if
+    // it stays open.
+    optional bool draining = 4;
+  }
+  // How the caller cures a refusal. rtdb.error.v1.Remedy has the same form.
+  message Remedy {
+    enum Repeat {
+      REPEAT_UNSPECIFIED = 0;
+      // The same request can succeed later, and to send it again does no harm. That is said of the same request alone, under the
+      // same retry key if it has one. Whether a new request can take its place is told by the effect: it can only after
+      // EFFECT_NOT_APPLIED, and only if no other attempt is unanswered.
+      REPEAT_AS_IT_IS = 1;
+      // The same request is refused each time. Change what the cause names.
+      REPEAT_WITH_OTHER_VALUES = 2;
+    }
+    enum Cause {
+      CAUSE_UNSPECIFIED = 0;
+      // Ask for an end after earliest_until_micros.
+      CAUSE_PIN_END_TOO_EARLY = 1;
+      // The hold was settled before its repeat. The next repeat places a new one.
+      CAUSE_PIN_SETTLED = 2;
+      // Start the walk again, without the token.
+      CAUSE_PAGE_TOKEN_EXPIRED = 3;
+      // Wait until the head reaches the position, or name one that is not above
+      // greatest_position.
+      CAUSE_CUT_PAST_HEAD = 4;
+      // Name a cut that is not above greatest_position, under a new retry key.
+      CAUSE_RESTORE_PAST_HEAD = 5;
+      // Read at least_position or after it.
+      CAUSE_CUT_BEFORE_FLOOR = 6;
+      // The database committed after its legal holds were looked at. Look at them
+      // again, and restore with that decision under a new retry key.
+      CAUSE_HOLD_DECISION_OUTDATED = 7;
+      // The time in the retry key is ahead of the clock of the cell. Correct the
+      // clock, then wait until that time. A new key can take its place only after
+      // EFFECT_NOT_APPLIED: the clocks of two nodes differ, so another one can
+      // have taken an earlier attempt.
+      CAUSE_KEY_FROM_FUTURE = 8;
+      // The cursor does not fit the feed or the cut of the request. Subscribe
+      // without the cursor, or take a new snapshot of the routes and go on from its
+      // position.
+      CAUSE_CURSOR_UNUSABLE = 9;
+      // Ask for a hold of at most greatest_retain_seconds, under a new retry key.
+      CAUSE_RETENTION_TOO_LONG = 10;
+      // The writer committed another order while it checked this one.
+      CAUSE_PREDECESSOR_MOVED = 11;
+      // The stale-work bound of a founder is only raised. Read it, and name one that
+      // is not below it under a new retry key.
+      CAUSE_BOUND_LOWERED = 12;
+    }
+    // Set in every remedy, so a client that does not know the cause can act too.
+    Repeat repeat = 1;
+    Cause cause = 2;
+    // No until before this one is admitted any more. Time goes on, so ask for
+    // one that is later than this by more than a call can take.
+    optional sint64 earliest_until_micros = 3;
+    // Absent where the caller may not learn the head.
+    optional uint64 greatest_position = 4;
+    optional uint64 least_position = 5;
+    optional uint64 greatest_retain_seconds = 6;
   }
   // The request names a feature RTDB does not serve yet. Nothing was
   // applied.
@@ -388,9 +496,11 @@ message Refusal {
     bool history_truncated = 5;
   }
   // seal_terminal, erase, resume: the database's head is not the expected cut.
-  // Nothing was applied.
+  // Nothing was applied. head names the head by its version.
   message HeadMoved {
-    Cut head = 1;
+    // The log position that field 1 held for seal_terminal.
+    reserved 1;
+    Cut head = 4;
     uint64 head_version = 2;
     SuspensionIdentity held = 3;
   }
@@ -456,25 +566,35 @@ message Refusal {
   // The database is suspended under scope.
   // Only erasure and database obligations may commit, and writer-scoped
   // operations are refused.
-  // fence_cut is absent while the suspension is still being decided.
+  // fence_cut names the version of the fence, as the receipt of the suspension does. It is absent while the suspension is
+  // still being decided. Number 2 held a cut with a log position.
   message Suspended {
+    reserved 2;
     ServingScope scope = 1;
-    Cut fence_cut = 2;
+    Cut fence_cut = 3;
   }
 
   // Whether the refused call may have mutated durable state.
   // For a keyed Submit, Publish or PublishPages this also covers prior attempts under the same authenticated key.
   // NOT_APPLIED therefore requires that the writer compared the key's receipt. A refusal raised before that comparison,
   // whatever its reason, is MAY_HAVE_APPLIED: resolve it by retrying the same request under the same key and principal.
-  // For Create and Attach a refusal of the caller (Unauthorized, Forbidden) is
-  // MAY_HAVE_APPLIED too: the caller can have lost its right after an earlier attempt took effect.
-  // So is PoolClosed there: the pool can have closed after an earlier attempt took effect.
+  // A lifecycle order (Create, Drop, Fork, DiscardFork, Attach, Restore, SealTerminal, Suspend, Resume, RetirePool and the
+  // two installation orders) also speaks of every attempt at it. NOT_APPLIED there means that RTDB knows that no attempt was
+  // ever recorded, or that the recorded decision is that the order did nothing. In every other case, whatever the reason, it
+  // is MAY_HAVE_APPLIED: the caller, its grant or the pool can have changed after an earlier attempt took effect. Send the
+  // same request again under the same key with a chain that admits it. A replay (LIFECYCLE_MODE_REPLAY_ONLY) orders nothing,
+  // and NOT_APPLIED on its answer says that the reason is what RTDB knows of the order now.
   // NOT_APPLIED without recorded_cut speaks up to this decision only: an attempt still in flight may be ordered later.
+  // Example: call 1 under a key times out and call 2 under it is refused NOT_APPLIED. Call 1 can still be applied after
+  // that, so a caller that now sends the same intent under a new key can have it applied twice.
   // Only recorded_cut closes the key, so a caller with an unanswered attempt settles it on a recorded refusal.
   // A caller that knows no other exchange used the key can settle it on appended_nothing instead.
   // Any other caller can close the key itself: it sends another request under it, with one mutation and with
   // within.before_micros = 0. The answer OutsideWindow (SIDE_LATE) with a recorded_cut says that the original was not applied
-  // and never will be. KeyConflict says that the original was decided first, and an exact retry returns that decision.
+  // and never will be. KeyConflict says that the original was decided first, and an exact retry returns that decision while
+  // its answer is retained (Applied.sealed says how long).
+  // Any other answer, KeyExpired too, settles nothing. A closed key stays closed however late the original arrives: from
+  // the key's horizon on, or once a perpetual key's answer lapsed, it is refused KeyExpired and never decided.
   // RTDB sets EFFECT_NOT_APPLIED or EFFECT_MAY_HAVE_APPLIED on every emitted
   // Refusal; EFFECT_UNSPECIFIED is never emitted.
   enum Effect {
@@ -496,7 +616,9 @@ message Refusal {
     LIMIT_KIND_PAGE_BYTES = 4;
     // Maximum encoded byte size of a watch-session command frame.
     LIMIT_KIND_WATCH_FRAME_BYTES = 6;
-    // Maximum byte length of the x-rtdb-capability-chain credential.
+    // Maximum byte length of the x-rtdb-capability-chain credential, as the header carries it. A longer chain is refused
+    // before it is read, with INVALID_ARGUMENT, and another login does not help. A chain that is limited to pools names them
+    // in each of its parts: 32 names of 63 bytes do not fit. Use fewer or shorter names.
     LIMIT_KIND_CAPABILITY_CHAIN_BYTES = 7;
     // Maximum number of databases in a batched directory read.
     LIMIT_KIND_BATCH_SIZE = 8;
@@ -528,6 +650,10 @@ message Refusal {
     // The log record of the decision is larger than one append of the log carries. The request was within its envelope,
     // and this attempt appended nothing. The same request is refused again while the decision derives as much.
     LIMIT_KIND_RECORD_SIZE = 27;
+    // The samples of instant series, with their retained edits, take as much of the root of the database as they may, and the
+    // write puts more. This attempt appended nothing. Refused again until samples are removed and the feed's floor passes
+    // them, or an erase of units takes them. A write that only removes or erases samples is not refused.
+    LIMIT_KIND_SERIES_BYTES = 28;
   }
 
   // DEFINITE: the request or one indivisible feed item exceeded a closed protocol limit. Nothing was applied.
@@ -589,7 +715,10 @@ message Refusal {
     Empty key_conflict = 11;
     // The retry key is past its horizon, so RTDB no longer says what an earlier
     // send under it did: it may have applied (effect MAY_HAVE_APPLIED). This
-    // send applied nothing, and no send under the key ever will. An erase is idempotent in
+    // send applied nothing. For a perpetual key its decision is recorded, so no other
+    // send under the key is decided. For a bounded key the refusal may rest on one
+    // writer's reading of the clock, and another writer may still decide an earlier
+    // send that is on its way. An erase is idempotent in
     // effect, so its caller issues the same erase again under a new retry key.
     // A Submit session continues after it.
     Empty key_expired = 12;
@@ -630,7 +759,7 @@ message Refusal {
     // holds another time. Nothing was applied; the request is invalid as sent.
     Empty pin_conflict = 37;
     NameTaken name_taken = 38;
-    // A replay found no decision under the retry key: nothing was decided.
+    // Nothing was decided, and RTDB knows it. What it cannot tell is unavailable instead. The request says what this rules out.
     Empty no_decision = 39;
     HeadMoved head_moved = 40;
     NotForkedAt not_forked_at = 41;
@@ -642,19 +771,28 @@ message Refusal {
     WriterEpochStale writer_epoch_stale = 47;
     CutRetired cut_retired = 48;
     CutUnsealable cut_unsealable = 49;
+    // This reason, fork_discard_selected and fork_id_spent speak of what can still become of a fork. The effect speaks of the
+    // order: whether an attempt under its key took effect.
+    // fork_never_admitted: the retry key holds no prepared fork of this child, so there is nothing to attach. Only a Fork of the
+    // same caller under the same key can change that, one that is still under way or is sent again. A caller whose Fork was
+    // answered can take it as final. A child that another key forked is refused the same.
     Empty fork_never_admitted = 50;
     SplitChildRejected split_child_rejected = 51;
     // DEFINITE: no decision was recorded and no mutation applied. The
     // submission exceeds the advertised capabilities; the stream can continue.
     Empty append_envelope_exceeded = 52;
     Empty fork_attach_selected = 53;
+    // Final: the fork ended, by the expiry of its reservation, a discard, a drop or a loss, and no attach publishes it any more.
+    // On an Attach the effect is NOT_APPLIED if none ever did. MAY_HAVE_APPLIED means that an earlier attempt may have
+    // published the fork before it ended.
     Empty fork_discard_selected = 54;
     PoolHeadReplayHistoryLoss pool_head_replay_history_loss = 56;
     LimitExceeded limit_exceeded = 58;
     // DEFINITE: the request, header, framing, cursor or argument is malformed,
     // or it names something in the database that is not there. The database
     // itself is refused Gone.
-    Empty invalid_request = 59;
+    // It says no more of the cause, unless a field of InvalidRequest is set.
+    InvalidRequest invalid_request = 59;
     // Internal server invariant failure.
     Empty internal = 60;
     // The call was cancelled before completing.
@@ -676,8 +814,8 @@ message Refusal {
     Expired expired = 70;
     RowAbsent row_absent = 71;
     IndexBuilding index_building = 72;
-    // DEFINITE: a route register entry still names the pool requested for retirement.
-    Empty pool_not_empty = 73;
+    // DEFINITE: a node of the pool requested for retirement still has work to do.
+    PoolNotEmpty pool_not_empty = 73;
     // DEFINITE: a route claim or move targets a permanently closed pool.
     Empty pool_closed = 74;
     // DEFINITE: the root is absent or the rotation names a superseded version.
@@ -686,8 +824,7 @@ message Refusal {
     Empty grant_root_rotation_not_authorized = 76;
     // DEFINITE: a decision would read a protected version outside the caller's visibility.
     Empty protected_row_unreadable = 77;
-    // DEFINITE: the derived read witness is invalid for this scope or has expired.
-    Empty invalid_read_witness = 78;
+    InvalidReadWitness invalid_read_witness = 78;
     // DEFINITE: a total configured to keep erased contributions reads an erasable field.
     Empty erased_aggregate_field = 79;
     // The read head is the router's activation and its first calibration is pending.
@@ -784,18 +921,20 @@ message Refusal {
     // MAY_HAVE_APPLIED: the request names another receipt anchor than the key's. Nothing was looked up or decided at the
     // anchor it names.
     Empty retry_another_place = 163;
-    // NOT_APPLIED: no fork exists under the child id that the reply names in database_id, and none ever will, under this
-    // or any other retry key. Answered only once that is final, and every retry gets it again. Fork under another child id.
+    // Final: no fork exists under the child id that the reply names in database_id, and none ever will, under this
+    // or any other retry key. Every retry gets it again. Fork under another child id.
+    // MAY_HAVE_APPLIED where an earlier attempt may have borne the fork that ended. NOT_APPLIED only if RTDB knows that no
+    // attempt under the key took effect.
     // A replay of a fork that was born and ended answers gone, unless nothing ties the child to the parent that it names.
-    // There is nothing to discard. It differs from fork_never_admitted, which says nothing about the id.
+    // There is nothing to discard.
     Empty fork_id_spent = 164;
-    // NOT_APPLIED: a declared loss gave up the restore of this retry key. It undid nothing and never will, and every repeat
-    // under the key gets this answer. Order the restore again under a new key.
+    // NOT_APPLIED: the restore of this retry key was refused for good, or a declared loss gave it up. It undid nothing and
+    // never will, and every repeat under the key gets this answer. The first refusal told the cause. Order the restore again under a new key.
     Empty restore_given_up = 165;
     // NOT_APPLIED: the firing's range starts with changes that the writer cannot name, and its Advance did not give up
     // exactly those. Nobody can consume them. To go on, send the firing again with this value in the Advance's lost field.
     LostHistory history_lost = 166;
-    // NOT_APPLIED: another birth holds the database id of this one: a birth of another caller, or one with another request.
+    // Another birth holds the database id of this one: a birth of another caller, or one with another request.
     // Or a database or an unborn birth ended under the id, which is spent.
     // Told only to a caller that reaches the database of that birth. Every other caller gets forbidden, as for a grant that
     // creates nothing. Choose another id, or repeat the request that reserved this one, under any retry key.
@@ -816,6 +955,7 @@ message Refusal {
     // NOT_APPLIED: the writer decided the request, and its own check then refused the record of the decision, before any
     // append. Nothing was written, and no earlier attempt under the key had been decided. The request is not at fault: it is a
     // defect of the server, which reports it as an incident. The same request is refused again while the database stays as it is.
+    // An erase whose history is longer than one erase may read is refused the same way, before it is decided.
     Empty unrecordable_decision = 171;
     // MAY_HAVE_APPLIED: an earlier attempt at this Create or Attach reserved a pool that the caller's chain does not cover.
     // The database may exist there. RTDB chooses no other pool and names none. Send the same request under the same key with
@@ -841,7 +981,8 @@ message Refusal {
   reserved "terminal_unsealed_fence_only";
   // Present for a refusal durably recorded in Submit history.
   Cut recorded_cut = 25;
-  // Whether the refused call may have mutated durable state.
+  // Whether the refused call may have mutated durable state. On an order with a retry key it covers every attempt that was
+  // recorded before this answer. An attempt that is still under way can take effect after it, unless the reason is final.
   Effect effect = 57;
   // With report_work, admitted work before the refusal. Reads report in query
   // order. A Submit reports one entry with its submit counters. Present only
@@ -868,6 +1009,7 @@ message Refusal {
   // It says nothing of other exchanges under the same key, from this process or another: one may have applied it.
   // A caller that knows this was the key's first send can conclude the write did not happen.
   // Any other caller still settles the key by an exact retry.
-  // Set only with MAY_HAVE_APPLIED on Submit, Publish and PublishPages. False claims nothing.
+  // On a lifecycle order it says that this exchange ordered nothing.
+  // Set only with MAY_HAVE_APPLIED on Submit, Publish, PublishPages and the lifecycle orders. False claims nothing.
   bool appended_nothing = 161;
 }

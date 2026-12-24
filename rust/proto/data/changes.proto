@@ -181,6 +181,13 @@ message ChangesOpen {
   optional uint64 pin_id = 12;
   reserved 13;
   reserved "reuse_certificates";
+  // The opener keeps no row, sample or answer of this database from an earlier read or page. An erase at or below the
+  // head that the server saw when the feed opened then does not end the feed: every page is served after it and shows
+  // nothing that it took. An erase above that head ends the feed as before, and the retained floor stays.
+  // A reader who opens again and still holds rows of an earlier feed must leave it out.
+  // InvalidRequest together with event_pages.after, cursor_pin_id or owner_scope. The feed follows selections of rows
+  // and latest rows only, and refuses any other interest InvalidRequest.
+  bool holds_nothing = 15;
 }
 
 message ChangePageOptions {
@@ -287,6 +294,9 @@ message AuthorityEnded {
 }
 
 // An interest registration was refused. The feed and its interests go on.
+// An interest whose held answer or witness has ended is refused
+// InvalidReadWitness this way: that is final for the handle, so read again and
+// register with the new one.
 message InterestRefused {
   uint64 id = 1;
   Refusal refusal = 2;
@@ -328,6 +338,12 @@ message RowEvent {
   // What a put says of the images that it replaces. Set on a put alone, for
   // every kind of interest. An empty before does not say that the row is new.
   Replaced replaced = 17;
+  // Set on an erased_address alone, where it stands for an erase by unit that
+  // hid rows before a record named them. Such an event is no write. Each row of
+  // the table that the erase took has an event of its own, at this version or a
+  // later one, and the erase may have taken none.
+  // Unset states nothing, as from an older server.
+  bool rows_named_later = 18;
   oneof event {
     // The row's index across this page's streams for its table.
     uint32 put = 5;
@@ -345,6 +361,10 @@ message RowEvent {
     // event of which only the signed address is left, and for an edit of an
     // instant series over an erased sample. A reader of a series then compares
     // its copy of the table with a read.
+    // It also stands, once, for an erase by unit that hides rows before a
+    // record names them. It then reaches every interest on the table, since any
+    // of its rows can be erased: the reader reads what it follows again.
+    // rows_named_later is set on that one alone.
     Empty erased_address = 14;
     // All-time full interests receive every ordered point, span or put, including vacant spans.
     // An edit that would name the series of an erased sample is an erased_address.
@@ -359,6 +379,8 @@ enum Replaced {
   // left open.
   REPLACED_UNSPECIFIED = 0;
   // The put replaced no image. The row was not there over the put's valid time.
+  // This says nothing of the cursor of the page: the row can have stood there and
+  // ended since, or its table can have been dropped and defined again.
   REPLACED_NOTHING = 1;
   // Before holds every image that the put replaced.
   REPLACED_SHOWN = 2;
@@ -677,6 +699,8 @@ message PinFeedRequest {
   // now reaches this instant, never by a node's clock. An absent until, or one
   // more than the maximum history window (36,525 days) after the pinned time, is
   // refused OutOfWindow. A pin may outlast the database's own history window.
+  // An instant that the bound has reached already is refused InvalidRequest
+  // with CAUSE_PIN_END_TOO_EARLY and the earliest one that can be admitted.
   optional sint64 until_micros = 4;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 5;

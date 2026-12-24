@@ -1,7 +1,7 @@
 //! Standalone materialized checkpoints. The authenticated digest covers the header
 //! and all records. The payload itself is plaintext and needs storage protection.
 
-use super::*;
+use super::{*, ended_rows::{Cuts, EndedRows, first_told}};
 use rtdb_index::section::{SignedEntry, WideSummary};
 use rtdb_typed::{checkpoint::Catalog, generation_floor::GenerationFloor, instant::Sample};
 use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, retry_identity::RetryIdentity};
@@ -220,7 +220,7 @@ impl MemoryDatabase {
         if birth > floor || floor > head || restores.iter().any(|&(cap, marker)| cap < birth || cap >= marker || marker > head)
             || restores.windows(2).any(|pair| pair[0].1 >= pair[1].1) { return Err(invalid()); }
         let retention = retention::Retention::decode_snapshot(input, floor, head)?;
-        let (family, member) = purge::Family::decode_full_snapshot(DatabaseId(id), head, input)?;
+        let (mut family, member) = purge::Family::decode_full_snapshot(DatabaseId(id), head, input)?;
         let settled_closed = family.settled_closed_units(DatabaseId(id));
         let receipts = decode_receipts(input, id, head, family.erase_epoch())?;
         let book = decode_book(input)?;
@@ -247,8 +247,10 @@ impl MemoryDatabase {
             member.remember(at, &entry);
             history.insert(at, Arc::new(entry));
         }
+        for at in EndedRows::at_floor(&history).drop_from(&mut history) { member.remember(at, &history[&at]); }
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
-        if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }
+        if !input.is_empty() { return Err(invalid()); }
+        family.recall_keys(DatabaseId(id), &history);
         Ok(Self {
             id, key, row_iids, birth, head, retention, binding_proposal_window: window,
             state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,
@@ -266,7 +268,7 @@ impl MemoryDatabase {
         if birth > floor || floor > head || restores.iter().any(|&(cap, marker)| cap < birth || cap >= marker || marker > head)
             || restores.windows(2).any(|pair| pair[0].1 >= pair[1].1) { return Err(invalid()); }
         let retention = retention::Retention::decode_snapshot(input, floor, head)?;
-        let (family, member) = purge::Family::decode_snapshot(DatabaseId(id), head, input)?;
+        let (mut family, member) = purge::Family::decode_snapshot(DatabaseId(id), head, input)?;
         let closed = family.closed_units(DatabaseId(id));
         let receipts = decode_receipts(input, id, head, family.erase_epoch())?;
         let book = decode_book(input)?;
@@ -293,8 +295,10 @@ impl MemoryDatabase {
             member.remember(at, &entry);
             history.insert(at, Arc::new(entry));
         }
+        for at in EndedRows::at_floor(&history).drop_from(&mut history) { member.remember(at, &history[&at]); }
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
-        if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }
+        if !input.is_empty() { return Err(invalid()); }
+        family.recall_keys(DatabaseId(id), &history);
         Ok(Self {
             id, key, row_iids, birth, head, retention, binding_proposal_window: window,
             state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,
@@ -319,13 +323,27 @@ impl MaterializedSnapshot {
         Ok(bytes)
     }
 
+    /// The cuts from `floor` on and the erase ledger, as a reclaim to `floor` leaves them.
+    fn reclaimed(&self, floor: u64, head: &State) -> (Cuts, purge::Family) {
+        let own = DatabaseId(self.id);
+        let (mut cuts, mut family, mut ended) = (self.history.clone(), self.family.clone(), EndedRows::default());
+        for at in self.history.range(..floor).map(|(&at, _)| at) {
+            ended.note(&cuts.remove(&at).expect("a collected cut exists"));
+        }
+        if family.names_keys_at(own, Version(floor)) && self.pins.tells_no_more(floor, head) { ended.end_floor_commit(&mut cuts); }
+        ended.drop_from(&mut cuts);
+        family.release_keys(own, first_told(&cuts), head.time.max(self.pins.witnessed_lower()));
+        (cuts, family)
+    }
+
     fn encode(&self, out: &mut Vec<u8>) -> Result<()> {
         let head = self.history.get(&self.head).ok_or_else(invalid)?;
         let floor = self.pins.floor(self.head, &head.state);
+        let (cuts, family) = self.reclaimed(floor, &head.state);
         snapshot_write!(out, (self.birth, floor, self.head, self.window, self.limits, &*self.restores, &*self.masked));
         self.pins.encode(out)?;
-        self.family.encode_snapshot(DatabaseId(self.id), out)?;
-        encode_receipts(DatabaseId(self.id), &self.family, &self.receipts, out)?;
+        family.encode_snapshot(DatabaseId(self.id), out)?;
+        encode_receipts(DatabaseId(self.id), &family, &self.receipts, out)?;
         encode_book(&self.book, out)?;
         let globals: BTreeMap<_, _> = self.globals.iter().filter_map(|(name, versions)| {
             let retained: Vec<_> = versions.range(Version(floor)..).collect();
@@ -336,7 +354,7 @@ impl MaterializedSnapshot {
             .map(|(handle, held)| (handle.position, &held.body, &held.erasure)).collect();
         snapshot_write!(out, answers);
         for at in floor..=self.head {
-            encode_entry(self.history.get(&at).ok_or_else(invalid)?, out)?;
+            encode_entry(cuts.get(&at).ok_or_else(invalid)?, out)?;
         }
         Ok(())
     }
@@ -420,9 +438,10 @@ fn encode_entry_with_mode(entry: &Entry, out: &mut Vec<u8>, mode: SnapshotMode) 
         enrollments: state.reactions.enrollments().cloned().collect(),
         progress: state.reaction_progress.iter().map(|(key, value)| (key.clone(), value.clone())).collect(),
     };
+    let dropped: Vec<_> = state.dropped.iter().map(|(table, info)| (table, &info.visibility, info.placed)).collect();
     snapshot_write!(out, (catalog.encode().map_err(|_| invalid())?, state.ancestry.0, state.time, state.incarnation, state.custody_edep,
         state.generation_floors.entries(), &state.named_globals, state.reaction_lane_origin, &*state.deadlines, &state.expiries,
-        &state.dropped));
+        dropped));
     let domains: Vec<_> = state.epochs.domains().map(|(name, epoch)| (name, match epoch {
         DomainEpoch::Whole(value) => std::slice::from_ref(value),
         DomainEpoch::Partitioned(values) => values.as_slice(),
@@ -525,8 +544,12 @@ fn decode_entry_with_mode(
     input: &mut &[u8], at: u64, closed: &BTreeSet<UnitDigest>, epoch: usize, mode: SnapshotMode,
 ) -> Result<Entry> {
     let (catalog, ancestry, time, incarnation, custody_edep, floors, named_globals, reaction_lane_origin, deadlines, expiries, dropped):
-        (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _, _) =
+        (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _, Vec<(TableName, Option<Visibility>, bool)>) =
         snapshot_read!(input);
+    let dropped: imbl::OrdMap<TableName, Dropped> = dropped
+        .into_iter()
+        .map(|(table, visibility, placed)| (table, Dropped { visibility, placed }))
+        .collect();
     if time.is_none() != (at == 0) { return Err(invalid()); }
     let catalog = Catalog::decode(&catalog).map_err(|_| invalid())?;
     let mut state = State {
@@ -565,6 +588,8 @@ fn decode_entry_with_mode(
             if version.0 > at || sample.is_erased(|unit| closed.contains(unit)) { return Err(invalid()); }
             if rows.insert(sample.at_micros, (version, sample)).is_some() { return Err(invalid()); }
         }
+        // An earlier build kept the address of a series that had lost every sample.
+        if rows.is_empty() { continue; }
         let series = read::series::IndexedTimeline::from_timeline(rows);
         if state.instant_series.insert(key, Arc::new(series)).is_some() { return Err(invalid()); }
     }

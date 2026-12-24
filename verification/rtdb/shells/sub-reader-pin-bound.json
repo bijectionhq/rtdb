@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "R112 check the same pin on a freshly opened Home before releasing an owner archive page": "let pin = self\\.archive_pin\\(request, pool, home, None\\)\\.await\\?;[\\s\\S]*?let current = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\)\\.await\\.map_err\\(sealed_error\\(\\)\\)\\?;\\s*self\\.archive_pin\\(request, pool, current\\.home\\(\\), pin\\.as_ref\\(\\)\\)\\.await\\?;"
+        "R112 check the same pin on a freshly opened Home before releasing an owner archive page": "let pin = self\\.archive_pin\\(request, pool, home, None\\)\\.await\\?;[\\s\\S]*?let current = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, admitted\\)\\.await\\.map_err\\(sealed_error\\(\\)\\)\\?;\\s*self\\.archive_pin\\(request, pool, current\\.home\\(\\), pin\\.as_ref\\(\\)\\)\\.await\\?;"
       }
     }
   ]

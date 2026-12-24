@@ -27,7 +27,7 @@ optimizer rule needs one local law and no proof about the plan around it.
 
 The rows are typed: a column list is a type, and a predicate reads a row.
 Scalar evaluation is total here. A rule that changes which rows an expression reads must separately show that the
-expression neither fails nor is volatile, as `rtdb-plan` `optimize.rs` checks before it applies one.
+expression neither fails nor is volatile, as `rtdb-plan` `rules.rs` checks before it applies one.
 Grouping and `DISTINCT` compare keys by `=`, so a key stands for its class under SQL equality
 (`Relational.via_eq`), such as one zero for both.
 -/
@@ -35,8 +35,8 @@ Grouping and `DISTINCT` compare keys by `=`, so a key stands for its class under
 namespace RTDB.Query.Semantics
 
 open RTDB.Query.Relational
-open RTDB.Query.OuterJoin (leftJoin matchFor semiJoin antiJoin matched keepsMember Preserved pushesInto
-  conditionPushesInto JoinKind ApplyKind Needed)
+open RTDB.Query.OuterJoin (leftJoin matchFor semiJoin antiJoin matched keepsMember standsFor takenAfter Preserved
+  pushesInto conditionPushesInto JoinKind ApplyKind Needed probeOutput extendsProbe)
 
 /-! ## Equality of answers -/
 
@@ -399,7 +399,7 @@ end Inner
 One statement for all four row-keeping joins. A `WHERE` conjunct on one side moves below the join exactly when
 `pushesInto` says so, and an `ON` conjunct on one side moves into it exactly when `conditionPushesInto` does, which is
 `pushesInto` for the *other* side. They are the decisions of Rust `join_push::pushes_into` and
-`join_push::condition_pushes_into` (Verus area and link area `join_push`), which `optimize.rs` `select_at` and `join`
+`join_push::condition_pushes_into` (Verus area and link area `join_push`), which `rules.rs` `select_below_join` and `condition_below_join`
 ask by join kind (`joined` below). -/
 
 section Kept
@@ -738,6 +738,488 @@ def joined (kind : JoinKind) (on : α → β → Truth) (l : List α) (r : List 
   | .anti => (antiJoin on l r).map fun a => (some a, none)
   | .cross => keptJoin .neither on l r
   | .single => keptJoin .left on l r
+
+/-! ### The hash join
+
+A hash join builds a table from one side and probes it with the other. It emits each probe row's matches, a probe row
+without one if it keeps the probe side, and then the build rows without a match if it keeps the build side.
+A side is kept when the join extends the other one with NULL (`JoinKind.extendsSide`, Rust `join_push::extends_side`),
+so `batch_join.rs` asks for the build side at each probe row and for the probe side when it tracks the build rows.
+Whichever side is built, the answer is that of the join kind (`hash_join_is_joined`).
+The laws after it say that the join may look only at the build rows of one hash (`a_bucket_holds_the_matches`), take the
+probe side in pieces of any size (`pieces_are_the_join`) and split both sides by hash (`spilled_parts_are_the_join`). -/
+
+/-- Probing `r` with `l`. The rows of `l` are kept if `keeps`, and those of `r` if `tracks`. -/
+def hashed (keeps tracks : Bool) (on : α → β → Truth) (l : List α) (r : List β) : List (Option α × Option β) :=
+  (l.flatMap fun a => (probeOutput keeps on a r).map fun b => (some a, b)) ++
+    (if tracks then (r.filter fun b => !matched (fun b a => on a b) b l).map fun b => ((none, some b) : Option α × Option β)
+      else [])
+
+/-- The hash join of a kind, built from the left side or from the right. -/
+def hashJoin (kind : JoinKind) (buildLeft : Bool) (on : α → β → Truth) (l : List α) (r : List β) :
+    List (Option α × Option β) :=
+  if buildLeft then
+    (hashed (kind.extendsSide true) (kind.extendsSide false) (fun b a => on a b) r l).map fun x => (x.2, x.1)
+  else hashed (kind.extendsSide false) (kind.extendsSide true) on l r
+
+private def leftRows (on : α → β → Truth) (l : List α) (r : List β) : List (Option α × Option β) :=
+  (l.filter fun a => !matched on a r).map fun a => (some a, none)
+
+private def rightRows (on : α → β → Truth) (l : List α) (r : List β) : List (Option α × Option β) :=
+  (r.filter fun b => !matched (fun b a => on a b) b l).map fun b => (none, some b)
+
+private theorem any_filter {γ : Type} (p : γ → Bool) : ∀ rows : List γ, (!(rows.filter p).isEmpty) = rows.any p
+  | [] => rfl
+  | row :: rows => by
+    cases h : p row with
+    | false =>
+      rw [List.filter_cons_of_neg (p := p) (a := row) (l := rows) (by simp [h]), List.any_cons, h, any_filter p rows]
+      try rfl
+    | true =>
+      rw [List.filter_cons_of_pos (p := p) (a := row) (l := rows) h, List.any_cons, h]
+      try rfl
+
+private theorem flatMap_split {γ δ : Type} (f g : γ → List δ) :
+    ∀ rows : List γ, (rows.flatMap fun a => f a ++ g a).Perm (rows.flatMap f ++ rows.flatMap g)
+  | [] => List.Perm.refl []
+  | a :: rows => by
+    have ih := flatMap_split f g rows
+    simp only [List.flatMap_cons, List.append_assoc]
+    exact ((ih.append_left (g a)).trans (append_left_comm (g a) (rows.flatMap f) (rows.flatMap g))).append_left (f a)
+
+private theorem pairs_flatMap (on : α → β → Truth) (r : List β) :
+    ∀ l : List α, keptJoin .neither on l r =
+      l.flatMap fun a => (r.filter fun b => admits (on a b)).map fun b => (some a, some b)
+  | [] => rfl
+  | a :: l => by
+    rw [List.flatMap_cons, ← pairs_flatMap on r l]
+    show (((r.map fun b => (a, b)) ++ cross l r).filter fun x : α × β => admits (on x.1 x.2)).map
+        (fun x : α × β => (some x.1, some x.2)) =
+      ((r.filter fun b => admits (on a b)).map fun b => (some a, some b)) ++
+        ((cross l r).filter fun x : α × β => admits (on x.1 x.2)).map fun x : α × β => (some x.1, some x.2)
+    rw [List.filter_append, List.map_append, List.filter_map, List.map_map]
+    try rfl
+
+private theorem extended_flatMap (keeps : Bool) (on : α → β → Truth) (l : List α) (r : List β) :
+    (l.flatMap fun a => if extendsProbe keeps (!(r.filter fun b => admits (on a b)).isEmpty) then
+        [((some a, none) : Option α × Option β)] else []) = if keeps then leftRows on l r else [] := by
+  cases keeps with
+  | false =>
+    induction l with
+    | nil => rfl
+    | cons a l ih =>
+      rw [List.flatMap_cons]
+      exact ih
+  | true =>
+    induction l with
+    | nil => rfl
+    | cons a l ih =>
+      have test : (!(r.filter fun b => admits (on a b)).isEmpty) = matched on a r :=
+        any_filter (fun b => admits (on a b)) r
+      cases h : matched on a r with
+      | false =>
+        have rows : leftRows on (a :: l) r = (some a, none) :: leftRows on l r := by
+          unfold leftRows
+          rw [List.filter_cons_of_pos (p := fun a => !matched on a r) (a := a) (l := l) (by simp [h])]
+          try rfl
+        rw [List.flatMap_cons, test, h, rows]
+        exact congrArg (List.cons ((some a, none) : Option α × Option β)) ih
+      | true =>
+        have rows : leftRows on (a :: l) r = leftRows on l r := by
+          unfold leftRows
+          rw [List.filter_cons_of_neg (p := fun a => !matched on a r) (a := a) (l := l) (by simp [h])]
+        rw [List.flatMap_cons, test, h, rows]
+        exact ih
+
+private theorem probed_rows (keeps : Bool) (on : α → β → Truth) (l : List α) (r : List β) :
+    (l.flatMap fun a => (probeOutput keeps on a r).map fun b => ((some a, b) : Option α × Option β)).Perm
+      (keptJoin .neither on l r ++ if keeps then leftRows on l r else []) := by
+  have one : ∀ a, ((probeOutput keeps on a r).map fun b => ((some a, b) : Option α × Option β)) =
+      ((r.filter fun b => admits (on a b)).map fun b => ((some a, some b) : Option α × Option β)) ++
+        if extendsProbe keeps (!(r.filter fun b => admits (on a b)).isEmpty) then
+          [((some a, none) : Option α × Option β)] else [] := by
+    intro a
+    show (((r.filter fun b => admits (on a b)).map some) ++
+      (if extendsProbe keeps (!(r.filter fun b => admits (on a b)).isEmpty) then [none] else [])).map
+        (fun b => ((some a, b) : Option α × Option β)) = _
+    rw [List.map_append, List.map_map]
+    cases extendsProbe keeps (!(r.filter fun b => admits (on a b)).isEmpty) <;> rfl
+  rw [funext one, pairs_flatMap, ← extended_flatMap keeps on l r]
+  exact flatMap_split _ _ l
+
+private theorem hashed_rows (keeps tracks : Bool) (on : α → β → Truth) (l : List α) (r : List β) :
+    (hashed keeps tracks on l r).Perm
+      (keptJoin .neither on l r ++ ((if keeps then leftRows on l r else []) ++
+        if tracks then rightRows on l r else [])) := by
+  have h := (probed_rows keeps on l r).append_right (if tracks then rightRows on l r else [])
+  rw [List.append_assoc] at h
+  exact h
+
+private theorem leftJoin_rows (on : α → β → Truth) (l : List α) (r : List β) :
+    (keptJoin .left on l r).Perm (keptJoin .neither on l r ++ leftRows on l r) := by
+  have probed : ∀ l : List α, keptJoin .left on l r =
+      l.flatMap fun a => (probeOutput true on a r).map fun b => ((some a, b) : Option α × Option β) := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons a l ih =>
+      rw [List.flatMap_cons, ← ih, RTDB.Query.OuterJoin.probe_output_is_match]
+      show (((matchFor on a r).map fun b => (a, b)) ++ leftJoin on l r).map (fun x : α × Option β => (some x.1, x.2)) =
+        ((matchFor on a r).map fun b => (some a, b)) ++
+          (leftJoin on l r).map fun x : α × Option β => (some x.1, x.2)
+      rw [List.map_append, List.map_map]
+      try rfl
+  rw [probed l]
+  exact probed_rows true on l r
+
+private theorem swapped_pairs (on : α → β → Truth) (l : List α) (r : List β) :
+    ((keptJoin .neither (fun b a => on a b) r l).map fun x => (x.2, x.1)).Perm (keptJoin .neither on l r) := by
+  have h : Same .bag _ _ := map_same (fun x : α × β => (some x.1, some x.2))
+    (inner_comm (fun x : β × α => on x.2 x.1) r l)
+  rw [List.map_map] at h
+  show (((join (fun x : β × α => on x.2 x.1) r l).map fun x : β × α => (some x.1, some x.2)).map
+    fun x : Option β × Option α => (x.2, x.1)).Perm _
+  rw [List.map_map]
+  exact h
+
+private theorem swapped_left (on : α → β → Truth) (l : List α) (r : List β) :
+    (leftRows (fun b a => on a b) r l).map (fun x => (x.2, x.1)) = rightRows on l r := by
+  unfold leftRows rightRows
+  rw [List.map_map]
+  try rfl
+
+private theorem swapped_right (on : α → β → Truth) (l : List α) (r : List β) :
+    (rightRows (fun b a => on a b) r l).map (fun x => (x.2, x.1)) = leftRows on l r := by
+  unfold leftRows rightRows
+  rw [List.map_map]
+  try rfl
+
+private theorem kept_rows (kept : Preserved) (on : α → β → Truth) (l : List α) (r : List β) :
+    (keptJoin kept on l r).Perm
+      (keptJoin .neither on l r ++ ((if RTDB.Query.OuterJoin.nullExtends kept false then leftRows on l r else []) ++
+        if RTDB.Query.OuterJoin.nullExtends kept true then rightRows on l r else [])) := by
+  cases kept with
+  | neither =>
+    exact Same.of_eq .bag (List.append_nil _).symm
+  | left =>
+    show (keptJoin .left on l r).Perm (keptJoin .neither on l r ++ (leftRows on l r ++ []))
+    rw [List.append_nil]
+    exact leftJoin_rows on l r
+  | right =>
+    show (keptJoin .right on l r).Perm (keptJoin .neither on l r ++ rightRows on l r)
+    have h := (leftJoin_rows (fun b a => on a b) r l).map fun x : Option β × Option α => (x.2, x.1)
+    rw [List.map_append, swapped_left on l r] at h
+    have e : keptJoin .right on l r =
+        (keptJoin .left (fun b a => on a b) r l).map fun x : Option β × Option α => (x.2, x.1) := by
+      show (leftJoin (fun b a => on a b) r l).map (fun x : β × Option α => (x.2, some x.1)) =
+        ((leftJoin (fun b a => on a b) r l).map fun x : β × Option α => (some x.1, x.2)).map
+          fun x : Option β × Option α => (x.2, x.1)
+      rw [List.map_map]
+      try rfl
+    rw [e]
+    exact h.trans ((swapped_pairs on l r).append_right _)
+  | both =>
+    show (keptJoin .left on l r ++ rightRows on l r).Perm
+      (keptJoin .neither on l r ++ (leftRows on l r ++ rightRows on l r))
+    rw [← List.append_assoc]
+    exact (leftJoin_rows on l r).append_right _
+
+/-- Whichever side a hash join builds, it emits the matches and the rows of the sides that its kind keeps. -/
+theorem hash_join_is_kept (kind : JoinKind) (buildLeft : Bool) (on : α → β → Truth) (l : List α) (r : List β) :
+    Same .bag (hashJoin kind buildLeft on l r) (keptJoin kind.preserved on l r) := by
+  show (hashJoin kind buildLeft on l r).Perm (keptJoin kind.preserved on l r)
+  refine List.Perm.trans ?_ (kept_rows kind.preserved on l r).symm
+  cases buildLeft with
+  | false => exact hashed_rows (kind.extendsSide false) (kind.extendsSide true) on l r
+  | true =>
+    have h := (hashed_rows (kind.extendsSide true) (kind.extendsSide false) (fun b a => on a b) r l).map
+      fun x : Option β × Option α => (x.2, x.1)
+    have first : (if kind.extendsSide true then leftRows (fun b a => on a b) r l else []).map
+        (fun x : Option β × Option α => (x.2, x.1)) = if kind.extendsSide true then rightRows on l r else [] := by
+      cases kind.extendsSide true with
+      | false => rfl
+      | true => exact swapped_left on l r
+    have second : (if kind.extendsSide false then rightRows (fun b a => on a b) r l else []).map
+        (fun x : Option β × Option α => (x.2, x.1)) = if kind.extendsSide false then leftRows on l r else [] := by
+      cases kind.extendsSide false with
+      | false => rfl
+      | true => exact swapped_right on l r
+    rw [List.map_append, List.map_append, first, second] at h
+    exact h.trans (((swapped_pairs on l r).append_right _).trans (List.perm_append_comm.append_left _))
+
+/-- A hash join answers its join kind. Semi and anti joins emit a probe row once and never go through it. -/
+theorem hash_join_is_joined (kind : JoinKind) (notSemi : kind ≠ .semi) (notAnti : kind ≠ .anti) (buildLeft : Bool)
+    (on : α → β → Truth) (l : List α) (r : List β) :
+    Same .bag (hashJoin kind buildLeft on l r) (joined kind on l r) := by
+  have h := hash_join_is_kept kind buildLeft on l r
+  cases kind with
+  | semi => exact absurd rfl notSemi
+  | anti => exact absurd rfl notAnti
+  | inner => exact h
+  | left => exact h
+  | right => exact h
+  | full => exact h
+  | cross => exact h
+  | single => exact h
+
+/-- Control: a left join built from its left side that extends its probe rows loses the unmatched left row. -/
+theorem the_build_side_decides_who_is_kept :
+    ¬ Same .bag (hashed (JoinKind.extendsSide .left false) (JoinKind.extendsSide .left true)
+        (fun (_ _ : Unit) => (some false : Truth)) ([] : List Unit) [()])
+      ((keptJoin .left (fun (_ _ : Unit) => (some false : Truth)) [()] []).map fun x => (x.2, x.1)) := by
+  intro h
+  exact absurd (List.Perm.length_eq h) (by decide)
+
+/-! ### The table by hash, by page and by part
+
+The table finds the build rows of one hash and then tests the condition, so it needs that rows which the condition accepts
+have one hash (`same`). The index of each hash holds exactly its rows, in input order, whatever page they came on (Verus
+area `row_chains`, `laws.rs` `a_key_leads_to_exactly_its_rows`; `run_starts::place` finds the page).
+Probe rows come in pages, and threads divide a page into morsels whose answers are put back in order. A build row's flag
+is cleared when a probe row matches it and never set again, and the rows with a flag left are told once, after the last
+piece. A spilled join reads both sides by parts of the hash. Verus area `hash_split` proves that a part depends on the
+hash alone, that each probe row is read while the build part of its hash is loaded, and no probe part twice, and that a
+build part is closed only after its last probe part. -/
+
+/-- What a probe row emits. -/
+private def probedRow (keeps : Bool) (on : α → β → Truth) (r : List β) (a : α) : List (Option α × Option β) :=
+  (probeOutput keeps on a r).map fun b => (some a, b)
+
+private def alone (b : β) : Option α × Option β := (none, some b)
+
+/-- What the probe rows `l` emit. -/
+def probed (keeps : Bool) (on : α → β → Truth) (l : List α) (r : List β) : List (Option α × Option β) :=
+  l.flatMap (probedRow keeps on r)
+
+/-- The build rows that no row of `l` matches. -/
+def untouched (on : α → β → Truth) (l : List α) (r : List β) : List β :=
+  r.filter fun b => !matched (fun b a => on a b) b l
+
+private theorem hashed_is (keeps tracks : Bool) (on : α → β → Truth) (l : List α) (r : List β) :
+    hashed keeps tracks on l r = probed keeps on l r ++ if tracks then (untouched on l r).map alone else [] := rfl
+
+/-- A probe row finds all its matches among the build rows of its hash, and is kept as if it had looked at every row. -/
+theorem a_bucket_holds_the_matches {κ : Type} [DecidableEq κ] (hashLeft : α → κ) (hashRight : β → κ)
+    (on : α → β → Truth) (same : ∀ a b, admits (on a b) = true → hashRight b = hashLeft a) (keeps : Bool) (a : α)
+    (r : List β) :
+    probeOutput keeps on a (r.filter fun b => decide (hashRight b = hashLeft a)) = probeOutput keeps on a r := by
+  have rows : ((r.filter fun b => decide (hashRight b = hashLeft a)).filter fun b => admits (on a b)) =
+      r.filter fun b => admits (on a b) := by
+    rw [List.filter_filter]
+    refine List.filter_congr fun b _ => ?_
+    show (admits (on a b) && decide (hashRight b = hashLeft a)) = admits (on a b)
+    cases h : admits (on a b) with
+    | false => rfl
+    | true => exact decide_eq_true (same a b h)
+  show (((r.filter fun b => decide (hashRight b = hashLeft a)).filter fun b => admits (on a b)).map some) ++
+    (if extendsProbe keeps
+        (!((r.filter fun b => decide (hashRight b = hashLeft a)).filter fun b => admits (on a b)).isEmpty) then [none]
+      else []) = _
+  rw [rows]
+  try rfl
+
+private theorem matched_append (on : β → α → Truth) (b : β) (l m : List α) :
+    matched on b (l ++ m) = (matched on b l || matched on b m) := by
+  unfold matched
+  exact List.any_append
+
+/-- The build rows whose flag is left after the pieces were probed in turn. -/
+def unmatchedAfter (on : α → β → Truth) (pieces : List (List α)) (r : List β) : List β :=
+  pieces.foldl (fun left piece => untouched on piece left) r
+
+private theorem untouched_pieces (on : α → β → Truth) :
+    ∀ (pieces : List (List α)) (r : List β), unmatchedAfter on pieces r = untouched on pieces.flatten r
+  | [], r => by
+    show r = r.filter fun b => !matched (fun b a => on a b) b []
+    exact (List.filter_eq_self.mpr fun _ _ => rfl).symm
+  | piece :: pieces, r => by
+    show unmatchedAfter on pieces (untouched on piece r) = _
+    rw [untouched_pieces on pieces, List.flatten_cons]
+    unfold untouched
+    rw [List.filter_filter]
+    refine List.filter_congr fun b _ => ?_
+    show (!matched (fun b a => on a b) b pieces.flatten && !matched (fun b a => on a b) b piece) =
+      !matched (fun b a => on a b) b (piece ++ pieces.flatten)
+    rw [matched_append]
+    cases matched (fun b a => on a b) b piece <;> cases matched (fun b a => on a b) b pieces.flatten <;> rfl
+
+private theorem probed_pieces (keeps : Bool) (on : α → β → Truth) (r : List β) :
+    ∀ pieces : List (List α), (pieces.flatMap fun l => probed keeps on l r) = probed keeps on pieces.flatten r
+  | [] => rfl
+  | piece :: pieces => by
+    rw [List.flatMap_cons, probed_pieces keeps on r pieces, List.flatten_cons]
+    unfold probed
+    rw [List.flatMap_append]
+
+/-- The join over pieces of its probe side, with one table and one set of flags. -/
+def hashedPieces (keeps tracks : Bool) (on : α → β → Truth) (pieces : List (List α)) (r : List β) :
+    List (Option α × Option β) :=
+  (pieces.flatMap fun l => probed keeps on l r) ++ if tracks then (unmatchedAfter on pieces r).map alone else []
+
+/-- How the probe side is cut into pages and morsels changes no row of the answer and not their order. -/
+theorem pieces_are_the_join (keeps tracks : Bool) (on : α → β → Truth) (pieces : List (List α)) (r : List β) :
+    hashedPieces keeps tracks on pieces r = hashed keeps tracks on pieces.flatten r := by
+  rw [hashed_is]
+  unfold hashedPieces
+  rw [probed_pieces, untouched_pieces]
+
+/-- Control: told after each piece, a build row that one piece matches is also emitted as unmatched by the other. -/
+theorem the_unmatched_are_told_once :
+    ¬ (hashed false true (fun a b : Nat => (some (decide (a = b)) : Truth)) [1] [1] ++
+        hashed false true (fun a b : Nat => (some (decide (a = b)) : Truth)) [2] [1]).Perm
+      (hashed false true (fun a b : Nat => (some (decide (a = b)) : Truth)) [1, 2] [1]) := by
+  intro h
+  exact absurd (List.Perm.length_eq h) (by decide)
+
+private theorem matched_perm {l m : List α} (h : l.Perm m) (on : β → α → Truth) (b : β) :
+    matched on b l = matched on b m := by
+  refine Bool.eq_iff_iff.mpr ?_
+  unfold matched
+  rw [List.any_eq_true, List.any_eq_true]
+  exact ⟨fun ⟨a, ha, t⟩ => ⟨a, h.mem_iff.mp ha, t⟩, fun ⟨a, ha, t⟩ => ⟨a, h.mem_iff.mpr ha, t⟩⟩
+
+/-- The order of the probe rows changes only the order of the answer. -/
+theorem hashed_probe_order (keeps tracks : Bool) (on : α → β → Truth) {l m : List α} (h : l.Perm m) (r : List β) :
+    (hashed keeps tracks on l r).Perm (hashed keeps tracks on m r) := by
+  have rest : untouched on l r = untouched on m r := by
+    unfold untouched
+    exact List.filter_congr fun b _ => congrArg Bool.not (matched_perm h (fun b a => on a b) b)
+  rw [hashed_is, hashed_is, rest]
+  exact (h.flatMap_right (probedRow keeps on r)).append_right _
+
+private theorem flatMap_agrees {γ δ : Type} {f g : γ → List δ} :
+    ∀ rows : List γ, (∀ x ∈ rows, f x = g x) → rows.flatMap f = rows.flatMap g
+  | [], _ => rfl
+  | x :: rows, h => by
+    rw [List.flatMap_cons, List.flatMap_cons, h x (List.mem_cons.mpr (Or.inl rfl)),
+      flatMap_agrees rows fun y m => h y (List.mem_cons.mpr (Or.inr m))]
+
+private theorem flatMap_perm {γ δ : Type} {f g : γ → List δ} :
+    ∀ rows : List γ, (∀ x ∈ rows, (f x).Perm (g x)) → (rows.flatMap f).Perm (rows.flatMap g)
+  | [], _ => List.Perm.refl []
+  | x :: rows, h => by
+    rw [List.flatMap_cons, List.flatMap_cons]
+    exact (h x (List.mem_cons.mpr (Or.inl rfl))).append
+      (flatMap_perm rows fun y m => h y (List.mem_cons.mpr (Or.inr m)))
+
+private theorem in_no_part {κ γ : Type} [DecidableEq κ] (x : γ) (k : κ) :
+    ∀ parts : List κ, ¬ k ∈ parts → (parts.flatMap fun p => if k = p then [x] else []) = []
+  | [], _ => rfl
+  | p :: parts, out => by
+    rw [List.flatMap_cons, ite_eq_right fun e => out (List.mem_cons.mpr (Or.inl e)),
+      in_no_part x k parts fun m => out (List.mem_cons.mpr (Or.inr m))]
+    try rfl
+
+private theorem in_one_part {κ γ : Type} [DecidableEq κ] (x : γ) (k : κ) :
+    ∀ parts : List κ, parts.Nodup → k ∈ parts → (parts.flatMap fun p => if k = p then [x] else []) = [x]
+  | [], _, m => nomatch m
+  | p :: parts, nodup, m => by
+    have apart := List.nodup_cons.mp nodup
+    by_cases e : k = p
+    · rw [List.flatMap_cons, ite_eq_left e, in_no_part x k parts fun m => apart.1 (e ▸ m)]
+      try rfl
+    · rw [List.flatMap_cons, ite_eq_right e, in_one_part x k parts apart.2 ((List.mem_cons.mp m).resolve_left e)]
+      try rfl
+
+/-- Rows that are split by a key and put together again are the same rows. -/
+theorem parted {κ γ : Type} [DecidableEq κ] (key : γ → κ) (parts : List κ) (nodup : parts.Nodup) :
+    ∀ rows : List γ, (∀ x ∈ rows, key x ∈ parts) →
+      (parts.flatMap fun p => rows.filter fun x => decide (key x = p)).Perm rows
+  | [], _ => by
+    have none_left : (parts.flatMap fun p => ([] : List γ).filter fun x => decide (key x = p)) = [] :=
+      List.flatMap_eq_nil_iff.mpr fun _ _ => rfl
+    exact Same.of_eq .bag none_left
+  | x :: rows, inside => by
+    have split : ∀ p, ((x :: rows).filter fun x => decide (key x = p)) =
+        (if key x = p then [x] else []) ++ rows.filter fun x => decide (key x = p) := by
+      intro p
+      by_cases e : key x = p
+      · rw [List.filter_cons_of_pos (p := fun x => decide (key x = p)) (a := x) (l := rows) (decide_eq_true e),
+          ite_eq_left e]
+        try rfl
+      · rw [List.filter_cons_of_neg (p := fun x => decide (key x = p)) (a := x) (l := rows) (by simp [e]),
+          ite_eq_right e]
+        try rfl
+    have h := flatMap_split (fun p => if key x = p then [x] else [])
+      (fun p => rows.filter fun x => decide (key x = p)) parts
+    rw [in_one_part x (key x) parts nodup (inside x (List.mem_cons.mpr (Or.inl rfl)))] at h
+    rw [funext split]
+    exact h.trans ((parted key parts nodup rows fun y m => inside y (List.mem_cons.mpr (Or.inr m))).append_left [x])
+
+/-- Joining each part of the build side with the same part of the probe side answers the whole join. -/
+theorem parts_are_the_join {κ : Type} [DecidableEq κ] (partLeft : α → κ) (partRight : β → κ) (on : α → β → Truth)
+    (same : ∀ a b, admits (on a b) = true → partRight b = partLeft a) (parts : List κ) (nodup : parts.Nodup)
+    (keeps tracks : Bool) (l : List α) (r : List β) (insideLeft : ∀ a ∈ l, partLeft a ∈ parts)
+    (insideRight : ∀ b ∈ r, partRight b ∈ parts) :
+    (parts.flatMap fun p => hashed keeps tracks on (l.filter fun a => decide (partLeft a = p))
+        (r.filter fun b => decide (partRight b = p))).Perm (hashed keeps tracks on l r) := by
+  have probe : ∀ p, probed keeps on (l.filter fun a => decide (partLeft a = p))
+      (r.filter fun b => decide (partRight b = p)) =
+        (l.filter fun a => decide (partLeft a = p)).flatMap (probedRow keeps on r) := by
+    intro p
+    unfold probed
+    refine flatMap_agrees _ fun a m => ?_
+    have e : partLeft a = p := of_decide_eq_true (List.mem_filter.mp m).2
+    unfold probedRow
+    rw [← e, a_bucket_holds_the_matches partLeft partRight on same keeps a r]
+  have rest : ∀ p, untouched on (l.filter fun a => decide (partLeft a = p))
+      (r.filter fun b => decide (partRight b = p)) =
+        (untouched on l r).filter fun b => decide (partRight b = p) := by
+    intro p
+    unfold untouched
+    rw [List.filter_filter, List.filter_filter]
+    refine List.filter_congr fun b _ => ?_
+    show (!matched (fun b a => on a b) b (l.filter fun a => decide (partLeft a = p)) && decide (partRight b = p)) =
+      (decide (partRight b = p) && !matched (fun b a => on a b) b l)
+    by_cases e : partRight b = p
+    · have m : matched (fun b a => on a b) b (l.filter fun a => decide (partLeft a = p)) =
+          matched (fun b a => on a b) b l := by
+        refine Bool.eq_iff_iff.mpr ?_
+        unfold matched
+        rw [List.any_eq_true, List.any_eq_true]
+        constructor
+        · rintro ⟨a, ha, t⟩
+          exact ⟨a, (List.mem_filter.mp ha).1, t⟩
+        · rintro ⟨a, ha, t⟩
+          exact ⟨a, List.mem_filter.mpr ⟨ha, decide_eq_true ((same a b t).symm.trans e)⟩, t⟩
+      rw [m, decide_eq_true e]
+      cases matched (fun b a => on a b) b l <;> rfl
+    · rw [decide_eq_false e, Bool.and_false, Bool.false_and]
+  have one : ∀ p, hashed keeps tracks on (l.filter fun a => decide (partLeft a = p))
+      (r.filter fun b => decide (partRight b = p)) =
+        (l.filter fun a => decide (partLeft a = p)).flatMap (probedRow keeps on r) ++
+          (if tracks then ((untouched on l r).filter fun b => decide (partRight b = p)).map alone else []) := by
+    intro p
+    rw [hashed_is, probe p, rest p]
+  rw [funext one, hashed_is]
+  refine (flatMap_split (fun p => (l.filter fun a => decide (partLeft a = p)).flatMap (probedRow keeps on r))
+    (fun p => if tracks then ((untouched on l r).filter fun b => decide (partRight b = p)).map alone else [])
+    parts).trans (List.Perm.append ?_ ?_)
+  · rw [← List.flatMap_assoc]
+    exact (parted partLeft parts nodup l insideLeft).flatMap_right (probedRow keeps on r)
+  · cases tracks with
+    | false =>
+      exact Same.of_eq .bag (List.flatMap_eq_nil_iff.mpr fun _ _ => rfl)
+    | true =>
+      show (parts.flatMap fun p => ((untouched on l r).filter fun b => decide (partRight b = p)).map alone).Perm
+        ((untouched on l r).map alone)
+      rw [← List.map_flatMap]
+      exact (parted partRight parts nodup (untouched on l r) fun b m =>
+        insideRight b (List.mem_filter.mp m).1).map alone
+
+/-- A spilled join answers the whole join. For each build part it reads pieces that together hold the probe rows of the
+part, in any order, and tells the unmatched rows of the part after the last one. -/
+theorem spilled_parts_are_the_join {κ : Type} [DecidableEq κ] (partLeft : α → κ) (partRight : β → κ)
+    (on : α → β → Truth) (same : ∀ a b, admits (on a b) = true → partRight b = partLeft a) (parts : List κ)
+    (nodup : parts.Nodup) (keeps tracks : Bool) (l : List α) (r : List β) (insideLeft : ∀ a ∈ l, partLeft a ∈ parts)
+    (insideRight : ∀ b ∈ r, partRight b ∈ parts) (turns : κ → List (List α))
+    (read : ∀ p ∈ parts, (turns p).flatten.Perm (l.filter fun a => decide (partLeft a = p))) :
+    (parts.flatMap fun p => hashedPieces keeps tracks on (turns p) (r.filter fun b => decide (partRight b = p))).Perm
+      (hashed keeps tracks on l r) := by
+  refine List.Perm.trans (flatMap_perm parts fun p m => ?_)
+    (parts_are_the_join partLeft partRight on same parts nodup keeps tracks l r insideLeft insideRight)
+  rw [pieces_are_the_join]
+  exact hashed_probe_order keeps tracks on (read p m) _
 
 /-- Every selection on the left side that `join_push::selection_moves` lets below a join keeps the answer. -/
 theorem selection_on_left (kind : JoinKind) (allowed : kind.selectionMoves true = true) (p : Option α → Truth)
@@ -1148,8 +1630,10 @@ theorem mem_except (x : α) (a b : List α) : x ∈ except a b ↔ x ∈ a ∧ �
 /-! `INTERSECT ALL` and `EXCEPT ALL` pair each row of the first input with one equal row of the second that no earlier
 row took. `INTERSECT ALL` keeps the paired rows and `EXCEPT ALL` the others, in the order of the first input.
 Rust `batches::BatchSet` decides each row by `join_sides::keeps_member`, linked to `OuterJoin.keepsMember`
-(`intersectAll_step`, `exceptAll_step`). That `BatchKeyIndex::matches` with `all` finds a row of the second input
-exactly when an equal one is left, and takes it, is by reading. -/
+(`intersectAll_step`, `exceptAll_step`). The index that holds the second input keeps a flag at each row. A search takes
+the first equal row that stands (Rust `take_once`, Verus area and link area `take_once`), which is `takeFirst`, and a scan
+that searches this way is the set operation (`the_index_answers_intersectAll`, `the_index_answers_exceptAll`). The index
+looks only at the rows of one hash, which changes no search (`a_bucket_takes_for_all`). -/
 
 def intersectAll : List α → List α → List α
   | [], _ => []
@@ -1192,6 +1676,152 @@ theorem exceptAll_step (a : α) (l r : List α) :
       exact ite_eq_right h
     rw [step, decide_eq_false h, List.erase_of_not_mem h]
     try rfl
+
+/-- The rows of an index that can still answer, each with its flag in `rows`. -/
+def standing (all : Bool) (rows : List (α × Bool)) : List α :=
+  (rows.filter fun x => standsFor all x.2).map Prod.fst
+
+/-- A search for `a`: the first equal row that stands is taken, and there is no answer without one. -/
+def takeFirst (all : Bool) (a : α) : List (α × Bool) → Option (List (α × Bool))
+  | [] => none
+  | x :: rows =>
+    if (standsFor all x.2 && decide (a = x.1)) = true then some ((x.1, takenAfter all x.2) :: rows)
+    else (takeFirst all a rows).map fun rest => x :: rest
+
+omit [DecidableEq α] in
+private theorem standing_open {all : Bool} {x : α × Bool} (h : standsFor all x.2 = true) (rows : List (α × Bool)) :
+    standing all (x :: rows) = x.1 :: standing all rows := by
+  unfold standing
+  rw [List.filter_cons_of_pos (p := fun x : α × Bool => standsFor all x.2) (a := x) (l := rows) h, List.map_cons]
+
+omit [DecidableEq α] in
+private theorem standing_taken {all : Bool} {x : α × Bool} (h : standsFor all x.2 = false) (rows : List (α × Bool)) :
+    standing all (x :: rows) = standing all rows := by
+  unfold standing
+  rw [List.filter_cons_of_neg (p := fun x : α × Bool => standsFor all x.2) (a := x) (l := rows) (by simp [h])]
+
+omit [DecidableEq α] in
+private theorem found_behind (x : α × Bool) (found : Option (List (α × Bool))) :
+    (found.map fun rest => x :: rest).isSome = found.isSome := by
+  cases found <;> rfl
+
+omit [DecidableEq α] in
+private theorem rows_behind (x : α × Bool) (rows : List (α × Bool)) (found : Option (List (α × Bool))) :
+    (found.map fun rest => x :: rest).getD (x :: rows) = x :: found.getD rows := by
+  cases found <;> rfl
+
+/-- A search answers exactly when an equal row stands. -/
+theorem takeFirst_finds (all : Bool) (a : α) (rows : List (α × Bool)) :
+    (takeFirst all a rows).isSome = decide (a ∈ standing all rows) := by
+  induction rows with
+  | nil => simp [takeFirst, standing]
+  | cons x rows ih =>
+    show (if (standsFor all x.2 && decide (a = x.1)) = true then some ((x.1, takenAfter all x.2) :: rows)
+      else (takeFirst all a rows).map fun rest => x :: rest).isSome = _
+    by_cases s : standsFor all x.2 = true
+    · rw [standing_open s]
+      by_cases e : a = x.1
+      · have c : (standsFor all x.2 && decide (a = x.1)) = true := by simp [s, e]
+        rw [ite_eq_left c]
+        exact (decide_eq_true (List.mem_cons.mpr (Or.inl e))).symm
+      · have c : ¬ (standsFor all x.2 && decide (a = x.1)) = true := by simp [e]
+        rw [ite_eq_right c, found_behind, ih]
+        exact decide_eq_decide.mpr
+          ⟨fun h => List.mem_cons.mpr (Or.inr h), fun h => (List.mem_cons.mp h).resolve_left e⟩
+    · have t : standsFor all x.2 = false := Bool.eq_false_iff.mpr s
+      have c : ¬ (standsFor all x.2 && decide (a = x.1)) = true := by simp [t]
+      rw [ite_eq_right c, standing_taken t, found_behind, ih]
+
+/-- With `all`, a search takes one equal row from those that stand, and nothing when none is equal. -/
+theorem takeFirst_erases (a : α) (rows : List (α × Bool)) :
+    standing true ((takeFirst true a rows).getD rows) = (standing true rows).erase a := by
+  induction rows with
+  | nil => simp [takeFirst, standing]
+  | cons x rows ih =>
+    show standing true ((if (standsFor true x.2 && decide (a = x.1)) = true then
+        some ((x.1, takenAfter true x.2) :: rows)
+      else (takeFirst true a rows).map fun rest => x :: rest).getD (x :: rows)) = _
+    by_cases s : standsFor true x.2 = true
+    · by_cases e : a = x.1
+      · have gone : standing true ((x.1, takenAfter true x.2) :: rows) = standing true rows :=
+          standing_taken (x := (x.1, takenAfter true x.2)) rfl rows
+        have c : (standsFor true x.2 && decide (a = x.1)) = true := by simp [s, e]
+        rw [ite_eq_left c, standing_open s]
+        exact gone.trans (by rw [e, List.erase_cons_head])
+      · have c : ¬ (standsFor true x.2 && decide (a = x.1)) = true := by simp [e]
+        rw [ite_eq_right c, rows_behind, standing_open s, standing_open s, ih,
+          List.erase_cons_tail fun t => e (beq_iff_eq.mp t).symm]
+    · have t : standsFor true x.2 = false := Bool.eq_false_iff.mpr s
+      have c : ¬ (standsFor true x.2 && decide (a = x.1)) = true := by simp [t]
+      rw [ite_eq_right c, rows_behind, standing_taken t, standing_taken t, ih]
+
+/-- Without `all`, a search leaves every row as it was. -/
+theorem takeFirst_keeps (a : α) (rows : List (α × Bool)) : (takeFirst false a rows).getD rows = rows := by
+  induction rows with
+  | nil => rfl
+  | cons x rows ih =>
+    show (if (standsFor false x.2 && decide (a = x.1)) = true then some ((x.1, takenAfter false x.2) :: rows)
+      else (takeFirst false a rows).map fun rest => x :: rest).getD (x :: rows) = _
+    by_cases e : a = x.1
+    · have c : (standsFor false x.2 && decide (a = x.1)) = true := by simp [standsFor, e]
+      rw [ite_eq_left c]
+      try rfl
+    · have c : ¬ (standsFor false x.2 && decide (a = x.1)) = true := by simp [e]
+      rw [ite_eq_right c, rows_behind, ih]
+
+/-- The scan of a set operation with `ALL`: each row of the first input searches the index of the second. -/
+def scanAll (semi : Bool) : List α → List (α × Bool) → List α
+  | [], _ => []
+  | a :: l, rows =>
+    if keepsMember semi (takeFirst true a rows).isSome = true then
+      a :: scanAll semi l ((takeFirst true a rows).getD rows)
+    else scanAll semi l ((takeFirst true a rows).getD rows)
+
+private theorem scan_intersects : ∀ (l : List α) (rows : List (α × Bool)),
+    scanAll true l rows = intersectAll l (standing true rows)
+  | [], _ => rfl
+  | a :: l, rows => by
+    show (if keepsMember true (takeFirst true a rows).isSome = true then
+        a :: scanAll true l ((takeFirst true a rows).getD rows)
+      else scanAll true l ((takeFirst true a rows).getD rows)) = _
+    rw [intersectAll_step, scan_intersects l, takeFirst_erases, takeFirst_finds]
+
+private theorem scan_excepts : ∀ (l : List α) (rows : List (α × Bool)),
+    scanAll false l rows = exceptAll l (standing true rows)
+  | [], _ => rfl
+  | a :: l, rows => by
+    show (if keepsMember false (takeFirst true a rows).isSome = true then
+        a :: scanAll false l ((takeFirst true a rows).getD rows)
+      else scanAll false l ((takeFirst true a rows).getD rows)) = _
+    rw [exceptAll_step, scan_excepts l, takeFirst_erases, takeFirst_finds]
+
+omit [DecidableEq α] in
+private theorem all_stand : ∀ r : List α, standing true (r.map fun b => (b, false)) = r
+  | [] => rfl
+  | b :: r => by
+    rw [List.map_cons, standing_open (x := (b, false)) rfl, all_stand r]
+
+theorem the_index_answers_intersectAll (l r : List α) :
+    scanAll true l (r.map fun b => (b, false)) = intersectAll l r := by
+  rw [scan_intersects, all_stand]
+
+theorem the_index_answers_exceptAll (l r : List α) :
+    scanAll false l (r.map fun b => (b, false)) = exceptAll l r := by
+  rw [scan_excepts, all_stand]
+
+/-- The rows of one hash hold every row equal to `a`, and taking one there takes it from the whole and from no other hash.
+Equal rows have one hash because the hash is a function of the row. -/
+theorem a_bucket_takes_for_all {η : Type} [DecidableEq η] (hash : α → η) (a : α) (r : List α) :
+    (a ∈ r.filter (fun b => decide (hash b = hash a)) ↔ a ∈ r) ∧
+      ∀ h, (r.erase a).filter (fun b => decide (hash b = h)) =
+        if h = hash a then (r.filter fun b => decide (hash b = h)).erase a
+        else r.filter fun b => decide (hash b = h) := by
+  refine ⟨⟨fun m => (List.mem_filter.mp m).1, fun m => List.mem_filter.mpr ⟨m, decide_eq_true rfl⟩⟩, fun h => ?_⟩
+  rw [← List.erase_filter]
+  by_cases e : h = hash a
+  · rw [ite_eq_left e]
+  · rw [ite_eq_right e]
+    exact List.erase_of_not_mem fun m => e (of_decide_eq_true (List.mem_filter.mp m).2).symm
 
 /-- `INTERSECT ALL` keeps the smaller number of copies. -/
 theorem count_intersectAll (x : α) : ∀ l r : List α, (intersectAll l r).count x = min (l.count x) (r.count x)
@@ -1818,7 +2448,7 @@ theorem slice_append (offset : Nat) (fetch : Option Nat) (page rest : List α) :
       (page.drop offset).take count ++ (rest.drop (offset - page.length)).take (count - (page.length - offset))
     rw [List.drop_append, List.take_append, List.length_drop]
 
-/-- A projection moves past a slice, which is why a slice reaches a sort below one (`optimize.rs` `fuse_bounds`). -/
+/-- A projection moves past a slice, which is why a slice reaches a sort below one (`rules.rs` `bound_below_projection`). -/
 theorem slice_map (f : α → β) (offset : Nat) (fetch : Option Nat) (rows : List α) :
     slice offset fetch (rows.map f) = (slice offset fetch rows).map f := by
   cases fetch with
@@ -1833,7 +2463,7 @@ theorem slice_map (f : α → β) (offset : Nat) (fetch : Option Nat) (rows : Li
 Rust `row_need::bounds_fuse`. -/
 def boundsFuse (outer inner counted : Bool) : Bool := !counted && !(outer && inner)
 
-/-- Such bounds are the one bound with the offset that one of them has and the outer count, as `optimize.rs`
+/-- Such bounds are the one bound with the offset that one of them has and the outer count, as `rules.rs`
 `fuse_bounds` builds it. -/
 theorem fused_bounds (outer inner fetch count : Option Nat)
     (allowed : boundsFuse outer.isSome inner.isSome count.isSome = true) (rows : List α) :
@@ -2202,6 +2832,9 @@ end KeyFilter
 #print axioms selection_on_right
 #print axioms condition_on_left
 #print axioms condition_on_right
+#print axioms hash_join_is_kept
+#print axioms hash_join_is_joined
+#print axioms the_build_side_decides_who_is_kept
 #print axioms own_filter_on_left
 #print axioms own_filter_on_right
 #print axioms filter_on_left
@@ -2250,5 +2883,13 @@ end KeyFilter
 #print axioms filter_beneath_intersect
 #print axioms filter_beneath_except
 #print axioms a_row_bound_takes_no_filter
+#print axioms a_bucket_holds_the_matches
+#print axioms pieces_are_the_join
+#print axioms spilled_parts_are_the_join
+#print axioms the_unmatched_are_told_once
+#print axioms the_index_answers_intersectAll
+#print axioms the_index_answers_exceptAll
+#print axioms takeFirst_keeps
+#print axioms a_bucket_takes_for_all
 
 end RTDB.Query.Semantics

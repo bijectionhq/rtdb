@@ -28,7 +28,7 @@ pub enum FencePremise {
     ensures
         out is Register <==> issued is Some,
         out is Held <==> issued is None && (enrolled is Some || sealed),
-        out is Register ==> out->enrolling == (enrolled != issued),
+        out matches FencePremise::Register { enrolling } ==> enrolling == (enrolled != issued),
 ))]
 pub fn fence_premise(issued: Option<u64>, enrolled: Option<u64>, sealed: bool) -> FencePremise {
     match issued {

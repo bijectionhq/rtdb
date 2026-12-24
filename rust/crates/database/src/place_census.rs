@@ -24,7 +24,7 @@ fn stamp_cap(stamp: &mut Sha256, cap: Option<rtdb_catalog::ForkCap>) {
 
 /// Commits to `table`'s retained files as `snapshot` lists them, each with its data object and inherited fork cap.
 fn stamp_files(stamp: &mut Sha256, snapshot: &Snapshot, table: &TableRef) {
-    let tries = snapshot.trie_entries(table);
+    let tries = snapshot.trie_catalog().current_tries(table);
     stamp.update((tries.len() as u64).to_be_bytes());
     for trie in tries {
         let key = trie.key.to_string();

@@ -15,21 +15,20 @@ theorem link_past (lower expiry : Nat) (floor : Option Nat) :
     past (lower : Int) (floor.map fun time => (time : Int)) (expiry : Int) ↔ Expired (clockOf lower floor) expiry := by
   cases floor with
   | none =>
-    simp only [past, Expired, clockOf, Option.map_none, Option.getD_none]
+    simp [past, Expired, clockOf]
     omega
   | some time =>
-    simp only [past, Expired, clockOf, Option.map_some, Option.getD_some]
-    omega
+    simp [past, Expired, clockOf]
 
 theorem link_risen (lower : Nat) (floor : Option Nat) :
     risen (floor.map fun time => (time : Int)) (lower : Int) = ((retire (clockOf lower floor)).retiredThrough : Int) := by
   cases floor with
   | none =>
-    simp only [risen, retire, clockOf, Option.map_none, Option.getD_none]
-    split <;> omega
+    simp [risen, retire, clockOf]
+    by_cases h : 0 < lower <;> simp [h] <;> omega
   | some time =>
-    simp only [risen, retire, clockOf, Option.map_some, Option.getD_some]
-    (repeat' split) <;> omega
+    simp [risen, retire, clockOf]
+    by_cases h : time < lower <;> simp [h] <;> omega
 
 #print axioms link_past
 #print axioms link_risen

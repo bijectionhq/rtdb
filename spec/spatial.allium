@@ -51,7 +51,13 @@ rule SpatialCandidatesNarrowExactResolution {
     -- A cover preparation refusal falls back to the whole owned prefix and the exact predicate.
     -- Stored covers keep the rule of their recipe, which can miss a cell by a rounding, since a cover is retracted by the cells it is computed to have.
     -- A region therefore seeks its cover by that rule and each further cell of a cover whose every bound counts its rounding.
-    -- That finds each stored point, but not each stored shape: in rare cases a line or an area that meets the region has no key there, and the answer leaves it out without a refusal.
+    -- That finds each stored point, but not each stored area: in rare cases an area that meets the region has no key there, and an indexed read leaves it out without a refusal.
+    -- Such an area holds a whole cell while one of its edges passes just outside the cell's first corner, within a rounding, and the region meets the area only in cells that its cover lacks.
+    -- Whoever chooses the coordinates of a stored area can make one on purpose.
+    -- So no check against shapes from an untrusted source, and no guard over a spatial answer, may rest on an indexed read.
+    -- No stored line was found that a read leaves out, and it is not proved that there is none.
+    -- A SQL statement that writes or asserts, with its subqueries and its arguments, and every read inside a read-write transaction take no candidates from this index: they test each row of the table, and refuse where that exceeds a budget.
+    -- An autocommit read, a read-only transaction and every typed read outside a transaction still use the index.
     -- The exact predicates and distances choose their edges by boxes that hold each arc whole, so they never miss a crossing.
     -- Admission keeps the box of the stored recipe, because a stored shape is admitted again whenever it is read.
     -- An unpartitioned SQL spatial index with a usable cover seeks the covered half-open posting ranges and the residual prefix at each owned place.
@@ -90,11 +96,14 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- A cover that exceeds the spatial work bound seeks every leaf.
     -- A region also seeks points in each further cell of the sound cover; a shape's place in leaf order rests on the recipe's cover alone, so ranks and continuations do not move.
     -- A distance read ranks by distance alone, so it seeks points and shapes in the cells of both covers.
-    -- In rare cases an answer over a geometry column leaves out a stored line or area that belongs in it, because the stored cover of the shape lacks a cell that the shape meets.
-    -- Nothing tells the reader of such a shape, and a repeated read gives the same answer.
+    -- In rare cases an answer over a geometry column leaves out a stored area that belongs in it, because the stored cover of the area lacks a cell that the area holds.
+    -- Such an area can be made on purpose, as `SpatialCandidatesNarrowExactResolution` says.
+    -- For a stored line no such case was found, and it is not proved that there is none.
+    -- Nothing tells the reader of such an area, and a repeated read gives the same answer.
     -- A column of points is not affected, and neither is a point in a geometry column.
     -- Only the next cell recipe repairs this, and it rebuilds every spatial section.
     -- A guard over a spatial answer holds while the same read would give the same answer, so it does not protect against a shape that the read cannot find.
+    -- A decision that must see every area, such as a check of a zone against shapes from an untrusted source, therefore cannot rest on a typed spatial answer or on its guard.
     -- A distance read seeks growing rings from the larger of its first reach and its continuation distance, each ring seeking only leaves no earlier ring sought.
     -- It stops when its page holds its lookahead hit within the current ring, or when the ring reaches the radius.
     -- Over a geometry column a read also seeks, for each leaf range, the first leaf of every larger cell that reaches into the range from before it.

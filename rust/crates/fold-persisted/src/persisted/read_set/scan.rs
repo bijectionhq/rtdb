@@ -51,7 +51,7 @@ pub async fn count_rows_erased_after(
     let mut gone = BTreeMap::new();
     let Some((others, erased)) = crate::read::masks(head).without_rows_erased_above(parent, cut.basis.position()) else { return Ok(gone) };
     let others = head.meta.source_erasures(&others).into_owned();
-    let open = head.with_lineage_erasures(Arc::new(rtdb_fold_core::erasure::LineageErasures::default()));
+    let open = head.without_masks();
     for (table, iids) in erased {
         let Some(CountedTable { definition, generation, last }) = CountedTable::at(head, &table, cut) else { continue };
         let resident = open.make_resident(std::slice::from_ref(&table)).await?;
@@ -106,13 +106,11 @@ pub async fn rebuild_census(
 ) -> Result<crate::census::CensusFold> {
     use crate::{census};
 
-    let masks = crate::read::masks(head);
-    let head = head.with_lineage_erasures(masks);
     let mut census = census::CensusFold::empty(register);
     census.advance(cut.system_time)?;
     let tables = head.catalog().tables().chain(head.snapshot().table_names()).collect::<BTreeSet<_>>();
     for table in tables {
-        let Some(CountedTable { definition, generation, last }) = CountedTable::at(&head, table, cut) else { continue };
+        let Some(CountedTable { definition, generation, last }) = CountedTable::at(head, table, cut) else { continue };
         let resident = head.make_resident(std::slice::from_ref(table)).await?;
         let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
         let table_id = census::table_id(head.snapshot().lineage_keys(), table);
@@ -129,7 +127,7 @@ pub async fn rebuild_census(
                 events.push(event);
                 Ok(())
             }).await;
-            if visited.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::ResourceExhausted))) && lower < upper {
+            if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && lower < upper {
                 let middle = lower + (upper - lower) / 2;
                 spans.extend([(middle + 1, upper), (lower, middle)]);
                 continue;
@@ -144,7 +142,30 @@ pub async fn rebuild_census(
     Ok(census)
 }
 
-/// Reads the folded row-deadline slots live at `cut`, applying every restore cap and lineage erasure. The slots name their
+/// The newest version of each row among those it was given, in any order.
+#[derive(Default)]
+struct NewestVersions {
+    versions: BTreeMap<Iid, StoredEvent>,
+    bytes: usize,
+}
+
+impl NewestVersions {
+    /// Keeps `event` if it is the newest of its row so far, and lets the one it replaces go.
+    fn take(&mut self, event: StoredEvent) -> Result<()> {
+        let bytes = event_bytes(&event)?;
+        let replaced = match self.versions.get(&event.iid) {
+            Some(held) if held.header().precedence() >= event.header().precedence() => return Ok(()),
+            Some(held) => event_bytes(held)?,
+            None => 0,
+        };
+        self.bytes = self.bytes.saturating_sub(replaced).saturating_add(bytes);
+        self.versions.insert(event.iid, event);
+        Ok(())
+    }
+}
+
+/// Reads the folded row-deadline slots live at `cut`, applying every restore cap and lineage erasure. It visits every stored
+/// version and holds one of each slot, so a slot that was set again and again takes no more memory than one. The slots name their
 /// rows by iid, so each row's key is read from the row. A row that no longer names its key is erased, and its slots stay
 /// ended.
 pub async fn folded_row_deadlines(
@@ -155,15 +176,13 @@ pub async fn folded_row_deadlines(
         return Ok(WrittenArmings::default());
     }
     let masks = crate::read::masks(head);
-    let head = head.with_lineage_erasures(Arc::clone(&masks));
     let resident = head.make_resident(std::slice::from_ref(&table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     let mut entries = Vec::new();
     let mut spans = vec![(0u128, u128::MAX)];
     while let Some((lower, upper)) = spans.pop() {
-        let mut events = Vec::new();
-        let mut held = 4096_usize;
-        let mut scratch = memory.reserve(held)?;
+        let mut newest = NewestVersions::default();
+        let mut scratch = memory.reserve(4096)?;
         let range = (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()));
         let visited = reader.visit(&table, range, &mut |event| {
             if !matches!(event.operation, StoredOperation::Erase) && (event.system_from > cut.system_time
@@ -171,23 +190,16 @@ pub async fn folded_row_deadlines(
             {
                 return Ok(());
             }
-            held = held.saturating_add(event_bytes(&event)?);
-            grow(&mut scratch, held)?;
-            events.push(event);
-            Ok(())
+            newest.take(event)?;
+            grow(&mut scratch, newest.bytes.saturating_add(4096))
         }).await;
-        if visited.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::ResourceExhausted))) && lower < upper {
+        if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && lower < upper {
             let middle = lower + (upper - lower) / 2;
             spans.extend([(middle + 1, upper), (lower, middle)]);
             continue;
         }
         visited?;
-        events.sort_unstable_by_key(|event| (event.iid, event.header().precedence()));
-        let mut latest_by_iid: BTreeMap<Iid, StoredEvent> = BTreeMap::new();
-        for event in events {
-            latest_by_iid.insert(event.iid, event);
-        }
-        for event in latest_by_iid.into_values() {
+        for event in newest.versions.into_values() {
             if !event.valid_time.contains(cut.system_time) { continue; }
             let StoredOperation::Put(cells) = &event.operation else { continue; };
             let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue; };
@@ -246,7 +258,7 @@ pub async fn unmasked_row_keys(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, iids: &BTreeSet<Iid>,
 ) -> Result<Vec<Vec<u8>>> {
     if iids.is_empty() { return Ok(Vec::new()); }
-    let open = head.with_lineage_erasures(Arc::new(rtdb_fold_core::erasure::LineageErasures::default()));
+    let open = head.without_masks();
     let resident = open.make_resident(std::slice::from_ref(table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     let iids: Vec<Iid> = iids.iter().copied().collect();
@@ -493,6 +505,10 @@ pub struct SectionRows {
     pub(super) _charge: Arc<MemoryReservation>,
 }
 
+/// The most bytes of rows that one group of [`file_row_groups`] holds. The entries that are derived of a group can take
+/// many times that before they are charged: a text index has one for each different word of each row.
+const GROUP_BYTES: usize = 2 << 20;
+
 /// Streams disjoint IID groups of a file and their complete retained histories.
 /// A group that cannot be admitted is split without carrying its allocations into the next attempt.
 pub fn file_row_groups<'a>(
@@ -512,17 +528,17 @@ pub fn file_row_groups<'a>(
             let rows_budget = if lo == hi {
                 Arc::clone(&reader.memory)
             } else {
-                reader.memory.scope_with_limit(8 << 20)
+                reader.memory.scope_with_limit(GROUP_BYTES)
             };
             match file_rows(&reader, table, trie, span, &rows_budget).await {
                 Ok(rows) if rows.events.is_empty() => {}
                 Ok(rows) => return Ok(Some((rows, (reader, pending)))),
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) && lo < hi => {
+                Err(error) if error.is_memory_exhausted() && lo < hi => {
                     let mid = lo + (hi - lo) / 2;
                     pending.push((mid + 1, hi));
                     pending.push((lo, mid));
                 }
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+                Err(error) if error.is_memory_exhausted() => {
                     return Err(Anomaly::from_code(crate::errors::SECTION_ROW_BUDGET,
                         format!("Index section cannot admit retained history for row {:?} of {table}", Iid(lo.to_be_bytes()))));
                 }
@@ -658,10 +674,52 @@ impl EventSelection<'_> {
         }
     }
 
+    /// The one id that the read wants, however the selection says it.
     pub(super) fn point(self) -> Option<Iid> {
         match self {
             Self::Span(lower, upper) if lower == upper => Some(lower),
+            Self::Selected([one]) => Some(*one),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::time::Interval;
+
+    fn event(row: u8, at: i64, operation: StoredOperation) -> StoredEvent {
+        StoredEvent {
+            admission: None, position: None, origin: None, entity_key: None, iid: Iid([row; 16]), system_from: Timestamp(at),
+            commit_position: 0, valid_time: Interval::new(Timestamp(at), Timestamp(i64::MAX)).unwrap(), operation, recency: None,
+        }
+    }
+
+    fn put(row: u8, at: i64) -> StoredEvent {
+        event(row, at, StoredOperation::Put(StructFields::from([("value".to_owned(), Value::Binary(vec![0; 64]))])))
+    }
+
+    #[test]
+    fn a_row_written_again_and_again_is_held_once() {
+        let mut one = NewestVersions::default();
+        one.take(put(1, 999)).unwrap();
+        for order in [(0..1_000).collect::<Vec<_>>(), (0..1_000).rev().collect()] {
+            let mut newest = NewestVersions::default();
+            for at in order {
+                newest.take(put(1, at)).unwrap();
+                assert_eq!((newest.versions.len(), newest.bytes), (1, one.bytes));
+            }
+            assert_eq!(newest.versions[&Iid([1; 16])], put(1, 999));
+        }
+    }
+
+    #[test]
+    fn a_later_erase_replaces_the_version_and_its_bytes() {
+        let mut newest = NewestVersions::default();
+        for event in [put(1, 1), put(2, 1), event(1, 2, StoredOperation::Erase)] { newest.take(event).unwrap(); }
+        assert!(matches!(newest.versions[&Iid([1; 16])].operation, StoredOperation::Erase));
+        let held: usize = newest.versions.values().map(|event| event_bytes(event).unwrap()).sum();
+        assert_eq!(newest.bytes, held);
     }
 }

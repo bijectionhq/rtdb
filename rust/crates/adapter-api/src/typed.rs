@@ -712,9 +712,38 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
     Ok(decoded)
 }
 
-pub fn footprint_to_wire<D>(footprint: &ReadFootprint<D>, witness: Option<&[u8]>) -> proto::ReadFootprint {
+/// What the footprint of an answer offers for a guard.
+#[derive(Clone, Copy, Debug)]
+pub enum FootprintWitness<'a> {
+    /// Nothing: the read asked for no witness.
+    Unasked,
+    /// The places it names, as a whole.
+    PlaceWide,
+    /// The sealed dependency.
+    Derived(&'a [u8]),
+}
+
+impl<'a> FootprintWitness<'a> {
+    pub fn sealed(token: Option<&'a [u8]>) -> Self {
+        token.map_or(Self::PlaceWide, Self::Derived)
+    }
+
+    /// The part of a composed answer, which no token of the whole covers.
+    pub fn of_component(self) -> Self {
+        match self {
+            Self::Unasked => Self::Unasked,
+            Self::PlaceWide | Self::Derived(_) => Self::PlaceWide,
+        }
+    }
+}
+
+pub fn footprint_to_wire<D>(footprint: &ReadFootprint<D>, witness: FootprintWitness<'_>) -> proto::ReadFootprint {
     use proto::read_footprint::Dependency;
-    let dependency = witness.map_or(Dependency::PlaceWide(proto::Empty {}), |token| Dependency::Derived(Bytes::copy_from_slice(token)));
+    let (dependency, witness) = match witness {
+        FootprintWitness::Unasked => (Dependency::Unwitnessed(proto::Empty {}), None),
+        FootprintWitness::PlaceWide => (Dependency::PlaceWide(proto::Empty {}), None),
+        FootprintWitness::Derived(token) => (Dependency::Derived(Bytes::copy_from_slice(token)), Some(token)),
+    };
     proto::ReadFootprint {
         edep_evidence: None,
         table: Some(table_to_wire(&footprint.table)), places: encode::keys_to_wire(&footprint.places),
@@ -829,7 +858,6 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
             project: projection(rows.project.as_ref()),
             limit: rows.limit,
             after: rows.after.as_ref().map(keyset).transpose()?,
-            resume_empty_window: rows.resume_empty_window,
             include_system_from: rows.include_system_from,
         },
         Wire::StrictScan(scan) => {

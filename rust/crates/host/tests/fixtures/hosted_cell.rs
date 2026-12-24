@@ -46,6 +46,16 @@ pub struct HostedCell {
     incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
 }
 
+/// What the keepers of a cell run on.
+enum Keepers {
+    /// The clock that the test sets.
+    Set,
+    /// The virtual time of a deterministic runtime.
+    Virtual,
+    /// Files, for a profile.
+    OnDisk,
+}
+
 impl HostedCell {
     /// A cell whose keepers start at `[0, 1]`, its writers stamping transactions with `clock`.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
@@ -77,7 +87,7 @@ impl HostedCell {
     ) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), effects).expect("a key home in memory opens");
-        Self::configured_with_monotonic(clock, Arc::clone(effects.monotonic()), true, lease, keyrings, memory_bytes, merge_config)
+        Self::configured_with_monotonic(clock, Arc::clone(effects.monotonic()), Keepers::Virtual, lease, keyrings, memory_bytes, merge_config)
     }
 
     pub fn with_keyrings(
@@ -95,7 +105,7 @@ impl HostedCell {
         Self::configured_with_monotonic(
             clock,
             rtdb_effects::system::monotonic(),
-            false,
+            Keepers::Set,
             lease,
             keyrings,
             memory_bytes,
@@ -107,7 +117,7 @@ impl HostedCell {
     fn configured_with_monotonic(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
-        simulated_keepers: bool,
+        keepers: Keepers,
         lease: Arc<ManualLeaseClock>,
         keyrings: Arc<UnitKeyrings>,
         memory_bytes: usize,
@@ -138,7 +148,7 @@ impl HostedCell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
-        Self::from_settings(settings, simulated_keepers, lease, keyrings, merge_config)
+        Self::from_settings(settings, keepers, lease, keyrings, merge_config)
     }
 
     pub fn placed(clock: Arc<dyn logkeeper_contract::effects::WallClock>) -> Self {
@@ -151,14 +161,14 @@ impl HostedCell {
             rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
         );
         let monotonic = Arc::clone(&settings.monotonic);
-        let mut cell = Self::from_settings(settings, false, lease, keyrings, None).with_scoped_heads();
+        let mut cell = Self::from_settings(settings, Keepers::OnDisk, lease, keyrings, None).with_scoped_heads();
         cell.logs = cell.logs.with_append_capacity(monotonic);
         cell.set_keeper_interval(start, start + 1);
         cell
     }
 
     fn from_settings(
-        settings: DatabaseSettings, simulated_keepers: bool, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
+        settings: DatabaseSettings, keepers: Keepers, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         let memory = Arc::clone(&settings.memory);
@@ -220,11 +230,11 @@ impl HostedCell {
         }
         let jobs = Arc::new(jobs);
         let store = Arc::clone(opener.store());
-        let logs = if simulated_keepers {
-            CellLogs::simulated(opener, jobs, store, Arc::clone(&settings.monotonic)).with_limits(limits)
-        } else {
-            CellLogs::new(opener, jobs, store).with_limits(limits)
-        };
+        let logs = match keepers {
+            Keepers::Set => CellLogs::new(opener, jobs, store),
+            Keepers::Virtual => CellLogs::simulated(opener, jobs, store, Arc::clone(&settings.monotonic)),
+            Keepers::OnDisk => CellLogs::on_disk(opener, jobs, store),
+        }.with_limits(limits);
         logs.set_keeper_interval(0, 1);
         Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease, registers, incidents: recorder }
     }
@@ -258,6 +268,9 @@ impl HostedCell {
             .swap(namespace, &proposal, FenceSwapAuthority::Installation(self.store())).await?;
         Ok(())
     }
+
+    /// Lets time pass every write sent so far, so that an erase sent next has its stamp.
+    pub fn pass_writes(&self) { self.logs.pass_writes(); }
 
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
     pub fn past_lease(&self) {

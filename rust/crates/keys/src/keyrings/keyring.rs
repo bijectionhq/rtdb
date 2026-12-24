@@ -15,12 +15,12 @@ use std::{
 use keyhome::{Change, Error, Held, Key32, Result};
 use logkeeper_proto::{MutationSends, Sent};
 use logkeeper_contract::effects::Entropy;
+use rtdb_value::ordered_hex::hex_bytes;
 
 use super::{
     KeyringCommit, LineageId, LineageSecrets,
     edit_step::{self, NameStep},
     ggm::{Cover, Leaf, Subtree},
-    hex,
     page::PageKey,
 };
 
@@ -157,7 +157,7 @@ impl KeyringName {
 
     /// The 32 hex digits of `id`, which every rule of [`Self::new`] admits.
     pub(super) fn of_id(id: [u8; 16]) -> Self {
-        Self(hex(&id))
+        Self(hex_bytes(&id))
     }
 
     pub fn as_str(&self) -> &str {
@@ -232,6 +232,19 @@ impl Keyring {
         Ok(())
     }
 
+    /// An object that is punctured as a whole takes no name, so no publication names a unit that opens nowhere.
+    pub(super) fn require_not_gone(&self, ordinal: u16) -> Result<()> {
+        let object = Subtree::object(u32::from(ordinal))?;
+        if self.punctures.iter().any(|gone| gone.contains(object)) { Err(Error::Punctured) } else { Ok(()) }
+    }
+
+    /// Punctures every ordinal without a name. A unit sealed under one opens no more, wherever its bytes arrive, and the
+    /// ordinal takes no name.
+    pub(super) fn puncture_unnamed(&mut self) -> Result<()> {
+        let named: Vec<u32> = self.names.keys().copied().collect();
+        Subtree::without(&named).into_iter().try_for_each(|gone| rotation::puncture(self, gone))
+    }
+
     pub fn object_name(&self, object: u32) -> Option<&str> {
         self.names.get(&object).map(String::as_str)
     }
@@ -259,7 +272,7 @@ pub struct Keyrings {
 }
 
 fn path(lineage: LineageId, name: &KeyringName) -> String {
-    format!("keyrings/{}/{}", hex(&lineage.0), name.as_str())
+    format!("keyrings/{}/{}", hex_bytes(&lineage.0), name.as_str())
 }
 
 impl Keyrings {

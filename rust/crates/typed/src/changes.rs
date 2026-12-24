@@ -12,12 +12,16 @@ mod transition;
 pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
 mod hash_range;
 pub use hash_range::KeyedSelection;
+mod writer_cursor;
+pub use writer_cursor::WriterChangeCursor;
 mod after_erase;
+mod prior_slices;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod window_step;
 pub use window_step::{EdgeSide, WindowEdge};
+pub mod envelope;
 mod erase_notice;
-pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, read_erased};
+pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, reaches_table, read_erased};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod past_restore;
 pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
@@ -28,11 +32,12 @@ pub use coverage::{Coverage, Interval, Reach};
 mod scoped_number;
 pub use scoped_number::scoped_number;
 mod delivery;
-pub use delivery::{Keep, examined, expired, floor_after, keep, owed, within};
+pub use delivery::{Keep, examined, expired, expired_by_version, floor_after, keep, owed, within};
 mod replaced;
 pub use replaced::{PutOrigin, Replaced};
 mod told;
 pub use told::{EditKeeps, EditSeen, RemovalSeen, edit_keeps, names_series};
+use prior_slices::PriorSlices;
 use told::{PutSeen, PutTold, told_of_end, told_of_put};
 pub mod events;
 pub mod feed_hold_step;
@@ -167,42 +172,9 @@ impl LeftOut {
     }
 }
 
-/// A hosted lane's exclusive cursor in the writer's signed receipt order.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
-pub struct WriterChangeCursor {
-    version: Version,
-    end: WriterCommitEnd,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
-enum WriterCommitEnd {
-    Receipt([u8; 32]),
-    Complete,
-}
-
 impl WriterChangeCursor {
-    pub fn commit(version: Version) -> Self { Self { version, end: WriterCommitEnd::Complete } }
-
-    pub fn event(version: Version, receipt: [u8; 32]) -> Self {
-        Self { version, end: WriterCommitEnd::Receipt(receipt) }
-    }
-
-    pub fn version(self) -> Version { self.version }
-
-    pub fn receipt(self) -> Option<[u8; 32]> {
-        match self.end {
-            WriterCommitEnd::Receipt(receipt) => Some(receipt),
-            WriterCommitEnd::Complete => None,
-        }
-    }
-
-    /// The first version that a range after this cursor can hold a change of.
-    pub fn first_version(self) -> Version {
-        Version(self.version.0.saturating_add(u64::from(self.receipt().is_none())))
-    }
-
     pub fn unconsumed(self) -> Bound<(Version, [u8; 32])> {
-        Bound::Excluded((self.version, self.receipt().unwrap_or([u8::MAX; 32])))
+        Bound::Excluded((self.version(), self.last_receipt()))
     }
 }
 
@@ -645,19 +617,16 @@ pub fn prior_images<T>(
 where
     T: Clone,
 {
-    let replaced_end = replaced.to.unwrap_or(i64::MAX);
-    let mut timeline = Timeline::new();
+    let mut prior = PriorSlices::new((replaced.from, replaced.to.unwrap_or(i64::MAX)));
     let mut images = Vec::new();
     for (valid, image) in edits {
-        let lo = valid.from.max(replaced.from);
-        let hi = valid.to.unwrap_or(i64::MAX).min(replaced_end);
-        let shown = timeline.take(Edit { lo, hi, shows: image.is_some(), erases: false });
+        let shown = prior.take((valid.from, valid.to.unwrap_or(i64::MAX)), image.is_some());
         if let Some(image) = image {
             images.extend(shown.into_iter().map(|(from, to)| {
-                (ValidTime { from, to: (to != i64::MAX).then_some(to) }, image.clone())
+                (ValidTime::stored(from, to), image.clone())
             }));
         }
-        if timeline.settled(replaced.from, replaced_end) { break; }
+        if prior.settled() { break; }
     }
     images
 }
@@ -795,7 +764,7 @@ fn meeting_spans(index: &impl ValidTimeIndex, from: i64, to: i64) -> Vec<(usize,
 }
 
 /// A valid time as `(start, end)`: one without an end ends at `i64::MAX`.
-fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
+pub fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
 
 impl WindowEdge {
     /// The newer version that bounds the slice, as `index` answers it.
@@ -832,7 +801,7 @@ impl ScannedVersions {
 impl ValidTimeIndex for ScannedVersions {
     fn valid(&self, position: usize) -> ValidTime {
         let (from, to) = self.span(position);
-        ValidTime { from, to: (to != i64::MAX).then_some(to) }
+        ValidTime::stored(from, to)
     }
     fn meeting(&self, from: i64, to: i64) -> Vec<usize> {
         window_step::meeting(&self.0, from, to).into_iter().map(|(position, _)| position).collect()
@@ -913,7 +882,7 @@ mod tests {
         assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_some());
         assert!(delete(b"m").matching(&selection, ValidSelect::All, false, 0, PutOrigin::Unstated, |row| row).is_none());
         let erased = RowChange { action: ChangeAction::ErasedAddress, ..delete(b"a") };
-        assert!(erased.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().id.is_empty());
+        assert!(erased.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().change.id.is_empty());
         selection.filter = Some(Filter::Or(vec![lower, field]));
         assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_some());
         selection.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"m".to_vec()) });
@@ -1136,7 +1105,7 @@ mod tests {
                 _ => { let from = next(120) as i64 - 60; ValidSelect::Overlaps(ValidTime { from, to: Some(from + 1 + next(20) as i64) }) }
             };
             let slice = select.section_window();
-            let window = ValidTime { from: slice.from, to: (slice.to != i64::MAX).then_some(slice.to) };
+            let window = ValidTime::stored(slice.from, slice.to);
             let needed = visible_history_len(history.iter().copied(), HistoryWindow::of(select), usize::MAX);
             let images = |edits: &[ValidTime]| prior_images(edits.iter().enumerate().map(|(at, valid)| (*valid, Some(at))), ValidTime::ALWAYS);
             assert_eq!(clip(images(&history[..needed]), &window), clip(images(&history), &window),

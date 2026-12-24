@@ -113,6 +113,13 @@ pub open spec fn silent(family: SectionFamily) -> bool {
         || family is StagingRootEdit || family is FencesEnrolled
 }
 
+/// A family that a record can carry without deciding a transaction or a restore. A record of such sections alone leaves
+/// every row and every batch time as the last decision left them, but for what an inherited erase hides.
+pub open spec fn undecided(family: SectionFamily) -> bool {
+    silent(family) || controls(family) || family is CensusRegisterEdit || family is LineageMask
+        || family is TextEraseCorrections || family is CustodyEdep
+}
+
 pub open spec fn qualifies(family: SectionFamily) -> bool {
     family is SchemaAdmitted || family is CustodyEdep || family is EdepHeadRestore || family is CensusSnapshot
 }
@@ -264,6 +271,26 @@ impl SectionFamily {
             | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
             | Self::InstantSeriesDelta | Self::ReactionRetirements | Self::LineageMask | Self::CustodyEdep
             | Self::EdepHeadRestore => true,
+        }
+    }
+
+    /// Whether a record can carry it without deciding a transaction or a restore. Erase evidence of text statistics and a
+    /// custody dependency stand beside a record that decides, beside an inherited mask or beside a birth, and the section
+    /// that decides says so itself.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == undecided(self)))]
+    pub fn decides_nothing(self) -> bool {
+        match self {
+            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
+            | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
+            | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TextEraseCorrections
+            | Self::StagingRootEdit | Self::TextSamplePublished | Self::FencesEnrolled | Self::LineageMask
+            | Self::CustodyEdep => true,
+            Self::Restored | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::EventAdmission
+            | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::SetGlobals
+            | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta | Self::ReactionRetirements
+            | Self::EdepHeadRestore => false,
         }
     }
 

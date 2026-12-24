@@ -256,9 +256,20 @@ impl Audits {
             forall|pass: [u8; 16]| #[trigger] final(self).has_answered(pass) == old(self).has_answered(pass),
     ))]
     pub(crate) fn settle_with(&mut self, member: &Self) {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = *self; }
         self.settled = match (self.passed_at(), member.passed_at()) {
             (Some(left), Some(right)) => Some(if left < right { right } else { left }),
             _ => None,
         };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|pass: [u8; 16]| #[trigger] self.has_failed(pass) == before.has_failed(pass)
+                && self.has_answered(pass) == before.has_answered(pass) by {}
+            if before.reached() {
+                let pass = choose|pass: [u8; 16]| stands(#[trigger] before.has_failed(pass), before.has_answered(pass));
+                assert(stands(self.has_failed(pass), self.has_answered(pass)));
+            }
+        }
     }
 }

@@ -33,7 +33,7 @@ impl CellOperatorService {
             Some(Ordered::Closed) => CellAccountState::Closed,
             None => {
                 return Err(crate::protocol::status::status_from_refusal(
-                    data::Refusal::new(data::refusal::Reason::InvalidRequest(data::Empty {}), RefusalEffect::NotApplied),
+                    data::Refusal::new(data::refusal::Reason::InvalidRequest(Default::default()), RefusalEffect::NotApplied),
                     "The cell account state must be open or closed",
                 ));
             }
@@ -48,7 +48,7 @@ impl CellOperatorService {
         Ok(proto::SetCellAccountReply { outcome: Some(answer) })
     }
 
-    pub(super) async fn fence_recovery(&self, body: proto::FenceRegionLossRequest) -> Result<cell::RegionLossWriterFence, Status> {
+    pub(super) async fn fence_recovery(&self, body: proto::FenceRegionLossRequest) -> Result<cell::RegionLossReaderGrant, Status> {
         let port = self.recovery.service().map_err(not_applied)?;
         let loss = recovery_certificate::decode_loss(required(body.loss.as_ref())?).map_err(invalid_evidence)?;
         if body.reader_expires_at_micros <= 0 {
@@ -56,8 +56,8 @@ impl CellOperatorService {
         }
         let admitted = AdmittedLoss { loss, reader_expires_at: Timestamp(body.reader_expires_at_micros) };
         let certificate = recovery_certificate::decode(required(body.certificate.as_ref())?).map_err(invalid_evidence)?;
-        let fence = port.fence(admitted, certificate).await.map_err(edit_refusal)?;
-        Ok(recovery_certificate::encode_fence(&fence))
+        let grant = port.fence(admitted, certificate).await.map_err(edit_refusal)?;
+        Ok(recovery_certificate::encode_grant(&grant))
     }
 
     pub(super) async fn import_recovery(&self, body: proto::RegionRecoveryImportRequest) -> Result<cell::DeclaredLossBirth, Status> {

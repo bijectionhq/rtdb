@@ -231,6 +231,7 @@ impl MemoryMedia {
             StorageDomain::new(MEMORY_DOMAIN)?,
             primary.clone(),
             recovery.clone(),
+            rtdb_keys::keyrings::HomeMedium::Unstated,
             Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key), effects.entropy().clone())),
             &effects,
         );
@@ -309,6 +310,7 @@ impl MemoryMedia {
             StorageDomain::new(MEMORY_DOMAIN)?,
             primary.clone(),
             recovery.clone(),
+            rtdb_keys::keyrings::HomeMedium::Unstated,
             Arc::new(keyhome::MemoryKms::new(
                 keyhome::Key32::new(self.kms_key),
                 effects.entropy().clone(),
@@ -484,7 +486,7 @@ impl MemoryMedia {
                 objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
                 recovery_history: None,
                 keys: Keys::Retiring(self.keys.clone().with_retirement().1),
-                key_home: self.key_home.home().await?,
+                key_home: self.key_home.node_home().await?,
                 keyrings: self.key_home.keyrings(&scope).await?,
             },
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -522,7 +524,7 @@ impl MemoryMedia {
             objects: OpenedObjects { opened, retirement: None },
             recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
-            key_home: self.key_home.home().await?,
+            key_home: self.key_home.node_home().await?,
             keyrings: self.key_home.keyrings(&scope).await?,
         };
         Ok(Providers::Worker(WorkerProviders {
@@ -552,7 +554,7 @@ impl MemoryMedia {
             objects: OpenedObjects { opened, retirement: None },
             recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
-            key_home: self.key_home.home().await?,
+            key_home: self.key_home.node_home().await?,
             keyrings: self.key_home.keyrings(&scope).await?,
         };
         Ok(Providers::Follower(FollowerProviders {
@@ -598,7 +600,7 @@ impl MemoryMedia {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(all(feature = "servers", any(test, feature = "test-support")))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, reason = "Only simulations and tests link it.")]
 pub mod family_ingress;
 

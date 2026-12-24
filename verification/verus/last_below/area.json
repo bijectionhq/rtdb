@@ -29,7 +29,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
-          "function": "LastBelow::wants",
+          "function": "wants",
           "category": "postcondition not satisfied"
         }
       ]
@@ -46,7 +46,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
-          "function": "LastBelow::wants",
+          "function": "wants",
           "category": "postcondition not satisfied"
         }
       ]
@@ -63,7 +63,58 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
-          "function": "LastBelow::settles",
+          "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lastbelow_into_row_confuses_some_row": {
+      "defect": "`into_row` answers `None` where it must answer `Some(row)` for `Some((_, row))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "match self.best { Some((_, row)) => Some(row), None => None }\n    }",
+          "replace": "match self.best { Some((_, row)) => None, None => None }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "into_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lastbelow_take_forgets_some_key_row": {
+      "defect": "`take` answers `None` in place of `Some((key, row))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "pub(crate) fn take(&mut self, key: u128, row: T) { self.best = Some((key, row)); }",
+          "replace": "pub(crate) fn take(&mut self, key: u128, row: T) { self.best = None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_below_new_loses_the_target": {
+      "defect": "`LastBelow::new` answers target zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "{ target, best: None }",
+          "replace": "{ target: 0, best: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,6 +1,6 @@
 //! Fork attachment and discard state transitions.
 
-use super::{*, fork_step::{AttachHead, AttachStep, AttachTold, Phase, may_follow}};
+use super::{*, fork_step::{AttachHead, AttachStart, AttachStep, AttachTold, Phase, Reservation, may_follow}};
 
 /// How long the record of an ended attach stands after a control process first saw it. It is far longer than an act runs, and
 /// no call holds an attach between a reservation and the read that follows it for more than one act.
@@ -73,6 +73,9 @@ impl ForkDisposition {
     /// What an attach may do with the fork.
     pub fn attach_step(&self) -> AttachStep { fork_step::attach_step(Some(self.phase())) }
 
+    /// Whether no attach of the fork ever took effect and none will.
+    pub fn never_attached(&self) -> bool { fork_step::never_attached(Some(self.phase())) }
+
     /// The publication that an attach claimed.
     pub fn binding(&self) -> Option<&ForkPublication> {
         match self {
@@ -95,6 +98,14 @@ impl ForkDisposition {
             _ => false,
         }
     }
+}
+
+/// Where an attach under `reservation` begins, whose receipt says `held` of the child ([`fork_step::attach_start`]).
+pub fn attach_start(
+    disposition: Option<&ForkDisposition>, reservation: &ReceiptKey, held: Reservation, recorded: bool,
+) -> AttachStart {
+    let own = disposition.and_then(ForkDisposition::binding).is_some_and(|binding| binding.owner == *reservation);
+    fork_step::attach_start(disposition.map(ForkDisposition::phase), own, held, recorded)
 }
 
 /// What a reader hears of a reserved fork whose disposition was read before its head.
@@ -157,7 +168,7 @@ impl ControlRecords {
 
     /// Ends a claim that cannot go on and answers why. The fork is as it was prepared, and its expiry still finds it.
     async fn withdraw_claim(&self, pool: &Pool, db: Db, claimed: &Tagged<ForkDisposition>, why: Anomaly) -> Result<CasOutcome> {
-        if why.code != crate::errors::POOL_CLOSED && why.code != crate::errors::NAME_TAKEN { return Err(why); }
+        if !why.code.is_one_of(&[crate::errors::POOL_CLOSED, crate::errors::NAME_TAKEN]) { return Err(why); }
         match self.fork_dispositions().delete_tagged(&self.fork_disposition_key(pool, db)?, &claimed.tag).await? {
             rtdb_blob::DeleteOutcome::Conflict => Ok(CasOutcome::Conflict),
             _ => Err(why),

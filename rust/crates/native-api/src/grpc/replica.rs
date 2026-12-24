@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::{delivery::cleared::Cleared, read_progress::InflightBasis, read_tokens::ReadTokens};
+use rtdb_database::{delivery::cleared::Cleared, held_read::HeldRead, read_progress::InflightBasis, read_tokens::ReadTokens};
 use rtdb_database::read_files::DatabaseFiles;
 use rtdb_database::read_selector::ReadSelector;
-use rtdb_session::{AdmittedQuery, serving::Attachment};
+use rtdb_session::serving::Attachment;
 use rtdb_value::error::Result;
 use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
@@ -18,10 +18,8 @@ pub trait ExactReplicaRead: Send + Sync {
     fn capability_scope(&self) -> Option<(&str, &[u8])>;
     fn read_tokens(&self) -> ReadTokens;
 
-    /// The read `at` admits for the statements of `sql` against `database` (Pass J §3.1 stage 1).
-    async fn admit_sql(
-        &self, at: ReadSelector, database: &str, sql: &str, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<AdmittedQuery>;
+    /// The read `at` admits for statements (Pass J §3.1 stage 1). It carries no reader scope.
+    async fn admit(&self, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken) -> Result<HeldRead>;
 
     async fn clear_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<Cleared<()>>;
 }
@@ -34,10 +32,8 @@ impl ExactReplicaRead for Attachment {
 
     fn read_tokens(&self) -> ReadTokens { self.placed().read_tokens() }
 
-    async fn admit_sql(
-        &self, at: ReadSelector, database: &str, sql: &str, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<AdmittedQuery> {
-        self.query().admit_sql(at, database, sql, now, cancellation).await
+    async fn admit(&self, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken) -> Result<HeldRead> {
+        self.query().admit(at, now, cancellation).await
     }
 
     async fn clear_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<Cleared<()>> {

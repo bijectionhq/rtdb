@@ -33,6 +33,7 @@ import RTDB.Erase.PunctureCover
 import RTDB.Erase.ReverseBirth
 import RTDB.Erase.PageValues
 import RTDB.Erase.ClosedLineage
+import RTDB.Erase.SpentLease
 import RTDB.Erase.ClosedUnits
 import RTDB.Erase.ForkRefusal
 import RTDB.Erase.DeadlineSweep

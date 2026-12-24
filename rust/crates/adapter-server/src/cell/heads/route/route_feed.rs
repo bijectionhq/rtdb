@@ -23,10 +23,9 @@ impl BoundHeads {
         Ok(())
     }
 
-    fn journal_release(&self) -> Reply<AnswerRelease> {
+    async fn journal_release(&self) -> Reply<AnswerRelease> {
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
-        watch.release_directory(&self.heads, capability, DirectoryRead::Journal)
+        watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Journal)
     }
 
     /// The route changes after the request's exclusive cursor, or the floor a cursor below retention resumes from.
@@ -45,9 +44,10 @@ impl BoundHeads {
             RouteChanges::Expired { floor } => Outcome::CursorExpired(proto::RouteCursorExpired {
                 floor: floor.0, pool: pool.to_string(),
             }),
-            RouteChanges::Ahead { .. } => return Err(Reason::InvalidRequest(Empty {})),
+            RouteChanges::Ahead { .. } =>
+                return Err(refusal(&crate::protocol::errors::unusable_cursor("The cursor is ahead of the route journal of the pool"))),
         };
-        Ok((outcome, self.journal_release()?))
+        Ok((outcome, self.journal_release().await?))
     }
 
     /// One page of the route register; the first page reports the settled journal position to follow the feed from.
@@ -57,9 +57,9 @@ impl BoundHeads {
         let pool = request.pool;
         let start = match request.continuation.as_deref() {
             Some(bytes) => {
-                let cursor = proto::RouteSnapshotCursor::decode(bytes).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+                let cursor = proto::RouteSnapshotCursor::decode(bytes).map_err(|_| Reason::InvalidRequest(Default::default()))?;
                 if cursor.cell != cell || cursor.pool != pool.as_str() || cursor.after.is_empty() {
-                    return Err(Reason::InvalidRequest(Empty {}));
+                    return Err(Reason::InvalidRequest(Default::default()));
                 }
                 Some((RoutePosition(cursor.position), cursor.after))
             }
@@ -86,7 +86,7 @@ impl BoundHeads {
             }).collect(),
             remainder: Some(remainder),
         };
-        Ok((answer, self.journal_release()?))
+        Ok((answer, self.journal_release().await?))
     }
 }
 

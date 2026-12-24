@@ -25,6 +25,11 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
           "function": "shown_by",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
+          "function": "shown_by",
           "category": "postcondition not satisfied"
         }
       ]
@@ -56,6 +61,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
+          "function": "shown_by",
+          "category": "invariant not satisfied at end of loop body"
+        },
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/link_step.rs",
           "function": "shown_by",

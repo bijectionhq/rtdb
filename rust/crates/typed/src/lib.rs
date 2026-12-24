@@ -42,6 +42,7 @@ pub mod generation_floor;
 pub mod judge;
 pub mod submit;
 pub mod summary_witness;
+pub mod witness_expiry;
 pub mod interest;
 pub mod instant;
 pub mod request_limit;

@@ -26,6 +26,8 @@ impl HeldRead {
         self.0.cut()
     }
 
+    pub fn floor_held(&self, floor: rtdb_value::coord::Cut) -> rtdb_value::cut_selection::FloorHeld<Anomaly> { self.0.floor_held(floor) }
+
     /// Commits to the erasure state this read answers under: the admitted family closure and the head's own folded
     /// erases, as every sealed continuation context stamps it.
     pub fn erasure_fingerprint(&self) -> [u8; 32] {
@@ -90,7 +92,7 @@ impl DatabaseHandle {
         } else {
             self.statement_head(at).await?
         };
-        let admission = self.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
+        let admission = self.admit_replica_read(&head, at.required_basis().map(|basis| basis.position())).await?;
         let read = read_capture::admit(&admission.mask(&head), storage, at).await?;
         admission.require_cut(read.cut().basis.position())?;
         Ok(read)

@@ -350,7 +350,7 @@ def claiming (ver head p : Nat) : Replica :=
 def installing (ver head p : Nat) : Replica :=
   ⟨⟨.install (ver + 1) head, ver + 1, head⟩, some ⟨ver + 1, p⟩, [], 1⟩
 def seated (ver head p : Nat) : Replica :=
-  ⟨⟨.writable (ver + 1) head, ver + 1, head⟩, some ⟨ver + 1, p⟩, [], 1⟩
+  ⟨⟨.writable (ver + 1) head [], ver + 1, head⟩, some ⟨ver + 1, p⟩, [], 1⟩
 
 theorem observe_step (ver head next : Nat) :
     (Command.reply (.head ver head head false 0)).step (follower head) next = (informed ver head, []) := by
@@ -382,7 +382,7 @@ theorem seated_submit (ver head p next : Nat) (digest : Core.Digest) (fits : hea
     ((Command.submit head digest).step (seated ver head p) next).2 =
       [.append (ver + 1) (head + 1) p digest] :=
   (Command.submit_iff (seated ver head p) head digest next (ver + 1) p).mpr
-    ⟨⟨head, rfl⟩, rfl, fits, rfl⟩
+    ⟨⟨head, [], rfl, rfl⟩, fits, rfl⟩
 
 private theorem replica_next {b : Backend V} {s : State b} {db : DatabaseId} {n k : Nat}
     {rs : DatabaseId → Replica} {command : Command} {r : Replica} {out : List Request.Kind}
@@ -795,7 +795,7 @@ theorem unconfirmed {j : Journal V} {l : Option Ledger} {id : SessionId} {ver he
   refine ⟨?_, fun basis digest next => Command.unsettled_submit _ basis digest next ?_⟩
   · rintro ⟨cur, stored, installed⟩
     exact pending cur stored installed
-  · intro e c phase
+  · intro e c flight phase
     simp [installing] at phase
 
 #print axioms sample_source

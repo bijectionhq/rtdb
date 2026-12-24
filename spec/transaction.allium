@@ -191,7 +191,8 @@
 -- Only an authenticated contradictory owner row or segment range is an acknowledgement integrity contradiction.
 -- Applied tag 14 is reserved; a reply carrying the retired evidence arm is refused before advancing a client floor.
 -- A retained receipt names its signed Home frame at the receipt basis.
--- Dated unit mint evidence opens only in the database and aligned version named by its authenticated Home frame.
+-- A transaction batch has room for dated unit mint evidence. No writer records it and nothing reads it for a decision yet, so no guarantee rests on it.
+-- A batch that carries it opens only in the database and aligned version named by its authenticated Home frame.
 -- Its mint stamp equals that frame's ordered system time and replay keeps the originally recorded expiry.
 -- A restore marker and a transaction batch cannot occupy the same frame.
 -- The database's runtime judges receipt ownership on the single local route.
@@ -200,6 +201,7 @@
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
 -- Its optional blinding value enters through the commitment to each part, so a retry carries the same value, and another, a dropped or an added one is a KeyConflict (erasure RecordedRequest).
+-- The record of a typed submission tells its kind by its own fields: a caller's applied append, an applied order of the writer's own by its principal, the publication of staged parts by its manifest, an arm that a bound had no room for, or a refusal (RTDB.System.KeptOutcome.kindOf).
 -- A requester that lost the value cannot read the first answer by its key. It can still learn whether the key was used, by a request without content whose window has passed.
 -- Every continuing application receipt names the frame database and the stream version of its physical position.
 -- Fast encoding and authenticated reopening enforce this even for a refusal or a decision without dated units.
@@ -263,6 +265,9 @@
 -- The listener's admission reads that deadline once for every admitted Data, Cell, installation and native call, counts it from the arrival of the request head, and refuses a call whose deadline cannot be read or has already passed before the call reaches its service.
 -- The `statementTimeout` of the node ends each native Query and Transact and each Flight SQL statement in the same way, counted from the arrival of the request head and through the last row of the answer; the shorter of it and the call's own deadline ends the call.
 -- A watch, a change feed, the lookup of a receipt, a login and every typed Data call run no statement, and that time never ends them.
+-- The `typedReadTimeout` of the node ends each typed Data call that reads rows and answers: a Read, a join plan, a sealed read, a family member page, a placement and its census, a page of owner counters, the global generations and the lookups of a reaction. The default is five minutes and it cannot be switched off, because such a call holds memory, its cut and a scan permit until it ends, and its caller may state no deadline.
+-- It counts like the statement time, from the arrival of the request head through the last page of the answer, and the shorter of it and the call's own deadline ends the call. The refusal has the code `rtdb.adapter/read-time`, `DEADLINE_EXCEEDED` and `NOT_APPLIED`.
+-- A family scan ends after its own time. A typed feed, a watch of the index coverage and a typed write have no limit of the node.
 -- An answer that always has its next part ready ends there as well.
 -- The admission ends such a call at its deadline: it drops the handler or the rest of the answer stream, and the work the call started elsewhere is cancelled with it.
 -- A call that ends at its deadline answers DEADLINE_EXCEEDED with its typed error, before the transport can answer a bare CANCELLED.
@@ -298,13 +303,21 @@
 -- The claim covers this exchange alone: a caller that knows it is the key's first send concludes the write did not happen.
 -- For every other caller only an exact retry by the authenticated principal settles it, and an unauthorized caller learns the same refusal for an applied key and a vacant one.
 -- A NOT_APPLIED refusal without a recorded cut speaks up to its decision only, because an earlier attempt still in flight may be ordered later.
--- Only a refusal recorded under the key closes it for a caller that has an unanswered attempt.
+-- When every attempt was answered NOT_APPLIED, no later log holds the write, and the caller can repeat it under a new key (RTDB.System.NotTaken.key_stays_undecided, one_payment).
+-- Only a refusal recorded under the key closes it for a caller that has an unanswered attempt (RTDB.System.NotTaken.refused_stays_refused).
 -- A process that repeats a durable key cannot know whether an earlier process has one, so it reads an unrecorded refusal the same way.
 -- It closes the key with a closing request: another body under the same key and principal whose window ends before any recorded time.
 -- No record holds an unrecorded refusal, a validation or a fence raise that changed nothing, so the caller trusts RTDB for them (UnrecordedAnswer names each statement).
 -- The writer compares the receipt first and judges the window before fences, guards and mutations, so a vacant key records OutsideWindow(Late).
+-- A window's end is judged on the assigned time. No guarantee bounds how long after its assigned time a batch becomes final.
+-- An append that witnesses its own time is taken by no keeper within its clock bounds after the assigned time. An append after a time round has no such ceiling, and its writer can stand still in between.
+-- On both paths the recovery of a later successor can complete a batch that one keeper took before its writer died.
 -- Every other body under that key then returns KeyConflict, including the earlier attempt.
 -- If the closing request itself returns KeyConflict, a receipt already holds the key and an exact retry of the original returns it.
+-- A closed key stays closed however late the earlier attempt arrives. A bounded key's receipt is dropped only under a witnessed bound that reached its horizon, that bound never falls, and from there on the key is refused KeyExpired. A perpetual key keeps its receipt row, so it is never decided again, but its answer to an adapter retry lapses after the configured retention, at most 24 hours or the history window.
+-- KeyExpired hides what was decided: an applied write and a refused one answer alike. If only a writer's fresh sample reached the horizon, the refusal does not even close the key, because the next writer can hold a weaker sample (RTDB.Core.KeyHorizon).
+-- A closing request answered KeyExpired settled nothing, so a caller closes a bounded key before its horizon.
+-- A native Transact closes its key in the same way, with window.before_micros = 0. It records rtdb/window-expired, and the earlier attempt then returns rtdb/idempotency-key.
 -- Pins armed on a submission refused before the comparison stay armed until a definite answer to that key or their fence.
 -- The Cell service refuses a served revision set, because Control or another node can apply the action it admits.
 -- A statement’s fixed clock, including the default valid time of a DML write, adds no database read region.
@@ -402,6 +415,7 @@ entity Transaction {
 -- The C ABI uses the shared session statement and write ports.
 -- It refuses SQL begin, commit and rollback at statement admission and exposes those actions separately on the session.
 -- A bound SET takes one argument row and a prepared data modification can take an argument batch.
+-- A bind that carries more rows than the statement takes is refused on every surface, and none of its rows is dropped in silence.
 
 ---- Rules
 
@@ -432,6 +446,12 @@ rule AttachClaimGuard {
     -- For SQL, a later version in the claimed footprint invalidates the claim even when the version has the claimed cut's system time.
     -- A database-wide SQL claim covers tables introduced by writes as well as declared tables.
     -- A row whose valid time or lifetime begins or ends between the instant the statement judged it at and the commit invalidates the claim, whichever of the two instants is later.
+    -- A write that moves to another position holds its claims again over the span between the two commit times, also where the new one is earlier.
+    -- A row claim of a SQL statement that reads only what stands at its cut is judged on what changed in the row since the cut and on what stood there.
+    -- A row claim of a statement that may ask for ended versions is judged on every version of the row.
+    -- After a restore a claim from a cut that the restore kept is judged on the restored rows: a kept commit after the cut invalidates it, and a commit that the restore undid does not.
+    -- An erase of a claimed row after the cut invalidates the claim, also an erase by unit, which writes no version of the row.
+    -- An erase after the cut that has yet to name its rows, or whose ledger entry is retired, invalidates a claim over any table it may have reached.
     -- A claim over a row whose stored expiry cannot be read is refused with the error of that row, whatever else changed.
     -- A SQL write judges both at its transaction's time, which the claim carries.
     -- A tracked query judges a lifetime at its cut and the current valid time at its node's clock. Its claim carries that clock, also under a label scope.
@@ -507,6 +527,8 @@ rule CommitTransaction {
 -- Its observed answer includes the number of admitted candidates scored, including candidates before the cursor.
 -- An ordered row section observation includes the result of the page work bound and its logical continuation position.
 -- Re-evaluation counts ordered candidates before applying residual filters and uses the original exclusive section boundary.
+-- If a merge has dropped ended entries since the answer, a page that stopped at the work bound can end elsewhere on re-evaluation, which is a conflict and never a false agreement.
+-- It reads the page again from the sections of its index, as serving does, so its work follows the page and not the rows of the selected places.
 -- A total authenticates its count and finished sums over the selected valid window.
 -- Its replay includes the signed contribution of the current group and the admitted carries at the predecessor.
 -- When the total selects an indexed place set, current cleared membership restricts both signed contributions and carries.
@@ -534,6 +556,7 @@ rule CommitTransaction {
 -- An inherited expiry carry uses the original ancestor erase time and the owner of the source cell at reflection.
 -- Embedded reflection selects the visible predecessor the ancestor mask ended and tests its deadline at the original ancestor erase time.
 -- An elapsed predecessor transfers only to expiry-folded projections.
+-- An erase by unit transfers each elapsed row that it ends, whether or not its batch names the row.
 -- An unexpired predecessor transfers only to projections that keep live erasures.
 -- Embedded reads and ordering use the reflected carries before member purge.
 -- Member purge materializes eligible transfers into retained snapshots before removing the source payloads.
@@ -710,6 +733,11 @@ rule CommitTransaction {
 -- Receipt retries compare the canonical fingerprint of EveryTypedRecordBindsItsCanonicalFingerprint and, for Publish, the exact manifest and retained intent.
 -- A writer the bound is above is never refused on fit: its debit commits, taking what is free and owing the rest as the parent's debt, and no fit or full bit reaches it.
 -- The database's unpublished-byte budget directly accounts for live bytes and pending reservations against U.
+-- A write that fits U once other writes are flushed is refused Overloaded, which a retry may repair.
+-- A write whose request, decision reads and staged rows alone exceed U is refused LimitExceeded of MemoryBudget before its append, and no receipt records it.
+-- So a node with a larger U decides the same request anew.
+-- An erase never gets that refusal.
+-- Reads that were prepared at the cut of the decision count once against U.
 -- Grouped application charges each new live binary directory entry once to the memory scope of the first batch that introduces it.
 -- A refused reservation leaves the live index unchanged and releases the group's new directory charges.
 -- Declared-total bounds govern committed row effects and their debt.
@@ -778,6 +806,7 @@ rule CommitTransaction {
 -- Derivation keeps the exact prefix and replaces the payload or nonce with all 32 digest bytes, rejecting an all-zero digest.
 -- No request, receipt or fingerprint carries a horizon beside the key, so the same key cannot be presented under another horizon: other horizon bytes are another key.
 -- A bounded key at or past its horizon at the keeper-witnessed lower bound of the folded head refuses KeyExpired with MAY_HAVE_APPLIED, judged from the key before its row is read.
+-- A horizon further ahead than an hour or than the history window, whichever is less, refuses KeyWindowTooLong, and a head that never folded a window counts with the default of seven days.
 -- A row compaction dropped, a row it has not reached and a row that never existed therefore answer alike, and the refusal claims nothing about what the key decided.
 -- No host wall clock expires a key that may have been used: a horizon only the fresh keeper sample has reached refuses a key whose row the decision has just proved absent.
 -- Compaction of the receipts table drops live and redacted rows of bounded keys whose horizon the witnessed bound of its planning root has reached, and no other receipt row.
@@ -919,6 +948,7 @@ entity TypedRecord {
     -- A deletion placed by another column must carry exactly the physical row identity derived from lineage keys and the lowered locality.
     -- Home and placement by id require an ordinary deletion.
     -- Clip each put at the inherited table TTL and emit a deletion for the remaining interval, even when the entire interval expired.
+    -- A table TTL ends the valid time of a row and removes nothing. No sweep and no merge takes a version because its valid time ended, so a read at an earlier valid time still returns the row, and its bytes stay until a delete of that valid time, a drop of the table or an erase takes them.
     -- Lower the frame at the applied version and clock against the predecessor placement.
     applied_frame: Boolean
     lowered_definitions: List<Bytes>
@@ -1242,8 +1272,17 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Every change to a transaction's characteristics after its first statement, or to a failed transaction's, is refused TransactionCharacteristicsFixed (25001), and a key declared late is told apart by its own code.
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.
 -- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.
--- Until then it accepts its end and, on Flight SQL and the C ABI, a SHOW that needs no read transaction.
--- A COMMIT of a failed transaction is refused rtdb.session/tx-failed, and it ends the transaction as a ROLLBACK does.
+-- Until then it accepts its end and, once the client was told of the failure, a SHOW that needs no read transaction on Flight SQL and the C ABI, and a query without a statement on pgwire.
+-- Work that was given up is told before anything else succeeds. Only a ROLLBACK or the close of the session, by which the client gives the work up itself, is answered without it.
+-- A write that is refused fails its transaction, the first write too, whose transaction has no snapshot yet. A write in a read-only transaction is only refused.
+-- A BEGIN in a failed transaction is refused as any other work there is, and not as a second BEGIN.
+-- A write that is stopped half way, by a cancellation or a client that left its call, fails its transaction. The client cannot know whether the write was staged, so no commit answers for it.
+-- A pgwire connection that ends because the server stops tells its client so (57P01) once no message is under way, whether or not a transaction is open.
+-- A commit on pgwire that is refused before it is sent ends its transaction, as every other failed commit there does.
+-- A COMMIT of a failed transaction writes nothing and ends the transaction as a ROLLBACK does.
+-- Where the client was told of the failure, a COMMIT in SQL answers with the tag ROLLBACK, as PostgreSQL does. The commit of Flight SQL, of the C ABI and of a Rust program is refused rtdb.session/tx-failed.
+-- A transaction can also fail while its client asks for nothing, because an erase overtook its snapshot. The next request is then refused SerializationFailure (40001) on every front end, its COMMIT and the Sync of an implicit transaction too, so no client takes the loss of its writes for a commit.
+-- On pgwire that is told once, and what follows is refused rtdb.session/tx-failed until the ROLLBACK. The other front ends repeat it until the transaction ends.
 -- SHOW latest_submitted_tx names the decision of the last transaction that the session sent, also where the client did not ask to wait for it.
 -- A session's settings are one typed value, replaced whole by every SET, RESET and DISCARD ALL: its database, time zone, search path, default access mode, statement timeout, pinned clock and application name, with every other name a client sets an opaque user setting.
 -- An open transaction keeps the settings that it began with. Its ROLLBACK, a COMMIT after it failed, a commit that its writer refuses, and a commit that is stopped or whose outcome is unknown all put them back, every setting alike; only a commit that is known to have applied keeps those that the transaction made.
@@ -1271,7 +1310,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
 -- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's horizon, and a keyless commit's minted key lives no longer than that timeout.
 -- The read that an open transaction keeps, and the read of each pgwire portal, is judged against later erases every 10 s, also while a statement of the session runs. So a statement of any length leaves the transaction and the other portals usable.
--- When one of those reads must go while a statement runs, the statement is stopped as its time limit would stop it, the transaction fails or the portal is dropped, and the rows are released. A write that is with its writer is not stopped.
+-- When one of those reads must go while a statement runs, the statement is stopped as its time limit would stop it, the transaction fails or the portal is dropped, and the rows are released. In a transaction that keeps its snapshot the statement answers SerializationFailure (40001), because only a new transaction can read on. A write that is with its writer is not stopped.
 -- A pgwire client that takes nothing of what the server offers it for 30 s loses its connection, and one that does so when such a read must go loses it at once, because half a message cannot be taken back. Over HTTP/2 an answer that nobody pulls for 30 s is dropped, also when no frame of it was ever pulled, and its connection ends 10 s later.
 -- An answer that was cut off is never told as a whole one. Over pgwire it has no CommandComplete, and a COPY has no CopyDone. Over HTTP/2 its stream is reset and never ends in order: gRPC ends an answer with its status, and a client can read a stream that ends without one as whole. Flight SQL has no other mark, and a native Query also ends with its trailer.
 -- It holds whatever stopped the answer, because each answer of a listener, of the cell ingress and of the operator and maintenance connections passes one check of its end. The clients of this repository, those between nodes and in the cell ingress among them, read an answer that ends without its status as lost (rtdb.adapter/answer-cut) and never as whole.
@@ -1287,12 +1326,16 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Restoration joins versions by maximum only inside the same key and reconstructs each basis with that key.
 -- Legacy SQL and Flight await tokens project the floor through current attachment names.
 -- A transaction-local await floor overrides the session floor for the life of that read transaction.
+-- A read whose floor a restore undid is refused Undone, which tells the client that its commit is gone.
+-- The session then lets go of its own floor in that database, so its next read sees the restored history. A floor that a read-only transaction names for itself stays, and the transaction is refused until it ends.
+-- A Flight SQL transaction takes the floor of its connection, which is checked against the restores first.
 -- Preparation and reading inside an open write project the session floor by the staged attachment's database identity.
 -- Both held and private SQL admission require exactly one Home partition and compare its durable position with the projected floor.
 -- A foreign or ahead floor is refused even if the private transaction key has reached that position.
 -- A snapshot that the client asked for below the floor, where the head covers that floor, is refused rtdb/snapshot-before-floor with both positions, and it is not retryable.
 -- A floor above the head stays a retryable BasisAhead for a statement that takes its own snapshot.
 -- A statement of a transaction that already has its snapshot, read-only or read-write, is refused SerializationFailure (40001) when the floor is above that snapshot: a repeat of the statement reads the same snapshot, and a new transaction takes a later one.
+-- So is a statement whose rows the snapshot of its transaction misses an erase of, or whose files are gone. The server does not run it again, because each attempt reads the same snapshot.
 -- The await token set inside the transaction stays set after a rollback, so the new transaction waits for it. An await floor that a read-only transaction names for itself still overrides it.
 -- The batch's conflict claim uses the same durable position and retains the accumulated footprint including empty answers.
 -- Restoring an image replaces the session's settings, held on the session's own database, replaces its SQL PREPARE definitions, and raises its read floor to at least the image's.
@@ -1306,6 +1349,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A COPY applies nothing before the CopyDone of its client, and a pipeline commits only at its Sync: a client that leaves before that message, or sends CopyFail, has written nothing.
 -- A call that something stops is told why by what stopped it (its statement time, its deadline, a cancellation, a node stop) and what it may have done by how far its write had come.
 -- A write that a writer may hold, or of which a part has committed, is never told as NOT_APPLIED, and a call that handed no write to a writer is never told as MAY_HAVE_APPLIED (`rtdb_value::ending`).
+-- After a write was handed on, the data and lifecycle services take its effect from the error of the step that failed, together with the reason. A reason alone leaves the write open, because the same reason is told where the writer refused and where a step after the write failed.
 -- A cancellation that a frontend puts around a commit or an autocommit write, such as an operation token of the C ABI, answers MAY_HAVE_APPLIED.
 -- A front end that ends the transaction of a failed write tells the error of that write. The session may be cancelled by then, and its refusal to roll back never takes the place of that error.
 -- A CancelRequest does not interrupt a COMMIT, and a COMMIT goes on when its client closes the connection.
@@ -1394,6 +1438,28 @@ rule FailSessionTransaction {
 -- through the erase ledger.
 -- A leader derives them from the histories its decision read, and a follower or a replay from the same histories read
 -- at its head before it applies the record, so every replica holds the same entries.
+-- For a put, a delete or a bounded add the leader and the replay read the versions of the row that stand from the least valid time of the write on, or from the head's time where that is earlier, back to those that settle it, through one key function (RowRead).
+-- So a write of a row whose versions hold from their commits on, as those of an SQL table without a stated valid time and of a bound do, reads the newest one, and a write into the past reads the versions that it ends.
+-- A row of a typed table other than a bound is read over all of valid time, because its lifetime or a reaction key may compare slices that the write leaves alone.
+-- Such a row whose table keeps valid time is read whole at each write, unless one version settles it over all of valid time.
+-- The entries, the deadlines and the sections derived from those versions equal the ones derived from the whole history, so a record of an earlier build replays to what that build derived.
+-- A typed Unchanged guard reads of each row that the change index names the versions after its basis and those that stood there, and of a pinned row only what stands.
+-- So a batch that reads a row and writes it back on the condition that it is unchanged costs the versions since its read, not the history of the row.
+-- A row whose versions leave some of valid time open is still read whole, as the rows of a table with valid time often do.
+-- An erase by unit after the basis that names only versions older than those is a change of nothing the guard selects.
+-- A guard on a recorded answer or a typed witness, and a live witness, read each changed row in the same way: the versions since the cut of the answer and those that stood there.
+-- A guard on a selection of rows reads of each row that its places, units or expiries name only the versions that stand at the head, and of each index entry only the newest one.
+-- A total whose window moves with time takes the keys of its places, also those of rows deleted since, and reads each row since the cut of the answer.
+-- So the work of a guard grows with the rows of its selection and with what changed since its cut, and not with how often a row was written before.
+-- An indexed place set against an older cut reads its registry rows in that way too.
+-- A native claim still reads every version.
+-- A put takes its coordinates from its own cells, so a put over a deleted row reads no history.
+-- An exact erase of a row whose newest version is a delete, a delete of a put that an erase by unit redacted, and the key of a deleted row with a folded deadline are read from the whole history, since the newest version hides the put that names them.
+-- An ordered record is never refused for the size of those histories: whatever the writer acknowledged applies at open,
+-- on a follower, at recovery and in a fork.
+-- Their bytes are counted in the memory of the node until the record is applied.
+-- A replay without room waits instead, without a limit of time: it gives up what it read, and takes the one turn beyond that memory in the order of asking.
+-- The replay that has the turn is refused nothing and waits for no other reservation, so each turn ends and each replay gets one.
 -- A table defined anew starts a generation whose sections hold every version put since, so every index is sought;
 -- dropping the table leaves its sections unread, and an evolving definition that removes an index stops reading it.
 -- A table defined with place_by stores rows and indexes at the logical place carried by their keys.
@@ -1418,7 +1484,10 @@ rule FailSessionTransaction {
 -- Submit and publication ingress refuse the retired singular field as InvalidRequest before decoding can discard it.
 -- The refusal applies to both mutation arms and to a bound put's carrier.
 -- An absent lower valid-time bound is resolved by the judge, while an explicit minimum timestamp is a literal bound.
+-- A row of a native Put that names an end of valid time and no start is refused as an invalid argument, since SQL gives such a row the time of its statement and the least instant would give it all of the past. One that names neither holds from the time of its transaction.
 -- A put on an application typed table without valid time covers every valid instant of its row at the put's system-time cut.
+-- A row of a bound begins at its commit instead, and its delete ends it from its commit on.
+-- The newest version alone says what a row of a table without valid time is, so an ended row does not come back and any number of moves leaves one row.
 -- An expiry sweep is writer-internal and has no client submit encoding.
 
 enum Overflow {
@@ -1481,6 +1550,8 @@ entity TypedSubmit {
     exceeds_envelope: Boolean
     -- No keeper append carries the record of the decision.
     record_exceeds_append: Boolean
+    puts_samples: Boolean
+    series_exceed_root: Boolean
     applied: Boolean
 }
 
@@ -1569,6 +1640,11 @@ entity TypedSubmit {
 -- The writer checks the record of a decision before its append, as a replay would check it.
 -- Where that check refuses it, nothing is written, and the answer is UnrecordableDecision with the effect NOT_APPLIED: a fault of the server and never of the request.
 -- The writer reports it as an incident that names the database and the position after which it stood, and the submit session stays open.
+-- Stored rows that contradict each other are the same kind of answer: two rows that hold at once under one key, a block that its parent does not list so, a ledger row that does not decode, and an account that is not conserved.
+-- The answer names the table and says that a retry does not help, because the same rows are read again.
+-- It changes nothing in the database, and a request that reads none of those rows is decided as before.
+-- Evidence that a later read can still bring stays EvidenceUnavailable.
+-- Where the writer did not read rows, expiry entries, changes, index coverage or row deadlines that a decision needs, nothing is written, and the answer is IncompleteHistory. It says which kind is missing, and it names the table only if the request names it. The log line of the writer always names it.
 -- Three refusals leave the session open although an earlier send of the key may have applied: RetryUnverifiable, KeyExpired and AppendEnvelopeExceeded. No retry of the same submit applies after them.
 -- Every other refusal leaves the session open.
 -- A session takes its next request only after it has answered the one before, so a request that the client already sent behind an ended one never reaches the writer.
@@ -1694,6 +1770,19 @@ rule RefuseRecordNoAppendCarries {
         submit.applied = false
 }
 
+rule RefuseSamplesTheRootCannotHold {
+    -- The instant series of a database, their retained edits included, lie whole on one page of its root. They may take 64 MiB of it.
+    -- A submit that puts a sample is refused LimitExceeded with LIMIT_KIND_SERIES_BYTES where the series, with the submit applied, take more. The refusal comes before anything is appended.
+    -- What counts is all that the root will hold and not what the submit adds, so a fork and an import that start above the limit take no sample either. A restore in place brings back no sample, because it only takes away what came after its cut.
+    -- A submit that puts no sample is never refused for it: a removal, an erase and every write of rows pass, also above the limit.
+    -- The replay of a record folds it whatever the series take.
+    -- An erase of units frees the bytes of its samples at once. A removal does not, also not when the history floor passes it: a removed sample keeps its place in the root until its unit is erased. Only an erase makes room.
+    when: TypedSubmitJudged(submit)
+    requires: submit.puts_samples and submit.series_exceed_root
+    ensures:
+        submit.applied = false
+}
+
 rule RefuseUnknownTypedTable {
     -- A guard, put, delete, add or drop naming a table no definition holds at the predecessor, nor earlier in the
     -- batch, refuses the whole batch UnknownTable and records nothing.
@@ -1809,6 +1898,9 @@ rule JudgeTypedGuards {
     -- whole table where it selects every place.
     -- Unchanged fails when a commit in (since, predecessor] wrote, deleted or erased a version whose before- or
     -- after-image satisfies the predicate.
+    -- Unchanged is refused with BasisRetired, for every table, where the ledger entry of an erase after since is retired: no entry names the rows that the erase took, so nobody can tell whether the guard selected one.
+    -- A witness or an answer read before such an erase is refused as invalid for the same reason.
+    -- The refusal records nothing, and a replay judges no guard again, so it never asks how far a ledger is retired.
     -- A before-image of a version already expired at since's time was absent to the predicate there, so removing it,
     -- as a sweep does, fails no guard.
     -- The persisted producer writes the change posting beside each indexed edit at its assigned position.
@@ -1828,6 +1920,8 @@ rule JudgeTypedGuards {
     -- erase cannot supply a competitor or certify quiet.
     -- The predecessor position cannot substitute for an unknown edit position.
     -- A sweep delete carries every nominated expiry end for its key, once, in page group order.
+    -- Unchanged seeks the expiry entries after the clock of its basis and up to the end of the time slot after the one that holds the commit, and judges those up to the commit.
+    -- The slot of about 17 seconds is a cost and no promise: a request that is decided in a later slot than it was prepared for reads once more.
     -- The two internal escrow tables have no change postings and reject predicate guards.
     -- For required guards at one predecessor, the combined pass verdict is the conjunction of the group verdicts.
     -- The first immediate error overrides earlier conflicts, otherwise minimize (competitor position, guard ordinal).
@@ -1844,7 +1938,8 @@ rule JudgeTypedGuards {
     -- a guard over its authorized address and valid slice, filtered or not: the image can no longer show whether the
     -- filter selected it.
     -- Both typed hosts decide whether a redacted address falls in a guard's selection by one rule: its place, its key
-    -- where the predicate pins ids, and its valid slice. An erase at an address outside that selection never changes the
+    -- where the predicate pins ids, and its valid slice. A predicate pins an id that it names, and the one id that lies from
+    -- a bound on and below that bound followed by a zero byte. An erase at an address outside that selection never changes the
     -- guard's verdict. A key that names no place is evidence of nothing, so it falls in every selection that pins no key
     -- (N13, typed filter ErasedAddresses::admits).
     -- An erase another family member issued, not ordered on this history, refuses unavailable evidence for a guard
@@ -1901,6 +1996,8 @@ rule SweepExpiredRows {
     -- With one owner, the ordered append retires its accepted nominations from the R48 automatic deadline index.
     -- A row write removes an automatic expiry when its last asserted valid-time slice for that deadline ends.
     -- A page nominates at most 64 entries of the expires index and reads the stored versions of their rows.
+    -- A page that fits no record, or no memory that there ever is, is tried again with half of its entries, and the rest stay due.
+    -- An entry that does not fit alone is told to the operator and passed over, so the entries behind it still end. It is tried again a minute after the sweep passed the last due entry.
     -- The embedded database enumerates the expiry index at a retained cut through a caller-supplied witnessed cutoff, with an exclusive continuation.
     -- Its snapshots record the same expiry entry puts and ends so the sweep can nominate an old expiry on a re-extended row without deleting the live row.
     -- If the assigned commit time T precedes the expiry of any nominated entry, the page waits without a write.
@@ -1917,7 +2014,8 @@ rule SweepExpiredRows {
     requires: sweep.from_writer and sweep.alone
     ensures:
         sweep.removed_live_rows = 0
-        sweep.records <= 192
+        -- Each of 64 rows can be the last of its own scope: its delete, the end of its postings, and the deletes of the block and the parent.
+        sweep.records <= 256
 }
 
 entity BoundReclaim {
@@ -2037,6 +2135,10 @@ rule ApplyBoundedAdd {
     -- A refusing add out of [min, max] refuses the batch CounterBound; a clamping add applies the largest part of its
     -- delta inside the bounds and reports the effective delta.
     -- An add reads its row live at the commit's time: a row expired then reads as absent, so the add starts from zero.
+    -- An add to a live row writes the whole slice that holds the commit's time, also its part before that time.
+    -- In a table with valid time the row that an add creates fills the gap around the commit's time between the live slices of the row on both sides, as the mutations before the add leave them.
+    -- So an add ends no live slice, and an expired slice in the gap is replaced.
+    -- A record of an earlier build gives such a row all of valid time, and it replays as it was written.
     -- An add's expires is absolute and admitted only in a table with a lifetime: a row the add creates takes it, and a
     -- live row's expiry becomes the later of its own and the add's, so an expiry only ever rises and a row with no
     -- expiry keeps none.
@@ -2146,8 +2248,7 @@ rule DefineTypedTable {
     -- The registry records the position of the define that added each column an evolving define added.
     -- A version written before that position reads the column's backfill; a version written at or after it reads what
     -- it was put with, null included, so a backfill never acts as an insert default.
-    -- Typed reads, SQL and XTQL show the backfill. The rtdb.v1 change feed shows the stored cells, and such a version holds none.
-    -- So a client that copies a table by SQL and follows it by that feed applies the backfill itself to an image without the cell, or follows the typed feed.
+    -- Typed reads, SQL, XTQL and the images of the rtdb.v1 change feed show the backfill (`read.allium`).
     -- A define cannot add a column to a table its batch already put to, since every version a batch writes carries the
     -- batch's one position.
     -- A batch's definitions take effect at its start: its entry carries them ahead of its rows (history
@@ -2194,6 +2295,7 @@ rule RefuseIncompatibleDefinition {
 -- Durable and embedded submissions use the same passive transaction judge at a confirmed predecessor.
 -- The embedded log publishes its row histories and signed index entries together at the decided cut.
 -- An embedded decision that is installed again names the log it was decided on, and installs only on the engine whose log that is. An equal database, position and time are not enough.
+-- A record that ends a firing which the engine does not hold comes from the journal of an earlier build, which did not wake a lane for every erase. It is refused rtdb.typed/embedded-format and changes nothing.
 -- An erase that takes the position between the decision and the install leaves the record without one. Nothing was answered from it, its key is free, and the owner removes it from its journal.
 
 
@@ -2222,6 +2324,8 @@ rule RefuseIncompatibleDefinition {
 -- The gate names the commits of such a range by the edits that the head retains. A range that starts before the oldest of them has lost its start for the reason below-floor, also where no floor was raised, and the firing states it as any other loss. An erase blanks an edit down to its table, so it names its commit for every place and key range, and the committed entry says whether it was of this one. A source whose committed sample is erased is refused, and so is a commit whose entry is no longer retained and that only a blanked edit names.
 -- An erase that takes a sample wakes every non-keyed reaction of the sample's place at the version of the erase. The fold of the erase names the place alone and the head keeps only the table, so a key range narrows nothing. It is no source of a firing.
 -- The feed of the place then answers an expired cursor once, with the applied head as its floor, and the reaction goes on from there.
+-- An erase of a row whose images had more than one value in a declared key column names no lane of it (read.allium). It wakes each lane of the place once, whatever the lane has consumed and however many rows it takes, because the page of each ends there.
+-- A lane keeps such a wake until its frontier passes the commit of the erase: an Advance that ends before it arms the successor for it, and a conversion after a Repartition gives it to each lane that has yet to pass it. An Advance through that commit ends it, whether the range is consumed or given up, and nothing arms it again.
 -- An erase that a fork inherits wakes the fork's reactions too. The resolution names the rows that the fork wrote. The lineage mask wakes the place of each inherited row and sample that the erase takes a version from, at the version of the mask, and every lane of a keyed place. It is no source of a firing.
 -- A firing can consume every record that is applied before it, also one that wrote no batch.
 -- Every other change that a reaction is matched with has a signed address in its commit. The matcher and the signer read the changed row from one function, and the author refuses a record that would change a typed row without signing it. An erase that reached no version changes no row.
@@ -2316,8 +2420,18 @@ rule RefuseIncompatibleDefinition {
 -- The committed bounded row change and the matching change to the bound's rows land in one decision.
 -- Lowering max records debt and never retroactively refuses committed spent quantity.
 -- A bound uses its recorded parent identifier and ends with the definition that declares it.
--- An empty account is deleted.
--- An inherited root carrying the retired unplaced bound-parent layout refuses as unsupported.
+-- An account that holds nothing is deleted: its parent row and its block row end over all valid time.
+-- It holds nothing where no block has spent, no owner has a credit, and the parent has or gets back the whole maximum.
+-- An absent account gives every later answer that the deleted one would give, also at a maximum of zero and after the maximum changed.
+-- A refund that comes after the deletion starts a credit, as it would at the kept account.
+-- A lease that still lives keeps the account, so a scope that goes to zero and back within 30 seconds writes its block alone.
+-- The expiry sweep and an erase delete it whatever the lease, so a scope whose rows have ended leaves no ledger row.
+-- An account that a client's own deletes empty within the lease stays until the scope is used again.
+-- That is the price: a scope that goes to zero after its lease and comes back writes its parent once more each time.
+-- A refusal of an absent account writes no ledger row.
+-- The rows of accounts that an earlier build left empty stay until their scope is used or their bound ends.
+-- Every parent row of a bound lies in the place of the bounds table from its creation.
+-- A database written before that is refused at its opening for its fold encoder, so an open reads no parent row to check it.
 -- The minting prefix uses the declared row's logical cell.
 
 -- Bound addresses encode the declared tuple of typed identities in order, preserving signed zeros and identifying all NaNs at each width.

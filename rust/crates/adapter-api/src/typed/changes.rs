@@ -88,6 +88,11 @@ fn replaced(event: &proto::RowEvent) -> Replaced {
     }
 }
 
+/// Only an erased address says that its rows are named later.
+pub fn named_later_shape(event: &proto::RowEvent) -> bool {
+    !event.rows_named_later || matches!(event.event, Some(proto::row_event::Event::ErasedAddress(_)))
+}
+
 /// Only a put says what it replaced, and it does not contradict the images that it shows.
 pub fn replaced_shape(event: &proto::RowEvent) -> bool {
     let put = matches!(event.event, Some(proto::row_event::Event::Put(_)));
@@ -106,6 +111,9 @@ pub enum HostedChange<Image = Row> {
     ErasedRange { table: TableName, place: Vec<u8>, id: Vec<u8>, end: Option<Vec<u8>> },
     /// An erased image identified only by the event's table and writer receipt.
     ErasedAddress { table: TableName },
+    /// An erase by unit hid rows before a record named them. It is no write. Each row of the table that it
+    /// took has an event of its own, at this version or a later one.
+    ErasedUnnamed { table: TableName },
 }
 
 pub struct EncodedChanges {
@@ -215,7 +223,7 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
                     let range = proto::ByteRange { start: start.into(), end: end.as_ref().map(|end| Bytes::copy_from_slice(end)) };
                     (table, place.as_slice(), id.as_slice(), Vec::new(), Event::ErasedRange(range))
                 }
-                HostedChange::ErasedAddress { table } => {
+                HostedChange::ErasedUnnamed { table } | HostedChange::ErasedAddress { table } => {
                     if writer_receipt.is_none() { return Err(invalid()); }
                     (table, &[][..], &[][..], Vec::new(), Event::ErasedAddress(proto::Empty {}))
                 }
@@ -225,6 +233,7 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
                     binding: Bytes::copy_from_slice(&value.binding), matched: value.matched,
                 }),
                 replaced: replaced_to_wire(*replaced).into(),
+                rows_named_later: matches!(change, HostedChange::ErasedUnnamed { .. }),
                 interest: *interest, table: Some(super::table_to_wire(table)), place: Bytes::copy_from_slice(place),
                 id: Bytes::copy_from_slice(id), before, event: Some(event), writer_receipt: writer_receipt.clone(),
             };
@@ -378,7 +387,9 @@ pub fn from_wire<'p>(
     for group in &page.groups {
         let partial = page.after_event.is_some() && group.at == page.after
             || page.through_event.is_some() && page.through.as_ref().is_none_or(|cut| cut.position == group.at);
-        if group.events.iter().any(|event| !transition_shape(event, partial) || !replaced_shape(event)) { return Err(invalid()); }
+        if group.events.iter().any(|event| !transition_shape(event, partial) || !replaced_shape(event) || !named_later_shape(event)) {
+            return Err(invalid());
+        }
     }
     let mut rows = decode_images(&page.rows, Some(tables), |image| ImageSlot { image: Some(image), remaining: 0 })?;
     for event in page.groups.iter().flat_map(|group| &group.events) {
@@ -439,7 +450,7 @@ fn decode_group<'p>(
                 }
                 return Ok(InterestChange {
                     transition: None, replaced: Replaced::NotStated, interest: event.interest,
-                    change: HostedChange::ErasedAddress { table },
+                    change: if event.rows_named_later { HostedChange::ErasedUnnamed { table } } else { HostedChange::ErasedAddress { table } },
                     writer_receipt: event.writer_receipt.clone(),
                 });
             }
@@ -612,9 +623,14 @@ mod tests {
 
     #[test]
     fn an_erased_address_requires_a_receipt_and_rejects_row_material() {
+        let table = TableName::new("app", "records").unwrap();
+        rejects_row_material(HostedChange::ErasedAddress { table: table.clone() }, false);
+        rejects_row_material(HostedChange::ErasedUnnamed { table }, true);
+    }
+
+    fn rejects_row_material(change: HostedChange, rows_named_later: bool) {
         let event: InterestChange = InterestChange {
-            transition: None, replaced: Replaced::NotStated, interest: 7,
-            change: HostedChange::ErasedAddress { table: TableName::new("app", "records").unwrap() },
+            transition: None, replaced: Replaced::NotStated, interest: 7, change,
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 write_admission: None,
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
@@ -624,7 +640,11 @@ mod tests {
         let group = ChangeGroup { at: Version(9), events: vec![event] };
         let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap();
         let mut wire = proto::RowChangePage { groups, rows, left_out: Some(left_out_to_wire(LeftOut::Nothing)), ..Default::default() };
+        assert_eq!(wire.groups[0].events[0].rows_named_later, rows_named_later);
         assert_eq!(from_wire(&wire, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap(), [group]);
+        let mut touched = wire.clone();
+        touched.groups[0].events[0].event = Some(proto::row_event::Event::Touched(proto::Empty {}));
+        assert_eq!(from_wire(&touched, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).is_err(), rows_named_later);
         for change in [
             (Bytes::from_static(b"place"), Bytes::new(), vec![]),
             (Bytes::new(), Bytes::from_static(b"key"), vec![]),

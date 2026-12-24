@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::access_step::{AccessVerb, Reach, act, held, lifecycle_admitted, name_under, needed, orders};
+use crate::access_step::{AccessVerb, Reach, act, admitted, held, lifecycle_admitted, name_under, needed, orders};
 
 verus! {
 
@@ -52,6 +52,26 @@ pub proof fn only_a_chain_over_one_database_orders_an_act(reach: Reach, rights: 
     ensures
         reach is Database,
 {
+}
+
+/// Whoever may do everything else, over whatever, decides about no loss. It takes the bit, over the one database.
+pub proof fn only_its_own_bit_decides_about_a_loss(reach: Reach, rights: u16, bits: u16)
+    ensures
+        lifecycle_admitted(reach, rights, bits, AccessVerb::DecideLossHolds)
+            == (reach is Database && orders(rights) && bits & 0x800 != 0),
+{
+}
+
+/// The right to decide about a loss gives nothing else, not even the question how that loss stands.
+pub proof fn the_right_to_decide_about_a_loss_gives_nothing_else(reach: Reach, rights: u16, verb: AccessVerb)
+    requires
+        !(verb is DecideLossHolds),
+    ensures
+        !admitted(0x800, verb),
+        !lifecycle_admitted(reach, rights, 0x800, verb),
+{
+    disjoint(0x800, needed(verb).0);
+    disjoint(0x800, needed(verb).1);
 }
 
 /// A chain over one database creates and forks it with Recover, and with no other bit. The bit of an act does neither.

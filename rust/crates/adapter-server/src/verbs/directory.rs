@@ -253,6 +253,8 @@ pub(crate) fn logical_census_reply(
     use proto::{logical_census::Contents, logical_census_entry::Outcome};
     let invalid = || internal("invalid adapter logical census");
     let identity = |version, digest: &[u8]| version != 0 && digest.len() == 32;
+    let valid_log_cut = |cut: Option<&proto::LogCut>| cut.is_none_or(|cut| cut.database_id == request.database_id
+        && (cut.log_position != 0 || cut.time_micros.is_none()));
     let valid_totals = |totals: &proto::CensusTotals| {
         totals.live_keys_moment.len() == 16
             && totals.logical_key_bytes_moment.len() == 16
@@ -261,23 +263,33 @@ pub(crate) fn logical_census_reply(
     };
     match outcome {
         Outcome::HeadChanged(changed) if changed.current_head_version > 0
-            && changed.current_head_version != request.expected_head_version
+            && request.expected_head_version.is_some_and(|expected| expected != changed.current_head_version)
             && identity(changed.register_version, &changed.register_digest) => {
             outcome_cut(changed.current_cut.as_ref(), &request.database_id)?;
-            if !changed.current_cut.as_ref().is_some_and(valid_read_cut) { return Err(invalid()); }
+            if !changed.current_cut.as_ref().is_some_and(valid_read_cut)
+                || !valid_log_cut(changed.current_log_cut.as_ref()) { return Err(invalid()); }
             if let Some(held) = &changed.held {
                 let scope = serving_scope_reply(held.scope.as_ref(), &request.database_id)?;
                 if scope.writer_epoch == 0 || retry_key(&held.retry_key).is_err() { return Err(invalid()); }
             }
             Ok(())
         }
-        Outcome::Census(census) if census.head_version == request.expected_head_version
+        Outcome::NotFinal(early) if early.head_version != 0
+            && request.expected_head_version.is_none_or(|expected| expected == early.head_version)
+            && request.final_at_micros.is_some_and(|at| early.as_of_micros < at) => {
+            outcome_cut(early.cut.as_ref(), &request.database_id)?;
+            if !early.cut.as_ref().is_some_and(valid_read_cut) { return Err(invalid()); }
+            Ok(())
+        }
+        Outcome::Census(census) if census.head_version != 0
+            && request.expected_head_version.is_none_or(|expected| expected == census.head_version)
             && identity(census.register_version, &census.register_digest) => {
             outcome_cut(census.cut.as_ref(), &request.database_id)?;
-            if !census.cut.as_ref().is_some_and(valid_read_cut) { return Err(invalid()); }
+            if !census.cut.as_ref().is_some_and(valid_read_cut) || !valid_log_cut(census.log_cut.as_ref()) { return Err(invalid()); }
             match census.contents.as_ref() {
                 Some(Contents::Unknown(reason)) if *reason == i32::from(proto::CensusUnknown::WriterQuarantined) => Ok(()),
-                Some(Contents::Groups(groups)) if groups.ungrouped.as_ref().is_some_and(valid_totals)
+                Some(Contents::Groups(groups)) if request.final_at_micros.is_none_or(|at| census.as_of_micros >= at)
+                    && groups.ungrouped.as_ref().is_some_and(valid_totals)
                     && groups.groups.len() + groups.counters.len() <= rtdb_format::census::MAX_CENSUS_ENTRIES
                     && groups.groups.iter().all(|group| !group.name.is_empty() && group.totals.as_ref().is_some_and(valid_totals))
                     && groups.groups.iter().is_sorted_by(|before, after| before.name < after.name)

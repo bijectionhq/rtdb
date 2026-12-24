@@ -181,6 +181,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "same_always_true": {
+      "defect": "`same` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "same\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

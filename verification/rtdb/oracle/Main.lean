@@ -1,4 +1,5 @@
 import RTDB.Erase.Exec
+import RTDB.Query.Exec
 import RTDB.Reclaim.Exec
 import RTDB.Repr.Exec
 import RTDB.Repr.Exec.MergeKeys
@@ -21,6 +22,7 @@ def fixtures : List Fixture :=
    ⟨"compaction_heap", "RTDB/Repr/fixtures/merge-key.tsv", fun _ => .ok RTDB.Repr.Exec.MergeKeys.fixture⟩,
    ⟨"compaction_step", "RTDB/Repr/fixtures/merge-stream.tsv", fun _ => .ok RTDB.Repr.Exec.MergeStream.fixture⟩,
    ⟨"erase", "link/areas/erase_kernel/fixtures.tsv", fun _ => .ok RTDB.Erase.Exec.emit⟩,
+   ⟨"query_meaning", "RTDB/Query/fixtures/meaning.tsv", fun _ => .ok RTDB.Query.Exec.fixture⟩,
    ⟨"temporal", "../traces/temporal.tsv", fun _ => RTDB.Trace.Temporal.fixture⟩]
 
 def emit (path : System.FilePath) (contents : String) : IO Unit := do

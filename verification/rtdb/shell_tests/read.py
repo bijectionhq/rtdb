@@ -12,6 +12,9 @@ class ReadShellTests(ShellCase):
             ("only an admitted covering event can skip the remaining entity",
              "== rtdb_fold_core::temporal::basis::Admission::Apply",
              "== rtdb_fold_core::temporal::basis::Admission::Skip"),
+            ("a visit shows what the newer events left before it takes the event",
+             "PolygonView::new(valid, system, header.valid_time)",
+             "PolygonView::new(INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS, header.valid_time)"),
             ("only an applied erase masks later steps of the same entity",
              "entity.erased |= step.applies && header.op == EventOp::Erase;",
              "entity.erased |= header.op == EventOp::Erase;"),
@@ -275,6 +278,13 @@ class ReadShellTests(ShellCase):
              "hash.update(retired.floor.to_be_bytes());", ("",)),
             ("the purge signature binds the retirement floor and digest",
              "put_bytes(&mut hash, &retired.digest);", ("",)),
+            ("the purge signature binds the mask digest after the physical settlement",
+             "hash.update(receipt.key_home.to_be_bytes());", ("",)),
+            ("a verifier takes a purge over attested key buckets alone unless its caller says otherwise",
+             "receipt.key_home != proto::KeyHomeKind::AttestedBuckets as i32",
+             ("receipt.key_home == proto::KeyHomeKind::Unspecified as i32",)),
+            ("a receipt states the key home that the settling store opened",
+             "evidence.key_home = self.store.keys().lineages().home_kind();", ("",)),
         ):
             self.check_rejected_replacements("purge-receipt", law, original, mutants)
         self.check_rejected_replacements(
@@ -332,11 +342,14 @@ class ReadShellTests(ShellCase):
             ("both open write paths pass the floor into capture",
              "self.read = true;\n        self.staged.capture(timezone, floor)", "self.read = true;\n        self.staged.capture(timezone, None)"),
             ("the session floor names the same database and a covered durable position",
-             "cut_ahead(self.basis.position(), floor.position())", "cut_ahead(floor.position(), self.basis.position())"),
+             "head.meta.floor_held(cut.basis.position(), cut.basis.position(), floor.position())",
+             "head.meta.floor_held(floor.position(), floor.position(), cut.basis.position())"),
+            ("the session lets go of the floor that a refusal names as undone, and of no other",
+             "kept.forget(&floor.database_id());", ""),
             ("the attachment projects the session floor for the private capture",
              "floor.and_then(|floor| floor.basis_for(&database.database_id()))", "None"),
             ("both session paths check their sole durable partition before token issuance",
-             "partition.cut().require_floor(floor)?;", "if let Some(read) = read { read.cut().require_floor(floor)?; }"),
+             "partition.read().require_floor(floor)?;", ""),
             ("only a pending catalog replay retains the minimum requested cap",
              "reopen_cap.map_or(cap, |held| held.min(cap))", "cap"),
             ("private segments layer over the observed base",
@@ -513,11 +526,9 @@ class ReadShellTests(ShellCase):
              "if units.is_empty() { None } else { Some(Self(units)) }", ("Some(Self(units))",)),
             ("custody without units cannot be constructed: a custody record carries a non-optional ProtectedUnits, and the set is non-empty by construction (SHARD-v2 R53, R37)",
              "    pub units: ProtectedUnits,\n}", ("    pub units: Option<ProtectedUnits>,\n}",)),
-            ("custody without units cannot be read back: a record naming none, or written before units were recorded, is refused (SHARD-v2 R53, R37)",
-             "(units.len() == count).then(|| ProtectedUnits::new(units)).flatten()",
-             ("Some(ProtectedUnits::new(units)).flatten()",)),
-            ("custody without units cannot be read back: a record naming none, or written before units were recorded, is refused (SHARD-v2 R53, R37)",
-             "if *version != 2 {", ("if *version > 2 {",)),
+            ("custody without units cannot be read back: a record naming none, or one of them twice, is refused (SHARD-v2 R53, R37)",
+             "custody.units.is_sorted_by(|before, after| before < after)",
+             ("true", "custody.units.is_sorted_by(|before, after| before <= after)")),
             ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (body)",
              "if let Some(protected) = ProtectedUnits::new(units) {", ("if !units.is_empty() {",)),
             ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (port)",
@@ -583,7 +594,7 @@ class ReadShellTests(ShellCase):
     def test_adapter_erase_cannot_bypass_lifecycle_admission(self):
         self.check_rejected_replacements(
             "view-cache", "adapter erase requires the lifecycle role before calling it",
-            "held_losses, read_at } = self.lifecycle()", ("held_losses, read_at } = self.attachment()",),
+            "held_losses, holds, read_at } = self.lifecycle()", ("held_losses, holds, read_at } = self.attachment()",),
         )
         self.check_rejected_replacements(
             "view-cache", "a typed erase is submitted only through an attachment with the lifecycle role",
@@ -678,9 +689,9 @@ class ReadShellTests(ShellCase):
     def test_exact_mirror_rejects_stale_ledger_evidence(self):
         law = "a mirror probe projects the captured masks and keeps their exact evidence"
         for original, mutant in (
-            ("ledger().exact_masking(mark.clone())", "ledger().exact_masking(reader.mark())"),
-            ("Arc::clone(&masks.erasures)", "masks.reader.current()"),
-            ("masks.mark.clone()", "masks.reader.mark()"),
+            ("ledger().exact_masking(read.mark().clone())", "ledger().exact_masking(LedgerMark::empty())"),
+            ("Arc::clone(&masks.erasures)", "masks.reader.reading().unwrap().erasures().clone()"),
+            ("masks.mark.clone()", "LedgerMark::empty()"),
             ("head.projected().clone()", "head.applied.clone()"),
         ):
             self.check_rejected_replacements("view-cache", law, original, (mutant,))
@@ -738,8 +749,8 @@ class ReadShellTests(ShellCase):
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
              "if rtdb_value::lapse::lapsed(retain_until, Some(now.lower())) {", "if rtdb_value::lapse::lapsed(retain_until, Some(now.upper())) {"),
             ("opening a sealed changes reader confirms the hold before opening the closing root",
-             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(reader.views.pool()).await?",
-             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(reader.views.pool()).await?"),
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let database = database.uuid();",
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let database = database.uuid();"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
              ("database.seat.opening_root = Some(opening);\n"
               "        database.seat.register"), ("database.seat.opening_root = Some(OpeningRoot { root: opening.root, last_masking: Lsn(0) });\n"
@@ -768,8 +779,8 @@ class ReadShellTests(ShellCase):
              "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete)",
              "if !matches!(change, AdapterChange::Erase { .. })"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
-             "self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error())?;",
-             "let _ = (reader, &pool, id);"),
+             "self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;",
+             "let _ = (reader, &pool, admitted);"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
              "&request, self.sealed.pinned_floor().position)",
              "&request, 0)"),
@@ -788,6 +799,8 @@ class ReadShellTests(ShellCase):
             ("production node attaches sealed changes reader from the configured writer storage",
              "pool.clone(), own_log.clone(), databases.opener().clone(),",
              "pool.clone(), own_log.clone(), opener.clone(),"),
+            ("production node attaches sealed changes reader from the configured writer storage",
+             "sealed_changes_reader: Some(reader),", "sealed_changes_reader: None,"),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 
@@ -830,6 +843,18 @@ class ReadShellTests(ShellCase):
             "sealed-changes", "the feed of an instant series ends at an erase of a sample the reader may hold",
             "mark.filter(|at| includes(at.0))", ("mark.filter(|_| false)",),
         )
+
+    def test_a_feed_opened_empty_passes_no_later_erase(self):
+        for original, replacement in (
+            ("self.holds_nothing_at.is_some_and(|opened| at <= opened)", "self.holds_nothing_at.is_some()"),
+            ("matches!(self, Follows::Rows(request) if request.holds_nothing_at.is_some_and(|opened| at <= opened))",
+             "matches!(self, Follows::Rows(request) if request.holds_nothing_at.is_some())"),
+            ("request.holds_nothing_at.is_some_and(|opened| opened > seen)", "false"),
+        ):
+            self.check_rejected_replacements(
+                "sealed-changes", "a feed opened empty passes the erases up to its opening head alone, and reads no older head",
+                original, (replacement,),
+            )
 
     def test_no_marker_passes_a_restore_whose_erases_were_not_judged(self):
         for original, replacement in (
@@ -1001,11 +1026,11 @@ class ReadShellTests(ShellCase):
             ("an unsigned value is keyed at the width SQL reads", "Self::Integer((*value as i64).into())", ("Self::Integer(i128::from(*value))",)),
             ("a named id reaches every id SQL finds equal to it", "Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())", ("Some(ids)",)),
             ("both zeros and every spelling of a URI share a join hash", "ScalarKey::Float(f64::from_bits(bits)).hash()", ("ScalarKey::Float(value).hash()", "ScalarKey::Float(f64::from_bits(float_bits::canonical(value.to_bits()))).hash()")),
-            ("both zeros and every spelling of a URI share a join hash", "uri.java_hash_code() as u32", ("ScalarKey::Text(text).hash()",)),
+            ("both zeros and every spelling of a URI share a join hash", "fnv(uri.form())", ("ScalarKey::Text(text).hash()",)),
             ("a date-time hashes as the instant the session zone places it at", "self.placed(|zone| OrderKey::from_value(value, zone)),",
              ("rtdb_columnar::hash_value(value, 0)? as u32,",)),
-            ("every reading a transition skipped shares one hash", "zone.gap_representative(seconds)", ("seconds",)),
-            ("a group hashes a date-time as a join does", "Self { grouped: true, ..Self::join(timezone) }", ("Self { grouped: true, zone: None }",)),
+            ("a date-time hashes the normal form that decides its equality", "key.time_place()", ("key.stored_place()",)),
+            ("a group hashes a date-time as a join does", "Self { purpose: KeyPurpose::Group, ..Self::join(timezone) }", ("Self { purpose: KeyPurpose::Group, zone: None }",)),
             ("a set, map or struct hashes its members in any order", "add_member(sum, combine_equality_hash(0, member?))",
              ("combine_equality_hash(sum, member?)",)),
             ("every NaN shares a key hash", "ScalarKey::Float(f64::from_bits(bits)).hash()", ("ScalarKey::Float(value).hash()", "ScalarKey::Float(value + 0.0).hash()")),
@@ -1067,9 +1092,9 @@ class ReadShellTests(ShellCase):
     def test_embedded_submit_dispatches_authenticated_census_premises(self):
         law = "the embedded Submit judge recognizes the authenticated place census premise (R77)"
         for original in (
-            "witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;",
-            "return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);",
-            "return self.judge_place_census_range(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);",
+            "witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| WitnessError::Invalid)?;",
+            "return self.judge_place_census(&witness, premise).map_err(|_| WitnessError::Invalid);",
+            "return self.judge_place_census_range(&witness, premise).map_err(|_| WitnessError::Invalid);",
         ):
             self.check_rejected_replacements("place-census", law, original, ("return Ok(None);",))
 
@@ -1113,7 +1138,11 @@ class ReadShellTests(ShellCase):
             ("every raise of the history floor ends the answers that it passed",
              "self.database.end_passed_answers(floor.position).await?;", ("",)),
             ("a held answer is named under the key of its lineage, never by the digest of its body",
-             "for byte in self.names.name(&handle.digest) {", ("for byte in handle.digest {",)),
+             "for byte in self.names.name(&address) {", ("for byte in address {",)),
+            ("a held answer is stored under a key of its lineage, bound to its name",
+             "let sealed = home.seal(&key, &bytes)?;", ("let sealed = bytes.clone();",)),
+            ("a held answer is stored under a key of its lineage, bound to its name",
+             ".with_str(key.as_str())", ("",)),
             ("only bound handles spend a read admission",
              "batch.slots.get_mut(&handle).ok_or_else(AnswerReadToken::invalid)?", ("batch.slots.values_mut().next().unwrap()",)),
             ("the admitted mask covers each held component",
@@ -1217,9 +1246,9 @@ class ReadShellTests(ShellCase):
     def test_a_certified_join_plan_applies_and_selects_its_exact_cut(self):
         for law, original, mutants in (
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
-             ("        cancellation.run_until_cancelled(async {\n"
+             ("        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {\n"
               "            let (admission, captured_head) = self.admit_cut(at).await?;"),
-             (("        cancellation.run_until_cancelled(async {\n"
+             (("        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {\n"
                "            let (admission, captured_head) = unchecked;"),)),
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
              "                    let exact = at.selected(&head)?;", ("                    let exact = None;",)),

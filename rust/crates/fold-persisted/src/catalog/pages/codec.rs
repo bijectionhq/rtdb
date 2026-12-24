@@ -1,6 +1,6 @@
 //! Descriptors for the persisted catalog pages and their canonical encodings.
 
-use super::*;
+use super::{*, walk::TopDependencies};
 
 /// What makes the digest of a top page hide the page. The digest outlives the page: receipts, heads, forks, erase records
 /// and object names keep it. The page holds counter keys, group places and turn footprints, so an unsalted digest would

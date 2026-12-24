@@ -147,6 +147,13 @@ async fn family_heads_found_once_and_advance_through_the_witness_with_material_i
     else { panic!("the advance must commit") };
     assert_eq!((revision_two.revision, revision_three.revision), (2, 3));
 
+    // A caller that never read the outcome asks again, after a later revision too. Nothing new is committed.
+    assert_eq!(heads.advance(&family, [5; 32], vec![first.clone()], vec![[1; 32]]).await.unwrap(), AdvanceOutcome::Committed(revision_two));
+    assert_eq!(heads.advance(&family, [6; 32], vec![second.clone()], vec![]).await.unwrap(), AdvanceOutcome::Committed(revision_three));
+    for (operation, retired) in [([9; 32], vec![[1; 32]]), ([5; 32], vec![])] {
+        assert!(heads.advance(&family, operation, vec![first.clone()], retired).await.is_err(), "another advance over a closed position");
+    }
+
     // The partner region alone opens the committed chain, its state and the closure interval.
     let partner = RegionalFamilyRead::new(family.clone(), witness(&table, RECOVERY), recovery.clone());
     let chain = partner.recovery_chain(revision_two).await.unwrap();
@@ -161,6 +168,22 @@ async fn family_heads_found_once_and_advance_through_the_witness_with_material_i
     assert_eq!(recovery.closure_interval(first.link.after().unwrap(), target).await.unwrap().len(), 1);
     assert!(recovery.closure_interval(origin(2), target).await.is_err());
     assert_eq!(recovery.state(&family, chain[0].state_root()).await.unwrap().retired_effects, vec![[1; 32]]);
+}
+
+#[tokio::test]
+async fn an_advance_without_closures_answers_the_revision_of_its_operation() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, "eu-central-1"]);
+    let heads = FamilyHeads::new(witness(&table, SERVING), material(SERVING), material(RECOVERY)).unwrap();
+    let family = family();
+    let retire = async |operation: u8, retired: Vec<[u8; 32]>| match heads.advance(&family, [operation; 32], vec![], retired).await.unwrap() {
+        AdvanceOutcome::Committed(head) => head.revision,
+        AdvanceOutcome::Superseded { winner } => panic!("superseded by {winner:?}"),
+    };
+    assert_eq!(retire(5, vec![[1; 32], [2; 32]]).await, 2);
+    assert_eq!(retire(6, vec![]).await, 3);
+    assert_eq!(retire(5, vec![[2; 32], [1; 32]]).await, 2);
+    assert_eq!(retire(6, vec![]).await, 3);
+    assert_eq!(retire(5, vec![[1; 32]]).await, 4, "other effects are another advance");
 }
 
 #[tokio::test]

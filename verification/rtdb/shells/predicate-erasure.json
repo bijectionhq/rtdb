@@ -68,7 +68,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "the writer receives the held head and marker before fresh family admission": "let \\(meta, own_deadline, keeper_time\\) = writes\\.erase_inflight\\(basis\\.head, basis\\.restore\\)\\.await\\?;\\s*let admission = database\\.admit_replica_read\\(None\\)\\.await\\?;\\s*let masks = admission\\.family_closure\\(\\);\\s*basis\\.require_family_unchanged\\(masks\\)\\?;",
+        "the writer receives the held head and marker before fresh family admission": "let \\(meta, own_deadline, keeper_time\\) = writes\\.erase_inflight\\(basis\\.head, basis\\.restore\\)\\.await\\?;\\s*let masks = &database\\.observe_family_mask\\(\\)\\.await\\?;\\s*basis\\.require_family_unchanged\\(masks\\)\\?;",
         "work checks both masks and folded erases beyond its basis": "(?s)if Arc::ptr_eq\\(masks, &self\\.masks\\) \\{ return Ok\\(None\\); \\}\\s*masks\\.earliest_unheld_deadline\\(&self\\.masks\\).*?let ledger = basis\\.ledger_deadline\\(masks\\)\\?;\\s*let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return database\\.require_region\\(\\) \\};"
       }
     },
@@ -147,7 +147,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the actor resolves each missed erase at its recorded in-flight bound": "db\\.refresh_current\\(\\)\\.await\\?;\\s*let head = db\\.applied_head\\(\\)\\?;\\s*let own = head\\.erases_since\\(held, restore\\)\\?;\\s*let erasure = db\\.erasure\\(\\);\\s*let mut earliest: Option<Timestamp> = None;\\s*for \\(position, admitted\\) in own \\{\\s*let deadline = erasure\\.recorded_deadline\\(position, admitted\\)\\.await\\?;\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|held\\| held\\.min\\(deadline\\)\\)\\);\\s*\\}\\s*Ok\\(\\(Arc::clone\\(&head\\.meta\\), earliest, db\\.keeper_time_source\\(\\)\\)\\)"
+        "the actor resolves each missed erase at its recorded in-flight bound": "db\\.refresh_for_delivery\\(\\)\\.await\\?;\\s*let head = db\\.applied_head\\(\\)\\?;\\s*let own = head\\.erases_since\\(held, restore\\)\\?;\\s*let erasure = db\\.erasure\\(\\);\\s*let mut earliest: Option<Timestamp> = None;\\s*for \\(position, admitted\\) in own \\{\\s*let deadline = erasure\\.recorded_deadline\\(position, admitted\\)\\.await\\?;\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|held\\| held\\.min\\(deadline\\)\\)\\);\\s*\\}\\s*Ok\\(\\(Arc::clone\\(&head\\.meta\\), earliest, db\\.keeper_time_source\\(\\)\\)\\)"
       }
     },
     {

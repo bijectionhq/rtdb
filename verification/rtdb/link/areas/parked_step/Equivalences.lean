@@ -65,11 +65,12 @@ theorem link_resuming (identity : Standing.SuspensionId) (cut : Standing.Cut) (e
     · have differs := stale
       unfold Standing.staleResume at differs
       simp [resuming, headOf, seenOf, Standing.liveStep, resumeAnswer, stale, differs, or_assoc]
-    · have same := stale
-      unfold Standing.staleResume at same
-      by_cases gone : successor ≤ max (max retired through) identity.writerEpoch
-      · simp [resuming, headOf, seenOf, Standing.liveStep, resumeAnswer, stale, same, later_is_max, gone, or_assoc]
-      · simp [resuming, headOf, seenOf, Standing.liveStep, resumeAnswer, stale, same, later_is_max, gone, or_assoc]
+    · have eq_pos : expected.position = cut.position := by unfold Standing.staleResume at stale; omega
+      have not_lt_ver : ¬ expected.version < cut.version := by unfold Standing.staleResume at stale; omega
+      have not_lt_pos : ¬ verified < cut.position := by unfold Standing.staleResume at stale; omega
+      by_cases gone : successor ≤ max retired (max through identity.writerEpoch)
+      · simp [resuming, headOf, seenOf, Standing.liveStep, resumeAnswer, stale, eq_pos, not_lt_ver, not_lt_pos, later_is_max, gone]
+      · simp [resuming, headOf, seenOf, Standing.liveStep, resumeAnswer, stale, eq_pos, not_lt_ver, not_lt_pos, later_is_max, gone]
 
 #print axioms link_erasing
 #print axioms link_resuming

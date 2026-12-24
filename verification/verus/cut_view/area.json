@@ -20,7 +20,8 @@
     "proof::laws::inside_the_interval_is_admitted": "verification/verus/cut_view/laws.rs",
     "proof::laws::an_epoch_is_admitted_exactly_at_the_expected_epoch": "verification/verus/cut_view/laws.rs",
     "proof::production::floor_held": "rust/crates/value/src/cut_selection.rs",
-    "proof::laws::a_covered_floor_is_no_reason_to_wait": "verification/verus/cut_view/laws.rs"
+    "proof::laws::a_covered_floor_is_no_reason_to_wait": "verification/verus/cut_view/laws.rs",
+    "proof::laws::an_undone_floor_is_never_held": "verification/verus/cut_view/laws.rs"
   },
   "controls": {
     "regrowth_admits_lost_receipt": {
@@ -104,6 +105,40 @@
         {
           "file": "rust/crates/value/src/cut_selection.rs",
           "function": "floor_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undone_floor_is_judged_by_its_number": {
+      "defect": "A read answers a session whose commit a restore undid, because the record of the restore has a greater position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "find": "    if let Some(by) = undone {\n        return FloorHeld::Undone(by);\n    }\n    if !cut_ahead(resolved, floor) {",
+          "replace": "    if !cut_ahead(resolved, floor) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "function": "floor_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_ahead_moves_the_bound_of_head_position": {
+      "defect": "`cut_ahead` compares `head < position` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "find": "pub fn cut_ahead(head: u64, position: u64) -> bool {\n    head < position",
+          "replace": "pub fn cut_ahead(head: u64, position: u64) -> bool {\n    head <= position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "function": "cut_ahead",
           "category": "postcondition not satisfied"
         }
       ]

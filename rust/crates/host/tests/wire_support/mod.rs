@@ -105,7 +105,7 @@ impl Running {
         let (node, driver) = crate::fixtures::node::open(options, services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_attachment_open().unwrap().expect("a fresh placed node has an open slot");
-        let placement = AttachmentGeneration { database: DATABASE, writer_epoch: 1 };
+        let placement = AttachmentGeneration { database: DATABASE.into(), writer_epoch: 1 };
         node.attach_hosted("rtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
         let mut extra_seats = Vec::new();
         for index in 1..=isolated_databases {
@@ -114,7 +114,7 @@ impl Running {
             let seat = Seat::new(cell.writer(database, 1).await);
             let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
             let permit = node.try_reserve_attachment_open().unwrap().expect("an open slot for the fixture database");
-            let placement = AttachmentGeneration { database, writer_epoch: 1 };
+            let placement = AttachmentGeneration { database: database.into(), writer_epoch: 1 };
             node.attach_hosted(format!("rtdb_case_{index}"), serving, placement, permit).await.unwrap();
             extra_seats.push(seat);
         }
@@ -126,6 +126,18 @@ impl Running {
 
     pub async fn copy_applied_version(&self) -> rtdb_value::coord::Version {
         self.seat.maintenance().applied_head().await.unwrap().applied_version()
+    }
+
+    /// Submits `ops` to the database as the typed retry `retry`.
+    pub async fn submit_typed(&self, retry: u8, ops: Vec<rtdb_typed::submit::Mutation>) {
+        let handle = self.seat.handle().as_ref();
+        let epoch = handle.adapter_writer().await.unwrap().epoch;
+        let submit = rtdb_typed::submit::Submit {
+            fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None, ops,
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        };
+        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     }
 
     /// Ensure a retained root covers everything written so far.

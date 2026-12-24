@@ -234,7 +234,7 @@ impl BlockingWriter {
         const END_MARKER: [u8; MESSAGE_PREFIX_BYTES] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
         let ipc_error = |cause| match cause {
             ArrowError::IoError(_, cause) => io_error(cause),
-            cause => invalid(error.clone(), cause),
+            cause => invalid(error.clone(), cause.to_string()),
         };
         let options = IpcWriteOptions::try_new(IPC_ALIGNMENT, false, MetadataVersion::V5).map_err(ipc_error)?;
         let generator = IpcDataGenerator::default();
@@ -249,7 +249,7 @@ impl BlockingWriter {
         let mut tracker = DictionaryTracker::new(false);
         let schema = generator.schema_to_bytes_with_dictionary_tracker(batch.schema_ref(), &mut tracker, &options);
         let (dictionaries, record, span_body) = if let Some(spans) = &spans {
-            let (ipc_message, body) = spans.metadata().map_err(|cause| invalid(error.clone(), cause))?;
+            let (ipc_message, body) = spans.metadata().map_err(|cause| invalid(error.clone(), cause.to_string()))?;
             (Vec::new(), EncodedData { ipc_message, arrow_data: Vec::new() }, body)
         } else {
             let (dictionaries, record) = generator.encode(batch, &mut tracker, &options, &mut CompressionContext::default())
@@ -344,12 +344,9 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
         }
         if compatible && keep_spans {
             let expansion = if let Some(expansion) = &expansion { expansion.clone() } else {
-                let span_bytes = count.checked_mul(size_of::<usize>())
-                    .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-                let reservation = memory.reserve(span_bytes)?;
-                let mut end = 0;
-                let ends = nonempty.clone().map(|source| { end += source.len; end }).collect();
-                expansion.insert(RowExpansion::PageSpans(Arc::new(PageSpans::new(ends, reservation)))).clone()
+                let reservation = memory.reserve(PageSpans::bytes(count)?)?;
+                let spans = PageSpans::new(count, nonempty.clone().map(|source| source.len), reservation)?;
+                expansion.insert(RowExpansion::PageSpans(Arc::new(spans))).clone()
             };
             lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
             let mut vectors_out = Vec::with_capacity(count);
@@ -494,7 +491,7 @@ impl BlockingReader {
 
     pub fn read_arrow(&mut self, allow_empty: bool, error: rtdb_value::error::Code) -> Result<Option<FundedBatch>> {
         let Some((bytes, mut reservation)) = self.read_frame(6)? else { return Ok(None); };
-        let ipc_error = |cause: arrow_schema::ArrowError| invalid(error.clone(), cause);
+        let ipc_error = |cause: arrow_schema::ArrowError| invalid(error.clone(), cause.to_string());
         let mut bytes = Buffer::from_vec(bytes);
         let mut ipc = StreamDecoder::new();
         let batch = ipc.decode(&mut bytes).map_err(ipc_error)?
@@ -589,14 +586,14 @@ impl BlockingReader {
 /// The buffer of each spill writer.
 const WRITER_BUFFER_BYTES: usize = 8 << 10;
 
-fn ipc_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SPILL, error) }
+fn ipc_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SPILL, error.to_string()) }
 
 fn replay_fault(message: &'static str) -> rtdb_value::error::Anomaly {
     invalid(crate::errors::SPILL_IO, message)
 }
 
 fn io_error(error: std::io::Error) -> rtdb_value::error::Anomaly {
-    invalid(crate::errors::SPILL_IO, error)
+    invalid(crate::errors::SPILL_IO, error.to_string())
 }
 
 #[cfg(test)]
@@ -1183,7 +1180,7 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     rtdb_scratch::offload_blocking(work)
         .await
-        .map_err(|error| invalid(crate::errors::SPILL_IO, error))?
+        .map_err(|error| invalid(crate::errors::SPILL_IO, error.to_string()))?
 }
 
 // The blocking task owns the cursor until the operation completes. Cancelling its caller retires

@@ -20,7 +20,7 @@ use {
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{AnswerRelease, Principal, Right, RightSet};
-use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted, session_rights};
+use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted, open_session_rights, session_rights};
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 use crate::key_births::{KeyOrigin, settle_origin};
@@ -194,7 +194,7 @@ impl Node {
                 return Err(invalid("SQL snapshot token does not match the admitted database cut"));
             }
             if let Some(floor) = basis.await_floor {
-                partition.cut().require_floor(floor)?;
+                partition.read().require_floor(floor)?;
             }
             let snapshot_token = match (read.zip(history), keyring) {
                 (Some((read, history)), Some(keyring)) if unrestricted && system_reader.is_some() => {
@@ -207,6 +207,7 @@ impl Node {
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
                 let settings = basis.read_settings(principal.decision_visibility(database), guard);
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
+                    .map(QueryAdmission::for_decisions)
             } else {
                 let settings = basis.read_settings(authority.reader_scope().clone(), guard);
                 let settings = ReadSettings { snapshot_token, ..settings };
@@ -316,9 +317,7 @@ impl Node {
     /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
     async fn open_write(&self, database: &str, mut options: SubmitOptions, mode: WriteReadMode, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.require_writable()?;
-        // Its statements are not known yet, and the client can read through it.
-        let needed = session_rights(RowUse { erases: false, writes: true, reads: true });
-        self.admit_write(database, needed, principal, placement, cancellation).await?;
+        self.admit_write(database, open_session_rights(), principal, placement, cancellation).await?;
         let visibility = principal.decision_visibility(database);
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
@@ -470,14 +469,6 @@ impl SessionPlacement {
 
     pub(crate) fn shared_plans(&self) -> &Arc<crate::SharedPlans> { self.node.shared_plans() }
 
-    pub(crate) async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_admission(database, basis, application_name, cancellation).await?.open(Default::default())
-    }
-
-    pub(crate) async fn query_admission(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<QueryAdmission> {
-        self.query_admission_at_cut(database, basis, None, application_name, cancellation).await
-    }
-
     pub(crate) async fn inspection_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let linearizable = basis.capture.is_none() && basis.resume_token.is_none();
         self.query_admission_at_cut(database, basis, linearizable.then(ReadSelector::linearizable), application_name, cancellation).await?.open(Default::default())
@@ -582,6 +573,14 @@ impl SessionPlacement {
     /// A fresh read of a writer-decided database confirms its writer's head, which holds every write it acknowledged.
     pub(crate) fn placed_floor(&self, floor: &ReadFloor) -> Result<Option<Basis>> {
         Ok(floor.basis_for(&self.database()?.database_id()))
+    }
+
+    /// Refuses `floor` with the restore that undid it, where the applied head of the session's database shows one.
+    pub(crate) async fn check_floor_kept(&self, floor: &ReadFloor, cancellation: &CancellationToken) -> Result<()> {
+        let database = self.database()?;
+        let Some(floor) = floor.basis_for(&database.database_id()) else { return Ok(()) };
+        let head = database.serving().query().applied_head(cancellation).await?;
+        head.undone_floor(floor.position()).map_or(Ok(()), Err)
     }
 
     pub(crate) fn admit_await_floor(&self, floor: Option<&ReadFloor>) -> Result<()> {

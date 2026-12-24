@@ -14,10 +14,10 @@ pub trait ScanBasis: Sync {
     fn current_time(&self) -> Instant;
     /// Optional statement-level default valid-time `AS OF` timestamp applied when a scan uses
     /// `TemporalFilter::Default` (e.g., from Flight SQL `x-rtdb-valid-at`).
-    fn default_valid_time(&self) -> Option<Timestamp> { None }
+    fn default_valid_time(&self) -> Option<Timestamp>;
     /// Optional statement-level default valid-time half-open window `[from, to)` applied when a
     /// scan uses `TemporalFilter::Default` (e.g., from Flight SQL `x-rtdb-valid-from` / `x-rtdb-valid-to`).
-    fn default_valid_time_range(&self) -> Option<Interval> { None }
+    fn default_valid_time_range(&self) -> Option<Interval>;
     fn system_limit(&self, database: &str, snapshot: &Snapshot) -> Result<Option<Timestamp>>;
     async fn selector(&self, filter: &TemporalFilter) -> Result<Selector>;
 }

@@ -1,0 +1,67 @@
+{
+  "summary": "The guesses at row counts that choose a join order. An empty input gives an empty join, an unknown input an unknown one, an equality join shares the product out over the distinct key values, and of two guesses the smaller known one holds. No guess overflows.",
+  "caller_sources": [
+    "rust/crates/plan/src/optimize.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_estimate::smaller_estimate": "rust/crates/plan/src/row_estimate.rs",
+    "proof::row_estimate::joined_rows": "rust/crates/plan/src/row_estimate.rs",
+    "proof::row_estimate::share": "rust/crates/plan/src/row_estimate.rs"
+  },
+  "controls": {
+    "an_empty_side_is_unknown": {
+      "defect": "A join with an empty input has an unknown size where the other input is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "find": "        (Some(0), _) | (_, Some(0)) => Some(0),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "function": "joined_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_larger_guess_holds": {
+      "defect": "Of two guesses the larger one is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "find": "Some(if second < first { second } else { first })",
+          "replace": "Some(if second < first { first } else { second })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "function": "smaller_estimate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_share_is_rounded_down": {
+      "defect": "A join on more key values than its product has rows is guessed empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "find": "    (rows - 1) / values + 1\n",
+          "replace": "    rows / values\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "function": "share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

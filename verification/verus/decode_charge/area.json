@@ -48,6 +48,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "decodecharge_bytes_always_0": {
+      "defect": "`bytes` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "find": "pub fn bytes(self) -> u64 { self.bytes }",
+          "replace": "pub fn bytes(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_timestamp_is_charged_as_four_bytes": {
+      "defect": "A timestamp is charged as four bytes, so the reader takes twice the memory it asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "find": "DecodeCharge { bytes: rows as u64 * 8 }",
+          "replace": "DecodeCharge { bytes: rows as u64 * 4 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

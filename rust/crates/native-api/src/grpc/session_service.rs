@@ -155,7 +155,7 @@ impl NativeCall {
     }
 
     /// Runs `work` until the call is cancelled.
-    async fn run<T>(&self, work: impl Future<Output = Result<T, Status>>) -> Result<T, Status> {
+    pub(crate) async fn run<T>(&self, work: impl Future<Output = Result<T, Status>>) -> Result<T, Status> {
         self.cancellation.run_until_cancelled(work).await.ok_or_else(|| Status::cancelled("The rtdb.v1 call was cancelled"))?
     }
 }

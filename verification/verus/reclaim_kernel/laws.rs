@@ -171,6 +171,7 @@ proof fn linked_rows_tile(
         tiles(copies(links, unsettled), selected_rows(copies(links, unsettled), order), start),
         boundary(selected_rows(copies(links, unsettled), order), start, order.len() as int) == after_chain(start, last_end(links, order)),
 {
+    reveal(follows);
     let rows = copies(links, unsettled);
     let chain = selected_rows(rows, order);
     assert forall|i: int| 0 <= i < chain.len() implies {
@@ -237,6 +238,7 @@ proof fn release_covers_rows<I, D>(
     }),
     ensures released_range(entries, past, base, cut),
 {
+    reveal(follows);
     let links = row_links(entries, identity);
     let unsettled = row_holds(entries, past);
     let rows = copies(links, unsettled);
@@ -286,6 +288,7 @@ proof fn unique_walk(links: Seq<Link>, base: u64, left: Seq<usize>, right: Seq<u
         follows(links, Some(base), right), walked(links, base, right),
     ensures left == right,
 {
+    reveal(follows);
     if malformed(links, Some(base)) {
         if left.len() > 0 { complete_trace_recovered(links, Some(base), left); }
         if right.len() > 0 { complete_trace_recovered(links, Some(base), right); }
@@ -334,6 +337,7 @@ proof fn exact_release<I, D>(
     }),
     ensures (cut <= frontier) == admissible_cut(entries, identity, past, cut),
 {
+    reveal(follows);
     let links = row_links(entries, identity);
     let rows = copies(links, row_holds(entries, past));
     if first_in(links, links.len() as int, None) {
@@ -429,6 +433,7 @@ proof fn distinct_links(links: Seq<Link>, order: Seq<usize>, a: int, b: int)
     ensures order[a] != order[b],
     decreases a,
 {
+    reveal(follows);
     if order[a] == order[b] {
         assert(parent_at(links, order, a) == parent_at(links, order, b));
         if a > 0 {
@@ -477,6 +482,7 @@ proof fn full_order_covers_journal(links: Seq<Link>, order: Seq<usize>)
         order.no_duplicates(),
         forall|i: usize| i < links.len() ==> #[trigger] order.contains(i),
 {
+    reveal(follows);
     assert forall|i: int, j: int| 0 <= i < order.len() && 0 <= j < order.len() && i != j
         implies #[trigger] order[i] != #[trigger] order[j] by {
         if i < j { distinct_links(links, order, i, j); } else { distinct_links(links, order, j, i); }
@@ -506,6 +512,7 @@ proof fn same_request(links: Seq<Link>, start: Option<u64>, expected: Seq<usize>
         expected_at(links, start, order, n) == expected_at(links, start, expected, n),
     decreases n,
 {
+    reveal(follows);
     if n > 0 {
         same_request(links, start, expected, order, n - 1);
         same_successor(links, parent_at(links, expected, n - 1), order[n - 1], expected[n - 1]);
@@ -523,6 +530,7 @@ proof fn stopped_prefix(links: Seq<Link>, start: Option<u64>, stop: Seq<usize>, 
         parent_at(links, other, other.len() as int) == parent_at(links, stop, other.len() as int),
         expected_at(links, start, other, other.len() as int) == expected_at(links, start, stop, other.len() as int),
 {
+    reveal(follows);
     if stop.len() < other.len() {
         let n = stop.len() as int;
         let parent = parent_at(links, stop, n);
@@ -549,6 +557,7 @@ proof fn proposal_at_prefix(
         sound_index(links, parent_at(links, prefix, prefix.len() as int), index)
             || gap_stops(links, start, prefix, index),
 {
+    reveal(follows);
     let n = prefix.len() as int;
     stopped_prefix(links, start, stop, prefix);
     let parent = parent_at(links, stop, n);
@@ -576,6 +585,7 @@ proof fn complete_trace_recovered(links: Seq<Link>, start: Option<u64>, expected
         forall|order: Seq<usize>| #[trigger] follows(links, start, order)
             && stopped(links, start, order) ==> order == expected,
 {
+    reveal(follows);
     if malformed(links, start) {
         let (prefix, index) = choose|o: Seq<usize>, i: usize| {
             &&& o.len() < links.len()
@@ -626,7 +636,7 @@ fn gap_before_overflow(base: u64)
     let result = linked_indices(2, Some(1), read, Ghost(links@));
     proof {
         let prefix = seq![0usize];
-        assert(follows(links@, Some(1), prefix));
+        assert(follows(links@, Some(1), prefix)) by { reveal(follows); }
         assert(distinct(links@, 2)) by {
             assert forall|i: int, j: int| 0 <= i < j < 2 implies {
                 &&& (#[trigger] links@[i]).id != (#[trigger] links@[j]).id
@@ -683,6 +693,7 @@ pub(crate) proof fn terminal_trace(
                 result is None
             },
 {
+    reveal(follows);
     if result is Some {
         let walked = choose|o: Seq<usize>| {
             &&& #[trigger] follows(links, None, o)
@@ -750,6 +761,7 @@ fn empty_terminal_requires_its_own_identity() {
     assert(!ends_at(links@, order, 1, 10));
     assert(ends_at(links@, order, 2, 10));
     assert(follows(links@, None, order)) by {
+        reveal(follows);
         assert forall|i: int| 0 <= i < order.len() implies {
             let j = #[trigger] order[i];
             &&& sound_index(links@, parent_at(links@, order, i), j)
@@ -798,6 +810,7 @@ proof fn earlier_links_end_before(
         links[order[earlier] as int].end < links[order[barrier] as int].base,
         links[order[earlier] as int].base <= links[order[barrier] as int].base,
 {
+    reveal(follows);
     let start = links[order[0] as int].base;
     let clear = Seq::new(links.len(), |_i: int| false);
     let rows = copies(links, clear);
@@ -820,6 +833,7 @@ proof fn prefix_settlements_implied(
             links[order[hit] as int].id, links[order[hit] as int].base, links[order[hit] as int].end),
     ensures forall|i: int| 0 <= i <= hit ==> #[trigger] settled[order[i] as int],
 {
+    reveal(follows);
     let barrier = links[order[hit] as int];
     assert forall|i: int| 0 <= i <= hit implies #[trigger] settled[order[i] as int] by {
         if i < hit {
@@ -911,6 +925,7 @@ fn empty_barrier_distinguishes_prior_and_later_keys() {
     ];
     let ghost order = seq![0usize, 1usize, 2usize];
     assert(follows(links@, None, order)) by {
+        reveal(follows);
         assert forall|i: int| 0 <= i < order.len() implies {
             let j = #[trigger] order[i];
             &&& sound_index(links@, parent_at(links@, order, i), j)

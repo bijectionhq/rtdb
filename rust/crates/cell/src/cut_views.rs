@@ -134,8 +134,6 @@ impl CutViews {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.analytical_memory }
 
-    pub fn cache_bytes(&self) -> usize { self.cache_bytes }
-
     /// The one opener (CV0): takes a permit or refuses `rtdb.analytical/views-full` at once (CV4), opens the read-only
     /// seat `selector` names, captures its replayed head once (CV2), and admits it under the floor in force and the
     /// committed family masks read from the register after the replay (CV1, CV5, CV6).
@@ -153,7 +151,7 @@ impl CutViews {
             HeadSelector::Ended(head) => (self.opener.ended_member_reader(log, head).await?, None),
         };
         let handle = DatabaseHandle::view(Arc::new(seat), scope).await?;
-        let admission = handle.admit_replica_read(None).await?;
+        let admission = handle.admit_replica_read(&handle.applied_head().await?, None).await?;
         Ok(CutView { handle: Arc::new(handle), admission, permit: ViewPermit(permit) })
     }
 
@@ -232,6 +230,31 @@ mod tests {
     use super::*;
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
+
+    #[tokio::test]
+    async fn an_answer_read_from_a_parked_database_does_not_leave_after_its_drop() {
+        use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x702);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        let parked = writer.park_cold().await.unwrap();
+        writer.seal_parked(parked).await.unwrap();
+
+        let memory = MemoryBudget::new(4 << 20);
+        let pool = Pool::new(CellLogs::scope().pool.name.as_str());
+        let views = CutViews::new(pool, cell.logs().observer_pool(), cell.storage().clone(), memory, 2 << 20, 1);
+        let BasisRead { source, inflight, permit: _permit, .. } =
+            views.open_at_basis(DatabaseId::from(id), None, ReaderScope::Unrestricted).await.unwrap();
+        for _ in 0..3 {
+            source.check_erased_since(&inflight).await.expect("each delivery of a parked database is served");
+        }
+
+        cell.logs().end(id).await.unwrap();
+        let refused = source.check_erased_since(&inflight).await.expect_err("the drop ends every answer of the view");
+        assert!(refused.is_gone(), "{refused:?}");
+    }
 
     #[tokio::test]
     async fn cut_views_open_without_a_writer_seat_or_replica_and_refuse_writes() {
@@ -319,7 +342,7 @@ mod tests {
         drop((held, permit));
         assert_eq!(reader.database_id(), db_id.0);
         assert_eq!(reader.cut().basis, cut.basis);
-        assert!(reader.applied_head().unwrap().contains_table(&TableRef::new("public", "analytics_t")));
+        assert!(reader.head().contains_table(&TableRef::new("public", "analytics_t")));
 
         let BasisRead { reader: basis_reader, read: basis_read, .. } = views
             .open_at_basis(db_id, Some(committed.basis), ReaderScope::PublicOnly)
@@ -336,6 +359,7 @@ mod tests {
         assert_eq!(latest_reader.database_id(), db_id.0);
         assert_eq!(latest_read.cut().basis, later.basis);
         source.check_erased_since(&inflight).await.expect("nothing was erased after the capture");
+        cell.pass_writes();
         let erased = writer.transact(GuardedWrite {
             key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
             then: RowEffect::Erase {

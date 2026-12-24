@@ -70,6 +70,54 @@ impl Adapter {
         Ok(())
     }
 
+    /// An unwitnessed read at a named position gives the same count, presents nothing and carries its seal only when asked.
+    pub(super) async fn unwitnessed_read(&mut self) -> Result<()> {
+        use wire::read_footprint::Dependency;
+
+        let table = self.work_table().await?;
+        let query = typed::query_to_wire(&Query {
+            predicate: Predicate {
+                table, places: [PLACE.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            },
+            shape: Shape::CompleteCount, staged: Default::default(), section_after: None,
+        }, None)?;
+        let head = wire::ReadRequest {
+            database: self.target.name.clone(), database_id: Some(Bytes::copy_from_slice(&self.target.id)),
+            writer_epoch: self.target.writer_epoch, queries: vec![query], wait_millis: 10_000, ..Default::default()
+        };
+        let witnessed = self.read_page(head.clone()).await?;
+        let position = witnessed.cut.as_ref().ok_or("the read page lacks its cut")?.position;
+        let named = wire::ReadRequest { selector: Some(wire::read_request::Selector::At(position)), ..head };
+        for (request, sealed) in [
+            (named.clone(), true),
+            (wire::ReadRequest { unwitnessed: true, ..named.clone() }, false),
+            (wire::ReadRequest { unwitnessed: true, require_cut_evidence: true, ..named.clone() }, true),
+        ] {
+            let unwitnessed = request.unwitnessed;
+            let page = self.read_page(request).await?;
+            assert_eq!(page.evidence.is_some(), sealed);
+            let ([answer], [expected]) = (page.answers.as_slice(), witnessed.answers.as_slice()) else {
+                return Err("expected one read answer".into());
+            };
+            assert_eq!(answer.answer, expected.answer);
+            assert!(answer.recorded_answer.is_empty() && answer.answer_recipe.is_empty());
+            assert!(answer.summary_footprint.iter().all(|footprint|
+                matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))) == unwitnessed));
+        }
+        let refusal = self.read_refusal(wire::ReadRequest { unwitnessed: true, record_answers: true, ..named }).await?;
+        assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))), "received {refusal:?}");
+        Ok(())
+    }
+
+    async fn read_page(&mut self, body: wire::ReadRequest) -> Result<wire::ReadPage> {
+        let request = self.request(body);
+        let reply = self.data.read(request).await?.into_inner().message().await?.ok_or("the read stream was empty")?;
+        match reply.outcome {
+            Some(wire::read_reply::Outcome::Page(page)) => Ok(page),
+            other => Err(format!("expected a read page, received {other:?}").into()),
+        }
+    }
+
     /// A refused Submit reports its decision work only when requested.
     pub(super) async fn refusal_submit_work(&mut self) -> Result<()> {
         let table = self.work_table().await?;

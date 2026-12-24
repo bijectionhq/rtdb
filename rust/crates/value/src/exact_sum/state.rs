@@ -10,6 +10,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use crate::limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place};
+#[cfg(verus_keep_ghost)]
 use vstd::{arithmetic::power2::{lemma2_to64, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, pow2}, bits::lemma_u64_shl_is_mul, prelude::*};
 
 /// Bits: the largest double reaches bit 2098, a weight adds 63, and 2^64
@@ -51,24 +53,8 @@ pub struct LinearSum {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn base() -> int { 0x1_0000_0000_0000_0000 }
-
 /// The size of a count or of an integer sum.
 pub open spec fn word() -> int { base() * base() }
-
-/// The weight of limb `n`.
-pub open spec fn place(n: nat) -> int
-    decreases n,
-{
-    if n == 0 { 1 } else { place((n - 1) as nat) * base() }
-}
-
-/// The value of the first `n` limbs.
-pub open spec fn low(limbs: Seq<u64>, n: nat) -> int
-    decreases n,
-{
-    if n == 0 { 0 } else { low(limbs, (n - 1) as nat) + limbs[n - 1] * place((n - 1) as nat) }
-}
 
 pub open spec fn wraps(left: int, right: int, size: int, turns: int) -> bool { left == right + turns * size }
 
@@ -236,20 +222,6 @@ pub open spec fn signed(limbs: Seq<u64>) -> int {
     if 2 * whole < place(LIMBS as nat) { whole } else { whole - place(LIMBS as nat) }
 }
 
-pub proof fn low_is_below_its_place(limbs: Seq<u64>, n: nat)
-    requires n <= limbs.len(),
-    ensures 0 <= low(limbs, n) < place(n),
-    decreases n,
-{
-    if n > 0 {
-        let before = (n - 1) as nat;
-        low_is_below_its_place(limbs, before);
-        assert(0 <= limbs[n - 1] * place(before) <= (base() - 1) * place(before)) by (nonlinear_arith)
-            requires 0 <= limbs[n - 1] <= base() - 1, place(before) > 0;
-        assert((base() - 1) * place(before) + place(before) == place(before) * base()) by (nonlinear_arith);
-    }
-}
-
 /// Where the sum of the doubles fits, the limbs hold it exactly. Fewer than 2^64 contributors of a weight below 2^63 fit.
 pub(super) proof fn the_limbs_hold_the_sum(state: ExactSum, tally: Tally)
     requires state.stands(tally), -place(LIMBS as nat) <= 2 * tally.sum < place(LIMBS as nat),
@@ -263,14 +235,6 @@ pub(super) proof fn the_limbs_hold_the_sum(state: ExactSum, tally: Tally)
         requires
             whole == tally.sum + turns * place(all), 0 <= whole < place(all),
             -place(all) <= 2 * tally.sum < place(all), place(all) > 0;
-}
-
-pub proof fn low_reads_its_limbs(left: Seq<u64>, right: Seq<u64>, n: nat)
-    requires n <= left.len(), n <= right.len(), forall|i: int| 0 <= i < n ==> left[i] == right[i],
-    ensures low(left, n) == low(right, n),
-    decreases n,
-{
-    if n > 0 { low_reads_its_limbs(left, right, (n - 1) as nat); }
 }
 
 /// Limbs that the two share add the same to both.

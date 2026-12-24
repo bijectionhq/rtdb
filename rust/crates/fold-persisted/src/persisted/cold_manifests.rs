@@ -80,6 +80,18 @@ pub async fn load_cold_tries(
         |entry| Ok(iid.is_none_or(|iid| entry.matches_iid(iid))), stats).await
 }
 
+/// The cold runs that may hold a row of a version in `(after, upper]`. A run is dated by the valid time of its rows, so a
+/// commit can write into a run of any date, and no time leaves a run out here.
+pub async fn load_cold_tries_covering(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, after: Version, upper: Version,
+) -> Result<Vec<CatalogTrie>> {
+    let every = ColdReadWindow { from: Timestamp::MIN, to: Timestamp::MAX };
+    let written = Version(after.0.saturating_add(1));
+    let mut tries = matching_cold_tries(snapshot, storage, memory, table, every, written, |_| Ok(true), None).await?;
+    tries.retain(|trie| trie.covers(after, upper));
+    Ok(tries)
+}
+
 /// The cold runs of `window` that `matches` admits and that reach the version `written`: a run ending before it holds
 /// nothing as new, and a manifest of such runs is not loaded.
 pub(super) async fn matching_cold_tries(
@@ -134,14 +146,17 @@ pub(super) async fn matching_cold_tries(
 
 /// The scan view of one cold run: its descriptor read through the successors the reading database follows, under the
 /// run's own inherited cap, exactly as a hot file's descriptor is read. Its rows and its index sections are both read
-/// through this one view.
+/// through this one view. Refuses `rtdb/erased-since-basis` where the masks of `snapshot` miss the erase of a patch it
+/// follows.
 pub async fn cold_run_trie(snapshot: &Snapshot, table: &TableRef, entry: &ColdRunEntry) -> Result<CatalogTrie> {
     let cap = snapshot.inherited_cold_cap(table, entry.trie_key.through());
     let Some(source) = &entry.source else { return entry.to_catalog_trie(cap) };
     let original = Arc::new(source.file()?);
-    let file = source.read_through(snapshot.cold_successors.follow(&original).await?)?;
+    let rtdb_catalog::FollowedFile { file: followed, patched_by } = snapshot.cold_successors.follow(&original).await?;
+    let file = source.read_through(followed)?;
     file.require_held_unit_evidence(table)?;
-    let mut trie = CatalogTrie::published(&file)?.with_fork_cap(cap);
+    let mut trie = CatalogTrie::published(&file)?.with_fork_cap(cap).with_patched_by(patched_by);
+    snapshot.check_patches_held(table, &trie)?;
     if trie.metadata_object().is_none() || trie.metadata_file_size.is_none() {
         return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
             "A selected cold run requires sealed metadata identity and length"));
@@ -381,6 +396,32 @@ mod tests {
         let mismatched = snapshot.with_trie_catalog(Arc::new(tries));
         assert!(load_cold_tries(&mismatched, &pool, &memory, &table,
             ColdReadWindow { from: Timestamp(375), to: Timestamp(375) }, None, None).await.is_err());
+    }
+
+    /// The first manifest is not stored, so a read that loads it fails.
+    #[tokio::test]
+    async fn the_archived_runs_of_an_interval_of_versions_are_chosen_by_version_whatever_their_date() {
+        let table = TableRef::new("public", "ledger");
+        let store = rtdb_unit_store::memory::writer();
+        let pool = Arc::new(BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+        let memory = MemoryBudget::new(4 << 20);
+        let earlier = ColdManifest::new(vec![cold_entry(1, 10, 100, 200, 150, 250)]).unwrap();
+        let backfilled = ColdManifest::new(vec![cold_entry(2, 30, 9_000, 9_100, 200, 300)]).unwrap();
+        let mut root = ColdArchiveRoot::default();
+        root.push_summary(earlier.summary(ObjectKey::new("~objects/cold/m0.rcm").unwrap()).unwrap()).unwrap();
+        root.push_summary(put_cold_manifest(&store, ObjectKey::new("~objects/cold/m1.rcm").unwrap(), &backfilled).await.unwrap()).unwrap();
+        let snapshot = Snapshot::new(
+            Arc::new(TrieCatalog::default().with_cold_archive(table.clone(), root).unwrap()),
+            Arc::new(TableCatalog::default().with_entries_for([table.clone()]).unwrap()),
+            Arc::new(LiveIndex::new(None, TrieConfig::default())),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let covering = async |after, upper| load_cold_tries_covering(&snapshot, &pool, &memory, &table, Version(after), Version(upper))
+            .await.map(|tries| tries.iter().map(|trie| trie.key.through()).collect::<Vec<_>>());
+
+        assert_eq!(covering(10, 40).await.unwrap(), [Version(30)], "it was written long after the date it is filed under");
+        assert!(covering(30, 40).await.unwrap().is_empty());
+        assert!(covering(9, 40).await.is_err(), "the earlier run ends inside the interval");
     }
 
     #[tokio::test]

@@ -1,5 +1,5 @@
 {
-  "summary": "How many versions of one row a part of an erase names: at least one, no more than the row has, all of them unless the part is empty, and within the part's bytes but for the one version that an empty part always takes. A posting of the row goes exactly with the last version that carries its unit, so each version that is left is found by the next part, and after the last part every version is named and no posting is left.",
+  "summary": "How many versions of one row a part of an erase names: at least one, no more than the row has, all of them unless the part is empty, and within the part's bytes but for the one version that an empty part always takes. A posting of the row goes exactly with the last version that carries its unit, so each version that is left is found by the next part, and after the last part every version is named and no posting is left. A part holds of a row only as many versions as it can name and the units of the others, and that gives the same postings as the whole history, so the parts end whatever its length. A part reads no more rows than the bytes it may read allow, and one that named nothing yet always reads on.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
   ],
@@ -10,7 +10,10 @@
     "proof::part_room::versions_that_fit": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::part_room::units_left": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::laws::a_part_sees_the_rest": "verification/verus/erase_part/laws.rs",
-    "proof::laws::the_parts_name_every_version": "verification/verus/erase_part/laws.rs"
+    "proof::laws::the_units_of_the_rest_stand_for_it": "verification/verus/erase_part/laws.rs",
+    "proof::laws::units_of": "verification/verus/erase_part/laws.rs",
+    "proof::laws::the_parts_name_every_version": "verification/verus/erase_part/laws.rs",
+    "proof::part_room::rows_to_read": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
   },
   "controls": {
     "an_empty_part_names_nothing": {
@@ -95,6 +98,40 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
           "function": "units_left",
           "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_part_forgets_the_versions_that_it_did_not_hold": {
+      "defect": "The posting of a unit goes although a newer version, of which the part read only the units, still carries it. No later part finds that version, so erased content stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "while told < later.len() {",
+          "replace": "while told < later.len() && told < named {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "units_left",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_part_that_named_nothing_ends": {
+      "defect": "A part ends at its limit of reads though it named nothing, so the next one reads the same and the erase never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "if empty { 1 } else { 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "rows_to_read",
+          "category": "postcondition not satisfied"
         }
       ]
     }

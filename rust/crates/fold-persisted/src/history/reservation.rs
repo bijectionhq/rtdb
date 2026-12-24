@@ -571,7 +571,9 @@ mod tests {
 
         let mut register = folded(&ReservationRegister::default(), &reserved(3, 900)).unwrap();
         register = register.folded(&reserved(5, 950), 0).unwrap();
-        register = register.folded(&reserved(8, 990), 0).unwrap();
+        // Its footprint is read, because its lapse lies ahead of both clocks.
+        let live = ReservationEvent::Reserved { principal: [1; 32], lapse: 990, footprint: guarded("events") };
+        register = register.folded(&ReservationRecord { sequence: 8, event: live }, 0).unwrap();
         assert!(register.lapsed_turns(Timestamp(899), 0).next().is_none(), "a live turn keeps its place in the order");
         assert_eq!(register.lapsed_turns(Timestamp(950), 0).collect::<Vec<_>>(), [3, 5], "a turn ends at its lapse");
         assert_eq!(register.lapsed_turns(Timestamp(899), 5).collect::<Vec<_>>(), [3, 5], "a restore ended every earlier turn");

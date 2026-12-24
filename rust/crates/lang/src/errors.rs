@@ -1,6 +1,11 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind};
+use rtdb_value::error::{Anomaly, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind};
+
+/// The refusal of a value that its SQL type cannot hold.
+pub(crate) fn overflow() -> Anomaly {
+    Anomaly::from_code(rtdb_value::errors::OVERFLOW_ERROR, "data exception - overflow error")
+}
 
 /// A `DATE_TRUNC` time zone that does not parse.
 pub const INVALID_TIMEZONE: Code = Code::new(

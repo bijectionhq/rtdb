@@ -10,7 +10,7 @@ def installed (r : Database.Replica) (epoch cover : Nat) : Database.Replica :=
   { r with writer := { r.writer with phase := .installed epoch cover } }
 
 def writable (r : Database.Replica) (epoch cover : Nat) : Database.Replica :=
-  { r with writer := { r.writer with phase := .writable epoch cover, applied := cover } }
+  { r with writer := { r.writer with phase := .writable epoch cover [], applied := cover } }
 
 def advance (before : Ledger) (epoch : Nat) : Ledger :=
   ⟨before.version + 1, { before.image with epoch := some epoch }⟩
@@ -128,7 +128,7 @@ theorem claimedAtSix (s : State backend) (db : DatabaseId) (id : SessionId)
         (((Database.Command.reply (.claimed 2 6 proposal)).step (rs db) s.nextProposal).1) =
           [.serve 6] ∧
       c.nodes id.node = .running id.boot ready ∧
-      (ready db).writer.phase = .writable 2 6 ∧ (ready db).writer.applied = 6 ∧
+      (ready db).writer.phase = .writable 2 6 [] ∧ (ready db).writer.applied = 6 ∧
       (ready db).ballot = some ⟨2, proposal⟩ ∧
       c.store.ledgers db = some (advance before 2) ∧ c.log = s.log ∧
       c.pending = s.pending ∧ c.nextProposal = s.nextProposal ∧
@@ -164,7 +164,7 @@ theorem claimedAtSix (s : State backend) (db : DatabaseId) (id : SessionId)
   have ticket' : (ready db).ballot = some ⟨2, proposal⟩ := by
     rw [same, show apps db = r from update_at _ _ _]
     exact ticket
-  have writableNow : (ready db).writer.phase = .writable 2 6 := by rw [same] <;> rfl
+  have writableNow : (ready db).writer.phase = .writable 2 6 [] := by rw [same] <;> rfl
   have applied : (ready db).writer.applied = 6 := by rw [same] <;> rfl
   refine ⟨a, b, c, ready, accepted,
     .ledger (action := .update before.version none (.install 2)) live ⟨6, by rw [active]⟩ cas (by trivial),
@@ -180,14 +180,14 @@ theorem claimedAtSix (s : State backend) (db : DatabaseId) (id : SessionId)
     exact old
   · intro digest
     exact (Database.Command.submit_iff _ _ _ _ _ _).mpr
-      ⟨⟨6, writableNow⟩, applied, by decide, ticket'⟩
+      ⟨⟨6, [], writableNow, applied⟩, by decide, ticket'⟩
 
 /-- After the backend exposes the control, replay advances the cursor
 without a second serve or a new ballot. -/
 theorem afterBoundary (s : State backend) (db : DatabaseId) (id : SessionId)
     (rs : DatabaseId → Database.Replica) (proposal : Nat)
     (running : s.nodes id.node = .running id.boot rs)
-    (phase : (rs db).writer.phase = .writable 2 6) (applied : (rs db).writer.applied = 6)
+    (phase : (rs db).writer.phase = .writable 2 6 []) (applied : (rs db).writer.applied = 6)
     (ballot : (rs db).ballot = some ⟨2, proposal⟩)
     (floor : (backend.journal s.log db).view.floor ≤ 6)
     (decoded : (backend.journal s.log db).replayError 6 7 = none)
@@ -198,14 +198,14 @@ theorem afterBoundary (s : State backend) (db : DatabaseId) (id : SessionId)
     Next s (.replica db id.node cmd) t ∧ cmd.effects (rs db) = [] ∧
     t.nodes id.node = .running id.boot (update rs db r) ∧
     t.store = s.store ∧ t.log = s.log ∧ t.pending = s.pending ∧ t.nextProposal = s.nextProposal ∧
-    r.writer.phase = .writable 2 6 ∧ r.writer.applied = 7 ∧ r.ballot = some ⟨2, proposal⟩ ∧
+    r.writer.phase = .writable 2 6 [] ∧ r.writer.applied = 7 ∧ r.ballot = some ⟨2, proposal⟩ ∧
     ∀ digest, ((Database.Command.submit 7 digest).step r t.nextProposal).2 =
       [.append 2 8 proposal digest] := by
   intro cmd r t
   have step : cmd.step (rs db) s.nextProposal =
       ({ rs db with writer := { (rs db).writer with applied := 7 } }, []) := by
     simp [cmd, Database.Command.step, Database.Command.event, Writer.Session.step, phase, applied]
-  have p : r.writer.phase = .writable 2 6 := by simp [r, step, phase]
+  have p : r.writer.phase = .writable 2 6 [] := by simp [r, step, phase]
   have h : r.writer.applied = 7 := by simp [r, step]
   have q : r.ballot = some ⟨2, proposal⟩ := by simp [r, step, ballot]
   refine ⟨.replica running ?_ (by simp [step]), ?_, ?_, rfl, rfl, ?_, ?_, p, h, q, ?_⟩
@@ -216,6 +216,6 @@ theorem afterBoundary (s : State backend) (db : DatabaseId) (id : SessionId)
   · simp [t, State.applyCommand, step]
   · simp [t, State.applyCommand, step]
   · intro digest
-    exact (Database.Command.submit_iff _ _ _ _ _ _).mpr ⟨⟨6, p⟩, h, by decide, q⟩
+    exact (Database.Command.submit_iff _ _ _ _ _ _).mpr ⟨⟨6, [], p, h⟩, by decide, q⟩
 
 end RTDB.System.Multi.WriterOpening

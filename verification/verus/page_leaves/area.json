@@ -1,5 +1,5 @@
 {
-  "summary": "Each data page of a file has one leaf in the file's tree: a leaf is taken only for a page that the file has and that has none yet, and the first page without one is named (of, take, missing). laws.rs shows that the leaves which the rule accepts name every page, each once.",
+  "summary": "Each data page of a file has one leaf in the file's tree: a leaf is taken only for a page that the file has and that has none yet, and the first page without one is named (of, take, missing). laws.rs shows that the leaves which the rule accepts name every page, each once. prefix.rs gives the length of the file's prefix (is_formed, fits, padded) and the end of each block behind it (block_end), and laws.rs shows that a reader takes every prefix that a writer pads.",
   "caller_sources": [
     "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/run_index.rs"
@@ -11,7 +11,12 @@
     "proof::page_leaves::PageLeaves::of": "rust/crates/format/src/run_index/page_leaves.rs",
     "proof::page_leaves::PageLeaves::take": "rust/crates/format/src/run_index/page_leaves.rs",
     "proof::page_leaves::PageLeaves::missing": "rust/crates/format/src/run_index/page_leaves.rs",
-    "proof::laws::accepts": "verification/verus/page_leaves/laws.rs"
+    "proof::laws::accepts": "verification/verus/page_leaves/laws.rs",
+    "proof::prefix::is_formed": "rust/crates/format/src/run_index/prefix.rs",
+    "proof::prefix::fits": "rust/crates/format/src/run_index/prefix.rs",
+    "proof::prefix::padded": "rust/crates/format/src/run_index/prefix.rs",
+    "proof::prefix::block_end": "rust/crates/format/src/run_index/prefix.rs",
+    "proof::laws::a_padded_prefix_is_read": "verification/verus/page_leaves/laws.rs"
   },
   "controls": {
     "a_page_has_two_leaves": {
@@ -44,6 +49,96 @@
         {
           "file": "rust/crates/format/src/run_index/page_leaves.rs",
           "function": "missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_leaf_is_named_at_first": {
+      "defect": "Each page counts as named before any leaf names it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "find": "named: vec![false; pages]",
+          "replace": "named: vec![true; pages]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_prefix_shorter_than_its_header_is_read": {
+      "defect": "A stored prefix length that leaves no room for the header is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "find": "prefix >= HEADER && prefix % ALIGNMENT == 0",
+          "replace": "prefix % ALIGNMENT == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "function": "is_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_prefix_takes_the_whole_file": {
+      "defect": "A prefix that leaves no byte for the statistics is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "find": "(prefix as u64) < length",
+          "replace": "(prefix as u64) <= length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_aligned_prefix_is_padded_again": {
+      "defect": "The writer adds eight bytes to a prefix that is aligned already.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "find": "Some(if over == 0 { length } else { length + (ALIGNMENT - over) })",
+          "replace": "Some(length + (ALIGNMENT - over))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "function": "padded",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "function": "padded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_counts_eight_bytes_for_a_row": {
+      "defect": "The next block begins in the middle of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "find": "rows as u64 * 16",
+          "replace": "rows as u64 * 8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/prefix.rs",
+          "function": "block_end",
           "category": "postcondition not satisfied"
         }
       ]

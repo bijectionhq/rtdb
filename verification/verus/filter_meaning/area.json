@@ -1,5 +1,5 @@
 {
-  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys. The kinds that a test may compare are one kind, or an integer and a decimal, and any other operand has a fault that names both kinds. A range test over a kind without an order of its own is a fault. A null operand is of every kind, and a null within a list or a struct is a fault.",
+  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys. The kinds that a test may compare are one kind, or an integer and a decimal, and any other operand has a fault that names both kinds. A range test over a kind without an order of its own is a fault. A null operand is of every kind, and a null within a list or a struct is a fault. A row passes the live term of an instant exactly where it lives at it, and the expiry window of a commit exactly where it ends after the read and through the commit.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -9,7 +9,13 @@
     "--verify-module",
     "mask",
     "--verify-module",
-    "kind"
+    "kind",
+    "--verify-module",
+    "expiry",
+    "--verify-module",
+    "leaf",
+    "--verify-module",
+    "value_order"
   ],
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
@@ -19,9 +25,20 @@
     "rust/crates/typed/src/index_projection.rs",
     "rust/crates/typed/src/seek.rs",
     "rust/crates/typed/src/changes.rs",
-    "rust/crates/typed/src/filter/operand.rs"
+    "rust/crates/typed/src/filter/operand.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs"
   ],
   "required_functions": {
+    "proof::expiry::a_test_follows_the_instants": "verification/verus/filter_meaning/expiry.rs",
+    "proof::expiry::only_a_missing_expiry_is_null": "verification/verus/filter_meaning/expiry.rs",
+    "proof::expiry::a_live_term_keeps_what_lives": "verification/verus/filter_meaning/expiry.rs",
+    "proof::expiry::a_window_keeps_what_ends_in_it": "verification/verus/filter_meaning/expiry.rs",
+    "proof::expiry::two": "verification/verus/filter_meaning/expiry.rs",
+    "proof::leaf::ties": "verification/verus/filter_meaning/leaf.rs",
+    "proof::leaf::compare": "verification/verus/filter_meaning/leaf.rs",
+    "proof::value_order::rank": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+    "proof::value_order::numbers": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+    "proof::value_order::compare_values": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
     "proof::meaning::one_more": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::connectives": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::a_true_test_names_its_id": "rust/crates/typed/src/filter/meaning.rs",
@@ -55,6 +72,111 @@
     "proof::kind::fielded": "rust/crates/typed/src/filter/kind.rs"
   },
   "controls": {
+    "two_instants_tie": {
+      "defect": "Two instants compare as equal, so a row that ends later passes no test of its expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "find": "(Value::Timestamp(left), Value::Timestamp(right)) => numbers(*left, *right),",
+          "replace": "(Value::Timestamp(left), Value::Timestamp(_)) => numbers(*left, *left),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "function": "compare_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decimal_has_its_own_rank": {
+      "defect": "A decimal ranks above every integer, so no integer equals or exceeds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "find": "Value::Int64(_) | Value::Decimal { .. } => 2,",
+          "replace": "Value::Int64(_) => 2,\n        Value::Decimal { .. } => 3,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_number_comes_first": {
+      "defect": "The order of two numbers is reversed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "find": "if left < right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }",
+          "replace": "if left > right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "function": "numbers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_lives_at_its_own_end": {
+      "defect": "A strict comparison holds of equal operands, so a row lives at the instant at which it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/term.rs",
+          "find": "        Compare::Gt => ordering == Ordering::Greater,",
+          "replace": "        Compare::Gt => ordering != Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/expiry.rs",
+          "function": "a_live_term_keeps_what_lives",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/filter_meaning/expiry.rs",
+          "function": "a_window_keeps_what_ends_in_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_an_end_is_no_null": {
+      "defect": "A row without an expiry fails `IS NULL`, so no read keeps it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "Filter::IsNull(column) => Some(null(row(column))),",
+          "replace": "Filter::IsNull(column) => Some(!null(row(column))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/mask.rs",
+          "function": "masked",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "may_select",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/filter_meaning/expiry.rs",
+          "function": "only_a_missing_expiry_is_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_keeps_a_null_outside_a_list": {
       "defect": "NOT IN over a page keeps the rows without the field.",
       "mutate": [
@@ -184,6 +306,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "one_may",
+          "category": "invariant not satisfied at end of loop body"
+        },
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
           "function": "one_may",
@@ -374,6 +501,57 @@
         {
           "file": "rust/crates/typed/src/filter/kind.rs",
           "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_null_answers_false_for_value_null": {
+      "defect": "`is_null` answers `false` where it must answer `true` for `Value::Null`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "Value::Null => true,",
+          "replace": "Value::Null => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "is_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "listed_always_true": {
+      "defect": "`listed` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "within(!is_null(left), leaf::contains(values, left), values, want)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "begun_without_is_null_left": {
+      "defect": "`begun` no longer asks for `!is_null(left)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "!is_null(left) && !is_null(prefix) && leaf::starts_with(left, prefix) == want",
+          "replace": "!is_null(prefix) && leaf::starts_with(left, prefix) == want"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "begun",
           "category": "postcondition not satisfied"
         }
       ]

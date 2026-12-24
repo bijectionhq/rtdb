@@ -14,7 +14,7 @@ import "rtdb.admission.v1.proto";
 service Operator {
   rpc ReadCellRecovery(ReadCellRecoveryRequest) returns (ReadCellRecoveryReply);
   rpc ReadSurvivingRecoveryCertificate(ReadSurvivingRecoveryCertificateRequest) returns (ReadSurvivingRecoveryCertificateReply);
-  rpc FenceRegionLoss(FenceRegionLossRequest) returns (rtdb.cell.v1.RegionLossWriterFence);
+  rpc FenceRegionLoss(FenceRegionLossRequest) returns (rtdb.cell.v1.RegionLossReaderGrant);
   rpc ImportRegionLoss(RegionRecoveryImportRequest) returns (rtdb.cell.v1.DeclaredLossBirth);
   rpc RecordDestroyedRegion(RecordDestroyedRegionRequest) returns (DestroyedRegion);
   rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);
@@ -143,6 +143,7 @@ message RegisterGrantRootRequest {
   bytes maximum_scope = 5;
 }
 
+// Ends every capability chain of the root within 30 seconds, whoever holds it.
 message RemoveGrantRootRequest {
   reserved 1;
   reserved "pool";
@@ -165,7 +166,17 @@ message GrantRootsEdited {
   uint64 version = 2;
 }
 
-// A terminal revocation of the authenticated Submit principal ID within this cell.
+// RevokePrincipal records one 32-byte digest for good in this cell. It is no switch that shuts a caller out: it stops no
+// read, no watch, no submission without a fence and no login. What it stops depends on which digest it names:
+// - the Submit principal ID: typed submissions that write or claim a fence;
+// - the terminal digest of an actor: new keys and key lookups of that actor for native and SQL writes, its lifecycle
+//   orders, and the reactions to events that it wrote;
+// - the terminal digest of a credential or grant: lifecycle orders under it, and the reactions to events written under it;
+// - the digest of an operator: every call of that operator.
+// The digests of one person differ from each other, and those of the person's account from those of the person's key. Nothing
+// here says which kind a digest is or whether it names anybody.
+// To shut out the holder of a capability chain at once, remove the grant root (RemoveGrantRoot) or rotate it. Nodes
+// follow within 30 seconds, and it ends every chain of that root, whoever holds it.
 message RevokePrincipalRequest {
   bytes principal = 1;
 }
@@ -180,6 +191,7 @@ message FenceRegionLossRequest {
   rtdb.cell.v1.RegionLoss loss = 1;
   rtdb.cell.v1.CellRecoveryCertificate certificate = 2;
   // Control's admitted decision: the expiry of the partner-region reader grant for this loss operation.
+  // The same loss with a later expiry renews the grant, also after its fence has settled.
   int64 reader_expires_at_micros = 3;
 }
 
@@ -414,8 +426,11 @@ message FrozenFenceMember {
   // The epoch that the suspension names. The hold decision names it, and so does the Drop.
   uint64 writer_epoch = 1;
   int64 frozen_at_millis = 2;
-  // The position of the suspension's fence. A hold decision that was read from a list of holds carries it.
-  uint64 fence_position = 3;
+  // 3 held a log position.
+  reserved 3;
+  reserved "fence_position";
+  // The version of the suspension's fence. A hold decision that was read from a list of holds carries it.
+  uint64 fence_version = 4;
 }
 
 enum FenceMemberStanding {

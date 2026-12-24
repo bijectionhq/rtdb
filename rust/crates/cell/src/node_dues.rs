@@ -767,7 +767,7 @@ impl PoolDueWork for NodePoolDueWork {
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref());
         // Read first: a disposal admitted after this sweeps the records itself, since the attempt writes no more.
         if records.is_disposed(db.0).await? { return Ok(false); }
-        records.withdraw_late_birth(db.0).await?;
+        self.databases.collection().withdraw_late_birth(db.0).await?;
         Ok(true)
     }
 
@@ -1125,7 +1125,7 @@ impl NodeDueExecutor {
             let detail = format!(
                 "The suspension over writer epoch {} stands for {} days, longer than the history window of its database. The database \
                  serves nobody and keeps its history from the fence at {} on. Resume, restore or drop it",
-                identity.writer_epoch, now.saturating_sub(began) / 86_400_000, fence.head_position,
+                identity.writer_epoch, now.saturating_sub(began) / 86_400_000, fence.cut_version.0,
             );
             self.incidents.record(rtdb_observe::Incident::new(
                 SUSPENSION_OUTLASTS_WINDOW_TOTAL, rtdb_writer::errors::SUSPENDED.name, detail,
@@ -1400,7 +1400,7 @@ mod tests {
         use rtdb_cell_records::standing::{SuspensionCut, SuspensionParty};
 
         let identity = SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_version: 5, head_position: 9, time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_version: 5, head_position: 9, cut_version: rtdb_value::coord::Version(9), time_micros: None, frame_digest: None };
         let suspended = |relied_on| Standing::Live {
             service: Service::Suspended {
                 identity: identity.clone(), fence: cut, cut, verified_through: 9, non_erase_at: None, retired_through: 0,

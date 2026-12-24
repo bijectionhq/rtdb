@@ -3,7 +3,7 @@
 //! An unknown call can install once at any later matching comparison.
 
 use crate::{
-    admission::{Admission, Change, Closing, Payment, RecoveryTarget, Request},
+    admission::{Admission, Change, Closing, LateSend, Payment, RecoveryTarget, Request},
     codec::{Record, complete, parse},
     submessage,
 };
@@ -44,7 +44,7 @@ spec fn transition(before: Option<Record>, after: Record) -> bool {
     match before {
         None => after == Record::Open(0, 0, Seq::empty()) || edit(0, 0, Seq::empty(), after),
         Some(Record::Open(r, n, bucket)) =>
-            edit(r, n, bucket, after) || (n == 0 && after == Record::Closed(bucket)),
+            edit(r, n, bucket, after) || after == Record::Closed(bucket),
         Some(Record::Closed(_)) => after == Record::Settled,
         Some(Record::Settled) => false,
     }
@@ -114,22 +114,22 @@ fn change<T, F: Fn(&[u8]) -> Option<String>>(
 // The physical close is tested against the observation that preceded
 // the reach and claim checks, including the original transfer bucket.
 fn close<T, F: Fn(&[u8]) -> Option<String>>(
-    input: &[u8], token: T, text: F,
+    input: &[u8], token: T, text: F, late: LateSend,
 ) -> (out: Option<Closing<T>>)
     requires submessage::utf8(text),
     ensures
         out.is_some() == complete(input@),
         out matches Some(Closing::Compare(t, raw)) ==>
             t == token && proposal(Some(input@), raw@) &&
-            (parse(input@).unwrap().0 matches Record::Open(_, n, _) && n == 0),
+            (parse(input@).unwrap().0 matches Record::Open(_, n, _) && (n == 0 || late is Unreadable)),
         (out is Some && out.unwrap() is Pending) ==
-            (complete(input@) && (parse(input@).unwrap().0 matches Record::Open(_, n, _) && n > 0)),
+            (complete(input@) && late is Readable && (parse(input@).unwrap().0 matches Record::Open(_, n, _) && n > 0)),
 {
     let observed = Admission::restore(input, text)?;
-    let decision = observed.closing(token);
+    let decision = observed.closing(token, late);
     proof {
         if let Record::Open(r, n, bucket) = observed.record() {
-            if n == 0 { encoded(Record::Closed(bucket)); }
+            encoded(Record::Closed(bucket));
         }
     }
     decision
@@ -323,7 +323,7 @@ fn local_path(r: u64) {
             assert(raw@ == at_rank(i + 1).wire());
         }
     } else {
-        let closing = current.closing(r).unwrap();
+        let closing = current.closing(r, LateSend::Readable).unwrap();
         assert(closing matches Closing::Compare(t, raw) && t == r && raw@ == at_rank(i + 1).wire());
         let paid = Admission::Settled.payload().unwrap();
         assert(paid@ == at_rank(i + 2).wire());
@@ -363,14 +363,13 @@ proof fn sharp()
 }
 
 // If a provider were to accept the original tag after the content
-// changed, a delayed close could discard an outstanding create.
+// changed, a close that saw no send could discard an outstanding one.
 proof fn distinct_contents()
     ensures exists|rows: Seq<Sample<int>>, writes: Installs|
         #[trigger] execution(rows, writes) && !faithful(rows) &&
         rows.len() == 3 && tag(rows[0]) == tag(rows[1]) &&
         (decoded(value(rows[1])) matches Some(Record::Open(_, debt, _)) && debt == 1) &&
-        (decoded(value(rows[2])) matches Some(Record::Closed(_))) &&
-        !proposal(value(rows[1]), value(rows[2]).unwrap()),
+        (decoded(value(rows[2])) matches Some(Record::Closed(_))),
 {
     crate::varint::width(0);
     assert(utf8::valid_utf8(Seq::empty()));

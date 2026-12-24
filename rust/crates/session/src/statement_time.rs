@@ -2,6 +2,9 @@
 
 use std::{future::Future, sync::Arc, time::Duration};
 
+mod limit;
+
+use limit::Limit;
 use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, InterruptedKind, Kind, Result}};
 use tokio_util::sync::CancellationToken;
@@ -11,16 +14,15 @@ use tokio_util::sync::CancellationToken;
 /// ends by itself, so that a commit still says what became of its write.
 #[derive(Clone)]
 pub struct StatementTime {
-    end: Option<Tick>,
+    limit: Limit,
     monotonic: Arc<dyn Monotonic>,
     work: CancellationToken,
 }
 
 impl StatementTime {
-    /// `None` is no limit, and so is one that ends after every instant this host can name. `work` is what the statement runs under.
-    pub(crate) fn start(limit: Option<Duration>, monotonic: Arc<dyn Monotonic>, work: CancellationToken) -> Self {
-        let end = limit.and_then(|limit| monotonic.now().checked_add(limit));
-        Self { end, monotonic, work }
+    /// Starts at `now` of `monotonic`. `work` is what the statement runs under.
+    pub(crate) fn start(limit: Option<Duration>, now: Tick, monotonic: Arc<dyn Monotonic>, work: CancellationToken) -> Self {
+        Self { limit: Limit::of(limit, now), monotonic, work }
     }
 
     /// Refuses once the time has run out.
@@ -30,7 +32,7 @@ impl StatementTime {
 
     /// Runs one step of the statement to its end, and says whether the time ran out before that.
     pub async fn run<T>(&self, step: impl Future<Output = T>) -> (T, bool) {
-        let Some(end) = self.end else { return (step.await, false) };
+        let Some(end) = self.limit.end() else { return (step.await, false) };
         let mut step = std::pin::pin!(step);
         if !self.lapsed() {
             tokio::select! {
@@ -50,7 +52,7 @@ impl StatementTime {
     }
 
     fn lapsed(&self) -> bool {
-        self.end.is_some_and(|end| self.monotonic.now() >= end)
+        self.limit.lapsed(self.monotonic.now())
     }
 }
 
@@ -80,7 +82,7 @@ mod tests {
     fn a_step_past_the_time_is_cancelled_and_still_gives_its_own_end() {
         on_virtual_time(|monotonic| async move {
             let (start, work) = (monotonic.now(), CancellationToken::new());
-            let limited = StatementTime::start(Some(LIMIT), Arc::clone(&monotonic), work.clone());
+            let limited = StatementTime::start(Some(LIMIT), start, Arc::clone(&monotonic), work.clone());
             assert_eq!(limited.run(async { work.cancelled().await; "settled" }).await, ("settled", true));
             let ended = monotonic.now();
             assert!(ended >= start.saturating_add(LIMIT) && ended < start.saturating_add(LIMIT + Duration::from_secs(1)));
@@ -94,7 +96,7 @@ mod tests {
         on_virtual_time(|monotonic| async move {
             for limit in [None, Some(LIMIT)] {
                 let work = CancellationToken::new();
-                let free = StatementTime::start(limit, Arc::clone(&monotonic), work.clone());
+                let free = StatementTime::start(limit, monotonic.now(), Arc::clone(&monotonic), work.clone());
                 let step = async { monotonic.sleep_until(monotonic.now().saturating_add(LIMIT / 2)).await; 7 };
                 assert_eq!(free.run(step).await, (7, false));
                 assert!(free.check().is_ok() && !work.is_cancelled());

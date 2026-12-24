@@ -1,8 +1,9 @@
 import RTDB.Link.Generated
 import RTDB.Read.FeedTold
+import RTDB.Read.SeriesCopy
 import RTDB.System.Compose.FeedCopy
 
-/-! What a change feed tells of one change of a row. The contracts of `told_of_put` and `told_of_end`, of the steps of
+/-! What a change feed tells of one change of a row. The contracts of `told_of_put`, `told_of_end` and `names_series`, of the steps of
 `RowCommit` and of those of `LinePoint` are stated over these functions, and `Read.FeedCopy` is the law of a follower. -/
 
 namespace RTDB.Link.feed_told
@@ -18,6 +19,10 @@ theorem link_erased (shown ended masked : Bool) : erased shown ended masked ↔ 
 theorem link_end_told (visible ended whole : Bool) :
     end_told visible ended whole ↔ FeedTold.endTold visible ended whole = true := by
   cases visible <;> cases ended <;> cases whole <;> simp [end_told, FeedTold.endTold]
+
+theorem link_series_named (altered erased stands : Bool) :
+    series_named altered erased stands ↔ SeriesCopy.named altered erased stands = true := by
+  cases altered <;> cases erased <;> cases stands <;> simp [series_named, SeriesCopy.named]
 
 theorem link_hidden_there (at_ : Nat) (newest : Option Nat) (redacted : Bool) :
     hidden_there at_ newest redacted ↔ FeedCopy.replacedHidden at_ newest redacted = true := by
@@ -37,6 +42,7 @@ theorem link_lies_before (own : Option Nat) (ownTime : Int) (cut : Option Nat) (
 #print axioms link_deleted
 #print axioms link_erased
 #print axioms link_end_told
+#print axioms link_series_named
 #print axioms link_hidden_there
 #print axioms link_settled
 #print axioms link_lies_through

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::copy_export::CopyExportProof;
 use super::placed_caller::CallerProof;
-use super::desk::{CallerScope, FounderProvision, LifecycleDesk, LifecycleRequest};
+use super::desk::{CallerScope, FounderProvision, LifecycleDesk, LifecycleRequest, OrderRefused};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,9 +49,10 @@ impl<A> PlacedCreate<A> {
 
 #[async_trait]
 pub trait BirthPlacement: Send + Sync {
-    async fn create(&self, order: &ReceiptKey, request: PlacedCreate, proof: CallerProof) -> Result<LifecycleOutcome>;
+    async fn create(&self, order: &ReceiptKey, request: PlacedCreate, proof: CallerProof) -> std::result::Result<LifecycleOutcome, OrderRefused>;
+    /// Its receipt has a key of its own for every call, so a refusal says nothing about an earlier call.
     async fn create_installation(&self, order: &ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome>;
-    async fn attach(&self, request: PlacedAttach) -> Result<LifecycleOutcome>;
+    async fn attach(&self, request: PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,7 +71,7 @@ impl InstallationCreate {
     /// account is the node's word, because it proved itself to the node alone.
     pub async fn admit(self, desk: &LifecycleDesk, pool: Pool, node: NodeId, order: &ReceiptKey, now: i64) -> Result<LifecycleOutcome> {
         if self.database.0.is_nil() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
+            return Err(Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
         }
         let principal = rtdb_trust::actor::installation_principal(&self.actor);
         if matches!(self.actor, TenantSelector::CapabilityKey { .. }) || order.principal != principal {
@@ -97,7 +98,7 @@ impl InstallationCreate {
         };
         let outcome = desk.admit_placed(&caller, order, now, request, node).await;
         records.require_current_actor(cell, &self.actor).await.map_err(Anomaly::with_prior_use_unknown)?;
-        outcome
+        outcome.map_err(Anomaly::from)
     }
 }
 

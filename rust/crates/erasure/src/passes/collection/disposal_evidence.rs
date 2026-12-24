@@ -4,7 +4,6 @@ use super::{Reclamation, coverage::StoredGenerations, lineage};
 use crate::passes::collector::{RuledDrop, RuledDrops};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
-use rtdb_fold_persisted::catalog::{database_id, page_directory};
 use rtdb_lineage::{lineage::{hold_fence::HoldFence, owed_erase::OwedErase, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, lineage_secrets};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
 use rtdb_reclaim::{
@@ -14,7 +13,7 @@ use rtdb_reclaim::{
 };
 use std::{collections::BTreeSet, sync::Mutex};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
-use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_unit_store::{collection_kind::{CollectionKind, OnDisposal}, scoped_path::ScopedObjectPath, unit_name::KeyFamily, unit_store::UnitStore};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -48,6 +47,8 @@ pub enum UnreadWait {
     MaskingMark,
     /// The stored roots and packs reach past the checked end.
     StoredPastEnd,
+    /// The database was born and has no birth record, so nobody knows its fork family.
+    Birth,
     /// The fork family is unreadable, or its register does not list the database.
     Family,
     /// A fork of the database, or of a relative that ended, is still under way.
@@ -63,10 +64,12 @@ pub enum UnreadWait {
     LastSegment,
     Segment(UndecidedSegment),
     /// Nobody decided whether a legal hold protects what is left of this declared loss.
-    LossHolds { successor: Uuid, end: u64, since_micros: i64 },
+    LossHolds { successor: Uuid, end_version: rtdb_value::coord::Version, since_micros: i64 },
     /// Nobody can read where the successor of this declared loss starts: reading its End fails with `code`, or no
     /// record of the loss is kept.
     LossStart { code: Option<String> },
+    /// `claims` uploads of the ended database are not settled, `object` among them.
+    Uploads { object: ObjectKey, claims: usize },
     Unavailable { code: String },
 }
 
@@ -84,6 +87,12 @@ impl std::fmt::Display for UnreadWait {
                         A repeated order does not change the first one. {certified}"),
             Self::MaskingMark => write!(f, "The database has no masking mark that could be closed, so an erase can still be under way. {certified} {never}"),
             Self::StoredPastEnd => write!(f, "The stored generations reach past the end of the log. {certified}"),
+            Self::Birth => write!(f, "The database has no birth record, so its fork family and lineage key are unknown. \
+                        RTDB writes the record before the first root and deletes it only after an admitted disposal, so it was lost or removed. \
+                        A person must look in the storage bucket for the object whose name ends in `family/` and the database id without hyphens, \
+                        and find out what deleted it and what else is missing. If a bucket version or a backup still has that object, put back \
+                        exactly those bytes under the same name, and the next pass goes on. No other order ends this wait: do not write the \
+                        record by hand, and do not repeat the drop."),
             Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read and \
                         lists the database. {certified}"),
             Self::ForkStaging => write!(f, "A fork of the database is still being staged. It continues once the staging ends."),
@@ -114,8 +123,8 @@ impl std::fmt::Display for UnreadWait {
                 }
                 write!(f, " The pool of these keepers cannot retire meanwhile.")
             }
-            Self::LossHolds { successor, end, since_micros } => write!(f, "No decision about legal holds is recorded for this declared loss \
-                        (successor {successor}, end {end}), which counts as a hold since {since_micros} microseconds of Unix time. Its last log \
+            Self::LossHolds { successor, end_version: rtdb_value::coord::Version(end), since_micros } => write!(f, "No decision about legal holds is recorded for this declared loss \
+                        (successor {successor}, end at version {end}), which counts as a hold since {since_micros} microseconds of Unix time. Its last log \
                         segment and the objects outside the log that only that segment names are kept, as far as they still exist. Erases that \
                         they may contain are not proven complete. It continues once `decide_loss_holds` records a decision for exactly this \
                         loss, or once every keeper of the segment says that it stores nothing or is recorded as destroyed, and no such \
@@ -131,6 +140,10 @@ impl std::fmt::Display for UnreadWait {
                     that its log may contain are not proven complete. Passes go on once the End and the control record that it names \
                     can be read again. If they are lost, nothing in RTDB ends this wait, and a person must decide about the database.")
             }
+            Self::Uploads { object, claims } => write!(f, "{claims} uploads of the ended database are not settled, {object} among them. \
+                        An upload settles once the lease of its writer and the leases of its keys have ended, which takes up to about \
+                        15 minutes after a drop, with an answer from the provider or without one. If this message repeats for longer, \
+                        a person must find out why the pass keeps this upload."),
             Self::Unavailable { code } => write!(f, "The uncertified range could not be judged ({code}). The next pass tries again."),
         }
     }
@@ -551,19 +564,61 @@ impl DisposalInventory {
     }
 }
 
-/// Exactly the owned prefixes the disposal sweep is responsible for. Each is a directory of `database` alone, so the sweep is
-/// handed no other database's object.
+/// When the sweep deletes the names of a directory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SweptWith {
+    /// With the objects and claims, each once nothing reaches it.
+    Objects,
+    /// After every patch, since a patch that stays is read through them.
+    Progress,
+    /// Each patch once no fork follows it.
+    Ledger,
+}
+
+macro_rules! every_family {
+    ($($family:ident),+ $(,)?) => {
+        const EVERY_FAMILY: &[KeyFamily] = &[$(KeyFamily::$family),+];
+        /// A family that is missing from the list does not compile.
+        const _: fn(KeyFamily) = |family| match family { $(KeyFamily::$family)|+ => {} };
+    };
+}
+
+every_family!(Object, CatalogPage, EraseLedger, EraseProgress, ErasurePatch, AdapterEvidence, WrappedTokenKey, RootOfPositions,
+    HeldAnswer, ManifestOfIds, CollectionOfNames);
+
+/// The directories of `family` that the disposal sweep of `database` is responsible for. Each belongs to `database` alone, so
+/// the sweep is handed no other database's object.
+fn swept_directories(family: KeyFamily, domain: &str, database: Uuid) -> Result<(SweptWith, Vec<ScopedObjectPath>)> {
+    Ok(match family {
+        // A file's name is an address and says nothing of a database. The records of its root and its retirement lead to it.
+        KeyFamily::Object => (SweptWith::Objects, vec![]),
+        // The steps that end the lineage's edges and birth records remove them. The receipts among them stay.
+        KeyFamily::ManifestOfIds => (SweptWith::Objects, vec![]),
+        KeyFamily::CatalogPage => (SweptWith::Objects, vec![ScopedObjectPath::catalog("catalog", database)?]),
+        KeyFamily::WrappedTokenKey => (SweptWith::Objects, vec![ScopedObjectPath::new("~rtdb-v1", database)?]),
+        KeyFamily::RootOfPositions => (SweptWith::Objects, vec![ScopedObjectPath::hyphenated("db", database)?]),
+        KeyFamily::AdapterEvidence => (SweptWith::Objects, vec![rtdb_reclaim_ledger::receipt_seals::prefix(domain, database)?]),
+        KeyFamily::HeldAnswer => (SweptWith::Objects, vec![rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database)?]),
+        KeyFamily::CollectionOfNames => (SweptWith::Objects, CollectionKind::ALL.iter()
+            .filter(|kind| kind.on_disposal() == OnDisposal::Swept)
+            .map(|kind| Ok(kind.of(database)?)).collect::<Result<_>>()?),
+        KeyFamily::EraseLedger => (SweptWith::Progress, Vec::from(rtdb_erase_ledger::erase_ledger::prefixes(domain, database)?)),
+        KeyFamily::EraseProgress => (SweptWith::Progress, vec![crate::progress::EraseProgressRecords::issuer_prefix(domain, database)?]),
+        KeyFamily::ErasurePatch => (SweptWith::Ledger, vec![crate::passes::erasure::patch_prefix(domain, database)?]),
+    })
+}
+
+/// What is stored under every directory that the disposal sweep of `database` is responsible for.
 pub(super) async fn inventory(store: &UnitStore, domain: &str, database: Uuid) -> Result<DisposalInventory> {
-    let mut objects = vec![
-        ScopedObjectPath::directory(database, page_directory(database_id(database))?.as_str())?,
-        ScopedObjectPath::directory(database, format!("~rtdb-v1/{}", database.simple()))?,
-        ScopedObjectPath::directory(database, format!("db/{database}"))?,
-        rtdb_reclaim_ledger::receipt_seals::prefix(domain, database)?,
-        rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database)?,
-    ];
-    objects.extend(CollectionRecords::sweep_prefixes(database)?);
-    let progress = crate::progress::EraseProgressRecords::disposal_prefixes(domain, database)?;
-    let ledger = [ScopedObjectPath::directory(database, crate::passes::erasure::patch_prefix(domain, database))?];
+    let (mut objects, mut progress, mut ledger) = (vec![], vec![], vec![]);
+    for &family in EVERY_FAMILY {
+        let (with, directories) = swept_directories(family, domain, database)?;
+        match with {
+            SweptWith::Objects => objects.extend(directories),
+            SweptWith::Progress => progress.extend(directories),
+            SweptWith::Ledger => ledger.extend(directories),
+        }
+    }
     Ok(DisposalInventory {
         objects_and_claims: list(store, objects).await?,
         progress: list(store, progress).await?,
@@ -601,6 +656,32 @@ mod tests {
         assert!(names.is_empty());
     }
 
+    #[test]
+    fn a_disposal_sweeps_the_directory_that_holds_the_catalog_pages() {
+        use rtdb_fold_persisted::catalog::{database_id, page_directory};
+        let db = Uuid::from_u128(9);
+        assert_eq!(ScopedObjectPath::catalog("catalog", db).unwrap().into_key(), page_directory(database_id(db)).unwrap());
+    }
+
+    #[test]
+    fn a_disposal_sweeps_these_directories_of_its_database_and_no_others() {
+        let db = Uuid::from_u128(9);
+        let id = db.simple();
+        let swept = |with| -> BTreeSet<String> {
+            EVERY_FAMILY.iter().map(|&family| swept_directories(family, "test", db).unwrap())
+                .filter(|(found, _)| *found == with).flat_map(|(_, directories)| directories)
+                .inspect(|directory| assert_eq!(directory.database(), db)).map(|directory| directory.to_string()).collect()
+        };
+        let catalog = ScopedObjectPath::catalog("catalog", db).unwrap().to_string();
+        assert_eq!(swept(SweptWith::Objects), BTreeSet::from([catalog, format!("~rtdb-v1/{id}"), format!("db/{db}"),
+            format!("data/test/adapter-seals/{id}"), format!("held-answers/{id}"), format!("collection/roots/{id}"),
+            format!("collection/retired/{id}"), format!("collection/final-retirement/{id}"), format!("collection/claims/{id}")]));
+        assert_eq!(swept(SweptWith::Progress), BTreeSet::from([format!("data/test/erase-ledger/{id}"),
+            format!("data/test/erase-ledger/pages/{id}"), format!("data/test/erase-ledger/punctured/{id}"),
+            format!("data/test/erase-progress/{id}")]));
+        assert_eq!(swept(SweptWith::Ledger), BTreeSet::from([format!("data/test/patches/{id}")]));
+    }
+
     #[tokio::test]
     async fn absent_root_still_owes_its_registered_name() {
         let store = rtdb_unit_store::memory::units();
@@ -611,7 +692,7 @@ mod tests {
         store.admit_object(&root).await.unwrap();
         store.admit_object(&sibling).await.unwrap();
         assert!(!inventory(&store, "domain", db).await.unwrap().is_empty());
-        let [own, other] = [db, Uuid::nil()].map(|db| ScopedObjectPath::directory(db, format!("db/{db}")).unwrap());
+        let [own, other] = [db, Uuid::nil()].map(|db| ScopedObjectPath::hyphenated("db", db).unwrap());
         assert!(store.list(Some(own.key())).await.unwrap().is_empty());
         assert_eq!(list(&store, [own]).await.unwrap(), [root, sibling]);
         assert!(list(&store, [other]).await.unwrap().is_empty());
@@ -667,7 +748,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let [founder, first, second, fork] = [1, 2, 3, 4].map(Uuid::from_u128);
-        let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(9), "east", rtdb_value::timestamp::Timestamp(10)).unwrap();
+        let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(9), "east", rtdb_value::timestamp::Timestamp(10), rtdb_value::timestamp::Timestamp(10)).unwrap();
         let regions = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
         for import in [first, second] { lineage_secrets::inherit_birth(&store, import, founder, &regions).await.unwrap(); }
         lineage::open_birth_edge(&store, second, fork, 0, Uuid::from_u128(9), i64::MAX, None).await.unwrap();

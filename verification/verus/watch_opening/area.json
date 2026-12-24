@@ -96,6 +96,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "reported_position_always_0": {
+      "defect": "`position` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "find": "pub(super) fn position(&self) -> u64 { self.0 }",
+          "replace": "pub(super) fn position(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_subscription_starts_at_zero": {
+      "defect": "A subscription forgets its starting cut, so it reports commits that the subscriber holds already.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "find": "pub(super) fn starting_at(cut: u64) -> Self { Self(cut) }",
+          "replace": "pub(super) fn starting_at(cut: u64) -> Self { Self(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "function": "starting_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

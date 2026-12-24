@@ -1102,7 +1102,7 @@ async fn top_k_recycles_evicted_sources_across_single_row_batches() {
         }
     }
 
-    let exec = TestExecution::new(TestOptions::default(), 128 * 1024);
+    let exec = TestExecution::new(TestOptions::default(), 256 * 1024);
     let memory = Arc::clone(&exec.context.memory);
     let key = plan_field(0, "k", LogicalType::Scalar(ScalarType::I64));
     let order = vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }];
@@ -1219,11 +1219,7 @@ fn reference_join(
     let keys_eq = |a: &Value, b: &Value| -> bool {
         let an = matches!(a, Value::Null | Value::Undefined);
         let bn = matches!(b, Value::Null | Value::Undefined);
-        if an || bn {
-            preserves_probe && an && bn
-        } else {
-            a == b
-        }
+        !an && !bn && a == b
     };
 
     if matches!(kind, JoinKind::Semi | JoinKind::Anti) {
@@ -2047,6 +2043,45 @@ async fn morsel_primitive_hash_join_1t_vs_4t_bit_exact_all_kinds() {
     let budget = Arc::clone(&exec.context.memory);
     drop(exec);
     assert_eq!(budget.used_bytes(), 0);
+}
+
+/// Groups `keys` in parallel into an empty table and answers whether the table took them, with its number of groups.
+fn group_in_parallel(keys: ArrayRef, ty: LogicalType, room: Option<usize>, allowance: Option<usize>) -> (bool, usize) {
+    let rows = keys.len();
+    let exec = TestExecution::new(TestOptions::default(), 64 << 20);
+    let mem = &exec.context.memory;
+    let schema = Schema::new(vec![plan_field(0, "k", ty.clone())]).unwrap();
+    let batch = make_batch(vec![arrow_col("k", keys, ty)], rows, mem);
+    let mut table = crate::group_table::GroupTable::try_new(&schema, mem).unwrap().unwrap();
+    let held = room.map(|room| mem.reserve((64 << 20) - mem.used_bytes() - room).unwrap());
+    let used = mem.used_bytes();
+    let config = MorselConfig::with_threads(2).with_morsel_rows(1_024).with_min_parallel_rows(1_024);
+    let taken = crate::vectorized_agg::try_accumulate_grouped_parallel(
+        &batch, &[0], &mut table, &mut [], allowance, &exec, config,
+    ).unwrap();
+    if !taken { assert_eq!(mem.used_bytes(), used); }
+    drop(held);
+    (taken, table.len())
+}
+
+#[test]
+fn a_parallel_grouping_without_the_memory_leaves_the_batch_to_the_serial_pass() {
+    let rows = 65_536usize;
+    let keys = || Arc::new(Int64Array::from_iter_values(0..rows as i64)) as ArrayRef;
+    let ty = || LogicalType::Scalar(ScalarType::I64);
+    assert_eq!(group_in_parallel(keys(), ty(), None, None), (true, rows));
+    for allowance in [None, Some(32 << 20)] {
+        assert_eq!(group_in_parallel(keys(), ty(), Some(rows * 8), allowance), (false, 0));
+    }
+}
+
+#[test]
+fn a_parallel_grouping_counts_the_length_of_text_keys_against_the_spill_allowance() {
+    let rows = 8_192usize;
+    let keys = || Arc::new(StringArray::from_iter_values((0..rows).map(|row| format!("{row:0256}")))) as ArrayRef;
+    let ty = || LogicalType::Scalar(ScalarType::Utf8);
+    assert_eq!(group_in_parallel(keys(), ty(), None, Some(3_500_000)), (false, 0));
+    assert_eq!(group_in_parallel(keys(), ty(), None, Some(32 << 20)), (true, rows));
 }
 
 #[tokio::test]

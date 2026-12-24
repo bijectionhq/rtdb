@@ -20,7 +20,7 @@ pub(super) struct Held {
     out.time <= time,
     held matches Some(held) ==> out.time <= held.time && (out.time == time || out.time == held.time),
     held is None ==> out.pins == 1 && out.time == time,
-    held matches Some(held) && held.pins < usize::MAX ==> out.pins == held.pins + 1,
+    held matches Some(held) ==> (held.pins < usize::MAX ==> out.pins == held.pins + 1),
     out.pins > 0,
 ))]
 pub(super) fn join(held: Option<Held>, time: i64) -> Held {

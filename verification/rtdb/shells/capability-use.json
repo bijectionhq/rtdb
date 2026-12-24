@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/session/src/admission.rs"],
       "require": {
-        "session attachment checks advance the original capability decision": "pub fn check_still_attached\\(&self\\)[\\s\\S]+?check_attachment\\(ports\\.principal, ports\\.database, ports\\.node, ports\\.cancellation\\)\\?;\\s*if let DatabaseAdmission::Capability\\(permit\\) = &self\\.authority \\{\\s*self\\.advanced\\(permit\\)\\?;\\s*\\}[\\s\\S]+?fn advanced\\(&self, permit: &Authorized<DatabaseTarget>\\) -> Result<Authorized<DatabaseTarget>> \\{[\\s\\S]+?permit\\.advance\\(capability, pool, ports\\.database\\.database_id\\(\\), birth_key, WallTime::from_micros\\(ports\\.node\\.now\\(\\)\\.0\\)\\)\\s*\\}"
+        "session attachment checks advance the original capability decision": "pub fn check_still_attached\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.current_authority\\(\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\}[\\s\\S]+?fn current_authority\\(&self\\)[\\s\\S]+?check_attachment\\(ports\\.principal, ports\\.database, ports\\.node, ports\\.cancellation\\)\\?;\\s*self\\.authority\\.advanced_by\\(\\|permit\\| self\\.advanced\\(permit\\)\\)\\s*\\}[\\s\\S]+?fn advanced\\(&self, permit: &Authorized<DatabaseTarget>\\) -> Result<Authorized<DatabaseTarget>> \\{[\\s\\S]+?permit\\.advance\\(capability, pool, ports\\.database\\.database_id\\(\\), birth_key, WallTime::from_micros\\(ports\\.node\\.now\\(\\)\\.0\\)\\)\\s*\\}"
       }
     }
   ]

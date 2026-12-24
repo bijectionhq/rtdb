@@ -120,6 +120,16 @@ impl CoveredRoot {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RegisteredEntry {
+    /// Whether this is the catalog of an imported birth. A writer appends its genesis before it cuts a root, so no root of a
+    /// log lies at position zero, and a sealed one there names its own object.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.evidence is Catalog && self.root.0 == 0)))]
+    fn is_birth(&self) -> bool {
+        match self.evidence {
+            ImageConstraint::Catalog => self.root.0 == 0,
+            ImageConstraint::Seal { .. } => false,
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.admissible()))]
     pub(super) fn valid_entry(self) -> bool {
         match self.evidence {
@@ -487,8 +497,10 @@ impl RootRegister {
 
 #[cfg(not(verus_keep_ghost))]
 impl RootRegister {
+    /// The roots this database published itself. The entry of an imported birth keeps the catalog that its image was
+    /// projected into and is none of them: no root object stands for it, and the birth root answers until the first own root.
     pub fn published_objects(&self) -> impl Iterator<Item = PublishedRoot<'_>> {
-        self.covered.iter().map(PublishedRoot)
+        self.covered.iter().filter(|entry| !entry.is_birth()).map(PublishedRoot)
     }
 
     pub fn root_published(&self) -> impl Iterator<Item = RegisteredRoot> + '_ {

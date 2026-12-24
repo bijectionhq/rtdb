@@ -1,0 +1,34 @@
+//! An instant to the nanosecond, and whether a microsecond of the log is at or after it. Verus area `session_values`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+use crate::timestamp::Timestamp;
+
+/// Seconds since the Unix epoch and the nanoseconds within that second.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(try_from = "super::InstantParts", into = "super::InstantParts"))]
+pub struct Instant { pub(super) seconds: i64, pub(super) nanos: u32 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl Instant {
+    /// Nanoseconds since the Unix epoch.
+    pub closed spec fn since_epoch(self) -> int { self.seconds * 1_000_000_000 + self.nanos }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Instant {
+    /// Whether this instant is `time` or before it, to the nanosecond.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.since_epoch() <= time.0 * 1_000)))]
+    pub fn at_or_before(self, time: Timestamp) -> bool {
+        let nanos = (self.seconds as i128) * 1_000_000_000 + (self.nanos as i128);
+        nanos <= (time.0 as i128) * 1_000
+    }
+}

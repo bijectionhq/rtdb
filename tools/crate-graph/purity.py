@@ -53,9 +53,6 @@ HASH_ALLOWANCE = re.compile(
 CLOCK_READERS = {
     'rtdb-effects': 'implements the runtime port',
     'rtdb-azure': 'dates a signed storage request',
-    'rtdb-cell-records': 'deadlines of register reads, on the runtime timeline of their timers',
-    'rtdb-cell-membership': 'how long a process has asked to enter its pool, on the runtime timeline',
-    'rtdb-grpc': 'how long a client has pulled no frame, on the runtime timeline',
 }
 CLOCKLESS = {name for name, band in ideal.MAP.items() if band != 'Roots'} - set(CLOCK_READERS)
 
@@ -382,8 +379,8 @@ def selftest():
         ),
         (
             'listed clock reader',
-            'rtdb-grpc',
-            'rust/crates/grpc/src/egress.rs',
+            'rtdb-azure',
+            'rust/crates/azure/src/lib.rs',
             'pub fn ok() { let _ = tokio::time::Instant::now(); }\n',
             cg.PROD,
             (),

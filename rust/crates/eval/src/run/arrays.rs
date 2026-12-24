@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use rtdb_lang::functions::collection::{array_bound_value, trim_array_length};
+use rtdb_lang::functions::collection::{array_bound_value, sql_array_bound_value, sql_trim_array_length, trim_array_length};
 use rtdb_lang::{CastPlan, CastTarget, kernel::{ArrayAccess, OperandAccess}};
 use rtdb_value::errors::OVERFLOW_ERROR;
 
@@ -30,13 +30,21 @@ fn list_cast(input: &ProgramNode, plan: &CastPlan) -> bool {
             .all(|leg| matches!(leg, LogicalType::List { .. } | LogicalType::Null))
 }
 
+/// The trim that `dispatch` is.
+fn trim_access(dispatch: &rtdb_lang::ComputeDispatch) -> Option<ArrayAccess> {
+    match dispatch.evaluation_policy().access {
+        OperandAccess::Array(trim @ (ArrayAccess::Trim | ArrayAccess::SqlTrim)) => Some(trim),
+        _ => None,
+    }
+}
+
 fn deferred_array(node: &ProgramNode) -> bool {
     match unwrap_run_const(node) {
         ProgramNode::Lowered(LoweredNode::List { .. }) => true,
         ProgramNode::Lowered(LoweredNode::Call { dispatch, .. })
         | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, .. }) => {
             dispatch.scalar_id() == rtdb_lang::ScalarId::RangeBins
-                || dispatch.evaluation_policy().access == OperandAccess::Array(ArrayAccess::Trim)
+                || trim_access(dispatch).is_some()
         }
         ProgramNode::Lowered(LoweredNode::Cast { input, plan }) => list_cast(input, plan),
         _ => false,
@@ -72,7 +80,7 @@ impl ProgramRun<'_> {
         let [array, rest @ ..] = args else {
             return None;
         };
-        if access != A::Trim && !deferred_array(array) {
+        if !matches!(access, A::Trim | A::SqlTrim) && !deferred_array(array) {
             return None;
         }
         Some(
@@ -81,8 +89,8 @@ impl ProgramRun<'_> {
                     ctx.check_cancelled()?;
                     let row = RowMask::One(row);
                     match (access, rest) {
-                        (A::Trim, [count]) => {
-                            match self.prepare_trim(array, count, input, &row, ctx, true)? {
+                        (A::Trim | A::SqlTrim, [count]) => {
+                            match self.prepare_trim(access, array, count, input, &row, ctx, true)? {
                                 Some(array) => {
                                     let len = array.len;
                                     self.materialize_array(array, len, input, &row, ctx)
@@ -102,6 +110,15 @@ impl ProgramRun<'_> {
                                 array.map(|array| array.len),
                                 &dimension,
                                 access == A::Lower,
+                            )
+                        }
+                        (A::SqlLower | A::SqlUpper, [dimension]) => {
+                            let array = self.prepare_array(array, input, &row, ctx)?;
+                            let dimension = self.array_operand(dimension, input, &row, ctx)?;
+                            sql_array_bound_value(
+                                array.map(|array| array.len),
+                                &dimension,
+                                access == A::SqlLower,
                             )
                         }
                         (A::Element, [index]) => {
@@ -175,15 +192,15 @@ impl ProgramRun<'_> {
             }
             ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
             | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, .. })
-                if dispatch.evaluation_policy().access == OperandAccess::Array(ArrayAccess::Trim) =>
+                if trim_access(dispatch).is_some() =>
             {
-                let [array, count] = args.as_slice() else {
+                let (Some(trim), [array, count]) = (trim_access(dispatch), args.as_slice()) else {
                     return Err(Anomaly::from_code(
                         rtdb_lang::errors::ARITY,
                         "Invalid array call arity",
                     ));
                 };
-                return self.prepare_trim(array, count, input, row, ctx, false);
+                return self.prepare_trim(trim, array, count, input, row, ctx, false);
             }
             _ => {}
         }
@@ -215,8 +232,10 @@ impl ProgramRun<'_> {
         }))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn prepare_trim<'a>(
         &mut self,
+        trim: ArrayAccess,
         array: &'a ProgramNode,
         count: &ProgramNode,
         input: EvalInput<'_>,
@@ -236,7 +255,10 @@ impl ProgramRun<'_> {
         let Some(array) = array.filter(|_| !is_null(&count)) else {
             return Ok(None);
         };
-        let len = trim_array_length(array.len, &count)?;
+        let len = match trim {
+            ArrayAccess::SqlTrim => sql_trim_array_length(array.len, &count)?,
+            _ => trim_array_length(array.len, &count)?,
+        };
         Ok(Some(ArrayInput {
             len,
             contents: ArrayContents::Trimmed(Box::new(array)),

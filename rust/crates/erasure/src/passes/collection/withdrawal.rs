@@ -1,9 +1,12 @@
 //! When an erase goes although a damaged object keeps the newest recovery point incomplete.
 //!
-//! An incomplete point keeps what the last complete one names, so that an operator has time to repair the damaged object.
-//! An erase cannot wait for that past its deadline. Inside the margin of the deadline the pass takes what falls under the
-//! erase. The complete point that needs one of those objects is withdrawn first: its root object is the claim that the
-//! recovery history holds every object of the point, and that claim may never outlive one of them.
+//! An incomplete point keeps what the last complete one names, so that an operator can repair the damaged object. The
+//! superseded objects can be the last readable copy of the rows in it, and a legal hold can cover those rows. RTDB does not
+//! know the holds. So nothing goes before their custodian decided, and the erase waits past its deadline if it has to.
+//!
+//! With that decision, and inside the margin of the deadline, the pass takes what falls under the erase. The complete point
+//! that needs one of those objects is withdrawn first: its root object is the claim that the recovery history holds every
+//! object of the point, and that claim may never outlive one of them.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
@@ -26,14 +29,15 @@ pub(super) enum Step {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at <= oldest)))]
 pub(super) fn falls_under(at: u64, oldest: u64) -> bool { at <= oldest }
 
-/// The next step where the incident of an erase is due or not (`late`), objects wait to go under it or not (`waits`), and
-/// the recovery history may still claim a complete point that needs one of them or not (`claimed`).
+/// The next step where the incident of an erase is due or not (`late`), objects wait to go under it or not (`waits`), the
+/// custodian of the legal holds let them go or did not (`released`), and the recovery history may still claim a complete
+/// point that needs one of them or not (`claimed`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (if !(late && waits) { Step::Hold } else if claimed { Step::Withdraw } else { Step::Collect }),
+        out == (if !(late && waits && released) { Step::Hold } else if claimed { Step::Withdraw } else { Step::Collect }),
 ))]
-pub(super) fn step(late: bool, waits: bool, claimed: bool) -> Step {
-    if !late || !waits { return Step::Hold; }
+pub(super) fn step(late: bool, waits: bool, released: bool, claimed: bool) -> Step {
+    if !late || !waits || !released { return Step::Hold; }
     if claimed { Step::Withdraw } else { Step::Collect }
 }
 
@@ -43,9 +47,14 @@ mod tests {
 
     #[test]
     fn an_object_goes_only_near_the_deadline_and_after_the_claim_that_needs_it() {
-        assert_eq!(step(false, true, false), Step::Hold);
-        assert_eq!(step(true, false, true), Step::Hold);
-        assert_eq!((step(true, true, true), step(true, true, false)), (Step::Withdraw, Step::Collect));
+        assert_eq!(step(false, true, true, false), Step::Hold);
+        assert_eq!(step(true, false, true, true), Step::Hold);
+        assert_eq!((step(true, true, true, true), step(true, true, true, false)), (Step::Withdraw, Step::Collect));
+    }
+
+    #[test]
+    fn nothing_goes_before_the_custodian_of_the_holds_decided() {
+        assert_eq!((step(true, true, false, true), step(true, true, false, false)), (Step::Hold, Step::Hold));
     }
 
     #[test]

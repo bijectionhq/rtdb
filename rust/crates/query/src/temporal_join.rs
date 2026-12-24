@@ -27,7 +27,7 @@ pub enum AsofDirection {
     Nearest,
 }
 
-fn input(message: impl std::fmt::Display) -> Anomaly {
+fn input(message: impl rtdb_value::error::Wording) -> Anomaly {
     invalid(errors::TEMPORAL_JOIN_INPUT, message)
 }
 

@@ -19,8 +19,9 @@ pub mod errors;
 mod parked_step;
 
 use bytes::Bytes;
-use rtdb_store::register::Db;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_value::coord::{Lsn, SuspensionFence, TerminalCut, Version};
+use rtdb_value::error::{Anomaly, HeldScope, Result};
 use rtdb_writer::{ScopeRef, WriterAdmission};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -105,7 +106,7 @@ impl SuspensionId {
     /// restore retired is Gone. Every other refusal is Suspended with the epoch and fence that stand, also when another
     /// caller, an operator or Control began the suspension.
     pub fn admit_resume(
-        &self, database: Db, target: &ResumeTarget, relied_on: bool, retired_through: u64, fence: &SuspensionCut,
+        &self, database: Db, target: &ResumeTarget, relied_on: bool, retired_through: u64, fence: &SuspensionCut, pool: &Pool, cell: &Cell,
     ) -> Result<()> {
         use crate::records::restore_step::{Named, ResumeRefusal, admit_resume};
 
@@ -113,10 +114,20 @@ impl SuspensionId {
         let named = Named { database: database.0.as_u128(), epoch: target.writer_epoch, retry_key: &target.retry_key };
         admit_resume(held, self.began_by.judged(), relied_on, named, target.by.judged(), retired_through).map_err(|refusal| match refusal {
             ResumeRefusal::Retired => Anomaly::gone("A resume or a restore retired the suspension that this resume names"),
-            ResumeRefusal::OtherOrder => Anomaly::suspended(
-                *self.database_id.as_bytes(), self.writer_epoch, Some((fence.head_position, fence.time_micros)),
-            ),
+            ResumeRefusal::OtherOrder => self.refusal(fence, pool, cell),
         })
+    }
+
+    /// The refusal of a call that this suspension of a database of `pool` in `cell`, fenced at `fence`, does not admit.
+    pub fn refusal(&self, fence: &SuspensionCut, pool: &Pool, cell: &Cell) -> Anomaly {
+        Anomaly::suspended(&self.held_scope(pool, cell), Some((fence.cut_version.0, fence.time_micros)))
+    }
+
+    pub fn held_scope(&self, pool: &Pool, cell: &Cell) -> HeldScope {
+        HeldScope {
+            database: *self.database_id.as_bytes(), writer_epoch: self.writer_epoch,
+            pool: pool.as_str().to_owned(), cell: cell.as_str().to_owned(),
+        }
     }
 }
 
@@ -127,18 +138,80 @@ pub struct HeldSuspension {
     pub retry_key: Vec<u8>,
 }
 
-/// The parked head position and version fixed by a suspension or advanced by an admitted
-/// erase / floor raise / pool move while suspended.
+/// A parked head: the end of its log and the version of its register.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SuspensionCut {
+pub struct ParkedCut {
     pub head_position: u64,
     pub head_version: u64,
     pub time_micros: Option<i64>,
     pub frame_digest: Option<[u8; 32]>,
 }
 
+impl ParkedCut {
+    /// This head as the cut of a suspension. `version` is that of the record at its end.
+    pub fn suspended_at(self, version: Version) -> SuspensionCut {
+        let Self { head_position, head_version, time_micros, frame_digest } = self;
+        SuspensionCut { head_position, head_version, cut_version: version, time_micros, frame_digest }
+    }
+}
+
+/// The parked head position and version fixed by a suspension or advanced by an admitted
+/// erase / floor raise / pool move while suspended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuspensionCut {
+    /// The last record of the log. No caller is told this number.
+    pub head_position: u64,
+    /// The version of the head register.
+    pub head_version: u64,
+    /// The version of the record at `head_position`, which is what callers are told and what they name.
+    pub cut_version: Version,
+    pub time_micros: Option<i64>,
+    pub frame_digest: Option<[u8; 32]>,
+}
+
+/// The writer's exact seal of the batch that holds a cut, and the frame at the cut. The seal names log positions, and the frame
+/// states the version. The frame is a header and the hashes that place it in the batch: it holds no record and no key of a row.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeptSeal {
+    /// [`rtdb_log::writer_seal::WriterSeal::bytes`].
+    pub seal: Vec<u8>,
+    /// [`rtdb_log::sealed_frame::FrameProof::encode`].
+    pub frame: Vec<u8>,
+}
+
+impl KeptSeal {
+    pub fn of(cut: &rtdb_log::sealed_frame::SealedFrame) -> Result<Self> {
+        let seal = cut.witness.bytes().ok_or_else(rtdb_log::seal_pack::malformed)?;
+        Ok(Self { seal, frame: cut.frame.encode()? })
+    }
+
+    pub fn opened(&self) -> Result<rtdb_log::sealed_frame::SealedFrame> {
+        Ok(rtdb_log::sealed_frame::SealedFrame {
+            witness: rtdb_log::writer_seal::WriterSeal::decode(&self.seal).ok_or_else(rtdb_log::seal_pack::malformed)?,
+            frame: rtdb_log::sealed_frame::FrameProof::decode(&self.frame)?,
+            commit: Default::default(),
+        })
+    }
+}
+
 impl SuspensionCut {
+    /// The cut with both of its numbers.
+    pub fn fence(&self) -> SuspensionFence {
+        SuspensionFence { at: Lsn(self.head_position), version: self.cut_version, time_micros: self.time_micros }
+    }
+
+    /// How far the versions of this database lie above its log positions. This record states both numbers, and the distance never
+    /// changes.
+    pub fn line(&self) -> Result<rtdb_history::frame_header::FrameCoordinates> {
+        rtdb_history::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(self.head_position), self.cut_version)
+    }
+
+    /// The cut as callers are told it.
+    pub fn told(&self) -> TerminalCut { self.fence().told() }
+
     fn parked(&self) -> ParkedHead { ParkedHead { position: self.head_position, version: self.head_version } }
 }
 
@@ -208,8 +281,8 @@ pub struct ResumeSelection {
     pub cut: SuspensionCut,
     pub verified_through: u64,
     pub successor_epoch: u64,
-    pub fence_sealed: Option<Vec<u8>>,
-    pub sealed: Option<Vec<u8>>,
+    pub fence_sealed: Option<KeptSeal>,
+    pub sealed: Option<KeptSeal>,
     pub due: rtdb_writer::due::DueSet,
 }
 
@@ -221,6 +294,21 @@ impl ResumeSelection {
             && self.cut.head_version.checked_add(2) == Some(self.successor_epoch)
             && self.successor_epoch < u64::MAX
             && identity.writer_epoch <= retired && retired < self.successor_epoch
+    }
+
+    /// The suspension that this Resume selected, given back over the same parked cut before a writer was seated. What the
+    /// Resume retired stays retired. An admitted Resume ended what relied on the suspension.
+    fn withdrawn(&self, identity: &SuspensionId, retired_through: u64, next_head_version: u64) -> Service {
+        Service::Suspended {
+            identity: identity.clone(),
+            fence: self.fence,
+            cut: SuspensionCut { head_version: next_head_version, ..self.cut },
+            verified_through: self.verified_through,
+            non_erase_at: None,
+            retired_through,
+            fence_sealed: self.fence_sealed.clone(),
+            relied_on: false,
+        }
     }
 }
 
@@ -236,13 +324,13 @@ pub struct CompletedResume {
 impl CompletedResume {
     /// Whether an order to resume `target` in `database` at `expected` gets this Resume as its answer, whatever its key: it
     /// names the suspension that this Resume ended, at the cut that it resumed, and its party could have ended it.
-    pub fn answers(&self, database: Db, target: &ResumeTarget, expected: rtdb_value::coord::TerminalCut) -> bool {
+    pub fn answers(&self, database: Db, target: &ResumeTarget, expected: TerminalCut) -> bool {
         use crate::records::restore_step::{Named, resume_answers};
 
         let SuspensionId { database_id, writer_epoch, retry_key, began_by } = &self.identity;
         resume_answers(
             Named { database: database_id.as_u128(), epoch: *writer_epoch, retry_key }, began_by.judged(),
-            (self.selected.cut.head_position, self.selected.cut.time_micros),
+            (self.selected.cut.cut_version.0, self.selected.cut.time_micros),
             Named { database: database.0.as_u128(), epoch: target.writer_epoch, retry_key: &target.retry_key }, target.by.judged(),
             (expected.position, expected.time_micros),
         )
@@ -276,9 +364,9 @@ pub enum Service {
         verified_through: u64,
         non_erase_at: Option<u64>,
         retired_through: u64,
-        /// The exact seal of the batch holding `fence`, taken before the head parked. Absent only at position zero.
+        /// The exact seal of the batch holding `fence` with the frame there, taken before the head parked. Absent only at position zero.
         /// Erases move the head and release the segment the fence is in, so every later answer reads this one.
-        fence_sealed: Option<Vec<u8>>,
+        fence_sealed: Option<KeptSeal>,
         /// A Drop or a fence rebuild goes on from this suspension, so only the operator or that act ends it
         /// ([`Standing::relied_on_by`]).
         relied_on: bool,
@@ -303,15 +391,6 @@ impl Service {
             | Self::Suspending { retired_through, .. }
             | Self::Suspended { retired_through, .. }
             | Self::Resuming { retired_through, .. } => *retired_through,
-        }
-    }
-
-    pub fn suspension_identity(&self) -> Option<&SuspensionId> {
-        match self {
-            Self::Serving { .. } => None,
-            Self::Suspending { identity, .. }
-            | Self::Suspended { identity, .. }
-            | Self::Resuming { identity, .. } => Some(identity),
         }
     }
 
@@ -366,7 +445,7 @@ pub enum StandingEvent {
     /// Begin suspending after draining wider commits under the turn.
     BeginSuspend { identity: SuspensionId, cut: SuspensionCut },
     /// Complete parking the database into `Suspended` (no idle seat), with the exact seal of its fence.
-    CompleteSuspend { identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<Vec<u8>> },
+    CompleteSuspend { identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<KeptSeal> },
     /// Transient erase-only act while `Suspended`, gated by mandatory `expected_head` CAS.
     EraseWhileSuspended {
         expected_head: ExpectedHead,
@@ -391,6 +470,11 @@ pub enum StandingEvent {
     Restore { replaced_epoch: u64 },
     /// Quarantine a Resume whose successor has not seated, retaining the parked suspension.
     QuarantineUnseatedResume { mark: Quarantine, next_head_version: u64 },
+    /// Give the parked suspension back from a Resume that seated no writer and cannot be finished. The caller compares the
+    /// parked head that the selection stands on, so a writer that is seated at the same time wins or loses to it.
+    /// A Suspend that ordered this under a name of its own takes the suspension over, so the withdrawn order, which names the old
+    /// one, lifts nothing when it comes again.
+    WithdrawResume { next_head_version: u64, taken_over_by: Option<SuspensionId> },
     /// Advance the verified recovery bound.
     VerifyQuarantine { verified_through: u64 },
     /// Operator-admitted clearance of quarantine.
@@ -432,10 +516,10 @@ impl StandingRefusal {
                 .with_context("resume-id", rtdb_value::ordered_hex::hex_bytes(&fingerprint).into())
                 .with_prior_use_unknown(),
             Self::InvalidState { expected } => Anomaly::from_code(crate::standing::errors::STANDING_STATE, format!("Standing state does not admit this transition (expected {expected})")),
-            Self::HeadMismatch { current_head, current_version, suspension_identity } => Anomaly::from_code(crate::standing::errors::MULTI_HEAD_MOVED, "The suspended database head moved before this operation")
-            .with_context("current-head", current_head.into())
-            .with_context("current-version", current_version.into())
-            .with_context("suspension-epoch", suspension_identity.writer_epoch.into()),
+            Self::HeadMismatch { current_head, current_version, suspension_identity } => Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!(
+                "The head of the database suspended under epoch {} moved to position {current_head}, version {current_version}, before this operation",
+                suspension_identity.writer_epoch,
+            )),
             Self::NonEraseObserved { position } => Anomaly::from_code(crate::standing::errors::STANDING_NON_ERASE_RECORD, format!("Non-erase record observed at position {position} past the suspension fence")),
             Self::EpochRetired { retired_through, attempted } => Anomaly::from_code(crate::standing::errors::STANDING_STATE, format!(
                 "The Resume selects writer epoch {attempted}, which is retired at or below {retired_through}; select it again"
@@ -476,8 +560,8 @@ impl Standing {
         Ok(standing)
     }
 
-    /// Suspends at `cut`. `fence_sealed` is the exact seal of the batch holding it.
-    pub fn suspend_at(&self, identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<Vec<u8>>) -> Result<Self> {
+    /// Suspends at `cut`. `fence_sealed` is the exact seal of the batch holding it, with the frame there.
+    pub fn suspend_at(&self, identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<KeptSeal>) -> Result<Self> {
         let suspending = self.step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
             .map_err(StandingRefusal::into_anomaly)?;
         suspending.step(StandingEvent::CompleteSuspend { identity, cut, fence_sealed }).map_err(StandingRefusal::into_anomaly)
@@ -520,6 +604,7 @@ impl Standing {
             && !matches!(&event, StandingEvent::CompleteResume { .. }
                 | StandingEvent::RecordQuarantine(_)
                 | StandingEvent::QuarantineUnseatedResume { .. }
+                | StandingEvent::WithdrawResume { .. }
                 | StandingEvent::RaiseFloor { .. }
                 | StandingEvent::PoolMove { .. })
         {
@@ -707,18 +792,24 @@ impl Standing {
                     return Err(StandingRefusal::InvalidState { expected: "resuming" });
                 };
                 Ok(Self::Live {
-                    service: Service::Suspended {
-                        identity: identity.clone(),
-                        fence: selected.fence,
-                        cut: SuspensionCut { head_version: next_head_version, ..selected.cut },
-                        verified_through: selected.verified_through,
-                        non_erase_at: None,
-                        retired_through: *retired_through,
-                        fence_sealed: selected.fence_sealed.clone(),
-                        // An admitted Resume ended what relied on the suspension.
-                        relied_on: false,
-                    },
+                    service: selected.withdrawn(identity, *retired_through, next_head_version),
                     quarantine: Some(quarantine.unwrap_or(mark)),
+                    retired_move: *retired_move,
+                })
+            }
+
+            StandingEvent::WithdrawResume { next_head_version, taken_over_by } => {
+                let Service::Resuming { identity, retired_through, selected } = service else {
+                    return Err(StandingRefusal::InvalidState { expected: "resuming" });
+                };
+                let database = identity.database_id;
+                let identity = taken_over_by.as_ref().unwrap_or(identity);
+                if identity.database_id != database {
+                    return Err(StandingRefusal::InvalidState { expected: "a suspension of this database" });
+                }
+                Ok(Self::Live {
+                    service: selected.withdrawn(identity, *retired_through, next_head_version),
+                    quarantine: *quarantine,
                     retired_move: *retired_move,
                 })
             }
@@ -817,7 +908,7 @@ impl Standing {
             Self::Live { service: Service::Suspending { identity, cut, retired_through }
                 | Service::Suspended { identity, fence: cut, retired_through, .. }, .. } => WriterAdmission::Suspended {
                 scope: ScopeRef { database_id: rtdb_store::register::Db(identity.database_id), writer_epoch: identity.writer_epoch },
-                fence: Some(rtdb_value::coord::TerminalCut { position: cut.head_position, time_micros: cut.time_micros }),
+                fence: Some(cut.fence()),
                 retired_through: *retired_through,
             },
             Self::Live { service, .. } => WriterAdmission::Serving { retired_through: service.retired_through() },
@@ -885,9 +976,13 @@ mod tests {
         SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 5, retry_key: b"suspend-1".to_vec(), began_by: SuspensionParty::caller("owner") }
     }
 
+    /// A cut of an imported database, whose versions lie 100 above the positions of its log.
     fn cut(position: u64, version: u64) -> SuspensionCut {
-        SuspensionCut { head_position: position, head_version: version, time_micros: Some(1_000), frame_digest: Some([7; 32]) }
+        ParkedCut { head_position: position, head_version: version, time_micros: Some(1_000), frame_digest: Some([7; 32]) }
+            .suspended_at(Version(position + 100))
     }
+
+    fn kept(byte: u8) -> KeptSeal { KeptSeal { seal: vec![byte], frame: vec![byte] } }
 
     /// Unrun.
     #[test]
@@ -906,10 +1001,10 @@ mod tests {
     fn the_log_reads_the_fence_until_the_suspension_ends() {
         use rtdb_log::head_annex::suspension_fence;
 
-        let fence = Some(Some(rtdb_value::coord::TerminalCut { position: 10, time_micros: Some(1_000) }));
+        let fence = Some(Some(SuspensionFence { at: Lsn(10), version: Version(110), time_micros: Some(1_000) }));
         let read = |standing: &Standing| suspension_fence(&standing.encode().unwrap());
         assert_eq!(read(&Standing::default()), Some(None));
-        let suspended = Standing::default().suspend_at(id(), cut(10, 5), Some(vec![5])).unwrap();
+        let suspended = Standing::default().suspend_at(id(), cut(10, 5), Some(kept(5))).unwrap();
         let moved = suspended.step(StandingEvent::PoolMove { next_head_version: 6 }).unwrap();
         let erased = moved.step(StandingEvent::EraseWhileSuspended {
             expected_head: ExpectedHead { position: 10, version: 6 }, next_cut: cut(12, 8), writer_epoch: 7, non_erase_at: None,
@@ -927,7 +1022,7 @@ mod tests {
         let standing = Standing::default();
         let suspending = standing.step(StandingEvent::BeginSuspend { identity: id(), cut: cut(10, 5) }).unwrap();
         let suspended = suspending.step(StandingEvent::CompleteSuspend {
-            identity: id(), cut: cut(10, 5), fence_sealed: Some(vec![5]),
+            identity: id(), cut: cut(10, 5), fence_sealed: Some(kept(5)),
         }).unwrap();
         assert!(suspended.is_suspended());
         assert!(matches!(&suspended, Standing::Live { service, .. } if service.requires_idle_parked()));
@@ -966,8 +1061,8 @@ mod tests {
         }).unwrap();
 
         assert!(matches!(&erased, Standing::Live {
-            service: Service::Suspended { retired_through: 8, verified_through: 11, fence_sealed: Some(kept), .. }, ..
-        } if *kept == [5]), "a floor raise, a move and an erase keep the seal of the fence");
+            service: Service::Suspended { retired_through: 8, verified_through: 11, fence_sealed: Some(held), .. }, ..
+        } if *held == kept(5)), "a floor raise, a move and an erase keep the seal of the fence");
 
         let selected = Box::new(ResumeSelection {
             order: ResumeOrder {
@@ -976,7 +1071,7 @@ mod tests {
             },
             pool: rtdb_store::register::Pool::new("pool"),
             fence: cut(10, 5), cut: cut(11, 8), verified_through: 11,
-            successor_epoch: 10, fence_sealed: Some(vec![5]), sealed: Some(vec![11]), due: rtdb_writer::due::DueSet::empty(),
+            successor_epoch: 10, fence_sealed: Some(kept(5)), sealed: Some(kept(11)), due: rtdb_writer::due::DueSet::empty(),
         });
         assert_eq!(
             erased.step(StandingEvent::BeginResume {
@@ -985,7 +1080,7 @@ mod tests {
             Err(StandingRefusal::HeadMismatch { current_head: 11, current_version: 8, suspension_identity: id() })
         );
 
-        let another = Box::new(ResumeSelection { fence_sealed: Some(vec![6]), ..(*selected).clone() });
+        let another = Box::new(ResumeSelection { fence_sealed: Some(kept(6)), ..(*selected).clone() });
         assert_eq!(
             erased.step(StandingEvent::BeginResume {
                 expected_head: ExpectedHead { position: 11, version: 8 }, retire_through: 8, selected: another,
@@ -1016,7 +1111,7 @@ mod tests {
     #[test]
     fn a_quarantine_retires_the_seat_of_an_uncompleted_resume_and_can_be_cleared() {
         let parked_cut = cut(10, 5);
-        let suspended = Standing::default().suspend_at(id(), parked_cut, Some(vec![5])).unwrap();
+        let suspended = Standing::default().suspend_at(id(), parked_cut, Some(kept(5))).unwrap();
         let selected = ResumeSelection {
             order: ResumeOrder {
                 key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
@@ -1024,7 +1119,7 @@ mod tests {
             },
             pool: rtdb_store::register::Pool::new("pool"),
             fence: parked_cut, cut: cut(10, 7), verified_through: 10,
-            successor_epoch: 9, fence_sealed: Some(vec![5]), sealed: Some(vec![5]), due: rtdb_writer::due::DueSet::empty(),
+            successor_epoch: 9, fence_sealed: Some(kept(5)), sealed: Some(kept(5)), due: rtdb_writer::due::DueSet::empty(),
         };
         let resuming = suspended.step(StandingEvent::BeginResume {
             expected_head: ExpectedHead { position: 10, version: 7 },
@@ -1035,13 +1130,31 @@ mod tests {
         assert_eq!(resuming.step(StandingEvent::RaiseFloor { next_head_version: 11 }), Err(busy.clone()));
         assert_eq!(resuming.step(StandingEvent::PoolMove { next_head_version: 11 }), Err(busy));
 
+        let withdrawn = resuming.step(StandingEvent::WithdrawResume { next_head_version: 9, taken_over_by: None }).unwrap();
+        assert_eq!(withdrawn, Standing::Live {
+            service: Service::Suspended {
+                identity: id(), fence: parked_cut, cut: cut(10, 9), verified_through: 10, non_erase_at: None,
+                retired_through: 5, fence_sealed: Some(kept(5)), relied_on: false,
+            },
+            quarantine: None, retired_move: None,
+        });
+        assert_eq!(Standing::decode(&withdrawn.encode().unwrap()).unwrap(), withdrawn);
+        assert!(withdrawn.step(StandingEvent::WithdrawResume { next_head_version: 10, taken_over_by: None }).is_err(), "nothing is left to withdraw");
+        let later = SuspensionId { retry_key: b"later".to_vec(), ..id() };
+        let taken = resuming.step(StandingEvent::WithdrawResume { next_head_version: 9, taken_over_by: Some(later.clone()) }).unwrap();
+        assert!(matches!(&taken, Standing::Live {
+            service: Service::Suspended { identity, fence, retired_through: 5, relied_on: false, .. }, ..
+        } if *identity == later && *fence == parked_cut));
+        assert_eq!(Standing::decode(&taken.encode().unwrap()).unwrap(), taken);
+        withdrawn.step(StandingEvent::End(TerminalDecision::Dropped { end_position: 10 })).unwrap();
+
         let mark = Quarantine { evidence_digest: [9; 32], verified_through: None };
         let unseated = resuming.step(StandingEvent::QuarantineUnseatedResume { mark, next_head_version: 9 }).unwrap();
         assert!(matches!(unseated, Standing::Live {
-            service: Service::Suspended { identity, fence, cut: restored, retired_through: 5, fence_sealed: Some(kept), .. },
+            service: Service::Suspended { identity, fence, cut: restored, retired_through: 5, fence_sealed: Some(held), .. },
             quarantine: Some(recorded),
             ..
-        } if kept == [5] && identity == id() && fence == parked_cut && restored == cut(10, 9) && recorded == mark));
+        } if held == kept(5) && identity == id() && fence == parked_cut && restored == cut(10, 9) && recorded == mark));
 
         let quarantined = resuming.step(StandingEvent::RecordQuarantine(mark)).unwrap();
         assert_eq!(quarantined, Standing::Live {
@@ -1097,13 +1210,15 @@ mod tests {
         };
         let suspended = Standing::default()
             .step(StandingEvent::BeginSuspend { identity: id(), cut: cut(9, 5) })
-            .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(9, 5), fence_sealed: Some(vec![5]) }))
+            .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(9, 5), fence_sealed: Some(kept(5)) }))
             .unwrap();
         let WriterAdmission::Suspended { scope, fence, .. } = suspended.writer_admission() else {
             panic!("a suspended standing admits only as suspended");
         };
         assert_eq!(scope.writer_epoch, id().writer_epoch);
-        assert_eq!(fence.map(|fence| fence.position), Some(9));
+        assert_eq!(fence.map(|fence| (fence.at, fence.version)), Some((Lsn(9), Version(109))));
+        let refused = id().refusal(&cut(9, 5), &Pool::new("pool"), &Cell::new("cell"));
+        assert_eq!(refused.suspension_fence(), Some((109, Some(1_000))), "a caller is told the version, and names it again");
         assert_eq!(suspended.require_reader_scope(&db, rtdb_value::coord::WriterEpoch(7), 7).unwrap_err().code.name, rtdb_value::error::SUSPENDED);
         assert!(Standing::default().require_reader_scope(&db, rtdb_value::coord::WriterEpoch(7), 7).is_ok());
         let quarantined = Standing::Live {
@@ -1132,10 +1247,10 @@ mod tests {
 
         let suspended = Standing::default()
             .step(StandingEvent::BeginSuspend { identity: id(), cut: cut(10, 5) }).unwrap()
-            .step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(vec![5]) }).unwrap();
+            .step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(kept(5)) }).unwrap();
         let bytes = suspended.encode().unwrap();
         assert_eq!(Standing::decode(&bytes).unwrap(), suspended);
-        for tag in [b"rtdb/standing/v0\0{}".as_slice(), b"rtdb/standing/v1\0{}".as_slice()] {
+        for tag in [b"rtdb/standing/v0\0{}".as_slice(), b"rtdb/standing/v1\0{}".as_slice(), b"rtdb/standing/v2\0{}".as_slice()] {
             assert_eq!(Standing::decode(tag).unwrap_err().code.name, "rtdb.directory/format-unsupported");
         }
     }
@@ -1156,7 +1271,7 @@ mod tests {
             StandingEvent::VerifyQuarantine { verified_through: 3 },
             StandingEvent::ClearQuarantine,
             StandingEvent::BeginSuspend { identity: id(), cut: cut(10, 5) },
-            StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(vec![5]) },
+            StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(kept(5)) },
             StandingEvent::RaiseFloor { next_head_version: 6 },
             StandingEvent::PoolMove { next_head_version: 7 },
             StandingEvent::Restore { replaced_epoch: 7 },

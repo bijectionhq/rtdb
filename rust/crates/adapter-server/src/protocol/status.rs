@@ -29,21 +29,35 @@ use rtdb_adapter_api::status::busy_refusal;
 
 mod class;
 mod effect;
-use class::{Class, Told};
+mod order;
+mod write;
+use class::Class;
 pub(crate) use effect::FeedPin;
+pub use order::Refused;
+pub use write::WriteRefused;
 
 /// Verb-derived refusal construction for [`Refusal`].
 pub trait RefusalVerbExt: Sized {
     /// Construct a wire refusal whose effect is derived from the verb, reason, and whether
-    /// execution had already handed off to a mutating backend.
+    /// execution had already handed off to a mutating backend. After that hand-off a reason alone leaves the write open.
     fn for_verb(verb: Verb, reason: Reason, after_handoff: bool) -> Self;
+
+    /// The wire refusal of the write `verb` after its hand-off. It alone can say `NOT_APPLIED` of such a write.
+    fn for_write(verb: Verb, refused: WriteRefused) -> Self;
+
+    /// The wire refusal of the lifecycle order `verb`. It alone can say `NOT_APPLIED` of an order.
+    fn for_order(verb: Verb, refused: Refused) -> Self;
 }
 
 impl RefusalVerbExt for Refusal {
     fn for_verb(verb: Verb, reason: Reason, after_handoff: bool) -> Self {
         let effect = effect_for(verb, &reason, after_handoff);
-        Self { appended_nothing: !after_handoff && verb.is_keyed_write(), ..Self::new(reason, effect) }
+        Self { appended_nothing: !after_handoff && verb.is_repeatable(), ..Self::new(reason, effect) }
     }
+
+    fn for_write(verb: Verb, refused: WriteRefused) -> Self { refused.told(verb) }
+
+    fn for_order(verb: Verb, refused: Refused) -> Self { refused.told(verb) }
 }
 
 /// Derive the refusal effect from the reason, the verb, and whether execution had handed off
@@ -52,20 +66,20 @@ impl RefusalVerbExt for Refusal {
 /// Read-only verbs and pre-handoff refusals of an unkeyed verb are [`RefusalEffect::NotApplied`].
 /// A keyed write refused before hand-off is [`RefusalEffect::MayHaveApplied`]: nothing compared the receipt of its key,
 /// so an earlier attempt under it may have applied. An ended Submit basis leaves the key unresolved at any boundary.
-/// After hand-off on a mutating verb, definite refusals are [`RefusalEffect::NotApplied`] and
-/// unknown-outcome refusals are [`RefusalEffect::MayHaveApplied`].
-/// A birth refused for its caller or for its pool is [`RefusalEffect::MayHaveApplied`] at any boundary: either can have changed
-/// after an earlier attempt bore the database, and the refusal is the same whether it did or not.
+/// After hand-off on a mutating verb a reason alone is [`RefusalEffect::MayHaveApplied`]: it does not say whether the writer
+/// refused before or after it wrote. [`WriteRefused`] knows that, and it alone can say otherwise.
+/// A lifecycle order is [`RefusalEffect::MayHaveApplied`] at any boundary: an earlier attempt can have taken effect, and the
+/// caller, its grant or the state can have changed since. Only [`RefusalVerbExt::for_order`] can say otherwise.
 pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEffect {
-    let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
-    let unknown = outcome_unknown(reason);
-    told_of(effect::write_behind(ended_submit, verb.bears() && leaves_a_birth_open(reason), verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown))
+    effect_behind(verb, reason, after_handoff, effect::reason_leaves_open(verb.is_mutating(), after_handoff))
 }
 
-/// Whether `reason`, for a Create or an Attach, says nothing of an earlier attempt: it speaks of the caller and its grant, or of
-/// a pool that closed or left the grant since. An account that needs a chain has ordered no birth before.
-fn leaves_a_birth_open(reason: &Reason) -> bool {
-    matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::PoolClosed(_) | Reason::BirthPoolUncovered(_))
+/// [`effect_for`] where `open` says whether the write can stand, beside what the reason and the verb say.
+fn effect_behind(verb: Verb, reason: &Reason, after_handoff: bool, open: bool) -> RefusalEffect {
+    let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
+    let unknown = outcome_unknown(reason);
+    let write = effect::write_behind(ended_submit, verb.order_is_open(false), verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown);
+    told_of(effect::behind_error(open, told_of(write) == RefusalEffect::MayHaveApplied))
 }
 
 /// What a refusal tells its client of a write that stands at `write`. [`WriteState::effect`] decides it for every surface.
@@ -180,19 +194,7 @@ pub(crate) fn ends_submit_session(refusal: &Refusal) -> bool {
 
 /// The gRPC status code corresponding to a typed refusal reason.
 pub fn status_code(reason: &Reason) -> Code {
-    match class::told(class(reason)) {
-        Told::Unauthenticated => Code::Unauthenticated,
-        Told::PermissionDenied => Code::PermissionDenied,
-        Told::InvalidArgument => Code::InvalidArgument,
-        Told::Unimplemented => Code::Unimplemented,
-        Told::ResourceExhausted => Code::ResourceExhausted,
-        Told::Aborted => Code::Aborted,
-        Told::NotFound => Code::NotFound,
-        Told::Cancelled => Code::Cancelled,
-        Told::Internal => Code::Internal,
-        Told::Unavailable => Code::Unavailable,
-        Told::FailedPrecondition => Code::FailedPrecondition,
-    }
+    Code::from(class::number(class::told(class(reason))))
 }
 
 /// Build a `tonic::Status` carrying `refusal` encoded in its binary status details.
@@ -277,7 +279,7 @@ pub fn indeterminate_submit(reason: Reason) -> super::SubmitResult {
 }
 
 fn anomaly_effect(error: &Anomaly, default: RefusalEffect) -> RefusalEffect {
-    if error.prior_use_unknown() { RefusalEffect::MayHaveApplied } else { default }
+    told_of(effect::behind_error(error.prior_use_unknown(), default == RefusalEffect::MayHaveApplied))
 }
 
 /// Convert an [`Anomaly`] into a `tonic::Status` preserving its gRPC code, message, and
@@ -295,10 +297,12 @@ pub fn status_from_anomaly(error: Anomaly, effect: RefusalEffect) -> Status {
 }
 
 /// Convert an [`Anomaly`] for `verb` into a `tonic::Status`, deriving its refusal effect from
-/// `(verb, reason, after_handoff)` while honoring `prior_use_unknown()`.
+/// `(verb, reason, after_handoff)` while honoring `prior_use_unknown()`. The error detail of an order says the same.
 pub fn status_from_verb_anomaly(verb: Verb, error: Anomaly, after_handoff: bool) -> Status {
     let reason = reason_for_anomaly(&error);
-    let effect = anomaly_effect(&error, effect_for(verb, &reason, after_handoff));
+    let effect = effect_behind(verb, &reason, after_handoff, error.prior_use_unknown());
+    let key_open = effect::detail_leaves_key_open(verb.is_order(), effect == RefusalEffect::MayHaveApplied);
+    let error = if key_open { error.with_prior_use_unknown() } else { error };
     let base = rtdb_wire::grpc::anomaly(error);
     status_with_metadata(
         base.code(),
@@ -354,24 +358,24 @@ pub fn unappended_write_status(error: Status) -> Status {
     status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone())
 }
 
-/// The status of `verb` refused before its backend ran. A keyed write keeps its reason, leaves its key unsettled and
-/// states that this exchange appended nothing. A birth refused for its caller is left unsettled too.
+/// The status of `verb` refused before its backend ran. A keyed write or an order keeps its reason, is left unsettled and
+/// states that this exchange appended nothing.
 pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
-    if verb.is_keyed_write() {
+    if verb.is_repeatable() {
         unappended_write_status(error)
     } else {
-        birth_status(Some(verb), status_from_external(error, RefusalEffect::NotApplied))
+        status_from_external(error, RefusalEffect::NotApplied)
     }
 }
 
-/// `status`, unsettled where its reason leaves an earlier attempt at a birth open. Every other status stays as it is.
-pub(crate) fn birth_status(verb: Option<Verb>, status: Status) -> Status {
-    let refused = decode_status_refusal(&status).and_then(|refusal| refusal.reason);
-    if verb.is_some_and(Verb::bears) && refused.as_ref().is_some_and(leaves_a_birth_open) {
-        unsettled_write_status(status)
-    } else {
-        status
-    }
+/// `status` of a call that its handler ended. An order is left unsettled, whatever refused it.
+pub(crate) fn order_status(verb: Verb, status: Status) -> Status {
+    if verb.is_order() { unsettled_write_status(status) } else { status }
+}
+
+/// What a client is told of a call of `verb` that was handed on and has no answer.
+pub(crate) fn lost_effect(verb: Verb) -> RefusalEffect {
+    told_of(super::ingress_step::handed_on(Some(verb.is_mutating())))
 }
 
 /// How far the write of a call of `path` may be, once its handler had the request. A call that can change something may
@@ -380,20 +384,24 @@ pub(crate) fn write_of(path: &str) -> WriteState {
     super::ingress_step::handed_on(Verb::from_path(path).map(Verb::is_mutating))
 }
 
-/// Re-evaluate a status's `Effect` for errors raised after handing off to a verb's backend.
+/// Re-evaluate a status's `Effect` for errors raised after handing off to a verb's backend. Only the error of the backend can
+/// say that a write was not applied, and it cannot take back a refusal that leaves the write open.
 pub fn status_after_handoff(verb: Verb, error: Status) -> Status {
     if !verb.is_mutating() {
         return status_from_external(error, RefusalEffect::NotApplied);
     }
-    let refusal = decode_status_refusal(&error).unwrap_or_else(|| {
-        let reason = rtdb_wire::grpc::decode_status_anomaly(&error)
-            .map(|anomaly| reason_for_anomaly(&anomaly))
-            .unwrap_or_else(|| reason_for_code(error.code()));
-        Refusal::for_verb(verb, reason, true)
-    });
-    let reason = refusal.reason.unwrap_or(Reason::Internal(Empty {}));
-    let effect = rtdb_wire::grpc::decode_status_anomaly(&error).as_ref()
-        .map_or_else(|| effect_for(verb, &reason, true), |anomaly| anomaly_effect(anomaly, effect_for(verb, &reason, true)));
+    let refusal = decode_status_refusal(&error);
+    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
+    let left_open = refusal.as_ref().is_some_and(|refusal| refusal.effect() == Effect::MayHaveApplied);
+    let reason = match (refusal, &anomaly) {
+        (Some(refusal), _) => refusal.reason.unwrap_or(Reason::Internal(Empty {})),
+        (None, Some(anomaly)) => reason_for_anomaly(anomaly),
+        (None, None) => reason_for_code(error.code()),
+    };
+    let effect = match anomaly {
+        Some(anomaly) if !left_open => effect_behind(verb, &reason, true, anomaly.prior_use_unknown()),
+        _ => effect_for(verb, &reason, true),
+    };
     let updated = Refusal::new(reason, effect);
     status_with_metadata(
         error.code(),
@@ -409,7 +417,7 @@ fn reason_for_code(code: Code) -> Reason {
         Code::PermissionDenied => Reason::Forbidden(Empty {}),
         // A bare NOT_FOUND names nothing, so it does not say that the database is gone.
         Code::InvalidArgument | Code::FailedPrecondition | Code::OutOfRange | Code::AlreadyExists | Code::NotFound => {
-            Reason::InvalidRequest(Empty {})
+            Reason::InvalidRequest(Default::default())
         }
         Code::Unimplemented => Reason::Unsupported(Unsupported {
             feature: "adapter.command".into(),

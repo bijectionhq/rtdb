@@ -4,7 +4,7 @@ use parking_lot::Mutex;
 
 use super::*;
 use super::erase_seal::{
-    AppendGroup, EraseActivation, FamilyErase, SealMaterial, SealPoint, SealPreparation, SealRefusal, SourceIssuance,
+    AppendGroup, EraseActivation, FamilyErase, SealMaterial, SealPoint, SealPreparation, SealRefusal, SourceIssuance, StandingErase,
     TargetClosure, TargetEvidence,
     activation_for_test,
 };
@@ -157,9 +157,14 @@ fn successor(home: &FamilyHead, previous: Option<HeadIdentity>, operation: u8) -
 
 struct EraseMaterial;
 
+/// Counts the units of each standing erase as closed, but not for the group whose own erase it is.
+struct ClosesErasedUnits {
+    applied: HeadIdentity,
+}
+
 #[async_trait]
 impl SealMaterial for EraseMaterial {
-    async fn open_target(&self, head: &FamilyHeader, _: &AppendGroup) -> std::result::Result<TargetEvidence, SealRefusal> {
+    async fn open_target(&self, head: &FamilyHeader, _: &AppendGroup, _: Option<&StandingErase>) -> std::result::Result<TargetEvidence, SealRefusal> {
         let operation = head.operation();
         Ok(TargetEvidence {
             retired_through: (operation == [4; 32]).then_some(Timestamp(200)),
@@ -169,10 +174,32 @@ impl SealMaterial for EraseMaterial {
     }
 
     async fn prepare_sources(
-        &self, head: &FamilyHeader, _: &AppendGroup, _: &BTreeSet<SourceIssuance>,
+        &self, head: &FamilyHeader, _: &AppendGroup, _: &BTreeSet<SourceIssuance>, _: Option<&StandingErase>,
     ) -> std::result::Result<[u8; 32], SealRefusal> {
         if head.operation() == [3; 32] { return Err(SealRefusal::SourceUnproven); }
         Ok([7; 32])
+    }
+}
+
+impl ClosesErasedUnits {
+    fn own(&self, standing: Option<&StandingErase>) -> bool { standing.is_some_and(|erase| erase.applied == self.applied) }
+}
+
+#[async_trait]
+impl SealMaterial for ClosesErasedUnits {
+    async fn open_target(
+        &self, _: &FamilyHeader, _: &AppendGroup, standing: Option<&StandingErase>,
+    ) -> std::result::Result<TargetEvidence, SealRefusal> {
+        Ok(TargetEvidence {
+            retired_through: None, witnessed_lower: Some(Timestamp(100)),
+            closure: if self.own(standing) { TargetClosure::Open } else { TargetClosure::Closed },
+        })
+    }
+
+    async fn prepare_sources(
+        &self, _: &FamilyHeader, _: &AppendGroup, _: &BTreeSet<SourceIssuance>, standing: Option<&StandingErase>,
+    ) -> std::result::Result<[u8; 32], SealRefusal> {
+        if self.own(standing) { Ok([8; 32]) } else { Err(SealRefusal::SourceUnproven) }
     }
 }
 
@@ -356,11 +383,51 @@ async fn family_erase_seal_commits_the_issuer_position_and_recovers_the_original
     let SealPreparation::Sealed(seal) = retry else { panic!("the exact closure is already settled") };
     assert_eq!(seal.point(), expected);
 
-    let different = AppendGroup { effect: [72; 32], ..group };
+    // Another erase at the position stays closed.
+    let other = || FamilyErase { position: Version(31), effect: FamilyEraseEffect { erase_by: Timestamp(181), ..effect.clone() } };
     assert!(matches!(
-        heads.prepare_erase_seal(&active, family, &EraseMaterial, different, sources, Some(erase())).await,
+        heads.prepare_erase_seal(&active, family, &EraseMaterial, group, sources, Some(other())).await,
         Err(SealRefusal::Closed)
     ));
+    assert_eq!(journal.entries.lock().len(), 3);
+}
+
+/// A writer that lost its place builds the group again at other log positions. Its erase stands, so only the new group and
+/// its sources are judged, and the erase's own closure does not refuse them.
+#[tokio::test]
+async fn a_rebuilt_group_is_sealed_over_its_own_standing_erase() {
+    let active = activation_for_test();
+    let (heads, journal, _) = erase_heads();
+    let family = &journal.family;
+    let erase = || FamilyErase {
+        position: Version(31),
+        effect: FamilyEraseEffect { t_e: Timestamp(120), erase_by: Timestamp(180), inflight_micros: 10, units: [[50; 32]].into() },
+    };
+    let prepare = async |material: &dyn SealMaterial, group: &AppendGroup, sources: &[SourceIssuance], erase| {
+        heads.prepare_erase_seal(&active, family, material, group.clone(), sources.iter().cloned().collect(), erase).await
+    };
+    let group = erase_group();
+    let Ok(SealPreparation::Commit(prepared)) = prepare(&EraseMaterial, &group, &[], Some(erase())).await else { panic!("the erase has to commit") };
+    let applied = prepared.header().identity();
+    heads.commit_erase_seal(&active, &prepared).await.unwrap();
+
+    let material = ClosesErasedUnits { applied };
+    let rebuilt = AppendGroup { first: Lsn(40), end_exclusive: Lsn(43), ..group };
+    let Ok(SealPreparation::Sealed(seal)) = prepare(&material, &rebuilt, &[], Some(erase())).await else { panic!("the erase stands") };
+    assert_eq!((seal.group(), seal.point()), (&rebuilt, SealPoint::Target { observed: applied }));
+    assert!(matches!(prepare(&material, &rebuilt, &[], None).await, Err(SealRefusal::Closed)), "a group without the erase is another one");
+
+    let sources = [source_issuance()];
+    let Ok(SealPreparation::Commit(registration)) = prepare(&material, &rebuilt, &sources, Some(erase())).await else {
+        panic!("the sources of the rebuilt group are registered")
+    };
+    let registered = registration.header().identity();
+    let seal = heads.commit_erase_seal(&active, &registration).await.unwrap();
+    assert_eq!(seal.point(), SealPoint::Committed { predecessor: applied, committed: registered });
+    let Ok(SealPreparation::Sealed(seal)) = prepare(&material, &rebuilt, &sources, Some(erase())).await else {
+        panic!("the head holds the erase and the registration")
+    };
+    assert_eq!(seal.point(), SealPoint::Target { observed: registered });
     assert_eq!(journal.entries.lock().len(), 3);
 }
 
@@ -608,6 +675,11 @@ fn regional_header_bytes_must_match_the_exact_witness_commitment() {
     let head = successor(&home, Some(genesis.identity()), 2);
     for header in [&genesis, &head] {
         let exact = header.encode();
+        let previous = header.predecessor().map_or(Vec::new(), |head| head.digest.to_vec());
+        assert!(exact.ends_with(&[
+            home.family.founder.as_bytes().as_slice(), &header.identity().revision.to_be_bytes(), &previous,
+            &header.operation(), &header.state_root(),
+        ].concat()));
         let identity = header.identity();
         assert_eq!(<[u8; 32]>::from(Sha256::digest(&exact)), identity.digest);
         assert_eq!(FamilyHeader::open(&home.family, identity, &exact).unwrap(), *header);

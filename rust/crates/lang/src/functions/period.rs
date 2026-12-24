@@ -187,7 +187,7 @@ pub(super) fn period_ty() -> LogicalType {
         kind: ListKind::TimestampTzRange,
         element: Box::new(LogicalType::Scalar(ScalarType::Timestamp {
             unit: TimeUnit::Microsecond,
-            timezone: Some("UTC".into()),
+            timezone: Some("UTC".to_owned()),
         })),
     }
 }

@@ -36,6 +36,7 @@ pub enum RefusalKind {
     GenerationBelowFloor,
     HistoryRegressed,
     EvidenceUnavailable,
+    StoredContradiction,
     ReservationDeferred,
     ProtectedRowUnreadable,
     InvalidReadWitness,
@@ -90,6 +91,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
             Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ScopedHoldersUnread(_)
             | Refusal::ArmObservationsUnread(_) | Refusal::HoldDestinationsUnread(_) | Refusal::BindingUnread { .. } | Refusal::BindingParked => Self::EvidenceUnavailable,
+            Refusal::StoredContradiction { .. } => Self::StoredContradiction,
             Refusal::ReservationDeferred { .. } => Self::ReservationDeferred,
             Refusal::CapacityExceeded(_) => Self::CapacityExceeded,
             Refusal::Unauthorized => Self::Unauthorized,
@@ -98,7 +100,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::ScopedEvidenceMoved => Self::EvidenceUnavailable,
             Refusal::ConstraintAboveWriter => Self::ConstraintAboveWriter,
             Refusal::ProtectedRowUnreadable => Self::ProtectedRowUnreadable,
-            Refusal::InvalidReadWitness => Self::InvalidReadWitness,
+            Refusal::InvalidReadWitness { .. } => Self::InvalidReadWitness,
             Refusal::ErasedAggregateField => Self::ErasedAggregateField,
             Refusal::InvalidPredicate { .. } => Self::InvalidPredicate,
             Refusal::Fence(cause) => match cause {
@@ -234,13 +236,14 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
             },
         ),
         (Kind::EvidenceUnavailable, Refusal::EvidenceUnavailable),
+        (Kind::StoredContradiction, Refusal::StoredContradiction { table: table.clone() }),
         (Kind::Duplicate, Refusal::Duplicate { table: table.clone(), index: "by_value".into(), mutation: Some(0) }),
         (Kind::ConstraintAboveWriter, Refusal::ConstraintAboveWriter),
         (
             Kind::ProtectedRowUnreadable,
             Refusal::ProtectedRowUnreadable,
         ),
-        (Kind::InvalidReadWitness, Refusal::InvalidReadWitness),
+        (Kind::InvalidReadWitness, Refusal::InvalidReadWitness { guard: 0, answer_floor: None }),
         (Kind::ErasedAggregateField, Refusal::ErasedAggregateField),
         (Kind::InvalidPredicate, Refusal::InvalidPredicate { detail: "Guard 0: The operand for column n must be Int64, and it is Float64".into() }),
         (

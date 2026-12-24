@@ -77,6 +77,7 @@ locals {
       eraseInflight: ${var.storage.erase_inflight}
       eraseRewriteThroughput: ${var.storage.erase_rewrite_throughput}
       %{if var.storage.erase_ledger_bytes != null}eraseLedgerBytes: ${var.storage.erase_ledger_bytes}
+      %{endif}%{if var.storage.cold_tier != null}coldTier: {enabled: true, warmWindowDays: ${var.storage.cold_tier.warm_window_days}}
       %{endif}
   YAML
 

@@ -37,14 +37,12 @@ theorem link_published_spec {Table : Type} [Nonempty Table] (changes : Table) (p
 /-! ### The rows of a batch (`typed/src/seek/posting.rs`) -/
 
 theorem link_row_key_spec (place id : Bytes) : row_key_spec place id = rowKey place id := by
-  have high : clipUnsigned 8 ((width place : Int) / 256) = width place / 256 := by
-    have small : width place ≤ 65535 := by unfold width; split <;> omega
-    change (((width place : Int) / 256) % 256).toNat = _
-    omega
-  have low : clipUnsigned 8 ((width place : Int) % 256) = width place % 256 := by
-    change (((width place : Int) % 256) % 256).toNat = _
-    omega
-  have length : (if place.length < 65535 then (place.length : Int) else 65535) = (width place : Int) := by
+  have small : width place ≤ 65535 := by unfold width; split <;> omega
+  have high : clipUnsigned 8 ((width place / 256 : Nat) : Int) = width place / 256 :=
+    clipUnsigned_nat 8 _ (by omega)
+  have low : clipUnsigned 8 ((width place % 256 : Nat) : Int) = width place % 256 :=
+    clipUnsigned_nat 8 _ (by omega)
+  have length : (if place.length < 65535 then place.length else 65535) = width place := by
     unfold width
     split <;> rfl
   simp only [row_key_spec, rowKey]
@@ -92,7 +90,7 @@ theorem link_every_row_posted (rows : List (Option Bytes)) (puts : List (Option 
       obtain ⟨inside, _⟩ := List.getElem?_eq_some_iff.mp found
       refine ⟨(j : Int), by omega, ?_⟩
       simp only [posts_row, index_is found]
-      exact ⟨rfl, (link_change_of _ _ _).mpr change⟩
+      exact ⟨trivial, (link_change_of _ _ _).mpr change⟩
 
 /-- **What `StoredHistory` asks of a batch**, from the type invariant of `RowBatch` (`all_posted`, which
 `RowBatch::into_steps` hands on). -/

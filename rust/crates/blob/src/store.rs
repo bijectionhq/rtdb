@@ -56,7 +56,7 @@ pub trait BlobStore: Send + Sync {
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>>;
 
     /// Whether a tagged miss can settle absence independently of a listing.
-    fn certifies_tagged_absence(&self) -> bool { true }
+    fn certifies_tagged_absence(&self) -> bool;
 
     async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
         Ok(match self.get_tagged(key, ctx).await? {

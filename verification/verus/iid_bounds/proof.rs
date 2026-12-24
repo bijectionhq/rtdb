@@ -2,6 +2,7 @@
 
 // Mounted sources name the crate that owns the byte order.
 extern crate self as rtdb_value;
+extern crate self as rtdb_format;
 
 pub mod id {
     pub struct Iid(pub [u8; 16]);
@@ -32,6 +33,9 @@ pub mod page_walk;
 
 #[path = "../../../rust/crates/format/src/page_ids.rs"]
 pub mod page_ids;
+
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs"]
+pub mod file_choice;
 
 mod laws;
 

@@ -2,11 +2,11 @@
 //! whoever reaches the database it was forked from.
 
 use rtdb_database::serving::AttachmentAccess;
-use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector}};
+use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{TenantMember, TenantSelector}};
 
 use super::*;
 use crate::standing::TerminalDecision;
-use crate::told_end::AudienceRead;
+use rtdb_head_look::told_end::AudienceRead;
 
 /// How a database ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,10 +120,10 @@ impl EndedAccess {
     /// Whether the birth of `db` in `realm` admitted `member`.
     fn admits(&self, db: Db, realm: &CellName, member: Option<TenantMember<'_>>) -> bool {
         match &self.audience {
-            EndedAudience::Open => true,
-            EndedAudience::Closed => false,
-            EndedAudience::Members(members) => member.and_then(|member| TenantSelector::from_member(realm, member))
-                .is_some_and(|member| members.contains(&member_digest(db, &member))),
+            EndedAudience::Open => admits(Admission::Everyone, None),
+            EndedAudience::Closed => admits(Admission::NoOne, None),
+            EndedAudience::Members(members) => admits(Admission::Listed, member.map(|member|
+                TenantSelector::from_member(realm, member).is_some_and(|member| members.contains(&member_digest(db, &member))))),
         }
     }
 }

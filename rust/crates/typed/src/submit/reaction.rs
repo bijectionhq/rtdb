@@ -13,10 +13,11 @@ use rtdb_domain::{
     cell::KeyHashRange,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    changes::{DeclaredReactionKey, KeySelector, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneCursor, LaneProgress, Layout, stale_layout}},
+    changes::{DeclaredReactionKey, KeySelector, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneCursor, LaneProgress, LaneWork, Layout, stale_layout}},
     model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
 };
 
@@ -301,6 +302,11 @@ impl ReactionAddress {
     }
 
     pub fn row(&self) -> &RowAddress { &self.0 }
+
+    /// The event of the wake that a matching commit at `at` arms where none is pending.
+    pub fn wake_event(&self, at: Version) -> Uuid {
+        deterministic_reaction_event_id(b"rtdb/reaction-observe/v1\0", at, &self.0, Uuid::nil())
+    }
 }
 
 /// One enrollment and exact member place, independent of lane and layout generation.
@@ -381,15 +387,62 @@ pub struct ReactionLaneLookup<C> {
     pub lane: Lane<C>,
 }
 
+/// A pending wake of an unkeyed reaction, with the cursor that its host keeps.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MemberWake {
+    pub address: ReactionAddress,
+    pub event: Uuid,
+    pub host: WriterChangeCursor,
+}
+
+/// Where the host of a pending unkeyed wake can start to read. It holds as long as that wake is pending.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MemberStart {
+    /// Every change that the host is owed lies after this version, however far the history floor has moved.
+    After(Version),
+    /// The host consumed through this version, ahead of its cursor. It still owes itself what lies in between.
+    OwesEarlier { through: Version },
+    /// Nothing more is proved. The host reads after its own cursor.
+    OwnCursor,
+}
+
 /// A current lane with work owed at the head that is converting a superseded wake.
 pub struct ReactionWake {
     pub row: RowAddress,
     observed_at: Version,
 }
 
+/// Deterministic reaction wake event identity derived from domain, commit version, row address, and previous event.
+/// Guarantees non-nil and distinct from `previous`, so live decisions, journal installs (`install_decided`),
+/// and failover replays produce identical reaction wake identities.
+pub(crate) fn deterministic_reaction_event_id(
+    domain: &[u8],
+    version: Version,
+    row: &RowAddress,
+    previous: Uuid,
+) -> Uuid {
+    let mut hasher = Sha256::new_with_prefix(domain);
+    hasher.update(version.0.to_be_bytes());
+    hasher.update((row.table.schema.len() as u64).to_be_bytes());
+    hasher.update(row.table.schema.as_bytes());
+    hasher.update((row.table.table.len() as u64).to_be_bytes());
+    hasher.update(row.table.table.as_bytes());
+    hasher.update((row.row_key.len() as u64).to_be_bytes());
+    hasher.update(&row.row_key);
+    hasher.update(previous.as_bytes());
+    let digest: [u8; 32] = hasher.finalize().into();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    if bytes == [0u8; 16] || bytes == *previous.as_bytes() {
+        bytes[0] ^= 1;
+    }
+    uuid::Builder::from_custom_bytes(bytes).into_uuid()
+}
+
 impl ReactionWake {
     pub fn observe(&self, slots: &mut Slots) -> Result<Option<Armed>> {
-        slots.observe_reaction(self.observed_at.0, Uuid::new_v4).map_err(|error| {
+        let event = deterministic_reaction_event_id(b"rtdb/reaction-wake/v1\0", self.observed_at, &self.row, Uuid::nil());
+        slots.observe_reaction(self.observed_at.0, || event).map_err(|error| {
             Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), format!("Could not arm a converted reaction: {error:?}"))
         })
     }
@@ -420,22 +473,28 @@ impl ReactionFiring {
     /// Seek each canonical lane through its exact constituent windows, at the caller's captured head.
     pub fn conversion_wakes<'a, C: LaneCursor + 'a>(
         &'a self, layout: Layout, progress: &'a LaneProgress<C>, at: Version,
-        mut newest: impl FnMut(&Lane<C>) -> Result<Option<(u32, C)>> + 'a,
+        mut newest: impl FnMut(&Lane<C>) -> Result<Option<LaneWork<C>>> + 'a,
     ) -> impl Iterator<Item = Result<ReactionWake>> + 'a {
-        layout.count.ranges().filter_map(move |range| {
-            #[allow(clippy::expect_used, reason = "`ranges` gives only the starts of lanes of this layout.")]
-            let lane = progress.lane(layout, range.start()).expect("canonical lane");
-            let (hash, receipt) = match newest(&lane) {
-                Ok(Some(posting)) => posting,
-                Ok(None) => return None,
-                Err(error) => return Some(Err(error)),
-            };
-            if receipt.version() > at || !lane.owes_receipt(hash, receipt) {
-                return Some(Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                    "A converted reaction wake lies outside its unconsumed history")));
-            }
-            Some(Ok(ReactionWake { row: self.address.lane(layout.generation, range.start()).0, observed_at: receipt.version() }))
+        Self::conversion_lanes(layout, progress).filter_map(move |lane| match newest(&lane) {
+            Ok(Some(work)) => Some(self.conversion_wake(layout, &lane, work, at)),
+            Ok(None) => None,
+            Err(error) => Some(Err(error)),
         })
+    }
+
+    /// The lanes of `layout`, each of which can owe what the converted wake stood for.
+    pub fn conversion_lanes<C: LaneCursor>(layout: Layout, progress: &LaneProgress<C>) -> impl Iterator<Item = Lane<C>> {
+        #[allow(clippy::expect_used, reason = "`ranges` gives only the starts of lanes of this layout.")]
+        layout.count.ranges().map(move |range| progress.lane(layout, range.start()).expect("canonical lane"))
+    }
+
+    /// The wake of a lane that owes `work`.
+    pub fn conversion_wake<C: LaneCursor>(&self, layout: Layout, lane: &Lane<C>, work: LaneWork<C>, at: Version) -> Result<ReactionWake> {
+        if !work.is_owed(lane, at) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "A converted reaction wake lies outside its unconsumed history"));
+        }
+        Ok(ReactionWake { row: self.address.lane(layout.generation, lane.range().start()).0, observed_at: work.version() })
     }
 
     pub fn is_pending(&self, slot: Option<Slot>) -> bool {
@@ -624,6 +683,23 @@ mod gated_tests {
         assert!(keyed(3, WriterChangeCursor::commit(Version(3))).check().is_ok());
         assert!(keyed(3, WriterChangeCursor::event(Version(3), [1; 32])).check().is_err(), "the commit is lost only as a whole");
         assert_eq!([member(2).lost(), keyed(2, WriterChangeCursor::commit(Version(3))).lost()], [given_up(2); 2]);
+    }
+
+    #[test]
+    fn an_advance_that_gives_history_up_ends_the_wake_like_one_that_consumed_it() {
+        let table = crate::model::TableName::new("app", "seats").unwrap();
+        let interest = ReactionInterest::new(Uuid::from_u128(1), table, None, None).unwrap();
+        let registry = ReactionRegistry::from_enrollments([AdmittedInterest::new([4; 32], interest, Version(1))]).unwrap();
+        let ended = |lost| {
+            let ops = [Mutation::Reaction(ReactionMutation::Advance {
+                interest: Uuid::from_u128(1), place: b"p".to_vec(), event: Uuid::from_u128(2), through: Version(3), lost,
+            })];
+            let decision = registry.decide(Version(5), Some(([4; 32], &ops)), |_, _| Ok(())).unwrap();
+            decision.slots().values().map(ReactionSlotEdit::consumed).collect::<Vec<_>>()
+        };
+        let given_up = LostHistory { through: Version(3), reason: crate::changes::LossReason::BelowFloor };
+        assert_eq!(ended(None), [Some((Uuid::from_u128(2), Version(3)))]);
+        assert_eq!(ended(Some(given_up)), ended(None));
     }
 
     #[test]

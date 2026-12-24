@@ -60,7 +60,7 @@
         "rust/crates/writer/src/pipeline/fork/boundary.rs"
       ],
       "forbid": {
-        "a published root is put by the flush and by the boundary without a writer": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\bput_root(?:_leased)?\\("
+        "a published root is put by the flush and by the boundary without a writer": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\bput_root\\("
       }
     },
     {
@@ -77,6 +77,7 @@
         "rust/crates/reclaim-ledger/src/collection/parked.rs",
         "rust/crates/writer/src/pipeline/park.rs",
         "rust/crates/writer/src/pipeline/restore.rs",
+        "rust/crates/writer/src/recovery.rs",
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "forbid": {
@@ -220,7 +221,7 @@
       ],
       "require": {
         "a warm replay applies what it read": "let mut records = db_log\\.records_for_replay\\(from\\.\\.=end\\);\\s*while let Some\\(record\\) = records\\.next\\(\\)\\.await \\{[\\s\\S]*?db_log\\.decode_charged\\(lsn, &bytes\\)[\\s\\S]*?state\\.apply_log\\(db_log, lsn, opening\\.entry, opening\\.charge\\)\\.await",
-        "a cold replay decodes only the retained log": "let \\(floor, mut decoded, retained_end\\) = db_log\\.read_retained_prefix\\(end, \\|lsn, bytes\\| db_log\\.decode_charged\\(lsn, bytes\\)\\)\\.await",
+        "a cold replay decodes only the retained log": "let \\(floor, mut decoded, retained_end\\) = db_log\\.read_retained_prefix\\(end, \\|lsn, bytes\\| \\{\\s*db_log\\.decode_charged\\(lsn, bytes\\)\\.map_err\\(\\|error\\| refused_at\\(error, lsn\\)\\)\\s*\\}\\)\\.await",
         "one place moves the applied head, to what the state was shown": "fn reach\\(&mut self, shown: standing::Shown\\) \\{\\s*self\\.head = Lsn\\(shown\\.head\\(\\)\\);"
       }
     },
@@ -246,7 +247,7 @@
       ],
       "require": {
         "a root is prepared at a cut of a settled writer": "async fn checkpoint\\(&mut self, writer_epoch: AppendAuthority, cut: &RootCut, upload_expires: u64\\) -> Result<Checkpoint> \\{[^\\n]*\\n[^\\n]*\\n\\s*self\\.database\\.flush_read\\(\\)\\.require_settled_root\\(writer_epoch\\)\\?;\\s*let state = self\\.database\\.require_prefix\\(\\)\\?;[\\s\\S]*?let Cover::Complete\\(covered\\) = head\\.coverage\\(through\\)\\?\\.root else",
-        "a root is put by a settled writer, on a checkpoint of the records that it consumed": "async fn stage_prepared_root\\([\\s\\S]*?self\\.database\\.flush_read\\(\\)\\.require_settled_root\\(writer_epoch\\)\\?;[\\s\\S]*?read\\.register_pending\\(writer_epoch, &root_publish, retirement\\)\\.await\\?;\\s*let stored = read\\.put_root_object_leased\\([\\s\\S]*?async fn certify_root\\([\\s\\S]*?if !cut_names \\|\\| !consumed\\.admits\\(&checkpoint\\) \\{\\s*return Err\\([\\s\\S]*?let checkpoint = certify_root\\(seat, tip, consumed, &root\\)\\.await\\?;\\s*self\\.store_certified\\(writer_epoch, &root, checkpoint, upload_expires\\)\\.await[\\s\\S]*?crate::acknowledged::settled\\(state\\.head, writer\\.acknowledged, writer\\.next, writer\\.pipeline\\.in_flight\\(\\)\\)"
+        "a root is put by a settled writer, on a checkpoint of the records that it consumed": "async fn stage_prepared_root\\([\\s\\S]*?self\\.database\\.flush_read\\(\\)\\.require_settled_root\\(writer_epoch\\)\\?;[\\s\\S]*?let \\(staged, retires\\) = read\\.register_pending\\(writer_epoch, &root_publish, retirement\\)\\.await\\?;\\s*let stored = read\\.put_root_object_leased\\(&staged, [\\s\\S]*?async fn certify_root\\([\\s\\S]*?if !cut_names \\{ return Err\\(another\\(\\)\\); \\}\\s*CertifiedRoot::of\\(root, checkpoint, consumed\\)\\?\\.ok_or_else\\(another\\)[\\s\\S]*?let root = certify_root\\(seat, tip, consumed, root\\)\\.await\\?;\\s*put_root\\(&self\\.database\\.store, staged, &root, upload_expires\\)\\.await[\\s\\S]*?crate::acknowledged::settled\\(state\\.head, writer\\.acknowledged, writer\\.next, writer\\.pipeline\\.in_flight\\(\\)\\)"
       }
     },
     {
@@ -270,7 +271,7 @@
         "rust/crates/writer/src/pipeline/fork/boundary.rs"
       ],
       "require": {
-        "the boundary without a writer is the sealed end that its reader consumed": "if self\\.require_prefix\\(\\)\\?\\.head != end \\{\\s*return Err\\([\\s\\S]*?Checkpoint::boundary\\(hot, &sealed, digest, last_masking, log\\.verifier\\.as_ref\\(\\)\\)[\\s\\S]*?if !self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\.admits\\(&checkpoint\\) \\{\\s*return Err\\([\\s\\S]*?records\\.stage_boundary\\([\\s\\S]*?put_root\\(store\\.as_ref\\(\\), database, epoch\\.epoch\\.0, &root, checkpoint\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.cover_boundary\\(registered\\)\\.await\\?;"
+        "the boundary without a writer is the sealed end that its reader consumed": "if self\\.require_prefix\\(\\)\\?\\.head != end \\{\\s*return Err\\([\\s\\S]*?Checkpoint::boundary\\(hot, &sealed, digest, last_masking, log\\.verifier\\.as_ref\\(\\)\\)[\\s\\S]*?CertifiedRoot::of\\(root, checkpoint\\.clone\\(\\), self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\)\\?\\s*\\.ok_or_else\\([\\s\\S]*?let staged = records\\.stage_boundary\\([\\s\\S]*?put_root\\(store\\.as_ref\\(\\), &staged, &root, 0\\)\\.await\\?;\\s*self\\.cover_boundary\\(registered\\)\\.await\\?;"
       }
     }
   ]

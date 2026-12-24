@@ -10,9 +10,11 @@ use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, Quer
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
-use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use prepared_result::PreparedResult;
 use rebind_step::{Rebinds, plans_in_the_query, rebinds};
 
+mod prepared_result;
 mod rebind_step;
 
 /// The search path and parameter types a protocol binds for a request.
@@ -68,11 +70,6 @@ struct PreparedData {
     _reservation: Arc<MemoryReservation>,
     plan: parking_lot::Mutex<Option<CachedPlan>>,
 }
-enum PreparedResult {
-    Query { schema: Schema, parameter_projection: bool, iid_scan_confinable: bool },
-    Dml { returning: Option<Schema>, used: RowUse },
-}
-
 /// Syntax evidence travels with the exact operations it describes, never with a connection or a plan key.
 pub(crate) struct SessionWrites<T> {
     writes: T,
@@ -466,14 +463,11 @@ impl PreparedSql {
     pub fn ordered_index_command_tag(&self) -> Option<&'static str> { self.data.ordered_index_command_tag }
     pub fn selects_read_settings(&self) -> bool { self.data.snapshot_selector.snapshot_token.is_some() }
     pub fn supports_iid_scan_confinement(&self) -> bool {
-        matches!(&self.data.result, PreparedResult::Query { iid_scan_confinable: true, .. })
+        self.data.result.confines_iid_scan()
     }
-    pub fn is_dml(&self) -> bool { matches!(&self.data.result, PreparedResult::Dml { .. }) }
+    pub fn is_dml(&self) -> bool { self.data.result.is_dml() }
     pub fn prepared_schema(&self) -> Option<&Schema> {
-        match &self.data.result {
-            PreparedResult::Query { schema, .. } => Some(schema),
-            PreparedResult::Dml { returning, .. } => returning.as_ref(),
-        }
+        self.data.result.schema()
     }
 
     /// ADBC parameters are positional, have empty field names, and publish unknown nullable types.
@@ -581,42 +575,28 @@ impl PreparedSql {
         if arguments.as_record_batch().num_columns() != self.parameter_count() {
             return Err(parameter_error("Argument count differs from the prepared statement"));
         }
+        rtdb_columnar::arguments::require_one_row(arguments.num_rows())?;
         let binding = read.binding();
-        let arguments = if arguments.num_rows() == 1 {
-            arguments.clone()
-        } else {
-            let first = arguments.slice(0, 1)?;
-            const RETENTION_SLACK: usize = 4096;
-            let columns = first.as_record_batch().columns();
-            let backing = columns.iter().fold(0usize, |total, column| total.saturating_add(column.get_buffer_memory_size()));
-            let visible = columns.iter().try_fold(0usize, |total, column| {
-                column.to_data().get_slice_memory_size().map(|bytes| total.saturating_add(bytes))
-            });
-            if visible.is_ok_and(|visible| backing > visible.saturating_mul(2).saturating_add(RETENTION_SLACK)) {
-                arguments.select(&rtdb_columnar::Selection::Indices(vec![0]), binding.memory)?
-            } else {
-                first
-            }
-        };
-        let arguments = self.cast_arrow_arguments(arguments, types, binding)?;
+        let arguments = self.cast_arrow_arguments(arguments.clone(), types, binding)?;
         let query = deep(self.source(), || self.rebind(binding, types, true))?;
         let settings = arrow_execution_settings(&read, query.settings(), &arguments)?;
-        let context = read.start(settings)?;
+        let context = read.start(settings)?.as_one_read();
+        let ended = Arc::clone(&context);
         if let Some(reads) = claim_reads {
             reads.record(query.transaction_claim_footprint_arrow(&context, &arguments, 0, types)?);
         }
         if claim.is_some() && !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         if columnar && claim.is_none() && self.data.options.parameter_types.is_empty() && query.is_parameter_projection()
-            && let Some(cursor) = query.execute_parameter_projection(Arc::clone(&context), &arguments, types).await?
+            && let Some(cursor) = query.execute_parameter_projection(Arc::clone(&context), &arguments, types).await.map_err(|error| ended.ended_by(error))?
         {
             return Ok(cursor);
         }
         let cursor = if columnar {
-            query.execute_arrow_columns_with_claim(context, arguments, 0, types, claim).await?
+            query.execute_arrow_columns_with_claim(context, arguments, 0, types, claim).await
         } else {
-            query.execute_arrow_column_rows(context, arguments, 0, types).await?
+            query.execute_arrow_column_rows(context, arguments, 0, types).await
         };
-        Ok(cursor)
+        cursor.map_err(|error| ended.ended_by(error))
     }
 
     fn cast_arrow_arguments(&self, arguments: FundedBatch, types: &[LogicalType], binding: QueryBinding<'_>) -> Result<FundedBatch> {
@@ -730,7 +710,7 @@ impl PreparedSql {
 
     /// Uses the first Arrow parameter row directly when the query only projects parameters.
     pub async fn try_open_parameter_projection(&self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType]) -> Result<Option<QueryCursor>> {
-        if !matches!(&self.data.result, PreparedResult::Query { parameter_projection: true, .. })
+        if !self.data.result.projects_parameters()
             || !self.data.options.parameter_types.is_empty()
             || arguments.as_record_batch().num_rows() == 0 || types.len() != self.parameter_count() {
             return Ok(None);
@@ -763,18 +743,19 @@ impl PreparedSql {
         let settings = crate::statement_settings::execution_settings(
             query.settings(), rtdb_eval::Parameters::Values(&arguments), binding.timezone, read.clock(), read.snapshot_token(),
         )?;
-        let context = read.start(settings)?;
+        let context = read.start(settings)?.as_one_read();
+        let ended = Arc::clone(&context);
         if let Some(reads) = claim_reads {
             reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
         }
         if !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         let footprint = if track { query.claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)) } else { Default::default() };
         let cursor = if columnar {
-            query.execute_columns(context, arguments).await?
+            query.execute_columns(context, arguments).await
         } else {
-            query.execute_column_rows(context, arguments).await?
+            query.execute_column_rows(context, arguments).await
         };
-        Ok((cursor, footprint))
+        cursor.map(|cursor| (cursor, footprint)).map_err(|error| ended.ended_by(error))
     }
 
     /// Preserves absent arguments and an explicitly empty argument batch as distinct source operations.
@@ -785,7 +766,7 @@ impl PreparedSql {
     }
 
     pub(crate) fn scheduled_dml(&self, arguments: Option<SqlArguments>) -> Result<SessionWrites<TxOp>> {
-        let PreparedResult::Dml { used, .. } = &self.data.result else { return Err(kind_error()); };
+        let Some(used) = self.data.result.row_use() else { return Err(kind_error()); };
         Ok(SessionWrites {
             writes: TxOp::sql(self.data.source.clone(), arguments),
             used: UseCheck::Parsed(*used),
@@ -847,7 +828,7 @@ impl PreparedSql {
             Ok::<_, Anomaly>((query, recording.finish()))
         };
         let (kept, lookups) = match plan_in(budget) {
-            Err(error) if plans_in_the_query(error.is(&Kind::Busy(BusyKind::ResourceExhausted)), Arc::ptr_eq(budget, context.memory)) => {
+            Err(error) if plans_in_the_query(error.is_memory_exhausted(), Arc::ptr_eq(budget, context.memory)) => {
                 return Ok(plan_in(context.memory)?.0);
             }
             result => result?,
@@ -969,7 +950,7 @@ fn shared_plan(
     let (lookups, query, inferred, notices) = match plan_for_sharing(source, context, &plans.entry_budget(), prepare) {
         Ok(Some(plan)) => plan,
         Ok(None) => return Ok(None),
-        Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Ok(None),
+        Err(error) if error.is_memory_exhausted() => return Ok(None),
         Err(error) => return Err(error),
     };
     plans.insert(key, lookups, query, inferred, notices)
@@ -1207,10 +1188,7 @@ fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<Lo
     bytes = bytes.checked_add(options.search_path.capacity().checked_mul(std::mem::size_of::<String>()).ok_or_else(size_error)?).and_then(|n| n.checked_add(parameters.capacity().checked_mul(std::mem::size_of::<LogicalType>())?)).ok_or_else(size_error)?;
     bytes = bytes.checked_add(notices.capacity().checked_mul(std::mem::size_of::<SqlNotice>()).ok_or_else(size_error)?).ok_or_else(size_error)?;
     for notice in notices { bytes = bytes.checked_add(notice.message.capacity()).ok_or_else(size_error)?; }
-    if let Some(schema) = match result {
-        PreparedResult::Query { schema, .. } => Some(schema),
-        PreparedResult::Dml { returning, .. } => returning.as_ref(),
-    } {
+    if let Some(schema) = result.schema() {
         for field in schema.fields() { bytes = bytes.checked_add(field.data_type.retained_bytes()?).and_then(|n| n.checked_add(field.name.capacity())).and_then(|n| n.checked_add(256)).ok_or_else(size_error)?; }
     }
     Ok(bytes)
@@ -1846,7 +1824,7 @@ mod shared_plan_tests {
         let options = PrepareOptions::default();
         let error = super::shared_plan(source, context.binding(), &options, Some(&plans), |catalog, budget| rtdb_sql::prepare_in(source, catalog, &options, budget))
             .err().expect("a binder error must propagate instead of being swallowed and re-planned");
-        assert!(!error.is(&Kind::Busy(BusyKind::ResourceExhausted)));
+        assert!(!error.is_memory_exhausted());
 
         let tiny_node = MemoryBudget::new(1);
         let tiny_plans = Arc::new(SharedPlans::new(&tiny_node));

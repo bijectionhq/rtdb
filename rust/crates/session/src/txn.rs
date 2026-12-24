@@ -29,7 +29,12 @@ use tokio_util::sync::CancellationToken;
 
 pub(crate) mod basis;
 mod budget;
+mod characteristics;
+mod submission_key;
 pub(crate) mod undecided;
+
+pub use characteristics::TxnCharacteristics;
+pub use submission_key::SubmissionKey;
 
 pub const LATE_KEY: Code = Code::new(
     "rtdb.session/late-key",
@@ -129,34 +134,6 @@ enum KeyKind {
     Native = 2,
 }
 
-/// Sealed transaction access mode: only the read-write arm carries a [`ClientKey`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TxnCharacteristics {
-    ReadOnly,
-    ReadWrite { key: Option<ClientKey> },
-}
-
-impl TxnCharacteristics {
-    pub fn read_only() -> Self {
-        Self::ReadOnly
-    }
-
-    pub fn read_write(key: Option<ClientKey>) -> Self {
-        Self::ReadWrite { key }
-    }
-
-    pub fn key(&self) -> Option<&ClientKey> {
-        match self {
-            Self::ReadOnly => None,
-            Self::ReadWrite { key } => key.as_ref(),
-        }
-    }
-
-    pub fn is_read_only(&self) -> bool {
-        matches!(self, Self::ReadOnly)
-    }
-}
-
 impl TryFrom<rtdb_wire::session::v1::TxnCharacteristics> for TxnCharacteristics {
     type Error = Anomaly;
 
@@ -179,14 +156,6 @@ impl TryFrom<rtdb_wire::session::v1::TxnCharacteristics> for TxnCharacteristics 
 /// The resubmission window of a keyless write's minted key when its session sets no statement timeout.
 pub const MINTED_KEY_WINDOW: Duration = Duration::from_secs(60);
 
-/// The key of one submission (Pass E's `RetryKey`): the transaction's client key, or a key the session mints at
-/// commit for a keyless write, which lives only in that commit call.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SubmissionKey {
-    Client(ClientKey),
-    Session(ClientKey),
-}
-
 impl SubmissionKey {
     /// The key a write commits under: its transaction's client key, or, without one, a random 128-bit `Session` key
     /// minted at commit start `now` whose horizon is `now` plus the resubmission budget (the statement timeout, or
@@ -207,17 +176,7 @@ impl SubmissionKey {
         }
     }
 
-    fn identity(&self) -> &ClientKey {
-        match self { Self::Client(key) | Self::Session(key) => key }
-    }
-
     pub fn not_after(&self) -> Timestamp { self.identity().not_after() }
-
-    /// Whether the writer may already hold a decision under this key from an earlier commit call: only a client key
-    /// outlives one call.
-    pub fn resumable(&self) -> bool {
-        matches!(self, Self::Client(_))
-    }
 
     /// A failure of the commit before its key was looked up. An earlier call can have applied the write under a client key.
     /// A refused right keeps its effect: it refuses the same write under every key.

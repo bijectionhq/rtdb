@@ -12,10 +12,12 @@ use rtdb_format::{
     event::PageEvent,
     ipc::ArrowFileWriter,
     metadata::MetadataBuilder,
+    page_limit,
     parquet::ParquetEventWriter,
+    trie::{Cut, PageLimit, cut_pages},
 };
 use rtdb_catalog::SegmentUnits;
-use rtdb_value::{error::{BusyKind, Kind, Result}, id::{Iid, StatsSeed, TableRef}, time::EventOp, timestamp::Timestamp};
+use rtdb_value::{error::Result, id::{Iid, StatsSeed, TableRef}, time::EventOp, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::compact::cold_tier::ColdTarget;
 use super::{MergeOutput, MergePages, OutputSchema, row_bytes};
@@ -30,6 +32,8 @@ pub(crate) struct Leaf {
     pub page: usize,
     pub path: Vec<u8>,
     pub rows: usize,
+    /// What the rows take on a page of the output.
+    pub bytes: usize,
     pub min_recency: Option<Timestamp>,
     pub max_recency: Option<Timestamp>,
 }
@@ -167,7 +171,7 @@ impl FinalWriter<'_> {
             match rtdb_format::batch::copy_spill_event_ranges(sources, self.memory) {
                 Ok(Some(batch)) => return self.page(batch.as_record_batch()),
                 Ok(None) => {}
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {}
+                Err(error) if error.is_memory_exhausted() => {}
                 Err(error) => return Err(error),
             }
         }
@@ -176,30 +180,38 @@ impl FinalWriter<'_> {
         self.leaf(&events)
     }
 
-    fn split_page(&mut self, page: &EventBatch, rows: Range<usize>, depth: usize, page_size: usize) -> Result<usize> {
-        if rows.is_empty() { return self.metadata.write_nil(); }
-        if rows.len() <= page_size || depth == 64 || page.iid(rows.start)? == page.iid(rows.end - 1)? {
-            return self.write_ranges(&[(page, rows)]);
+    /// Writes the rows of `page`, which share their path of `depth` buckets, as the pages of `limit` and the tree above them.
+    fn split_page(&mut self, page: &EventBatch, depth: usize, limit: PageLimit) -> Result<usize> {
+        let _scratch = self.memory.reserve(page.len().saturating_mul(64).saturating_add(1024))?;
+        let weighed: Result<(Vec<_>, Vec<_>)> = (0..page.len())
+            .map(|row| Ok((page.iid(row)?.0, page_limit::row_bytes(page.arrow(), row)?))).collect();
+        let (ids, bytes) = weighed?;
+        let cuts = cut_pages(&ids, &bytes, limit, depth).ok_or_else(|| crate::invalid("A merged page is not in the order of its IIDs"))?;
+        let mut written = Vec::with_capacity(cuts.len());
+        for cut in cuts {
+            let node = match cut {
+                Cut::Page(from, to) => self.write_ranges(&[(page, from..to)])?,
+                Cut::Branch(places) => {
+                    let mut children = [None; 4];
+                    for (child, place) in children.iter_mut().zip(places) {
+                        let Some(place) = place else { continue };
+                        *child = Some(*written.get(place).ok_or_else(|| crate::invalid("A page tree names a child before it is written"))?);
+                    }
+                    self.metadata.write_iid_branch(children)?
+                }
+            };
+            written.push(node);
         }
-        let mut children = [None; 4];
-        let mut start = rows.start;
-        for (part, child) in children.iter_mut().enumerate() {
-            let (mut end, mut hi) = (start, rows.end);
-            while end < hi {
-                let middle = end + (hi - end) / 2;
-                if usize::from(bucket(page.iid(middle)?, depth)) <= part { end = middle + 1; } else { hi = middle; }
-            }
-            if start < end { *child = Some(self.split_page(page, start..end, depth + 1, page_size)?); }
-            start = end;
-        }
-        self.metadata.write_iid_branch(children)
+        match written.pop() { Some(root) => Ok(root), None => self.metadata.write_nil() }
     }
 
-    fn tree(&mut self, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaves: &[Leaf], depth: usize, page_size: usize) -> Result<usize> {
+    fn tree(&mut self, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaves: &[Leaf], depth: usize, limit: PageLimit) -> Result<usize> {
         if self.cancellation.is_cancelled() { return Err(crate::closed()); }
         if leaves.is_empty() { return self.metadata.write_nil(); }
         let total = leaves.iter().try_fold(0usize, |total, leaf| total.checked_add(leaf.rows).ok_or_else(|| crate::invalid("Page tree row count overflow")))?;
-        if let [leaf] = leaves && leaf.rows > 0 && leaf.rows <= page_size {
+        let bytes = leaves.iter().fold(0usize, |bytes, leaf| bytes.saturating_add(leaf.bytes));
+        let fits = limit.fits(total, bytes);
+        if let [leaf] = leaves && leaf.rows > 0 && fits {
             let page = read(leaf.page)?;
             if page.as_record_batch().num_rows() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
             if page.as_record_batch().schema() == self.arrow_schema { return self.page(page.as_record_batch()); }
@@ -208,17 +220,17 @@ impl FinalWriter<'_> {
                 return self.page(&restored);
             }
             drop(_descriptors);
-            let _charge = self.memory.reserve(super::decoded_bound(page.as_record_batch())?)?;
+            let _charge = self.memory.reserve(super::input_io::decoded_bound(page.as_record_batch())?)?;
             let page = EventBatch::new(page.as_record_batch().clone())?;
             return self.write_ranges(&[(&page, 0..leaf.rows)]);
         }
-        if matches!(leaves, [leaf] if leaf.path.len() == depth) || total <= page_size {
+        if matches!(leaves, [leaf] if leaf.path.len() == depth) || fits {
             let mut pages = Vec::with_capacity(leaves.len());
             let mut charges = Vec::with_capacity(leaves.len());
             for leaf in leaves {
                 let page = read(leaf.page)?;
                 if page.as_record_batch().num_rows() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
-                charges.push(self.memory.reserve(super::decoded_bound(page.as_record_batch())?)?);
+                charges.push(self.memory.reserve(super::input_io::decoded_bound(page.as_record_batch())?)?);
                 let restored = if page.as_record_batch().schema_ref() == &self.arrow_schema {
                     None
                 } else {
@@ -228,7 +240,7 @@ impl FinalWriter<'_> {
             }
             if total == 0 { return self.metadata.write_nil(); }
             if let [page] = pages.as_slice() {
-                return self.split_page(page, 0..total, depth, page_size);
+                return self.split_page(page, depth, limit);
             }
             let sources = pages.iter().map(|page| (page, 0..page.len())).collect::<Vec<_>>();
             return self.write_ranges(&sources);
@@ -237,14 +249,14 @@ impl FinalWriter<'_> {
         let mut children = [None; 4];
         for (part, child) in children.iter_mut().enumerate() {
             let matching: Vec<_> = leaves.iter().filter(|leaf| leaf.path.get(depth) == Some(&(part as u8))).cloned().collect();
-            if !matching.is_empty() { *child = Some(self.tree(read, &matching, depth + 1, page_size)?); }
+            if !matching.is_empty() { *child = Some(self.tree(read, &matching, depth + 1, limit)?); }
         }
         self.metadata.write_iid_branch(children)
     }
 }
 
 fn page_events(batch: &FundedBatch, leaf: &Leaf, memory: &Arc<MemoryBudget>) -> Result<(Vec<PageEvent>, Arc<MemoryReservation>)> {
-    let charge = memory.reserve(super::decoded_bound(batch.as_record_batch())?)?;
+    let charge = memory.reserve(super::input_io::page_events_bound(batch.as_record_batch().num_rows())?)?;
     let events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
     if events.len() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
     Ok((events, charge))
@@ -264,14 +276,22 @@ struct StreamingTrie {
     open: Open,
     rows: Vec<PageEvent>,
     charges: Vec<Arc<MemoryReservation>>,
+    /// What each of `rows` takes on a page, and all of them together.
+    weights: Vec<usize>,
+    bytes: usize,
     start_depth: usize,
-    page_size: usize,
+    limit: PageLimit,
 }
 
 impl StreamingTrie {
-    fn new(start_depth: usize, page_size: usize) -> Self { Self { spine: Vec::new(), open: Open::Rows, rows: Vec::new(), charges: Vec::new(), start_depth, page_size } }
+    fn new(start_depth: usize, limit: PageLimit) -> Self {
+        Self { spine: Vec::new(), open: Open::Rows, rows: Vec::new(), charges: Vec::new(), weights: Vec::new(), bytes: 0, start_depth, limit }
+    }
     fn next_depth(&self) -> usize { self.spine.last().map_or(self.start_depth, |level| level.depth + 1) }
-    fn discard_head(&mut self, count: usize) { self.rows.drain(..count); self.charges.drain(..count); }
+    fn discard_head(&mut self, count: usize) {
+        self.rows.drain(..count); self.charges.drain(..count); self.weights.drain(..count);
+        self.bytes = self.weights.iter().sum();
+    }
 
     fn entity_page(&mut self, count: usize, output: &mut FinalWriter<'_>) -> Result<()> {
         let page = self.rows.get(..count).ok_or_else(|| crate::invalid("Entity page is longer than its rows"))?;
@@ -291,7 +311,7 @@ impl StreamingTrie {
             output.metadata.write_recency_branch(pages)
         } else {
             let index = output.leaf(&self.rows)?;
-            self.rows.clear(); self.charges.clear();
+            self.discard_head(self.rows.len());
             Ok(index)
         }
     }
@@ -307,12 +327,12 @@ impl StreamingTrie {
     }
 
     fn split(&mut self, output: &mut FinalWriter<'_>) -> Result<()> {
-        if matches!(self.open, Open::Entity(_)) { return self.entity_page(self.page_size, output); }
+        if matches!(self.open, Open::Entity(_)) { return self.entity_page(self.limit.first_page(&self.weights), output); }
         let (Some(first), Some(last)) = (self.rows.first(), self.rows.last()) else { return Err(crate::invalid("Cannot split empty IID page")); };
         let (first, last) = (first.iid, last.iid);
         if first == last {
             self.open = Open::Entity(Vec::new());
-            return self.entity_page(self.page_size, output);
+            return self.entity_page(self.limit.first_page(&self.weights), output);
         }
         let depth = self.next_depth();
         if depth >= 64 { return Err(crate::invalid("Distinct IIDs exceed trie depth")); }
@@ -355,8 +375,11 @@ impl StreamingTrie {
             self.separate_entity(event.iid, output)?;
         }
         self.charges.push(output.memory.reserve(row_bytes(&event)?.checked_mul(2).ok_or_else(|| crate::invalid("Streaming row allocation overflow"))?)?);
+        let bytes = event.stored_bytes()?;
+        self.bytes = self.bytes.checked_add(bytes).ok_or_else(|| crate::invalid("Streaming row allocation overflow"))?;
+        self.weights.push(bytes);
         self.rows.push(event);
-        while self.rows.len() > self.page_size { self.split(output)?; }
+        while !self.limit.fits(self.rows.len(), self.bytes) { self.split(output)?; }
         Ok(())
     }
 
@@ -396,16 +419,16 @@ pub(super) fn normalize(input: &MergeOutput, table: &TableRef, config: &MergeCon
 pub(super) fn normalize_with_target(input: &MergeOutput, table: &TableRef, target: ColdTarget, memory: &Arc<MemoryBudget>, seed: StatsSeed,
     cancellation: &CancellationToken) -> Result<Normalized> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
-    let page_size = target.row_group_rows.max(1);
+    let limit = PageLimit::of_rows(target.row_group_rows.max(1));
     match &input.pages {
         MergePages::Retained(retained) => normalize_to_files(input, table, target, memory, seed, cancellation, |output| {
             let read = |page: usize| retained.batches.get(page).cloned().ok_or_else(|| crate::invalid("Retained merge page is missing"));
-            normalize_pages(output, read, input, page_size)
+            normalize_pages(output, read, input, limit)
         }),
         MergePages::Spilled(file) => {
             let (mut reader, _reader_charge) = open_input(file.open().map_err(crate::invalid)?, memory)?;
             normalize_to_files(input, table, target, memory, seed, cancellation, |output| {
-                normalize_pages(output, |page| read_page(&mut reader, page, memory), input, page_size)
+                normalize_pages(output, |page| read_page(&mut reader, page, memory), input, limit)
             })
         }
         _ => Err(crate::invalid("Merge pages are not ready for normalization")),
@@ -510,16 +533,16 @@ fn deterministic_unit_salt(seed: StatsSeed, table: &TableRef, recency: Option<rt
 }
 
 fn normalize_pages(
-    output: &mut FinalWriter<'_>, mut read: impl FnMut(usize) -> Result<FundedBatch>, input: &MergeOutput, page_size: usize,
+    output: &mut FinalWriter<'_>, mut read: impl FnMut(usize) -> Result<FundedBatch>, input: &MergeOutput, limit: PageLimit,
 ) -> Result<()> {
     if !input.schema.recency {
-        output.tree(&mut read, &input.leaves, 0, page_size)?;
+        output.tree(&mut read, &input.leaves, 0, limit)?;
     } else if input.leaves.is_empty() { output.metadata.write_nil()?; }
     else {
         let minimum = input.leaves.iter().filter_map(|leaf| leaf.min_recency).min().ok_or_else(|| crate::invalid("Historical spill has no recency range"))?;
         let maximum = input.leaves.iter().filter_map(|leaf| leaf.max_recency).max().ok_or_else(|| crate::invalid("Historical spill has no recency range"))?;
         let rows = input.leaves.iter().try_fold(0usize, |rows, leaf| rows.checked_add(leaf.rows).ok_or_else(|| crate::invalid("Historical row count overflow")))?;
-        let width = cell_width(rows, minimum, maximum, page_size)?;
+        let width = cell_width(rows, minimum, maximum, limit.rows)?;
         let part = input.part.as_slice();
         if let Some(width) = width {
             // Replay only pages that can reach the current cell. One trie owns buffered rows at a time,
@@ -527,7 +550,7 @@ fn normalize_pages(
             let mut children = Vec::new();
             let mut next = Some(cell_boundary(minimum, width)?);
             while let Some(boundary) = next.take() {
-                let mut trie = StreamingTrie::new(part.len(), page_size);
+                let mut trie = StreamingTrie::new(part.len(), limit);
                 for leaf in &input.leaves {
                     if output.cancellation.is_cancelled() { return Err(crate::closed()); }
                     let (Some(lower), Some(upper)) = (leaf.min_recency, leaf.max_recency)
@@ -556,7 +579,7 @@ fn normalize_pages(
                 child = output.metadata.write_iid_branch(children)?;
             }
         } else {
-            let mut trie = StreamingTrie::new(0, page_size);
+            let mut trie = StreamingTrie::new(0, limit);
             for leaf in &input.leaves {
                 let (events, _charge) = page_events(&read(leaf.page)?, leaf, output.memory)?;
                 for event in events { trie.add(event, output)?; }

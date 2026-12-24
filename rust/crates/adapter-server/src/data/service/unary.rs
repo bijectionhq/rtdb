@@ -151,6 +151,7 @@ impl DataService {
                 let effect = relay_effect(verb);
                 let reply = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, local(call, body, admitted.clone(), metadata), effect).await??;
                 self.check(&admitted, &database, effect)?;
+                self.check_account(&admitted, effect).await?;
                 Ok(Response::new(reply))
             }
             Placed::Peer(stream) => relay_unary(verb, &admitted, self.0.monotonic.as_ref(), controls.deadline, stream, &metadata, body, peer).await,

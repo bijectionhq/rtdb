@@ -20,7 +20,6 @@ use rtdb_value::{
     decimal_float::decimal_bytes_to_f64,
     decimal_text::{decimal_text, hexadecimal_digit, parse_decimal},
     error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
     id::Keyword,
     instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
@@ -33,6 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, check_row, filled_column, primitive_column};
 use crate::context::EvalContext;
+use crate::errors::overflow;
 use crate::kernel::Operand;
 use crate::types::{CastTarget, CastTimezone, DecimalRounding, SqlInteger};
 use crate::volatility::Volatility;
@@ -117,6 +117,7 @@ impl CastPlan {
         let target = match &self.target {
             CastTarget::Logical(LogicalType::Scalar(target)) => target.clone(),
             CastTarget::SqlInteger(integer) => integer.scalar_type(),
+            CastTarget::SqlText => ScalarType::Utf8,
             _ => return Ok(None),
         };
         let Operand::Column { field, .. } = operand else {
@@ -127,7 +128,10 @@ impl CastPlan {
         }
         use ScalarType as S;
         if target == S::Utf8 {
-            return numeric_text_column(operand, len, ctx);
+            return match self.target {
+                CastTarget::SqlText => sql_text_column(operand, len, ctx),
+                _ => numeric_text_column(operand, len, ctx),
+            };
         }
         if target == S::F64 {
             return NumericInput::new(operand).map(|input| {
@@ -171,6 +175,40 @@ fn display_column<V: Display>(
         }
         output.finish()
     })
+}
+
+/// The text that SQL gives a floating value.
+struct SqlFloat<F>(F);
+
+impl<F: Copy + Display + Into<f64>> Display for SqlFloat<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let value: f64 = self.0.into();
+        if value.is_infinite() {
+            return f.write_str(if value > 0.0 { "Infinity" } else { "-Infinity" });
+        }
+        self.0.fmt(f)
+    }
+}
+
+/// The text that SQL gives an infinity, and nothing for any other value.
+pub(crate) fn sql_infinity_text(value: &Value) -> Option<String> {
+    match value {
+        Value::F32(number) if number.is_infinite() => Some(SqlFloat(*number).to_string()),
+        Value::F64(number) if number.is_infinite() => Some(SqlFloat(*number).to_string()),
+        _ => None,
+    }
+}
+
+fn sql_text_column(operand: Operand<'_>, len: usize, ctx: &EvalContext<'_>) -> Result<Option<ChargedColumn>> {
+    match NumericInput::new(operand) {
+        Some(NumericInput::F32(input)) => {
+            display_column(len, ctx, |row| input.get(row, PrimitiveArray::value).map(SqlFloat)).map(Some)
+        }
+        Some(NumericInput::F64(input)) => {
+            display_column(len, ctx, |row| input.get(row, PrimitiveArray::value).map(SqlFloat)).map(Some)
+        }
+        _ => numeric_text_column(operand, len, ctx),
+    }
 }
 
 fn numeric_text_column(operand: Operand<'_>, len: usize, ctx: &EvalContext<'_>) -> Result<Option<ChargedColumn>> {
@@ -368,6 +406,10 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
         CastTarget::SqlInteger(integer) => cast_to_sql_integer(value, *integer),
         CastTarget::SqlReal if !matches!(value, Value::Utf8(_)) && real(value).is_none() => Err(cast_err("Cannot cast value to float")),
         CastTarget::SqlReal => rtdb_value::numeric::sql_real(value).map(Value::F32),
+        CastTarget::SqlText => match sql_infinity_text(value) {
+            Some(text) => Ok(Value::Utf8(text)),
+            None => cast_to_text(value, ctx).map(Value::Utf8),
+        },
         CastTarget::SqlTemporal { target, digits } => cut_fraction(apply_cast_value(value, target, ctx)?, *digits),
         CastTarget::WithTemporalPrecision { target, precision } => {
             let source = value.logical_type();
@@ -870,10 +912,6 @@ fn cast_to_regproc(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn cast_err(msg: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::CAST_ERROR, msg)
-}
-
-fn overflow() -> Anomaly {
-    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 #[cfg(test)]

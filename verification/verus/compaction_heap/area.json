@@ -1,5 +1,5 @@
 {
-  "summary": "The compaction heap initializes one head per ordered page, extracts the minimum occurrence and retains exactly the remaining cursors.",
+  "summary": "The compaction heap initializes one head per ordered page, extracts the minimum occurrence and retains exactly the remaining cursors. A run drawn until no cursor is left holds each row of the pages once, in merge order, and the events of one entity fall strictly by position and ordinal in it.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws", "--rlimit", "90"],
   "required_functions": {
     "proof::production::precedes": "rust/crates/maintenance/src/merge/row_heap.rs",
@@ -10,6 +10,14 @@
     "proof::laws::equal_assertions_prefer_the_earlier_scan_source": "verification/verus/compaction_heap/laws.rs",
     "proof::laws::every_nonempty_page_contributes_exactly_one_head": "verification/verus/compaction_heap/laws.rs",
     "proof::laws::extraction_reports_the_selected_occurrence": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::one_row_fewer_is_left": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::rows_are_left": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::a_page_falls": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::the_least_head_is_the_least_row_left": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::the_heads_move_on": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::the_run_takes_the_least_row": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::a_run_holds_each_row_once_in_order": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::a_run_falls_strictly_in_event_order": "verification/verus/compaction_heap/laws.rs",
     "proof::laws::every_remaining_head_is_at_or_after_the_minimum": "verification/verus/compaction_heap/laws.rs"
   },
   "controls": {
@@ -91,7 +99,32 @@
         "file": "verification/verus/compaction_heap/laws.rs",
         "function": "every_remaining_head_is_at_or_after_the_minimum",
         "category": "assertion failed"
+      }, {
+        "file": "verification/verus/compaction_heap/laws.rs",
+        "function": "a_run_holds_each_row_once_in_order",
+        "category": "decreases not satisfied at end of loop"
+      }, {
+        "file": "verification/verus/compaction_heap/laws.rs",
+        "function": "a_run_holds_each_row_once_in_order",
+        "category": "invariant not satisfied at end of loop body"
       }]
+    },
+    "a_run_may_hold_an_event_twice": {
+      "defect": "Two inputs may hold the same event, so the run does not fall strictly.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_heap/laws.rs",
+          "find": "&& (#[trigger] rank(pages, a)).0 == (#[trigger] rank(pages, b)).0 && 0 < rank(pages, a).2.0\n",
+          "replace": "&& (#[trigger] rank(pages, a)).0 == (#[trigger] rank(pages, b)).0 && rank(pages, a).2.0 < 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_heap/laws.rs",
+          "function": "a_run_falls_strictly_in_event_order",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

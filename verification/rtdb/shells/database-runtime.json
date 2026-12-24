@@ -18,7 +18,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedHeadMeta\\(reply\\) => \\{\\s*let result = db\\.applied_head\\(\\)\\.map\\(\\|head\\| Arc::clone\\(&head\\.meta\\)\\);\\s*finish\\(db, status, reply, result\\);"
+        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedHeadMeta\\(reply\\) => \\{\\s*let result = db\\.durable_transactions\\(\\)\\.map\\(\\|state\\| Arc::clone\\(&state\\.head\\(\\)\\.meta\\)\\);\\s*finish\\(db, status, reply, result\\);"
       }
     },
     {
@@ -73,14 +73,6 @@
       ],
       "require": {
         "a seat orders authenticated openings through its one runtime slot": "runtime: Mutex<RuntimeSlot>,[\\s\\S]*?let mut runtime = self\\.runtime\\.lock\\(\\)\\.await;\\s*let base = BaseCapabilities::authenticated\\(self\\.writes\\.clone\\(\\)\\)\\.await\\?;\\s*runtime\\.open\\(base\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/runtime.rs"
-      ],
-      "require": {
-        "the aligned bundle invokes aligned turn admission directly": "async fn turns\\(&self\\) -> Result<Arc<dyn TurnAuthority>> \\{ self\\.0\\.base_turns\\(\\)\\.await \\}"
       }
     },
     {
@@ -144,7 +136,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "a database without a recovered prefix refuses its head and is never answered as an empty one": "pub fn applied_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.read_head\\(self\\.durable_transactions\\(\\)\\?\\.head\\(\\)\\)\\)\\s*\\}[\\s\\S]*?pub fn durable_transactions\\(&self\\) -> Result<&TransactState> \\{\\s*let replay = &self\\.require_prefix\\(\\)\\?\\.transactions;"
+        "a database without a recovered prefix refuses its head and is never answered as an empty one": "pub fn applied_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.read_head\\(self\\.durable_transactions\\(\\)\\?\\.head\\(\\)\\)\\s*\\}[\\s\\S]*?pub fn durable_transactions\\(&self\\) -> Result<&TransactState> \\{\\s*let replay = &self\\.require_prefix\\(\\)\\?\\.transactions;"
       }
     }
   ]

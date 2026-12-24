@@ -190,7 +190,7 @@ mod tests {
         let answer = Answer::captured(7_u64, Arc::new(Advanced));
         let rendered = answer.render(|value| Ok::<_, ()>(value.to_string())).unwrap();
         let refused = rendered.clear(&CancellationToken::new()).await.err().expect("the advanced closure refuses");
-        assert_eq!(refused.code(), rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+        assert_eq!(refused.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     }
 
     #[test]

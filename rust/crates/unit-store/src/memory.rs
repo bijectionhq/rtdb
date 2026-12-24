@@ -17,13 +17,24 @@ use crate::{
     StoredUnit,
     keyrings::UnitKeyrings,
     publication::UploadTag,
-    unit_name::UnitName,
+    retirement::ObjectRetirement,
+    unit_name::{KeyFamily, UnitName},
     unit_store::{PlaintextTier, RecoveryDigest, UnitStore},
 };
 
 /// The units of a fresh memory leaf, under keyrings in memory on the boot clock, with no plaintext tier.
 pub fn units() -> UnitStore {
     units_of(&MemoryBlobStore::new("memory-units"), rtdb_keys::memory::boot_clock_keyrings())
+}
+
+/// [`units`] with the right to delete what they hold.
+#[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
+pub fn units_and_retirement() -> (UnitStore, ObjectRetirement) {
+    let (opened, retirement) = MemoryBlobStore::new("memory-units").open_with_retirement(&StorageRoot::root())
+        .expect("a memory leaf opens at its root");
+    let (units, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off)
+        .expect("a unit store opens over a memory leaf");
+    (units, ObjectRetirement::new(Arc::new(retirement)))
 }
 
 /// The units `leaf` holds, opened under `keyrings` with no plaintext tier, as another node opens them.
@@ -91,9 +102,9 @@ impl MemoryUnits {
         Self { leaf, keyrings, writer, retirement }
     }
 
-    /// Erases the unit `key` from the leaf, as pass D's collector retires one: the key may then be published again.
+    /// Erases the object `key` from its space of the leaf, as pass D's collector retires one: the key may then be published again.
     pub async fn retire(&self, key: &ObjectKey) -> Result<()> {
-        self.retirement.erase(rtdb_blob::FamilySpace::Unit, key).await.map(drop)
+        self.retirement.erase(KeyFamily::of(key)?.space(), key).await.map(drop)
     }
 
     /// The writer of these units, as [`writer`] makes one.

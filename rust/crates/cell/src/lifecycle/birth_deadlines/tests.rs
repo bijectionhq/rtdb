@@ -5,7 +5,7 @@ use rtdb_history::{
     lineage::{Audience, BirthStatement, BirthTerms, ForkPoint},
     row_deadline::{Armed, Edit, RowAddress, Slot, continued_deadline_event_id},
 };
-use rtdb_keys::family_head::recovery::replaced::{ReplacedRegion, ReplacedRegions};
+use rtdb_keys::family_head::recovery::{RecoveryImage as _, replaced::{ReplacedRegion, ReplacedRegions}};
 use rtdb_keys::keyrings::{Key32, LineageKey};
 use rtdb_row_deadlines::{EventTimer, RowDeadlineTimer, TimerId};
 use rtdb_store::register::{CasOutcome, Cell, NodeId};
@@ -43,6 +43,7 @@ impl WriterDatabases for Databases {
     fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
     fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+    fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
 }
 
 /// A Cell whose databases keep their deadline slots in the registers its pool arms timers in.
@@ -200,7 +201,7 @@ async fn a_replacement_and_its_unflushed_successor_keep_the_deadlines_of_the_cer
     let storage = partner.logs.storage();
     let lineage = LineageKey::new(SOURCE, Key32::new([6; 32]));
     storage.units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
-    let lost = ReplacedRegion::new("source", Uuid::from_u128(0xe1), "east", cut.system_time).unwrap();
+    let lost = ReplacedRegion::new("source", Uuid::from_u128(0xe1), "east", cut.system_time, cut.system_time).unwrap();
     let regions = ReplacedRegions::default().followed_by(lost.clone()).unwrap();
     rtdb_lineage::lineage_secrets::inherit_birth(partner.cell.store().as_ref(), REPLACEMENT, SOURCE, &regions).await.unwrap();
     let roots = ImportedRoots::new(
@@ -217,7 +218,8 @@ async fn a_replacement_and_its_unflushed_successor_keep_the_deadlines_of_the_cer
     assert_eq!(partner.slot(REPLACEMENT, "kept").await, Some(Slot::Armed(Armed { at_micros: 20_000, event_id: own(event) })));
     let armed = partner.timers(REPLACEMENT).await;
     assert_eq!(armed.len(), 2, "a retry arms no second timer");
-    assert!(armed.contains(&own(event)));
+    let names = partner.registers.deadlines().timer_names("cell", Db(REPLACEMENT)).await.unwrap();
+    assert!(armed.contains(&names.id(&row(), "kept", own(event))));
 
     // Slots of another version are not this image's, whoever signs them.
     let rtdb_fold_persisted::durable_roots::ColdRoot::Imported(imported) = born.decode().unwrap() else { panic!("an imported birth") };

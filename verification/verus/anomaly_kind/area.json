@@ -12,6 +12,7 @@
     "proof::kind::Kind::retry": "rust/crates/value/src/error/kind.rs",
     "proof::kind::Kind::effect": "rust/crates/value/src/error/kind.rs",
     "proof::kind::Kind::limit": "rust/crates/value/src/error/kind.rs",
+    "proof::kind::Kind::is_memory_exhausted": "rust/crates/value/src/error/kind.rs",
     "proof::laws::the_fate_of_a_kind": "verification/verus/anomaly_kind/laws.rs"
   },
   "controls": {
@@ -37,8 +38,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/kind.rs",
-          "find": "ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => {",
-          "replace": "ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryAnotherPlace) => {"
+          "find": "                | ConflictKind::RetryHistoryLost\n                | ConflictKind::RetryAnotherPlace\n                | ConflictKind::BirthPoolUncovered,\n            ) => OutcomeEffect::MayHaveApplied,",
+          "replace": "                | ConflictKind::RetryAnotherPlace\n                | ConflictKind::BirthPoolUncovered,\n            ) => OutcomeEffect::MayHaveApplied,\n            Self::Conflict(ConflictKind::RetryHistoryLost) => OutcomeEffect::NotApplied,"
         }
       ],
       "expect": [
@@ -83,6 +84,23 @@
         }
       ]
     },
+    "every_busy_refusal_is_for_memory": {
+      "defect": "A full lane passes for a memory budget without room, so work goes on without memory that was never short.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "        matches!(self, Self::Busy(BusyKind::ResourceExhausted))",
+          "replace": "        matches!(self, Self::Busy(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "function": "is_memory_exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_fault_judges_a_credential": {
       "defect": "A check that a fault ended counts as made.",
       "mutate": [
@@ -96,6 +114,23 @@
         {
           "file": "rust/crates/value/src/error/kind.rs",
           "function": "leaves_unjudged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_standing_birth_is_settled": {
+      "defect": "A birth that may stand in an uncovered pool is told as not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "                | ConflictKind::RetryAnotherPlace\n                | ConflictKind::BirthPoolUncovered,\n            ) => OutcomeEffect::MayHaveApplied,",
+          "replace": "                | ConflictKind::RetryAnotherPlace,\n            ) => OutcomeEffect::MayHaveApplied,\n            Self::Conflict(ConflictKind::BirthPoolUncovered) => OutcomeEffect::NotApplied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "function": "effect",
           "category": "postcondition not satisfied"
         }
       ]

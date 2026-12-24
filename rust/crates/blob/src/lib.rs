@@ -24,6 +24,10 @@ pub mod scoped;
 pub mod spaces;
 pub mod store;
 
+/// The largest object that a whole read is sure to get back from every provider. A provider may take more, and none takes less.
+/// An object that a database needs to open stays below it.
+pub const WHOLE_OBJECT_BYTES: usize = 512 << 20;
+
 pub use error::{Error, LeaseCutoff, Result, SUCCESSOR_MOVED};
 pub use io_lane::{IoClass, IoLane};
 pub use io_region::{
@@ -259,6 +263,7 @@ mod tests {
         ) -> Result<ForkReply<Option<BlobMeta>>> {
             self.inner.completed_fork(token, expected).await
         }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     /// An unknown create is sent again and settled by content, whether or not an earlier send landed. Controls: another
@@ -339,6 +344,7 @@ mod tests {
             async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
             async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> { self.inner.abort(token).await }
             async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+            fn certifies_tagged_absence(&self) -> bool { true }
         }
 
         const TEST_ACK_LOST: rtdb_value::error::Code = rtdb_value::error::Code::new(
@@ -560,6 +566,7 @@ mod tests {
         async fn complete(&self, _: &UploadToken) -> Result<CreateOutcome> { unreachable!() }
         async fn abort(&self, _: &UploadToken) -> Result<AbortOutcome> { unreachable!() }
         async fn completed(&self, _: &UploadToken) -> Result<Option<BlobMeta>> { unreachable!() }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     #[tokio::test]
@@ -634,6 +641,7 @@ mod tests {
             async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.0.complete(token).await }
             async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> { self.0.abort(token).await }
             async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.0.completed(token).await }
+            fn certifies_tagged_absence(&self) -> bool { true }
         }
 
         let blob = MemoryBlobStore::new("decorated");

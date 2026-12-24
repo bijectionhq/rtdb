@@ -14,10 +14,22 @@ pub(super) const READ_RESTARTS: u32 = 3;
 pub(super) enum Loss {
     /// A file that is gone from under the read.
     Missing,
-    /// A unit that does not open, as an erase pass leaves it until the read follows the unit's successor.
-    Unreadable,
+    /// The rows of the read, or the key of a unit that holds them: an erase that the read misses took them.
+    Erased,
+    /// A unit that is damaged.
+    Damaged,
     /// Anything else, which a newer root does not cure.
     Other,
+}
+
+/// What another attempt of a read would read from.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Snapshot {
+    /// The newest root, under masks that it takes anew.
+    Renewed,
+    /// The snapshot that its open transaction keeps, with the same files and the same masks.
+    Kept,
 }
 
 /// The restarts of one read so far.
@@ -36,6 +48,8 @@ pub(super) enum Next {
     Restart(Restarted),
     /// The read refuses: it lost a file on every root it had.
     Exhausted,
+    /// The read refuses: its transaction keeps a snapshot that no attempt can read any more, and only a new one can.
+    Superseded,
     /// The read fails with the error of the attempt.
     Fail,
 }
@@ -48,27 +62,31 @@ pub(super) open spec fn count(held: Restarted) -> int { held.missing + if held.u
 
 }
 
-/// Restarts a read that found a file gone up to [`READ_RESTARTS`] times, and one that found a unit unreadable once.
+/// Restarts a read that found a file gone up to [`READ_RESTARTS`] times, and one that found a unit unreadable once. A read
+/// of a kept snapshot never restarts, because every attempt meets the same loss.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Next::Restart(after) ==> !(loss is Other) && count(after) == count(held) + 1
+        out matches Next::Restart(after) ==> snapshot is Renewed && !(loss is Other) && count(after) == count(held) + 1
             && (held.missing <= READ_RESTARTS ==> after.missing <= READ_RESTARTS),
-        out is Exhausted ==> loss is Missing && held.missing >= READ_RESTARTS,
-        loss is Missing ==> !(out is Fail),
-        loss is Unreadable && !held.unreadable ==> out is Restart,
+        out is Exhausted ==> snapshot is Renewed && loss is Missing && held.missing >= READ_RESTARTS,
+        (out is Superseded) == (snapshot is Kept && (loss is Missing || loss is Erased)),
+        snapshot is Renewed && loss is Missing ==> !(out is Fail),
+        snapshot is Renewed && (loss is Erased || loss is Damaged) && !held.unreadable ==> out is Restart,
 ))]
-pub(super) fn next(held: Restarted, loss: Loss) -> Next {
-    match loss {
-        Loss::Missing => {
+pub(super) fn next(held: Restarted, loss: Loss, snapshot: Snapshot) -> Next {
+    match (snapshot, loss) {
+        (Snapshot::Kept, Loss::Missing | Loss::Erased) => Next::Superseded,
+        (Snapshot::Kept, Loss::Damaged | Loss::Other) => Next::Fail,
+        (Snapshot::Renewed, Loss::Missing) => {
             if held.missing < READ_RESTARTS {
                 Next::Restart(Restarted { missing: held.missing + 1, unreadable: held.unreadable })
             } else {
                 Next::Exhausted
             }
         }
-        Loss::Unreadable => {
+        (Snapshot::Renewed, Loss::Erased | Loss::Damaged) => {
             if held.unreadable { Next::Fail } else { Next::Restart(Restarted { missing: held.missing, unreadable: true }) }
         }
-        Loss::Other => Next::Fail,
+        (Snapshot::Renewed, Loss::Other) => Next::Fail,
     }
 }

@@ -128,6 +128,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "manifest_answers_inverts_reaches_through_generation": {
+      "defect": "`manifest_answers` takes `!reaches(through, generation)` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "find": "!reaches(through, generation) || recorded",
+          "replace": "reaches(through, generation) || recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "function": "manifest_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [

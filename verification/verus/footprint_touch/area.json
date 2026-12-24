@@ -126,6 +126,16 @@
           "file": "verification/verus/footprint_touch/laws.rs",
           "function": "a_drawn_row_is_seen",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/footprint_touch/laws.rs",
+          "function": "a_row_that_can_join_is_seen",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/footprint_touch/laws.rs",
+          "function": "an_unseen_change_alters_no_answer",
+          "category": "assertion failed"
         }
       ]
     },

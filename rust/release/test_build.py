@@ -87,6 +87,17 @@ class ReleaseSelectionTests(unittest.TestCase):
                 lockfile.write_text(invalid)
                 with self.assertRaisesRegex(ValueError, "Cargo.lock"):
                     release.locked_logkeeper_revision(lockfile)
+            other = lambda name, selected: lock_entry(name, selected, selected)
+            lockfile.write_text(locked + other("dst-engine", "b" * 40) + other("fault-sites", "b" * 40))
+            self.assertEqual(release.locked_logkeeper_revision(lockfile), revision)
+            for simulation in (
+                other("dst-engine", "b" * 40) + other("fault-sites", "c" * 40),
+                other("dst-engine", "b" * 40) * 2,
+                lock_entry("dst-engine", "b" * 40, "c" * 40),
+            ):
+                lockfile.write_text(locked + simulation)
+                with self.assertRaisesRegex(ValueError, "Cargo.lock"):
+                    release.locked_logkeeper_revision(lockfile)
 
     def test_product_label_requires_the_declared_packages_in_the_same_snapshot(self):
         revision = "a" * 40
@@ -119,6 +130,12 @@ class ReleaseSelectionTests(unittest.TestCase):
                 manifest.write_text(invalid)
                 with self.assertRaises(ValueError):
                     release.selected_logkeeper_revision(root)
+            engine = f'dst-engine = {{ git = "{git}", rev = "{"b" * 40}" }}\n'
+            manifest.write_text(source + engine + engine.replace("dst-engine", "fault-sites"))
+            self.assertEqual(release.selected_logkeeper_revision(root), revision)
+            manifest.write_text(source + engine + engine.replace("dst-engine", "fault-sites").replace("b" * 40, "c" * 40))
+            with self.assertRaisesRegex(ValueError, "fault-sites"):
+                release.selected_logkeeper_revision(root)
             manifest.write_text(source)
             lock.write_text("".join(locked[:2]))
             with self.assertRaisesRegex(ValueError, "keyhome"):

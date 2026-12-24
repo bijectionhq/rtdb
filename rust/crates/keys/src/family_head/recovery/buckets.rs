@@ -189,7 +189,7 @@ mod tests {
         use crate::family_head::recovery::cell::keeper_rounds::round_at;
         let schedule = schedule();
         let bucket = schedule.covering(Uuid::from_u128(1), Uuid::from_u128(2), Timestamp(0)).unwrap();
-        let live = LiveBucket { bucket, window: schedule.window(), restorable_floor: 0 };
+        let live = LiveBucket { bucket, window: schedule.window(), restorable_floor: rtdb_value::coord::Version(0) };
         assert!(ExpiredBucket::of(&live, round_at(39)).is_none());
         assert!(ExpiredBucket::of(&live, round_at(40)).is_some());
         let straddling = logkeeper_contract::quorum_online_bounds(

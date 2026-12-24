@@ -87,7 +87,7 @@ pub(super) open spec fn cut_action(kind: CutSubmissionKind, phase: CutPhase) -> 
 
 /// A submission that changes what a checkpoint holds never runs beside a checkpoint upload, and a barrier never runs
 /// beside any cut.
-pub proof fn checkpoint_sees_no_concurrent_change(kind: CutSubmissionKind, phase: CutPhase)
+pub(super) proof fn checkpoint_sees_no_concurrent_change(kind: CutSubmissionKind, phase: CutPhase)
     ensures
         (kind is ErasureWrite || kind is CheckpointSensitiveControl) && phase is Checkpoint
             ==> cut_action(kind, phase) is DrainBeforeDispatch,
@@ -118,7 +118,7 @@ pub(super) open spec fn cut_next(phase: CutPhase, event: CutEvent) -> Option<Cut
 
 /// A checkpoint is entered only from its files or an earlier checkpoint step, files only by a begin in an idle slot or
 /// a hand-off, and a begin is admitted exactly in an idle slot.
-pub proof fn checkpoint_follows_files(phase: CutPhase, event: CutEvent)
+pub(super) proof fn checkpoint_follows_files(phase: CutPhase, event: CutEvent)
     ensures
         cut_next(phase, event) == Some(CutPhase::Checkpoint) ==> !(phase is Idle),
         cut_next(phase, event) == Some(CutPhase::Files)

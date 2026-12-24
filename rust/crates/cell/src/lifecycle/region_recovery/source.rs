@@ -22,7 +22,7 @@ use rtdb_keys::{
         FamilyAddress, FamilyHead, HeadIdentity,
         recovery::{
             Bucket,
-            cell::{BarrierDatabase, LiveBucket},
+            cell::{BarrierDatabase, KeeperClock, LiveBucket},
             family_state::FamilyHeads,
             image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageClass},
             Tenure,
@@ -111,7 +111,9 @@ impl WriterImageSource {
         }
     }
 
-    pub(super) async fn capture(&self, cell: &str, at: &BarrierDatabase) -> Result<(SourceCapture, SegmentRef)> {
+    pub(super) async fn capture(
+        &self, cell: &str, at: &BarrierDatabase, bucket_time: Timestamp,
+    ) -> Result<(SourceCapture, SegmentRef)> {
         if cell != self.cell.as_str() {
             return Err(fault("The image source captures only its own Cell's databases"));
         }
@@ -128,7 +130,7 @@ impl WriterImageSource {
             position: Lsn(at.position), recorded_time: at.recorded_time, writer_epoch: WriterEpoch(at.writer_epoch.get()),
         };
         let history = self.databases.opener().export_image(log, head, cut).await?;
-        let authority = self.binding.bind(cell, at.database, Some(at.recorded_time)).await?;
+        let authority = self.binding.bind(cell, at.database, Some(bucket_time)).await?;
         let writer = self.binding.tenures.signer(&authority.bucket, at.writer_epoch, at.position).await?;
         if writer.public_key().raw() != segment.genesis.segment_key.as_slice() {
             return Err(superseded());
@@ -188,8 +190,9 @@ impl WriterImageSource {
 }
 
 /// Binds the founder's family head, live bucket and retirement effects to a capture.
-/// A serving capture uses the committed record time. A park uses witness time since its final position can be new
-/// while its last logical write time predates that bucket.
+/// A serving capture uses the time of its barrier ([`CellBarrier::bucket_time`](rtdb_keys::family_head::recovery::cell::CellBarrier::bucket_time)).
+/// A park uses the floor of a keeper round, since its final position can be new while its last logical write time predates that
+/// bucket. No other node then reads that time as one to come.
 pub struct WitnessCaptureBinding {
     witness: Arc<RecoveryWitness>,
     heads: Arc<FamilyHeads>,
@@ -197,33 +200,37 @@ pub struct WitnessCaptureBinding {
     databases: Arc<dyn WriterDatabases>,
     domain: StorageDomain,
     class: String,
+    clock: Arc<dyn KeeperClock>,
 }
 
 impl WitnessCaptureBinding {
     pub fn new(
         witness: Arc<RecoveryWitness>, heads: Arc<FamilyHeads>, tenures: Arc<dyn WriterTenures>,
-        databases: Arc<dyn WriterDatabases>, domain: StorageDomain, class: String,
+        databases: Arc<dyn WriterDatabases>, domain: StorageDomain, class: String, clock: Arc<dyn KeeperClock>,
     ) -> Result<Self> {
         if class.is_empty() {
             return Err(fault("A capture binding needs its certified bucket class"));
         }
-        Ok(Self { witness, heads, tenures, databases, domain, class })
+        Ok(Self { witness, heads, tenures, databases, domain, class, clock })
     }
 
-    async fn bind(&self, cell: &str, database: Uuid, recorded_time: Option<Timestamp>) -> Result<CaptureAuthority> {
+    async fn bind(&self, cell: &str, database: Uuid, barrier_time: Option<Timestamp>) -> Result<CaptureAuthority> {
         let founder = self.databases.opener().founder(database).await?;
         let family = FamilyAddress { domain: self.domain.clone(), founder };
         let (head, header) = self.heads.founded(&family).await?;
         let state = self.heads.committed_state(&header).await?;
         let view = self.witness.view(cell, &[database]).await?;
-        let bucket_time = recorded_time.unwrap_or(view.now);
+        let bucket_time = match barrier_time {
+            Some(time) => time,
+            None => Timestamp(self.clock.round().await?.earliest_end_us()),
+        };
         let bucket = covering(&view.live_buckets, database, bucket_time, &self.class, founder)?.clone();
         Ok(CaptureAuthority {
             family: head,
             bucket,
             bucket_time,
             certified: header.identity(),
-            retired_effects: state.retired_effects,
+            retired_effects: state.retired_effects().to_vec(),
         })
     }
 }
@@ -276,7 +283,7 @@ impl WriterTenures for ResidentTenures {
     }
 }
 
-/// The live bucket of `class` for the cut's database and family whose width covers its recorded time.
+/// The live bucket of `class` for the cut's database and family whose width covers `time`.
 fn covering<'a>(
     live: &'a [LiveBucket], database: Uuid, time: Timestamp, class: &str, founder: Uuid,
 ) -> Result<&'a Bucket> {
@@ -290,7 +297,7 @@ fn covering<'a>(
         .map(|(bucket, _)| bucket)
         .ok_or_else(|| Anomaly::from_code(
             rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired).code(),
-            "No live recovery bucket covers the cut's recorded time",
+            "No live recovery bucket covers the time of the cut",
         ))
 }
 
@@ -318,7 +325,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use rtdb_keys::family_head::recovery::{Window, buckets::BucketSchedule};
-    use rtdb_value::timestamp::Timestamp;
+    use rtdb_value::{coord::Version, timestamp::Timestamp};
 
     use super::*;
 
@@ -371,7 +378,7 @@ mod tests {
         ).unwrap();
         let (database, founder) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let live = |at: i64| LiveBucket {
-            bucket: schedule.covering(database, founder, Timestamp(at)).unwrap(), window: schedule.window(), restorable_floor: 0,
+            bucket: schedule.covering(database, founder, Timestamp(at)).unwrap(), window: schedule.window(), restorable_floor: Version(0),
         };
         let buckets = [live(0), live(10), live(20)];
         assert_eq!(covering(&buckets, database, Timestamp(10), "standard", founder).unwrap().epoch.get(), 2);

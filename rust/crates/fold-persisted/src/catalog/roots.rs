@@ -3,7 +3,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
-use crate::catalog::{BoundedCatalog, root_name};
+use crate::catalog::{BoundedCatalog, HeadMemory, root_name};
 use rtdb_catalog::CatalogEvent;
 use crate::head::HeadState;
 use crate::HeadExtension;
@@ -33,6 +33,9 @@ pub struct Catalogs {
     pub cache: Arc<PageCache>,
     /// The budget the transaction state's decisions charge.
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    /// The execution memory of the whole node, which pays for the root pages that an opened head keeps. They take none of the
+    /// database's fair share of it.
+    pub head_memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// The same erase-ledger authority the writer uses when preparing a lineage-mask record.
     pub erase_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     /// The caps on the fold metadata's maps, which an installed root does not carry.
@@ -47,6 +50,15 @@ pub struct Catalogs {
 impl Catalogs {
     pub fn head_codec(&self) -> &'static dyn HeadExtension {
         self.head_extension
+    }
+
+    /// What pays for one opened head.
+    fn charge(&self) -> Arc<HeadMemory> { HeadMemory::new(self.erase_reader.database(), Arc::clone(&self.head_memory)) }
+
+    /// The catalog of `root`, which the node pays for as long as a head derived from it lives.
+    async fn install(&self, root: ObjectRef) -> Result<BoundedCatalog> {
+        BoundedCatalog::install_charged(root, Arc::clone(&self.store), self.lineage_keys.object_names().clone(), Arc::clone(&self.cache),
+            self.head_codec(), self.charge()).await
     }
 
     pub fn schemas(&self) -> Result<rtdb_history::admission::SchemaInventory> {
@@ -91,7 +103,7 @@ pub struct ForkPin {
 pub fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
     let head = HeadState::empty(database_id(database), DbHead::genesis_with_limits(*database.as_bytes(), catalogs.fold_meta_limits),
         &catalogs.store, Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone());
-    let catalog = head.catalog().using_head_codec(catalogs.head_codec());
+    let catalog = head.catalog().using_head_codec(catalogs.head_codec()).charged_to(catalogs.charge());
     catalogs.following(head.with_catalog(Arc::new(catalog)))
 }
 
@@ -188,12 +200,12 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     let flushed = root_publish.frontier.transaction_key(root_publish.t_through)
         .ok_or_else(|| refused(&"a published position exceeds the transaction id range"))?;
     let head = HeadState::install_with(root, &catalogs.store, Arc::clone(&catalogs.cache),
-        LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone(), catalogs.head_codec(),
+        LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone(), catalogs.head_codec(), Some(catalogs.charge()),
         |catalog| catalogs.open_image(catalog)).await
         .map_err(|error| match error.category() {
             // Unavailable storage refuses nothing deterministically: the caller retries the install.
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
-            // The image's head admits a schema this build cannot read ([`DbHead::restore`] checks it first).
+            // The image's head admits a schema this build cannot read (the opening of the head checks it first).
             _ if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) || error.code == rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED => error,
             _ => refused(&error),
         })?
@@ -338,9 +350,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
     let refused = |detail: &str| install_refused(detail);
     let tx_id = fork.frontier.tx_id().ok_or_else(|| refused("the fork's version exceeds the transaction id range"))?;
     let owner = fork.catalog_owner();
-    let mut catalog = BoundedCatalog::install(
-        fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
-    ).await?;
+    let mut catalog = catalogs.install(fork.catalog_root()).await?;
     let mut meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused("the fork root records no head"))?;
     let edge = ForkEdge { predecessor: database_id(fork.parent), through: Lsn(fork.at), frontier: fork.frontier, evidence: fork.root };
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
@@ -405,9 +415,7 @@ pub async fn open_imported_birth(
     let version = imported.birth_version();
     let flushed = version.transaction_key(publish.t_through)
         .ok_or_else(|| refused(&"the imported cut exceeds the transaction id range"))?;
-    let mut catalog = BoundedCatalog::install(
-        imported.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
-    ).await?;
+    let mut catalog = catalogs.install(imported.catalog_root()).await?;
     if !catalog.matches_publication(publish).map_err(|error| refused(&error))? {
         return Err(refused(&"the imported catalog does not match its publication"));
     }
@@ -472,6 +480,18 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
     Ok(None)
 }
 
+/// The largest page of a new root. An opener reads each page whole, and a sixteenth is left for what sealing adds.
+pub const ROOT_PAGE_BYTES: usize = rtdb_blob::WHOLE_OBJECT_BYTES / 16 * 15;
+
+/// Refuses a root of which one page is larger than `limit`. The older root stays, and the database opens from it and its log.
+fn require_whole_reads(pages: impl IntoIterator<Item = usize>, limit: usize) -> Result<()> {
+    match pages.into_iter().max().filter(|&largest| largest > limit) {
+        None => Ok(()),
+        Some(largest) => Err(Anomaly::from_code(crate::errors::ROOT_PAGE_UNREADABLE,
+            format!("A page of the new root holds {largest} bytes, and a database opens only with pages of up to {limit}"))),
+    }
+}
+
 /// Writes the catalog pages named since `since`, its sketch pages first, ending with the top page named for the cut
 /// `through`, and returns the root an `RootPublish` with that `through` names with the image it is the root of: `catalog`
 /// holding each sketch page by the digest storing it gave, which is what the root commits to.
@@ -483,7 +503,9 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
 ///
 /// Page numbers go on from the last published root, so an attempt that died or was given up can hold a number that this image
 /// takes for another page. The image then moves past every number that was ever taken, as it does past a retired one.
-/// A damaged register or exhausted open revision is a hard failure.
+/// So does a name that holds a page which no key opens, as an attempt leaves it whose bytes arrived after its keyring was retired.
+/// A name whose admission register is damaged or has no revision left refuses like a taken one, so the image passes it as well.
+/// The search fails only when no page number is left.
 pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
@@ -537,7 +559,7 @@ async fn write_salted(
 
 /// Whether the refusal says that a name never takes these bytes: it is retired, or it holds others.
 fn is_spent_name(refusal: &Anomaly) -> bool {
-    refusal.code == rtdb_unit_store::retirement::ADMISSION_CLOSED || refusal.code == rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT
+    refusal.code.is_one_of(&[rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT])
 }
 
 /// `None`, with nothing of the delta stored, where `published` is given and the delta ends in another root.
@@ -548,10 +570,23 @@ async fn write_candidate(
     let delta = sealed.write_delta(since, through)?;
     let root = delta.root().ok_or_else(rootless)?;
     if published.is_some_and(|published| published != root.digest) { return Ok(None); }
-    for (key, bytes) in delta.objects()? {
-        store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
+    let pages = delta.objects()?;
+    // The pages of a published root are written again as they are.
+    if published.is_none() { require_whole_reads(pages.iter().map(|(_, bytes)| bytes.len()), ROOT_PAGE_BYTES)?; }
+    for (key, bytes) in pages {
+        put_page(store, key, bytes).await?;
     }
     Ok(Some((root, sealed)))
+}
+
+/// Stores a page of a root under its number. Late bytes of an attempt whose keyring is retired hold a name and open for
+/// nobody, so such a name refuses like any other that holds another page, and a new root passes it.
+pub(in crate::catalog) async fn put_page(store: &UnitStore, key: rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) -> Result<rtdb_unit_store::StoredUnit> {
+    match store.put_unit(&UnitName::new(key.clone())?, &FIXED, bytes).await {
+        Ok(stored) => Ok(stored),
+        Err(error) if store.holds_another_unit(&key, &error).await? => Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()).into()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn rootless() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_FLUSH, "A catalog delta always ends with its top page") }
@@ -769,7 +804,7 @@ mod tests {
             head_extension: &crate::BaseHead,
             monotonic: rtdb_effects::system::monotonic(),
             erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(Arc::clone(&store), "test".into(), CHILD, None)),
-            store, cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
+            store, cache: PageCache::new(memory.scope_with_limit(1 << 20)), head_memory: Arc::clone(&memory), memory,
             fold_meta_limits: HeadLimits::default(), lineage_keys: rtdb_keys::memory::lineage_keys(),
             successors: Arc::new(NoneFollowed),
         }
@@ -1133,6 +1168,44 @@ mod tests {
         write_root(&image, &before, Lsn(7), &open.store).await.unwrap();
     }
 
+    #[tokio::test]
+    async fn an_opened_root_is_charged_to_the_node_until_its_last_head_ends() {
+        let catalogs = Catalogs { store: rtdb_unit_store::memory::writer_for(PARENT), ..catalogs() };
+        let pin = pinned(&catalogs, &parent_meta()).await;
+        let object = ObjectRef { name: root_name(database_id(PARENT), pin.root_lsn), digest: pin.root };
+        let node = MemoryBudget::new(64 << 20);
+        for cache in [PageCache::new(MemoryBudget::new(1 << 20)), Arc::clone(&catalogs.cache)] {
+            let charged = Catalogs { head_memory: Arc::clone(&node), cache, ..catalogs.clone() };
+            // The second opening finds the image in the cache.
+            for _ in 0..2 {
+                let opened = charged.install(object).await.unwrap();
+                let held = node.used_bytes();
+                assert!(held > 0);
+                let derived = opened.clone();
+                drop(opened);
+                assert_eq!(node.used_bytes(), held);
+                drop(derived);
+                assert_eq!(node.used_bytes(), 0);
+
+                let small = Catalogs { head_memory: MemoryBudget::new(held - 1), ..charged.clone() };
+                let refused = small.install(object).await.unwrap_err();
+                assert_eq!(refused.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+                assert_eq!(refused.category(), AnomalyCategory::Busy);
+                assert_eq!(small.head_memory.used_bytes(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_root_holds_no_page_that_a_provider_does_not_give_back_whole() {
+        const { assert!(ROOT_PAGE_BYTES < rtdb_blob::WHOLE_OBJECT_BYTES) };
+        assert!(require_whole_reads([], 8).is_ok());
+        assert!(require_whole_reads([3, 8, 1], 8).is_ok());
+        for pages in [[9, 1], [1, 9]] {
+            assert_eq!(require_whole_reads(pages, 8).unwrap_err().code, crate::errors::ROOT_PAGE_UNREADABLE);
+        }
+    }
+
     /// The salt of a stored page makes no second root: only the root that the log names is written again.
     #[tokio::test]
     async fn a_published_root_is_written_again_only_as_itself() {
@@ -1200,6 +1273,35 @@ mod tests {
         assert_eq!(last.next_page(), full);
         let refused = write_root(&ready, &since, Lsn(7), &catalogs.store).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::PAGE_NUMBERS);
+    }
+
+    /// Unrun. The bytes of an abandoned attempt arrived after its keyring was retired, so its page numbers hold pages that
+    /// nobody opens.
+    #[tokio::test]
+    async fn write_root_passes_pages_that_no_key_opens() {
+        use rtdb_unit_store::{memory::WRITER_LINEAGE, publication::UploadTag};
+        use rtdb_value::coord::WriterEpoch;
+
+        let leaf = rtdb_blob::memory::MemoryBlobStore::content_tagged("unreadable-pages");
+        let base = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings()).confined_to(WRITER_LINEAGE);
+        let publication = || base.publication(UploadTag::writer(base.store(), PARENT, WriterEpoch::GENESIS));
+        let (abandoned, late) = publication();
+        let (_keys, store) = publication();
+        let catalogs = Catalogs { store: Arc::clone(&store), ..catalogs() };
+        let before = BoundedCatalog::empty(
+            database_id(PARENT), rtdb_catalog::TableCatalog::default(), Arc::clone(&store),
+            catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+        );
+        let registry = rtdb_catalog::TableCatalog::default().with_entries_for([table()]).unwrap();
+        let image = catalogs.checkpoint(&before.with_table_catalog(Arc::new(registry)).unwrap(), &parent_meta()).unwrap();
+        let through = Lsn(7);
+        for (key, bytes) in image.write_delta(&before, through).unwrap().objects().unwrap() {
+            late.put_unit(&UnitName::new(key).unwrap(), &FIXED, bytes).await.unwrap();
+        }
+        store.keys().retire(abandoned.ring().unwrap()).await.unwrap();
+
+        let (_, written) = write_root(&image, &before, through, &store).await.unwrap();
+        assert!(written.next_page() > image.next_page());
     }
 
     #[tokio::test]
@@ -1276,7 +1378,9 @@ mod tests {
         assert!(!resealed.matches_publication(&publish).unwrap());
         let second = RootPublish { root: again.digest, fold: resealed.fold_digest(through).unwrap(), ..publish.clone() };
         assert!(adopted.clone().for_publication(adopted.next_page(), &second).await.unwrap().unwrap().matches_publication(&second).unwrap());
-        store.delete(&crate::catalog::root_key(&again, catalogs.lineage_keys.object_names()).unwrap()).await.unwrap();
+        let top = crate::catalog::root_key(&again, catalogs.lineage_keys.object_names()).unwrap();
+        assert!(RetirementProbe::begin(&store, &top).await.unwrap().close(&store).await.unwrap());
+        retirement.retire(&store, &top).await.unwrap();
         assert_eq!(adopted.clone().for_publication(adopted.next_page(), &second).await.unwrap_err().code, crate::errors::ROOT_COLLECTED);
 
         // The rebased root also installs cleanly from storage.

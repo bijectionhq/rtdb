@@ -1,6 +1,7 @@
 //! The typed adapter submission (`dev/doc/typed-tables.adoc`): predicate guards and typed mutations over typed
 //! tables, decided at one ordered predecessor by [`crate::judge::SubmitJudge`].
 
+mod branch;
 pub mod columnar;
 pub mod decision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -14,13 +15,19 @@ mod instant;
 mod label_ceiling;
 pub mod reaction;
 mod recorded;
+mod reply_cut;
+mod stored;
+mod window;
 
 use disclosure::{RestsOn, tells_of_rows};
 use label_ceiling::Unlabelled;
+pub use branch::Branch;
 pub use columnar::ColumnarSubmitBatch;
 pub use erase_only::erases_only;
 pub use instant::Instant;
 pub use recorded::{ArmEffects, Blinding, Commitments, Part, PartBlinding};
+pub use window::HistoryWindow;
+pub use crate::judge::judge_step::WindowSide;
 
 use std::borrow::Cow;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -33,7 +40,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::row_deadline::{Refusal as SlotRefusal, Slots};
 use rtdb_index::total::Overflow;
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
-use rtdb_value::{id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
+use rtdb_value::{counter::count, id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
 
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
 use crate::{bound::BoundKey, filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
@@ -61,19 +68,13 @@ pub struct SubmitWorkReport {
 impl SubmitWork {
     pub fn report(&self) -> SubmitWorkReport { *self.0.lock() }
 
-    fn count(&self, field: impl FnOnce(&mut SubmitWorkReport) -> &mut u64) {
-        let mut report = self.0.lock();
-        let count = field(&mut report);
-        *count = count.saturating_add(1);
-    }
+    pub fn witness_checked(&self) { count(&mut self.0.lock().witness_checks); }
 
-    pub fn witness_checked(&self) { self.count(|report| &mut report.witness_checks); }
+    pub(crate) fn receipt_checked(&self) { count(&mut self.0.lock().receipt_checks); }
 
-    pub(crate) fn receipt_checked(&self) { self.count(|report| &mut report.receipt_checks); }
+    pub(crate) fn guard_checked(&self) { count(&mut self.0.lock().guard_checks); }
 
-    pub(crate) fn guard_checked(&self) { self.count(|report| &mut report.guard_checks); }
-
-    pub(crate) fn mutation_checked(&self) { self.count(|report| &mut report.mutation_checks); }
+    pub(crate) fn mutation_checked(&self) { count(&mut self.0.lock().mutation_checks); }
 }
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
@@ -320,6 +321,15 @@ pub enum IndexedGuardError {
     History(ChangeError),
 }
 
+/// Why the witness or the held answer of a guard has no judgment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WitnessError {
+    Invalid,
+    /// The answer is older than each that can still be held.
+    TooOld { answer_floor: Version },
+    EvidenceUnavailable,
+}
+
 /// A declared column's value in a put: a literal, or a commit term the judge fills at ordering.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Term {
@@ -527,6 +537,31 @@ impl Mutation {
         match self {
             Self::PutBound { bindings, .. } | Self::Add(BoundedAdd { bindings, .. }) => bindings,
             _ => &[],
+        }
+    }
+
+    /// The rows that the judge may end for this operation, by storage key, and the table that it drops, without a key. The judge
+    /// reads their row deadlines at the head to cancel them with the row, so it cannot decide where one is missing here.
+    ///
+    /// The rows of an erase are known once the versions of its units are read. The judge also ends accounts of bounds, after it
+    /// has cancelled the deadlines, and asks for none on them.
+    fn ends(&self) -> Vec<(TableName, Option<Vec<u8>>)> {
+        use crate::erase::binding::{BindingIntent, attachment_table};
+        match self {
+            Self::Delete { table, place, id, .. } | Self::Retract { table, place, id, .. } =>
+                vec![(table.clone(), Some(row_key(place, id)))],
+            Self::DropTable { table, .. } => vec![(table.clone(), None)],
+            Self::SweepExpired(entries) => entries.iter().map(|entry| (entry.table.clone(), Some(entry.key.clone()))).collect(),
+            Self::ReclaimBounds(rows) => rows.iter().map(|row| (row.table.clone(), Some(row.key.clone()))).collect(),
+            Self::PutBound { bindings, .. } | Self::Add(BoundedAdd { bindings, .. }) => bindings.iter().filter_map(|binding| match binding.intent {
+                // The live binding takes the place of an attachment of the unit.
+                BindingIntent::Adopt { .. } => Some((attachment_table(), Some(binding.attachment_key()))),
+                BindingIntent::Propose(_) | BindingIntent::Existing(_) | BindingIntent::Attach { .. } => None,
+            }).collect(),
+            Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. } | Self::PrepareIndex { .. }
+            | Self::ExpireIndexStage(_) | Self::Put { .. } | Self::Delta(_) | Self::Erase(_) | Self::InstantSeries(_) | Self::RowDeadline(_)
+            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Reaction(_) | Self::Fence(_) | Self::SetGlobal { .. }
+            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Observe(_) => Vec::new(),
         }
     }
 
@@ -938,79 +973,6 @@ pub const SUBMIT_ENVELOPE: SubmitEnvelope = SubmitEnvelope {
     max_bytes_per_operation: 2 * 1024 * 1024,
 };
 
-/// Which side of a [`HistoryWindow`] an assigned history time fell outside.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum WindowSide {
-    Early,
-    Late,
-}
-
-impl From<crate::judge::judge_step::WindowViolation> for WindowSide {
-    fn from(side: crate::judge::judge_step::WindowViolation) -> Self {
-        match side {
-            crate::judge::judge_step::WindowViolation::Early => Self::Early,
-            crate::judge::judge_step::WindowViolation::Late => Self::Late,
-        }
-    }
-}
-
-/// One non-empty witnessed history-time window `[not_before, before)`.
-///
-/// `Between` is constructible only with `not_before < before`, so an empty,
-/// inverted or absent-bounds window cannot be built.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub enum HistoryWindow {
-    NotBefore(Timestamp),
-    Before(Timestamp),
-    Between { not_before: Timestamp, before: Timestamp },
-}
-
-impl HistoryWindow {
-    pub(crate) fn bounds(self) -> crate::judge::judge_step::WindowBounds {
-        match self {
-            Self::NotBefore(not_before) => {
-                crate::judge::judge_step::WindowBounds::NotBefore(not_before.0)
-            }
-            Self::Before(before) => crate::judge::judge_step::WindowBounds::Before(before.0),
-            Self::Between { not_before, before } => {
-                crate::judge::judge_step::WindowBounds::Between {
-                    not_before: not_before.0,
-                    before: before.0,
-                }
-            }
-        }
-    }
-
-    pub fn between(not_before: Timestamp, before: Timestamp) -> Option<Self> {
-        crate::judge::judge_step::valid_between(not_before.0, before.0)
-            .then_some(Self::Between { not_before, before })
-    }
-
-    pub fn from_bounds(not_before: Option<Timestamp>, before: Option<Timestamp>) -> Result<Option<Self>, &'static str> {
-        match (not_before, before) {
-            (None, None) => Ok(None),
-            (Some(not_before), None) => Ok(Some(Self::NotBefore(not_before))),
-            (None, Some(before)) => Ok(Some(Self::Before(before))),
-            (Some(not_before), Some(before)) => Self::between(not_before, before)
-                .map(Some)
-                .ok_or("HistoryWindow requires not_before < before"),
-        }
-    }
-
-    /// The window's exclusive upper bound, when it has one.
-    pub fn before(self) -> Option<Timestamp> {
-        match self {
-            Self::NotBefore(_) => None,
-            Self::Before(before) | Self::Between { before, .. } => Some(before),
-        }
-    }
-
-    pub fn judge(self, assigned: Timestamp) -> Result<(), WindowSide> {
-        crate::judge::judge_step::judge_window(self.bounds(), assigned.0)
-            .map_err(WindowSide::from)
-    }
-}
-
 /// Physical storage addresses in either mutation arm and the primary condition's adds.
 pub fn row_addresses<'a>(
     ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &[BoundedAdd],
@@ -1324,6 +1286,11 @@ impl Submit {
     /// Whether either branch erases by unit, which reads every typed table's versions of the erased units.
     pub fn erases(&self) -> bool { self.all_ops().any(|op| matches!(op, Mutation::Erase(_))) }
 
+    /// Whether an erase of either branch copies what it ends under a hold.
+    pub fn erases_under_hold(&self) -> bool {
+        self.all_ops().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some()))
+    }
+
     pub fn owner_counter_settlement(&self) -> Option<&crate::owner_counter::Settlement> {
         match (self.ops.as_slice(), &self.alternative) {
             ([Mutation::SettleOwnerCounter(settlement)], None) => Some(settlement),
@@ -1391,21 +1358,8 @@ impl Submit {
         new_units(self.all_ops(), self.selected_adds(Branch::Primary))
     }
 
-    /// Every row either branch deletes (by storage key) and every table it drops (no key): the removals whose row
-    /// deadlines the judge reads at the head, to report those a removal cancels. An erase's rows are known once its
-    /// units' versions are read.
-    pub fn removable(&self) -> BTreeSet<(TableName, Option<Vec<u8>>)> {
-        self.all_ops().filter_map(|op| match op {
-            Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } =>
-                Some((table.clone(), Some(row_key(place, id)))),
-            Mutation::InstantSeries(_) => None,
-            Mutation::DropTable { table, .. } => Some((table.clone(), None)),
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delta(_) | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
-        }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
-            .collect()
-    }
+    /// Every row that the judge may end for either branch ([`Mutation::ends`]).
+    pub fn removable(&self) -> BTreeSet<(TableName, Option<Vec<u8>>)> { self.all_ops().flat_map(Mutation::ends).collect() }
 
     /// Every row a deadline edit, an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
@@ -1493,10 +1447,9 @@ impl Submit {
 
     pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry, attempt: [u8; 32]) -> Self {
         // The exact stage check makes retries idempotent even after the first receipt has retired.
-        let mut payload = [0u8; 63];
-        payload[0] = 1;
-        payload[1..33].copy_from_slice(&expiry.stamp);
-        payload[33..63].copy_from_slice(&attempt[..30]);
+        let mut front = [0; 30];
+        front.copy_from_slice(&attempt[..30]);
+        let payload = rtdb_value::codec::image(&stored::StageExpiry { stamp: expiry.stamp, attempt: front });
         #[allow(clippy::expect_used, reason = "The payload starts with a one, so it is not the zero payload that a perpetual key refuses.")]
         let retry_key = RetryIdentity::perpetual(payload).expect("index stage expiry payload is 63 non-zero bytes");
         Self {
@@ -1509,10 +1462,8 @@ impl Submit {
     pub fn index_stage_expiry(&self) -> Option<&crate::model::IndexStageExpiry> {
         let [Mutation::ExpireIndexStage(expiry)] = self.ops.as_slice() else { return None; };
         let RetryIdentity::Perpetual(perpetual) = &self.retry_key else { return None; };
-        let payload = perpetual.payload();
-        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
-            && payload.len() == 63
-            && payload.strip_prefix(&[1]).is_some_and(|rest| rest.starts_with(&expiry.stamp))).then_some(expiry)
+        let named = rtdb_value::codec::read_image(perpetual.payload()).is_ok_and(|key: stored::StageExpiry| key.stamp == expiry.stamp);
+        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none() && named).then_some(expiry)
     }
 
     pub fn names_index_expiry(&self) -> Option<usize> {
@@ -1529,12 +1480,6 @@ impl Submit {
 pub struct Head {
     pub cut: LogCut,
     pub time: Option<Timestamp>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub enum Branch {
-    Primary,
-    Alternative,
 }
 
 /// Which list a refusal's mutation index addresses in a conditional submission.
@@ -1633,10 +1578,16 @@ pub enum Refusal {
     #[serde(skip)]
     HistoryRegressed { head: Head },
     EvidenceUnavailable,
+    /// The stored rows of `table` contradict each other or do not decode. The same request finds the same rows, so a retry does
+    /// not help. The writer answers it as a fault of the server that applied nothing.
+    #[serde(skip)]
+    StoredContradiction { table: TableName },
     #[serde(skip)]
     ProtectedRowUnreadable,
+    /// The witness or the held answer of `guard` can't be judged. `answer_floor` is the lowest position whose answers can
+    /// still be held, where the answer is older than that.
     #[serde(skip)]
-    InvalidReadWitness,
+    InvalidReadWitness { guard: usize, answer_floor: Option<Version> },
     #[serde(skip)]
     ErasedAggregateField,
     /// The predicate of a guard compares a column with an operand of another kind. The detail names the guard, the column
@@ -1698,7 +1649,7 @@ impl Refusal {
     pub fn at(self, site: SubmitSite) -> Self {
         if matches!(self, Self::UniqueUnread(_) | Self::ScopedHoldersUnread(_) | Self::ArmObservationsUnread(_) | Self::HoldDestinationsUnread(_)) { return self; }
         match self {
-            Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,
+            Self::At { .. } | Self::ProtectedRowUnreadable | Self::StoredContradiction { .. } | Self::BoundUnread { .. } => self,
             cause => Self::At { site, cause: Box::new(cause) },
         }
     }
@@ -1748,7 +1699,7 @@ pub struct CapacityDisclosure {
     pub contributors: BoundContributors,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_crossing: Option<BoundCrossing>,
-    /// The decided bound has no leased headroom and takes charges at its parent.
+    /// The decided bound has no leased headroom: it takes charges at its parent, or it has no account yet.
     #[serde(default)]
     pub exact_bound: bool,
 }
@@ -1930,14 +1881,14 @@ impl ChangeError {
 /// commit's time, which applies [`Row::live_at`](crate::model::Row::live_at) to every one.
 pub trait Predecessor: crate::erase::ErasedUnits {
     /// A prefetched predecessor names the arm whose observations it loaded at this cut.
-    fn arm_observations_loaded(&self, _branch: Branch) -> bool { true }
+    fn arm_observations_loaded(&self, branch: Branch) -> bool;
 
     fn head(&self) -> Head;
-    fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
+    fn global_generation(&self, record: &GlobalRef) -> Option<Version>;
     /// Attributes a common guard at an owner that judged the complete submission order.
     fn global_guard_ordinal(&self, index: usize) -> Option<usize> { Some(index) }
-    fn binding_time(&self) -> crate::erase::binding::BindingTime { Default::default() }
-    fn binding_adoption(&self) -> Option<&crate::erase::binding::AdoptionEvidence> { None }
+    fn binding_time(&self) -> crate::erase::binding::BindingTime;
+    fn binding_adoption(&self) -> Option<&crate::erase::binding::AdoptionEvidence>;
     fn unit_binding(&self, _binding: &crate::erase::binding::BindingRef, _carrier: &Key)
         -> Result<crate::erase::binding::BindingEvidence, Refusal>
     {
@@ -1953,7 +1904,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// The table's definition at the head; `None` for a table never defined or dropped.
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;
     /// The declared column keys from the ordered predecessor's active keyed enrollments.
-    fn declared_reaction_keys(&self, _table: &TableName) -> &[crate::changes::DeclaredReactionKey] { &[] }
+    fn declared_reaction_keys(&self, table: &TableName) -> &[crate::changes::DeclaredReactionKey];
     /// The version of a row visible at the head, at the head's time in valid time.
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.
@@ -1970,18 +1921,21 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// What changed at the predicate's places after `after`, read from its table's change index.
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError>;
     /// First conflicting commit or expiry for this authenticated derived read.
-    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal>;
-    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal>;
+    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError>;
+    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError>;
     /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
     /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
+    /// How many versions of a row that carry an erased unit [`Self::unit_versions`] leaves out. Only a store that
+    /// [erases in parts](Self::erases_in_parts) leaves any out, and only of a row with more than one record names.
+    fn unnamed_versions(&self, _table: &TableName, _key: &[u8]) -> usize { 0 }
     /// Whether an erase of more versions than one record names may close its units and leave versions to later records
     /// ([`crate::erase::parts`]). Only a store that writes those records by itself answers true.
-    fn erases_in_parts(&self) -> bool { false }
+    fn erases_in_parts(&self) -> bool;
     /// Additional versions the selected erase must capture under a hold, from a complete family cut held through the decision.
     fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<FamilyHoldVersion>, Refusal>;
     /// A prefetched predecessor loads generated hold destinations before the judge reads their versions.
-    fn require_hold_destinations(&self, _keys: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
+    fn require_hold_destinations(&self, keys: BTreeSet<Vec<u8>>) -> Result<(), Refusal>;
     /// Whether any ancestor can still accept writes, which prevents this database from issuing an erase.
     fn has_open_ancestor(&self) -> bool;
     /// Section coverage for a projection of the table's generation at the decision cut.
@@ -2023,20 +1977,24 @@ impl Evidence {
 
     /// The enclosing receipt supplies the original head, never the retry's
     /// current head. Applied evidence must agree before it can be projected.
-    pub fn matches_recorded_head(&self, original: Head) -> bool {
-        match self {
-            Self::Applied { head, .. } => *head == original,
-            Self::Refused(_) => true,
-            Self::Validated { .. } | Self::Unrecorded(_) => false,
-        }
+    pub fn matches_recorded_head(&self, original: Head) -> bool { self.reply_cut(original).is_some() }
+
+    /// The cut a reply names for this evidence, held by the record at `record` ([`reply_cut::named`]).
+    fn reply_cut(&self, record: Head) -> Option<Head> {
+        let stands = match self {
+            Self::Applied { head, .. } => reply_cut::Stands::At(*head),
+            Self::Refused(_) => reply_cut::Stands::Silent,
+            Self::Validated { .. } | Self::Unrecorded(_) => reply_cut::Stands::Unrecorded,
+        };
+        reply_cut::named(stands, record, Head::eq)
     }
 
     /// The recorded outcome. A refused batch takes its cut from the enclosing receipt.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
-        if !self.matches_recorded_head(head) { return None; }
+        let head = self.reply_cut(head)?;
         match self {
-            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } => Some(Recorded::Applied {
-                head: *head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
+            Self::Applied { head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } => Some(Recorded::Applied {
+                head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 condition_adds: condition_adds.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
                 fences: fences.clone(),

@@ -10,7 +10,8 @@ use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_value::error::Anomaly;
 
 use super::{
-    admission::{BufferLayoutError, Lz4FrameError, check_lz4_frame, checked_buffer_layout, codec_workspace_bytes},
+    admission::{BufferLayoutError, Lz4FrameError, NOT_A_COUNT, check_lz4_frame, checked_buffer_layout, codec_workspace_bytes},
+    buffer_layout::LayoutFault,
     funded::sole_grant,
     read::stream_batch_header,
 };
@@ -293,10 +294,10 @@ fn buffer_layout(
         let prefix = body.get(start..).and_then(|rest| rest.first_chunk());
         prefix.map(|prefix| i64::from_le_bytes(*prefix)).ok_or_else(|| invalid("Compressed Arrow buffer has no length"))
     }).map_err(|error| match error {
-        BufferLayoutError::Integer(error) => arrow(error),
-        BufferLayoutError::ExtentOverflow => invalid("Flight allocation size overflow"),
-        BufferLayoutError::OutsideBody => invalid("Arrow buffer exceeds message body"),
-        BufferLayoutError::MissingPrefix => invalid("Compressed Arrow buffer has no length"),
+        BufferLayoutError::Unfit(LayoutFault::NotACount) => invalid(NOT_A_COUNT),
+        BufferLayoutError::Unfit(LayoutFault::Overflow) => invalid("Flight allocation size overflow"),
+        BufferLayoutError::Unfit(LayoutFault::Outside) => invalid("Arrow buffer exceeds message body"),
+        BufferLayoutError::Unfit(LayoutFault::MissingPrefix) => invalid("Compressed Arrow buffer has no length"),
         BufferLayoutError::Read(error) => error,
     })
 }
@@ -309,7 +310,6 @@ fn validate_lz4_lengths(message: &arrow_ipc::Message<'_>, body: &[u8]) -> Result
         let frame = body.get(span.start + 8..span.end).ok_or_else(|| invalid("Arrow buffer exceeds message body"))?;
         check_lz4_frame(frame, expected).map_err(|error| match error {
             Lz4FrameError::Read(error) => arrow(error),
-            Lz4FrameError::ExtentOverflow => invalid("Flight allocation size overflow"),
             Lz4FrameError::Oversize | Lz4FrameError::Short => invalid("LZ4 data differs from its declared Arrow buffer length"),
         })?;
     }

@@ -13,10 +13,10 @@ use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}, time:
 
 use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, shares::{Share, Shares}};
-use logkeeper_contract::effects::{Tick, WallClock};
-use rtdb_value::{ending::WriteState, error::{Anomaly, Overload}};
+use logkeeper_contract::effects::{Monotonic, Tick, WallClock};
+use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, Overload}};
 use rtdb_wire::grpc::anomaly;
-use tokio::{sync::{OwnedSemaphorePermit, Semaphore}, time::{Instant, timeout_at}};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tonic::{Status, body::Body, server::NamedService};
 use tower::{Layer, Service, util::BoxCloneSyncService};
@@ -74,13 +74,11 @@ pub trait AdmittedRoutes {
 
     /// How long the statement of a call of `path` may run on this node; `None` for no limit, and for a call that runs no
     /// statement, such as a watch or a feed.
-    fn statement_time(&self, _path: &str) -> Option<Duration> {
-        None
-    }
+    fn statement_time(&self, path: &str) -> Option<Duration>;
 
-    /// The status of a call that was stopped with `error`, which says what its write may have done.
-    fn stopped(error: Anomaly) -> Status {
-        anomaly(error)
+    /// The status of a call that `stop` ended while its write stood at `write`.
+    fn stopped(stop: Stop, write: WriteState) -> Status {
+        anomaly(stopped(stop, write))
     }
 }
 
@@ -93,8 +91,8 @@ pub struct Admitted {
     routed_delivery: bool,
     memory: Arc<MemoryBudget>,
     scope: Arc<CallScope>,
-    /// When the caller stops waiting.
-    deadline: Option<Tick>,
+    /// When the call ends, and what ends it.
+    end: Option<deadline::CallEnd>,
     /// The caller's place among its own calls; a watch session has none.
     _share: Option<Arc<ActorShare>>,
 }
@@ -131,10 +129,15 @@ impl Admitted {
         self.routed_delivery
     }
 
-    /// When the caller stops waiting for the call, as its `grpc-timeout` states. The admission ends the call then; a
-    /// handler reads it to answer more exactly, and to hand the rest of the time on.
+    /// When the call ends: at the `grpc-timeout` that its caller states, or once the time that this node gives it has run
+    /// out. The admission ends the call then; a handler reads it to answer more exactly, and to hand the rest of the time on.
     pub fn deadline(&self) -> Option<Tick> {
-        self.deadline
+        self.end.map(|end| end.at)
+    }
+
+    /// Whether [`Self::deadline`] is the time that this node gives the call, and not the one that its caller states.
+    pub fn ends_by_node_time(&self) -> bool {
+        self.end.is_some_and(|end| matches!(end.stop, Stop::StatementTime))
     }
 
     /// The memory scope the call charges: the node's, or the bounded watch scope for a watch session.
@@ -202,6 +205,8 @@ struct Inner {
     shares: Arc<ActorShares>,
     /// Where the messages of public calls and family exchanges are charged while they arrive.
     unadmitted: RequestMemory,
+    /// Tells when a call has reached its end.
+    clock: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
     cancellation: CancellationToken,
 }
@@ -222,6 +227,7 @@ impl AdmissionLayer {
         authenticator: Arc<Authenticator>,
         trust_roots: Option<Arc<dyn TrustRootLookup>>,
         memory: &Arc<MemoryBudget>,
+        clock: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         cancellation: CancellationToken,
         maximum_concurrent_calls: usize,
@@ -237,6 +243,7 @@ impl AdmissionLayer {
             logins: LoginPlaces::new(maximum_concurrent_calls),
             shares,
             unadmitted: RequestMemory::unadmitted(memory, UNADMITTED_MESSAGE_BYTES),
+            clock,
             wall,
             cancellation,
         }))
@@ -348,7 +355,7 @@ impl AdmissionLayer {
         };
         let scope = scope(permit);
         let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
-        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope, deadline: None, _share: share }))
+        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope, end: None, _share: share }))
     }
 }
 
@@ -390,23 +397,24 @@ where
             }
             let path = request.uri().path().to_owned();
             let refused = |status| Ok(S::refusal(&path, status).into_http());
-            let end = match deadline::of_request(&request, inner.statement_time(&path)) {
+            let clock = Arc::clone(&layer.0.clock);
+            let end = match deadline::of_request(&request, inner.statement_time(&path), clock.as_ref()) {
                 Ok(end) => end,
                 Err(status) => return refused(status),
             };
             let unsent = |stop| Err(anomaly(stopped(stop, WriteState::NotSent)));
-            let admitted = if let Some(end) = end.filter(|end| end.at <= Instant::now()) {
+            let admitted = if let Some(end) = end.filter(|end| end.has_come(clock.as_ref())) {
                 unsent(end.stop)
             } else {
                 let logging_in = layer.admission(request.headers(), request.extensions().get::<RequestOrigin>(), route);
                 match end {
                     None => logging_in.await,
-                    Some(end) => timeout_at(end.at, logging_in).await.unwrap_or_else(|_| unsent(end.stop)),
+                    Some(end) => deadline::before(clock.as_ref(), end.at, logging_in).await.unwrap_or_else(|| unsent(end.stop)),
                 }
             };
             let served = match admitted {
                 Ok(Entered::Caller(mut admitted)) => {
-                    admitted.deadline = end.map(|end| Tick::from_std(end.at.into_std()));
+                    admitted.end = end;
                     let memory = RequestMemory::admitted(admitted.memory());
                     request.extensions_mut().insert(admitted);
                     inner.call(memory.meter(request, route == Route::Watch))
@@ -418,8 +426,8 @@ where
                 Err(status) => return refused(status),
             };
             let Some(end) = end else { return served.await };
-            let expired = S::stopped(stopped(end.stop, S::write_state(&path)));
-            deadline::within(end.at, expired, served).await
+            let expired = S::stopped(end.stop, S::write_state(&path));
+            deadline::within(clock, end.at, expired, served).await
         })
     }
 }
@@ -515,7 +523,7 @@ mod tests {
         let authenticator = Authenticator::open(
             AuthConfig::InsecureLocalRoot, Arc::clone(&memory), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
-        AdmissionLayer::new(authenticator, None, &memory, rtdb_effects::system::wall(), CancellationToken::new(), 4)
+        AdmissionLayer::new(authenticator, None, &memory, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), CancellationToken::new(), 4)
     }
 
     fn request(path: &str, relayed: bool, proof: ConnectionProof) -> http::Request<Body> {
@@ -542,7 +550,7 @@ mod tests {
             AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") },
             Arc::clone(&memory), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
-        let layer = AdmissionLayer::new(auth, None, &memory, rtdb_effects::system::wall(), CancellationToken::new(), 4);
+        let layer = AdmissionLayer::new(auth, None, &memory, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), CancellationToken::new(), 4);
         let request = http::Request::builder()
             .header("authorization", "Basic cnRkYjpzZWNyZXQ=")
             .body(Body::empty()).unwrap();

@@ -1,10 +1,25 @@
-use std::sync::{Arc, Mutex, atomic::{AtomicU64, AtomicUsize, Ordering}};
+use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, AtomicUsize, Ordering}}};
 
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Default limit for the execution memory available to a serving process.
 pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
 
+/// The most that the reads of one erase hold on any node, and the most that a node holds beyond its budget for one of them.
+/// It is no setting: the replay of an erase reads what its decision read, and so needs no more memory on another node.
+pub const ERASE_READ_BYTES: usize = 256 * 1024 * 1024;
+
+/// The most that the pages hold which an erase goes through and which do not fit within [`ERASE_READ_BYTES`] beside what else
+/// it holds ([`MemoryBudget::pages_of_erase`]). A page is let go before the next one, and it takes about twice its size to
+/// read, so this admits one of about 250 MiB, the most that a flush writes. It is no setting, as the other limit is none.
+pub const ERASE_PAGE_BYTES: usize = 512 * 1024 * 1024;
+
 use rtdb_value::{budget::count_admits, error::{Anomaly, Result}};
+
+mod need;
+mod overdraft;
+
+pub use need::{end_of_read, end_of_write, out_of_reach};
 
 /// Dynamic fair-share admission policy attached to a per-tenant child [`MemoryBudget`].
 pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::fmt::Debug {
@@ -29,6 +44,29 @@ pub struct MemoryBudget {
     parent: Option<Arc<MemoryBudget>>,
     funding: Option<PrepaidFunding>,
     fair: Option<Arc<dyn FairShareHook>>,
+    /// What an overdraft ([`Self::overdraft`]) holds that its parent had no room for.
+    beyond: Option<Mutex<Beyond>>,
+    /// Every byte held here is held by one read ([`Self::scope_of_read`]).
+    one_read: bool,
+    /// The one turn to go beyond this root budget. The overdraft below it that holds the turn may do so.
+    /// None of our code runs under the lock of the semaphore, so a panic leaves its permits whole. tokio states this
+    /// (`RefUnwindSafe`) only without its `parking_lot` feature, which Bijection enables.
+    reserve: OnceLock<AssertUnwindSafe<Arc<Semaphore>>>,
+}
+
+/// The bytes of an overdraft beyond its parent, and its turn to hold them.
+#[derive(Debug, Default)]
+struct Beyond {
+    bytes: usize,
+    turn: Option<Arc<OwnedSemaphorePermit>>,
+    /// The turn that the large pages of this overdraft hold, which is also its own.
+    lent: Weak<OwnedSemaphorePermit>,
+    /// Where the large pages of this overdraft are held, while one is.
+    pages: Weak<MemoryBudget>,
+    /// This is where the large pages of an overdraft are held.
+    for_pages: bool,
+    /// The turn was waited for, and ends with the overdraft instead of with the excess.
+    keeps_turn: bool,
 }
 
 #[derive(Debug)]
@@ -45,18 +83,43 @@ struct ReclaimableFunding {
 
 /// The limit that had no room for a reservation, as it stood when it refused.
 #[derive(Clone, Copy, Debug)]
-struct Refusal { bytes: usize, limit: usize, retained: usize }
+struct Refusal { bytes: usize, limit: usize, retained: usize, cause: Cause }
+
+#[derive(Clone, Copy, Debug)]
+enum Cause {
+    /// The limit has no room now.
+    Full,
+    /// One erase alone reads more than [`ERASE_READ_BYTES`].
+    EraseTooLong,
+    /// The pages that one erase goes through hold more than [`ERASE_PAGE_BYTES`].
+    PageTooLarge,
+    /// Another erase of the node holds the bytes beyond the budget.
+    ReserveLent,
+}
 
 impl Refusal {
     fn into_anomaly(self) -> Anomaly {
-        let Self { bytes, limit, retained } = self;
-        Anomaly::from_code(crate::errors::MEMORY_BUDGET_EXCEEDED, format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained"))
+        let Self { bytes, limit, retained, cause } = self;
+        match cause {
+            Cause::Full => Anomaly::from_code(crate::errors::MEMORY_BUDGET_EXCEEDED,
+                format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained")),
+            Cause::EraseTooLong => Anomaly::from_code(crate::errors::ERASE_READS_TOO_LONG,
+                format!("An erase that read {retained} bytes needs {bytes} more, and one erase may read {limit}")),
+            Cause::PageTooLarge => Anomaly::from_code(crate::errors::ERASE_PAGE_TOO_LARGE,
+                format!("A page of a file that an erase reads needs {bytes} bytes beside {retained}, and such a page may take {limit}")),
+            Cause::ReserveLent => Anomaly::from_code(crate::errors::ERASE_RESERVE_LENT,
+                format!("An erase needs {bytes} bytes beyond the memory of the node, and another erase holds the reserve")),
+        }
     }
 }
 
 impl MemoryBudget {
     fn with_parts(limit_bytes: usize, parent: Option<Arc<Self>>, funding: Option<PrepaidFunding>) -> Arc<Self> {
-        Arc::new(Self {
+        Arc::new(Self::parts(limit_bytes, parent, funding))
+    }
+
+    fn parts(limit_bytes: usize, parent: Option<Arc<Self>>, funding: Option<PrepaidFunding>) -> Self {
+        Self {
             limit_bytes,
             used_bytes: AtomicUsize::new(0),
             peak_bytes: AtomicUsize::new(0),
@@ -64,7 +127,10 @@ impl MemoryBudget {
             parent,
             funding,
             fair: None,
-        })
+            beyond: None,
+            one_read: false,
+            reserve: OnceLock::new(),
+        }
     }
 
     pub(crate) fn scope_with_fair_hook(self: &Arc<Self>, hook: Arc<dyn FairShareHook>) -> Arc<Self> {
@@ -76,6 +142,9 @@ impl MemoryBudget {
             parent: Some(Arc::clone(self)),
             funding: None,
             fair: Some(hook),
+            beyond: None,
+            one_read: false,
+            reserve: OnceLock::new(),
         })
     }
 
@@ -94,6 +163,70 @@ impl MemoryBudget {
     /// The effective ceiling cannot exceed this budget's byte limit.
     pub fn scope_with_limit(self: &Arc<Self>, limit_bytes: usize) -> Arc<Self> {
         Self::with_parts(limit_bytes.min(self.limit_bytes), Some(Arc::clone(self)), None)
+    }
+
+    /// Opens a child for one read and nothing else, with its own byte ceiling. What the read holds in it adds up, so a refusal can
+    /// tell whether the read alone needs more than there ever is.
+    pub fn scope_of_read(self: &Arc<Self>, limit_bytes: usize) -> Arc<Self> {
+        let limit = limit_bytes.min(self.limit_bytes);
+        Arc::new(Self { one_read: true, ..Self::parts(limit, Some(Arc::clone(self)), None) })
+    }
+
+    /// Opens a child for the reads of one erase, which other work of the node may not refuse. Its reservations count here while
+    /// this budget has room, so other work sees the room taken. Those that do not fit are held beyond the node's budget, by one
+    /// overdraft at a time. Together they never pass [`ERASE_READ_BYTES`].
+    pub fn overdraft(self: &Arc<Self>) -> Arc<Self> { self.overdraft_within(ERASE_READ_BYTES, Beyond::default()) }
+
+    /// Opens a child for the reads that an ordered record needs before it applies. It counts and goes beyond the budget as
+    /// [`Self::overdraft`] does, but no size of them is refused: a database that refuses its own record never opens again. One
+    /// that finds the turn taken gives back what it holds and waits ([`Self::replay_overdraft_in_turn`]).
+    pub fn replay_overdraft(self: &Arc<Self>) -> Arc<Self> { self.overdraft_within(usize::MAX, Beyond::default()) }
+
+    /// [`Self::replay_overdraft`] once it is this replay's turn to go beyond the budget. It refuses nothing from then on, and
+    /// the turn ends with it. The replays take turns in the order they asked. One that holds the turn never waits for another
+    /// reservation, and one that waits must hold none, so each turn ends.
+    pub async fn replay_overdraft_in_turn(self: &Arc<Self>) -> Arc<Self> {
+        let turn = self.root().turns().acquire_owned().await.ok().map(Arc::new);
+        self.overdraft_within(usize::MAX, Beyond { keeps_turn: turn.is_some(), turn, ..Beyond::default() })
+    }
+
+    /// Where an erase holds a page that does not fit within the limit of its reads beside what it holds already, or `None` where
+    /// this budget belongs to no erase. A reader lets a page go before it opens the next one, so [`ERASE_PAGE_BYTES`] bounds one
+    /// page and not a history. It needs the turn of the node to go beyond its memory, which the erase may hold already.
+    pub fn pages_of_erase(&self) -> Result<Option<Arc<Self>>> {
+        let mut erase = self;
+        let beyond = loop {
+            if let Some(beyond) = &erase.beyond { break beyond; }
+            let Some(parent) = &erase.parent else { return Ok(None); };
+            erase = parent;
+        };
+        let Some(node) = &erase.parent else { return Ok(None); };
+        let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if beyond.for_pages { return Ok(None); }
+        if let Some(pages) = beyond.pages.upgrade() { return Ok(Some(pages)); }
+        let turn = beyond.turn.clone().or_else(|| erase.reserve_turn()).ok_or_else(|| Anomaly::from_code(
+            crate::errors::ERASE_RESERVE_LENT, "An erase needs the reserve of the node for a large page, and another erase holds it"))?;
+        beyond.lent = Arc::downgrade(&turn);
+        let pages = node.overdraft_within(ERASE_PAGE_BYTES, Beyond { keeps_turn: true, turn: Some(turn), for_pages: true, ..Beyond::default() });
+        beyond.pages = Arc::downgrade(&pages);
+        Ok(Some(pages))
+    }
+
+    fn reserve_turn(&self) -> Option<Arc<OwnedSemaphorePermit>> { self.root().turns().try_acquire_owned().ok().map(Arc::new) }
+
+    fn overdraft_within(self: &Arc<Self>, limit_bytes: usize, beyond: Beyond) -> Arc<Self> {
+        Arc::new(Self {
+            limit_bytes,
+            used_bytes: AtomicUsize::new(0),
+            peak_bytes: AtomicUsize::new(0),
+            refused: AtomicU64::new(0),
+            parent: Some(Arc::clone(self)),
+            funding: None,
+            fair: None,
+            beyond: Some(Mutex::new(beyond)),
+            one_read: false,
+            reserve: OnceLock::new(),
+        })
     }
 
     /// Pays for a separate budget in full before it can admit work.
@@ -126,7 +259,7 @@ impl MemoryBudget {
     pub fn snapshot_budget(self: &Arc<Self>) -> Option<&Arc<Self>> {
         let mut root = self;
         while let Some(parent) = &root.parent {
-            if root.limit_bytes != parent.limit_bytes || root.fair.is_some() { return None; }
+            if root.limit_bytes != parent.limit_bytes || root.fair.is_some() || root.beyond.is_some() { return None; }
             root = parent;
         }
         (!root.is_prepaid() && root.fair.is_none()).then_some(root)
@@ -135,7 +268,7 @@ impl MemoryBudget {
     /// Reserves bytes without waiting; release occurs when the last reservation handle drops.
     /// Exceeding this budget or an ancestor limit, including size overflow, returns an error of kind `ResourceExhausted`.
     pub fn reserve(self: &Arc<Self>, bytes: usize) -> Result<Arc<MemoryReservation>> {
-        self.admit(bytes).map_err(Refusal::into_anomaly)?;
+        self.admit(bytes).map_err(|refusal| self.refused(refusal, 0))?;
         Ok(self.lease(bytes))
     }
 
@@ -161,9 +294,17 @@ impl MemoryBudget {
         let bytes = backing.len().checked_mul(std::mem::size_of::<Arc<MemoryReservation>>())
             .and_then(|slots| bytes.checked_add(slots))
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"))?;
-        self.admit(bytes).map_err(Refusal::into_anomaly)?;
+        self.admit(bytes).map_err(|refusal| self.refused(refusal, 0))?;
         Ok(Arc::new(MemoryReservation { budget: Arc::clone(self), bytes, backing: backing.collect() }))
     }
+
+    fn root(&self) -> &Self {
+        let mut root = self;
+        while let Some(parent) = &root.parent { root = parent; }
+        root
+    }
+
+    fn turns(&self) -> Arc<Semaphore> { Arc::clone(self.reserve.get_or_init(|| AssertUnwindSafe(Arc::new(Semaphore::new(1))))) }
 
     /// Admits bytes at the root first and at this budget last, releasing the ancestors' admission if this one refuses.
     fn admit(&self, bytes: usize) -> std::result::Result<(), Refusal> {
@@ -172,7 +313,7 @@ impl MemoryBudget {
             if funding.settled {
                 let retained = self.used_bytes();
                 if !count_admits(retained, bytes, self.limit_bytes) {
-                    return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained }));
+                    return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained, cause: Cause::Full }));
                 }
                 let next = retained + bytes;
                 funding.lease.budget.admit(bytes)?;
@@ -180,9 +321,25 @@ impl MemoryBudget {
             }
             return self.acquire(bytes);
         }
+        if let Some(beyond) = &self.beyond {
+            self.acquire(bytes).map_err(|refusal| {
+                let for_pages = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).for_pages;
+                Refusal { cause: if for_pages { Cause::PageTooLarge } else { Cause::EraseTooLong }, ..refusal }
+            })?;
+            if bytes != 0 && self.parent.as_ref().is_some_and(|parent| parent.admit(bytes).is_err()) {
+                let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| self.reserve_turn()); }
+                if beyond.turn.is_none() {
+                    let retained = self.used_bytes.fetch_sub(bytes, Ordering::AcqRel) - bytes;
+                    return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained, cause: Cause::ReserveLent }));
+                }
+                beyond.bytes += bytes;
+            }
+            return Ok(());
+        }
         if let Some(fair) = &self.fair {
             if fair.admit(bytes).is_err() {
-                return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: self.used_bytes() }));
+                return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: self.used_bytes(), cause: Cause::Full }));
             }
         }
         if let Some(parent) = &self.parent {
@@ -206,6 +363,16 @@ impl MemoryBudget {
             let mut funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let previous = self.used_bytes.fetch_sub(bytes, Ordering::AcqRel);
             if funding.settled { funding.lease.release_to(previous - bytes); }
+        } else if let Some(beyond) = &self.beyond {
+            self.used_bytes.fetch_sub(bytes, Ordering::AcqRel);
+            let repaid = {
+                let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let repaid = overdraft::repaid(beyond.bytes, bytes);
+                beyond.bytes -= repaid;
+                if !overdraft::keeps_turn(beyond.bytes, beyond.keeps_turn) { beyond.turn = None; }
+                repaid
+            };
+            if let Some(parent) = &self.parent { parent.release(bytes - repaid); }
         } else {
             self.used_bytes.fetch_sub(bytes, Ordering::AcqRel);
             if let Some(fair) = &self.fair { fair.release(bytes); }
@@ -231,7 +398,7 @@ impl MemoryBudget {
         let mut current = self.used_bytes.load(Ordering::Relaxed);
         loop {
             if !count_admits(current, bytes, self.limit_bytes) {
-                return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: current }));
+                return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: current, cause: Cause::Full }));
             }
             let next = current + bytes;
             match self.used_bytes.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Relaxed) {
@@ -272,6 +439,8 @@ impl MemoryBudget {
                 let funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 if funding.settled { available = available.min(funding.lease.budget.available_bytes()); }
             }
+            // An overdraft goes beyond the room of the budgets above it.
+            if current.beyond.is_some() { break; }
             budget = current.parent.as_deref();
         }
         available
@@ -298,7 +467,7 @@ impl MemoryReservation {
     pub fn grow_to(&mut self, bytes: usize) -> Result<()> {
         let additional = bytes.checked_sub(self.bytes)
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SHRINK, "Reservation growth requires at least the held bytes"))?;
-        self.budget.admit(additional).map_err(Refusal::into_anomaly)?;
+        self.budget.admit(additional).map_err(|refusal| self.budget.refused(refusal, self.bytes))?;
         self.bytes = bytes;
         Ok(())
     }
@@ -383,4 +552,101 @@ fn reclaimable_prepay_keeps_only_live_allocations_after_settlement() {
     drop(outside);
     drop(other);
     assert_eq!(root.used_bytes(), 0);
+}
+
+#[test]
+fn an_overdraft_takes_the_room_there_is_and_one_at_a_time_goes_beyond() {
+    let node = MemoryBudget::new(100);
+    let other = node.reserve(60).unwrap();
+    let erase = node.scope().overdraft();
+    let fits = erase.reserve(30).unwrap();
+    assert_eq!(node.used_bytes(), 90);
+    let more = erase.scope().reserve(500).unwrap();
+    assert_eq!((erase.used_bytes(), node.used_bytes()), (530, 90));
+    assert!(node.reserve(11).is_err(), "other work sees the room taken");
+    assert_eq!(erase.available_bytes(), ERASE_READ_BYTES - 530);
+
+    let second = node.overdraft();
+    let small = second.reserve(10).unwrap();
+    assert_eq!(second.reserve(1).unwrap_err().code, crate::errors::ERASE_RESERVE_LENT);
+    assert_eq!((second.used_bytes(), node.used_bytes()), (10, 100), "a refusal holds nothing");
+
+    // The excess ends first, whichever reservation goes.
+    drop(fits);
+    assert_eq!((erase.used_bytes(), node.used_bytes()), (500, 100));
+    drop(more);
+    assert_eq!((erase.used_bytes(), node.used_bytes()), (0, 70));
+    let beyond = second.reserve(31).unwrap();
+    assert_eq!((second.used_bytes(), node.used_bytes()), (41, 70), "the reserve is free again");
+    drop((small, beyond, other));
+    assert_eq!((second.used_bytes(), node.used_bytes()), (0, 0));
+}
+
+#[test]
+fn one_erase_reads_no_more_than_its_limit_on_any_node() {
+    for node in [MemoryBudget::new(0), MemoryBudget::new(usize::MAX)] {
+        let erase = node.overdraft();
+        let all = erase.reserve(ERASE_READ_BYTES).unwrap();
+        assert_eq!(erase.reserve(1).unwrap_err().code, crate::errors::ERASE_READS_TOO_LONG);
+        drop(all);
+        assert_eq!((erase.used_bytes(), node.used_bytes()), (0, 0));
+        assert!(node.overdraft().reserve(1).is_ok());
+    }
+}
+
+#[test]
+fn a_large_page_of_an_erase_has_a_limit_beside_its_other_reads_and_shares_its_turn() {
+    let node = MemoryBudget::new(0);
+    let (erase, other) = (node.overdraft(), node.overdraft());
+    let reads = erase.reserve(ERASE_READ_BYTES).unwrap();
+    assert_eq!(erase.reserve(1).unwrap_err().code, crate::errors::ERASE_READS_TOO_LONG);
+    let pages = erase.scope().pages_of_erase().unwrap().unwrap();
+    assert!(Arc::ptr_eq(&pages, &erase.pages_of_erase().unwrap().unwrap()), "all large pages of one erase share the limit");
+    let page = pages.reserve(ERASE_PAGE_BYTES).unwrap();
+    assert_eq!(pages.reserve(1).unwrap_err().code, crate::errors::ERASE_PAGE_TOO_LARGE);
+    assert_eq!(other.pages_of_erase().unwrap_err().code, crate::errors::ERASE_RESERVE_LENT);
+    drop((reads, page, pages));
+
+    let page = other.pages_of_erase().unwrap().unwrap().reserve(5).unwrap();
+    let read = other.reserve(5).expect("the turn that its page holds is its own");
+    drop(page);
+    assert!(erase.reserve(1).is_err());
+    drop(read);
+    assert!(erase.reserve(1).is_ok());
+    assert_eq!((erase.used_bytes(), other.used_bytes(), node.used_bytes()), (0, 0, 0));
+    assert!(node.pages_of_erase().unwrap().is_none(), "only an erase has such pages");
+}
+
+#[test]
+fn replays_beyond_the_budget_take_turns_and_each_gets_one() {
+    use std::{future::Future, pin::Pin, task::{Context, Poll, Waker}};
+
+    /// Asks once, as a task that is not woken yet.
+    fn turn<F: Future>(waiting: &mut Pin<Box<F>>) -> Option<F::Output> {
+        match waiting.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(output) => Some(output),
+            Poll::Pending => None,
+        }
+    }
+
+    let node = MemoryBudget::new(10);
+    let first = node.replay_overdraft();
+    let held = first.reserve(ERASE_READ_BYTES + 11).unwrap();
+    assert_eq!(node.replay_overdraft().reserve(11).unwrap_err().code, crate::errors::ERASE_RESERVE_LENT);
+
+    let mut second = Box::pin(node.replay_overdraft_in_turn());
+    let mut third = Box::pin(node.replay_overdraft_in_turn());
+    assert!(turn(&mut second).is_none());
+    assert!(turn(&mut third).is_none());
+    drop(held);
+    assert!(turn(&mut third).is_none(), "the one that asked first comes first");
+    let second = turn(&mut second).unwrap();
+    assert!(node.overdraft().reserve(11).is_err(), "a turn is held from its start");
+    let held = second.reserve(usize::MAX).unwrap();
+    drop(held);
+    assert!(turn(&mut third).is_none(), "it lasts as long as its replay");
+    drop(second);
+    let third = turn(&mut third).unwrap();
+    drop(third);
+    assert!(node.overdraft().reserve(11).is_ok());
 }

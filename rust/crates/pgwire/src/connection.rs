@@ -101,7 +101,7 @@ impl ConnectionDriver {
                         matches!(error.kind, Kind::NotFound(NotFoundKind::Database)),
                     );
                     let _ = tokio::time::timeout(
-                        std::time::Duration::from_secs(1),
+                        LAST_WORD,
                         self.cancellation.run_until_cancelled(send),
                     )
                     .await;
@@ -152,7 +152,7 @@ impl ConnectionDriver {
             result
         });
         let outcome = loop {
-            if self.draining.is_cancelled() && !protocol.extended() { break Ok(()); }
+            if self.draining.is_cancelled() && !protocol.extended() { break Err(server_stopping()); }
             let held_until = protocol.held_until();
             let frame = tokio::select! {
                 biased;
@@ -167,7 +167,7 @@ impl ConnectionDriver {
                     if self.cancellation.run_until_cancelled(release).await.is_none() { break Ok(()); }
                     continue;
                 },
-                _ = self.draining.cancelled(), if !protocol.extended() => break Ok(()),
+                _ = self.draining.cancelled(), if !protocol.extended() => break Err(server_stopping()),
                 frame = receiver.recv() => match frame { Some(frame) => frame, None => break Ok(()) },
             };
             if frame.tag == b'X' { break Ok(()); }
@@ -196,6 +196,15 @@ impl ConnectionDriver {
         };
         reader_stop.cancel();
         protocol.close();
+        // The connection waits for its next message here, so no answer is cut in two. A client that reads learns that what it
+        // sent last did not run.
+        let outcome = match outcome {
+            Err(stop) if stop.code.is(&crate::errors::SERVER_STOPPING) => {
+                let _ = tokio::time::timeout(LAST_WORD, self.cancellation.run_until_cancelled(writer.error(&stop, PgType::Json, true))).await;
+                Ok(())
+            }
+            outcome => outcome,
+        };
         drop(writer);
         drop(receiver);
         let reader_result = reader_task
@@ -204,6 +213,14 @@ impl ConnectionDriver {
         drop(registration);
         outcome.and(reader_result)
     }
+}
+
+/// How long a connection that ends waits for its client to take the reason.
+const LAST_WORD: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// What a client is told as the server stops, with an open transaction or without one.
+fn server_stopping() -> Anomaly {
+    Anomaly::from_code(crate::errors::SERVER_STOPPING, "The server is stopping. An open transaction is rolled back: connect again and repeat it")
 }
 
 /// The end of a connection whose client stopped reading. Part of a message may be out, and it cannot be taken back.

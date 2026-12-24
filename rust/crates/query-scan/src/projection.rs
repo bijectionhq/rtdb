@@ -1,3 +1,4 @@
+use crate::invalid;
 use std::sync::Arc;
 
 use arrow_array::{Array, StructArray, UnionArray, builder::BinaryBuilder};
@@ -10,10 +11,6 @@ use rtdb_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, gather_ce
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_format::SystemColumn;
 use rtdb_value::{time::EventPosition, error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
-
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(code, message.to_string())
-}
 
 fn size_error() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory") }
 
@@ -47,7 +44,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
             None => {
                 let funded = row_batch.funded();
                 let operation = funded.schema().index_of("op")
-                    .map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error))?;
+                    .map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error.to_string()))?;
                 let owners = funded.column(operation)?.owners();
                 let custody = memory.reserve_with_backing(0, owners.iter().map(|owner| Arc::clone(owner.reservation())))?;
                 batches.push((row_batch.view().operations()?.clone(), custody, Vec::new()));
@@ -93,7 +90,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
                 "_system_to" => (times("_system_to", rows.iter().map(|row| row.system_time.upper()), true), None),
                 "_iid" => {
                     let iids = rows.iter().map(|row| sources_in.get(row.source.0 as usize).ok_or_else(no_batch)?.header(row.source.1 as usize).map(|header| header.iid.0)).collect::<Result<Vec<_>>>()?;
-                    let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid(rtdb_columnar::errors::COLUMN_GATHER, error))?;
+                    let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid(rtdb_columnar::errors::COLUMN_GATHER, error.to_string()))?;
                     (Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false)),
                         logical: Some(LogicalType::Scalar(rtdb_value::logical::ScalarType::FixedSizeBinary(16))) }, None)
                 }

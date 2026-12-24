@@ -8,7 +8,7 @@
   ],
   "required_functions": {
     "proof::bit_stream::placed_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
-    "proof::bit_stream::no_bit_of_zero": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::word_bits::no_bit_of_zero": "rust/crates/value/src/word_bits.rs",
     "proof::bit_stream::taken_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
     "proof::bit_stream::joined_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
     "proof::bit_stream::joined_is_narrow": "rust/crates/format/src/float_xor/bit_stream.rs",
@@ -89,6 +89,74 @@
         {
           "file": "rust/crates/format/src/float_xor/bit_stream.rs",
           "function": "has_set_padding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bitreader_has_spare_byte_always_true": {
+      "defect": "`has_spare_byte` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "if self.used == 0 { self.next < len } else { self.next + 1 < len }",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "has_spare_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bitwriter_finish_always_vec_new": {
+      "defect": "`finish` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "self.bytes\n    }",
+          "replace": "Vec::new()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "piece_reads_zero": {
+      "defect": "`BitReader::piece` answers no set bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "            self.used += take;\n        }\n        piece\n",
+          "replace": "            self.used += take;\n        }\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "piece",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_starts_past_the_first_byte": {
+      "defect": "A reader of bits starts at the second byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "Self { Self { bytes, next: 0, used: 0 } }",
+          "replace": "Self { Self { bytes, next: 1, used: 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]

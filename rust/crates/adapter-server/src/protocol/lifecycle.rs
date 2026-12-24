@@ -12,7 +12,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
     }
     match error.category() {
         AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
-        AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),
+        AnomalyCategory::Incorrect => Reason::InvalidRequest(Default::default()),
         _ => unavailable(),
     }
 }

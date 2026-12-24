@@ -22,8 +22,9 @@ pub(crate) enum Callee {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum Asked {
-    /// `known`: this release has the feature. `offered`: this listener is set up to serve it.
-    Feature { known: bool, offered: bool },
+    /// `known`: this release has the feature. `offered`: whether this listener is set up to serve it, where a listener of the
+    /// service can differ from the release.
+    Feature { known: bool, offered: Option<bool> },
     /// `accepted`: the build of this process is in the set.
     Revision { accepted: bool },
 }
@@ -40,14 +41,18 @@ pub(super) enum Verdict {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Met == match asked {
-            Asked::Feature { known, offered } => known && offered,
+            Asked::Feature { known, offered } => known && match offered { Some(offered) => offered, None => callee is Other },
             Asked::Revision { accepted } => callee is Data && accepted,
         },
         out is NotHeld == (asked is Revision && callee is Other),
 ))]
 pub(super) fn judge(callee: Callee, asked: Asked) -> Verdict {
     let met = match asked {
-        Asked::Feature { known, offered } => known && offered,
+        Asked::Feature { known, offered } => known && match offered {
+            Some(offered) => offered,
+            // Only a Data listener serves less than its release has, so it always says what it offers.
+            None => matches!(callee, Callee::Other),
+        },
         Asked::Revision { accepted } => match callee {
             Callee::Data => accepted,
             Callee::Other => return Verdict::NotHeld,

@@ -46,7 +46,7 @@ fn value(column: &Column, json: &Json) -> Value {
     match (column, json) {
         (_, Json::Null) => Value::Null,
         (Column::Id, Json::String(id)) => Value::Id(id.as_bytes().to_vec()),
-        (Column::Expires | Column::ValidFrom | Column::ValidTo, json) => Value::Timestamp(json.as_i64().expect("an instant")),
+        (Column::Expires | Column::ValidFrom | Column::ValidTo, json) => Value::Timestamp(instant(json)),
         (_, Json::String(text)) => Value::Utf8(text.clone()),
         (_, json) => Value::Int64(json.as_i64().expect("an integer")),
     }
@@ -59,7 +59,7 @@ fn filter(json: &Json) -> Filter {
         let value = value(&column, &argument[1]);
         Filter::Compare { column, op, value }
     };
-    let expires = |op, at: &Json| Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at.as_i64().expect("an instant")) };
+    let expires = |op, at: &Json| Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(instant(at)) };
     match kind.as_str() {
         "eq" => compare(Compare::Eq),
         "ne" => compare(Compare::Ne),
@@ -77,15 +77,21 @@ fn filter(json: &Json) -> Filter {
     }
 }
 
+/// The vectors count time in small whole numbers. One of them is a second here: a writer may time a write almost a second ahead of
+/// the clock, and it must stay before the next step.
+const TICK: i64 = 1_000_000;
+
+fn instant(json: &Json) -> i64 { json.as_i64().expect("an instant") * TICK }
+
 fn valid_time(json: &Json) -> ValidTime {
-    ValidTime { from: json[0].as_i64().expect("a valid start"), to: json[1].as_i64() }
+    ValidTime { from: instant(&json[0]), to: Some(&json[1]).filter(|to| !to.is_null()).map(instant) }
 }
 
 fn predicate(json: &Json) -> Predicate {
     let set = |key: &str| json[key].as_array().map(|items| items.iter().map(bytes).collect()).unwrap_or_default();
     let valid = match &json["valid"] {
         Json::String(all) if all == "all" => ValidSelect::All,
-        Json::Object(object) if object.contains_key("at") => ValidSelect::At(object["at"].as_i64().expect("an instant")),
+        Json::Object(object) if object.contains_key("at") => ValidSelect::At(instant(&object["at"])),
         Json::Object(object) => ValidSelect::Overlaps(valid_time(&object["overlaps"])),
         other => panic!("an unknown valid selection {other}"),
     };
@@ -127,7 +133,7 @@ fn step(json: &Json) -> adapter::Mutation {
             units: units(&put["units"]),
             valid_from: valid.map(|valid| Instant::At(valid.from)),
             valid_to: valid.and_then(|valid| valid.to).map(Instant::At),
-            expires: put.get("expires").and_then(Json::as_i64).map(Instant::At),
+            expires: put.get("expires").filter(|expires| !expires.is_null()).map(|expires| Instant::At(instant(expires))),
             columns,
         },
     }
@@ -153,7 +159,8 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
             database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards, ops, alternative: None, within: None,
         };
 
-        let advance = |time| {
+        let advance = |time: i64| {
+            let time = time * TICK;
             clock.store(time, Ordering::SeqCst);
             cell.set_keeper_interval(time, time + 1);
         };
@@ -201,6 +208,7 @@ async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor(
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let write = async |time: i64, guards: Vec<Guard>, op: adapter::Mutation| {
+        let time = time * TICK;
         clock.store(time, Ordering::SeqCst);
         cell.set_keeper_interval(time, time + 1);
         let request = adapter::Submit {

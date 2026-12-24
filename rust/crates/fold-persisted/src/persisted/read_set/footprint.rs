@@ -241,9 +241,13 @@ impl FootprintIndex {
     fn touches_beside_ranges(&self, reads: &ReadSet, snapshot: u64) -> bool {
         self.everything.after(snapshot)
             || reads.batch_times.keys().any(|pos| *pos > snapshot)
-            || reads.folds().any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
+            || reads.counts.keys().any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
             || reads.coverages.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
-            || reads.points.keys().any(|(table, iid)| self.row_touched_after(table, *iid, snapshot))
+            || reads.points.keys().chain(reads.believed.keys()).any(|(table, iid)| self.row_touched_after(table, *iid, snapshot))
+            || reads.since.keys().any(|(table, iid, _)| self.row_touched_after(table, *iid, snapshot))
+            || reads.carriers.keys().any(|read| self.row_touched_after(&read.table, read.iid, snapshot))
+            || reads.shown.keys().any(|read| self.row_touched_after(&read.table, read.iid, snapshot))
+            || reads.keys.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
     }
 
     fn table_touched_after(&self, table: &TableRef, snapshot: u64) -> bool {
@@ -273,6 +277,16 @@ enum ForwardEvents {
     Shared(Vec<StoredEvent>),
 }
 
+impl ForwardEvents {
+    /// The versions of one entity. They stay, since the set may hold several reads of the entity.
+    fn of(&self, iid: Iid) -> Vec<StoredEvent> {
+        match self {
+            Self::Points(points) => points.get(&iid).cloned().unwrap_or_default(),
+            Self::Shared(all) => all.iter().filter(|event| event.iid == iid).cloned().collect(),
+        }
+    }
+}
+
 impl EventSelection {
     fn contains(&self, iid: Iid) -> bool {
         match self {
@@ -287,7 +301,7 @@ impl ReadSet {
         let mut selected = BTreeMap::new();
         for key in touched {
             let (table, iid) = match key {
-                ReadKey::Point { table, iid } => (table.clone(), *iid),
+                ReadKey::Point { table, iid } | ReadKey::Believed { table, iid, .. } | ReadKey::Since { table, iid, .. } => (table.clone(), *iid),
                 ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => {
                     selected.insert(table.clone(), EventSelection::Table);
                     continue;
@@ -296,7 +310,8 @@ impl ReadSet {
                     let Some(receipt) = self.receipts.get(&(*anchor, *namespace, key.clone())) else { continue };
                     (receipts_table(), receipt.iid)
                 }
-                ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } => continue,
+                // These are read again at the new head.
+                ReadKey::Carriers(_) | ReadKey::Shown(_) | ReadKey::Keys { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } => continue,
             };
             if let EventSelection::Entities(ids) = selected.entry(table).or_insert_with(|| EventSelection::Entities(BTreeSet::new())) {
                 ids.insert(iid);
@@ -315,11 +330,6 @@ impl ReadSet {
         key: &[u8],
     ) -> bool {
         self.receipts.keys().all(|(a, ns, k)| *a == anchor && *ns == namespace && k.as_slice() == key)
-    }
-
-    /// The counts and clearances of this set, each with its table.
-    fn folds(&self) -> impl Iterator<Item = &(TableRef, CountRange)> {
-        self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())
     }
 
     /// Judges the keys that [`Self::touched`] names from a single generation's monotonically recorded
@@ -357,7 +367,7 @@ impl ReadSet {
 impl ReadSet {
     /// The keys of this set, fetched at the speculative head of `snapshot` (the position its cut ends at), that a write
     /// staged above it may have changed: `written` is the footprint of every write staged in `(snapshot, head]`, in
-    /// position order. A point is changed by a write of its entity, a range or seek (every retained version of the
+    /// position order. A point, whole, believed or since a basis, and the carriers of an entity are changed by a write of it, a range or seek (every retained version of the
     /// entities in its bounds) by a put whose `_id` key lies in its bounds or a write of an entity it holds, a count by
     /// any row of its table, and a batch or cut time above `snapshot` by any write at all. A receipt, and a count taken
     /// at the cut's own time, are read at that time, which every later write advances, so any write changes them.
@@ -371,6 +381,27 @@ impl ReadSet {
                 touched.insert(ReadKey::Point { table: table.clone(), iid: *iid });
             }
         }
+        for ((table, iid), held) in &self.believed {
+            if written.iter().any(|write| write.meets_row(table, *iid)) {
+                touched.insert(ReadKey::Believed { table: table.clone(), iid: *iid, from: held.from });
+            }
+        }
+        for (table, iid, since) in self.since.keys() {
+            if written.iter().any(|write| write.meets_row(table, *iid)) {
+                touched.insert(ReadKey::Since { table: table.clone(), iid: *iid, since: *since });
+            }
+        }
+        for read in self.carriers.keys() {
+            if written.iter().any(|write| write.meets_row(&read.table, read.iid)) { touched.insert(ReadKey::Carriers(read.clone())); }
+        }
+        for read in self.shown.keys() {
+            if written.iter().any(|write| write.meets_row(&read.table, read.iid)) { touched.insert(ReadKey::Shown(read.clone())); }
+        }
+        for (table, lo, hi) in self.keys.keys() {
+            if written.iter().any(|write| write.meets_table(table)) {
+                touched.insert(ReadKey::Keys { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
+            }
+        }
         for ((table, lo, hi), held) in &self.ranges {
             if written.iter().any(|write| write.meets_range(table, lo, hi, held)) {
                 touched.insert(ReadKey::Range { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
@@ -381,7 +412,7 @@ impl ReadSet {
                 touched.insert(ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
             }
         }
-        for (table, range) in self.folds() {
+        for (table, range) in self.counts.keys() {
             if range.valid_at().is_none() || written.iter().any(|write| write.meets_table(table)) {
                 touched.insert(ReadKey::Count { table: table.clone(), range: range.clone() });
             }
@@ -481,6 +512,44 @@ impl ReadSet {
                     }
                     newest_first(history);
                 }
+                ReadKey::Believed { table, iid, .. } => {
+                    let row = (table.clone(), *iid);
+                    let (Some(Some(written)), Some(held)) = (events.get_mut(table), self.believed.get_mut(&row)) else {
+                        residual.insert(key);
+                        continue;
+                    };
+                    // A point precedes its believed versions in ReadKey order, so a held one is already brought forward.
+                    if let Some(whole) = self.points.get(&row) {
+                        let standing = visible::believed(whole, held.from);
+                        for event in standing { charge.event(event)?; }
+                        held.events = standing.to_vec();
+                        continue;
+                    }
+                    let rows = written.of(*iid);
+                    for event in &rows { charge.event(event)?; }
+                    let mut whole = std::mem::take(&mut held.events);
+                    let was_whole = visible::is_whole(&whole, held.from);
+                    whole.extend(rows);
+                    newest_first(&mut whole);
+                    held.events = visible::believed(&whole, held.from).to_vec();
+                    // A range that this row enters needs its whole history, which a row that nothing settled still gives.
+                    if was_whole && matches!(written, ForwardEvents::Shared(_)) {
+                        for event in &whole { charge.event(event)?; }
+                        self.points.insert(row, whole);
+                    }
+                }
+                ReadKey::Since { table, iid, since } => {
+                    let (Some(Some(written)), Some(held)) = (events.get(table), self.since.get_mut(&(table.clone(), *iid, *since))) else {
+                        residual.insert(key);
+                        continue;
+                    };
+                    let mut rows = written.of(*iid);
+                    for event in &rows { charge.event(event)?; }
+                    held.append(&mut rows);
+                    newest_first(held);
+                    let count = visible::changed_since(held, *since).len();
+                    held.truncate(count);
+                }
                 ReadKey::Range { table, lo, hi } | ReadKey::Seek { table, lo, hi } => {
                     let is_seek = matches!(&key, ReadKey::Seek { .. });
                     let entries = if is_seek { &mut self.seeks } else { &mut self.ranges };
@@ -488,7 +557,8 @@ impl ReadSet {
                         residual.insert(key);
                         continue;
                     };
-                    if !bring_forward_range(entries, written, &self.points, table, lo, hi, is_seek, &mut charge)? {
+                    let seek = is_seek.then(|| SeekVersions::decided_on(table, at.system_time));
+                    if !bring_forward_range(entries, written, &self.points, table, lo, hi, seek, &mut charge)? {
                         residual.insert(key);
                     }
                 }
@@ -514,6 +584,10 @@ impl ReadSet {
                     } else {
                         residual.insert(key);
                     }
+                }
+                // What they left out may count after the write.
+                ReadKey::Carriers(_) | ReadKey::Shown(_) | ReadKey::Keys { .. } => {
+                    residual.insert(key);
                 }
                 // A write may add a segment or a file: the section is read again at the new head.
                 ReadKey::Count { .. } => {
@@ -558,13 +632,14 @@ impl ReadSet {
 }
 
 /// Adds retained events to existing nominations, plus newly nominated entities whose base point history was prefetched.
+/// A range holds every version of an entity, and a seek those that `seek` asks for at the new cut.
 pub(super) fn bring_forward_range(
     entries: &mut RangeEntries, written: &[StoredEvent], points: &BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
-    table: &TableRef, lo: &[u8], hi: &[u8], is_seek: bool, charge: &mut Charge<'_>,
+    table: &TableRef, lo: &[u8], hi: &[u8], seek: Option<SeekVersions>, charge: &mut Charge<'_>,
 ) -> Result<bool> {
     let held: BTreeSet<_> = entries.iter().filter_map(|(_, history)| history.first().map(|event| event.iid)).collect();
     let mut enters = BTreeMap::new();
-    let range = is_seek.then(|| byte_range(lo, hi)).transpose()?;
+    let range = seek.map(|_| byte_range(lo, hi)).transpose()?;
     for event in written {
         if held.contains(&event.iid) || enters.contains_key(&event.iid) { continue; }
         let StoredOperation::Put(cells) = &event.operation else { continue; };
@@ -592,12 +667,17 @@ pub(super) fn bring_forward_range(
             history.push(event.clone());
         }
         newest_first(history);
+        if let Some(versions) = seek { *history = visible::seen(std::mem::take(history), versions.window()); }
     }
     for (_, (key, history)) in enters {
-        for event in history {
+        let history = match seek {
+            Some(versions) => visible::seen(history.clone(), versions.window()),
+            None => history.clone(),
+        };
+        for event in &history {
             charge.event(event)?;
         }
-        entries.push((key, history.clone()));
+        entries.push((key, history));
     }
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     Ok(true)

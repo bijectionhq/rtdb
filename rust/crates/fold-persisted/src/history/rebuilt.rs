@@ -20,7 +20,7 @@ impl DbHead {
             catalog: _, // kept: it names a root by digest, which nothing opens
             // These name no object.
             cut: _, witness: _, lineage: _, definitions: _, retention: _, admitted: _, erasure: _, grouped_expiry_carries: _,
-            total_clearance: _, text_epochs: _, row_addresses: _, generation_floors: _, global_generations: _, owner_counters: _,
+            text_epochs: _, row_addresses: _, generation_floors: _, global_generations: _, owner_counters: _,
             custody_edep: _, revocations: _, fence_floors: _, live: _, limits: _, structural_epochs: _, decided_through: _,
             index_rows: _,
         } = &**index;

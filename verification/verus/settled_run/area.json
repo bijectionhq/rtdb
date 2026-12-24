@@ -34,7 +34,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "function": "Load::place",
+          "function": "place",
           "category": "postcondition not satisfied"
         }
       ]
@@ -51,7 +51,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "function": "Load::place",
+          "function": "place",
           "category": "possible arithmetic underflow/overflow"
         }
       ]
@@ -68,7 +68,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "function": "Load::with",
+          "function": "with",
           "category": "postcondition not satisfied"
         }
       ]
@@ -85,7 +85,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "function": "Run::admits",
+          "function": "admits",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -102,8 +102,93 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "function": "Run::admits",
+          "function": "admits",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "run_take_omits_std_mem_swap_full": {
+      "defect": "`take` omits `std::mem::swap(self, &mut full)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "std::mem::swap(self, &mut full);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "run_join_omits_admits_block_as_slice": {
+      "defect": "`join` omits the check `!self.admits(block.as_slice())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "if !self.admits(block.as_slice()) { return Err(block); }",
+          "replace": "if false && !self.admits(block.as_slice()) { return Err(block); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "function": "join",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "load_none_holds_a_row": {
+      "defect": "`Load::none` answers a load of one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "rows: 0",
+          "replace": "rows: 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "run_new_weighs_too_much": {
+      "defect": "`Run::new` answers an empty run of the largest weight.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "load: Load::none()",
+          "replace": "load: Load { rows: usize::MAX, bytes: u64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "run_load_answers_none": {
+      "defect": "`Run::load` answers no load.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "    pub(super) fn load(&self) -> Load { self.load }",
+          "replace": "    pub(super) fn load(&self) -> Load { Load::none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "function": "load",
+          "category": "postcondition not satisfied"
         }
       ]
     }

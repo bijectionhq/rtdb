@@ -1,15 +1,60 @@
 //! What was written reads back, so no two sections share their bytes.
 
-use vstd::prelude::*;
+use rtdb_value::proto_field::lemma_bytes_read;
+use vstd::{prelude::*, utf8::{encode_utf8, encode_utf8_decode_utf8}};
 
 use crate::{
-    fields::one_form,
+    fields::{Field, many_form, maybe_form, one_form, read_many, read_maybe, read_text, text_one, write_many, write_maybe, write_text},
     newest::DecidedThrough,
     plain::{HistoryFloorRaised, HistoryPinRequestRefused, HistoryWindow, Punctured, RootCovered},
     record::IndexRows,
 };
 
 verus! {
+
+fn left_out<A: Field + Copy>(held: Option<A>) {
+    let bytes = write_maybe(held);
+    let read = read_maybe::<A>(bytes.as_slice());
+    proof {
+        if read is Ok {
+            let ghost back = read->Ok_0; maybe_form(back, held); }
+    }
+    assert(read matches Ok(back) && back == held);
+}
+
+fn text<F: Fn(&[u8]) -> Option<String>>(name: &str, decode: F)
+    requires rtdb_value::submessage::utf8(decode),
+{
+    let bytes = write_text(name);
+    let read = read_text(bytes.as_slice(), decode);
+    proof {
+        if read is Ok {
+            let ghost back = read->Ok_0;
+            let none = Seq::<u8>::empty();
+            let (a, b) = (encode_utf8(back@), encode_utf8(name@));
+            assert(bytes.len() == bytes@.len());
+            assert(text_one(back@).len() >= a.len() && text_one(name@).len() >= b.len());
+            lemma_bytes_read(10, a, none);
+            lemma_bytes_read(10, b, none);
+            encode_utf8_decode_utf8(back@);
+            encode_utf8_decode_utf8(name@);
+        }
+    }
+    assert(read matches Ok(back) && back@ == name@);
+}
+
+fn repeated<A: Field + Copy, B: Field + Copy>(rows: &[(A, B)]) {
+    let bytes = write_many(rows);
+    let read = read_many::<A, B>(bytes.as_slice());
+    proof {
+        if read is Ok {
+            let ghost back = read->Ok_0;
+            assert(bytes.len() == bytes@.len());
+            many_form(back@, rows@);
+        }
+    }
+    assert(read matches Ok(back) && back@ == rows@);
+}
 
 fn refused(section: HistoryPinRequestRefused) {
     let bytes = section.payload();

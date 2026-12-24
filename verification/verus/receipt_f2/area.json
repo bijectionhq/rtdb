@@ -10,6 +10,23 @@
     "proof::equal_candidate_bytes_have_equal_coordinates": "verification/verus/receipt_f2/proof.rs"
   },
   "controls": {
+    "two_epochs_share_a_preimage": {
+      "defect": "The highest byte of the epoch is left out, so two epochs share a digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "find": "    let bytes = [\n        (epoch >> 56u64) as u8,",
+          "replace": "    let bytes = [\n        0u8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "function": "encode_epoch",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "omit_epoch": {
       "defect": "The candidate omits the epoch coordinate.",
       "mutate": [

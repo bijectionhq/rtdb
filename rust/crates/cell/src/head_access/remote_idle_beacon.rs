@@ -5,10 +5,12 @@ use std::{io, sync::Arc, time::Duration};
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::{Anomaly, Code, ForbiddenKind, Kind, Result, UnavailableKind, UnsupportedKind},
+    timestamp::Timestamp,
 };
 use rtdb_wire::{error_codec::decode_anomaly, idle_owner::{IDLE_OWNER_TIME_PATH, v1::{MarkReply, MarkRequest}}};
 use tonic::{Request, Status, transport::{Channel, Endpoint}};
 use tonic_prost::ProstCodec;
+use rtdb_writer::writer::IdleMark;
 
 use super::IdleBeacon;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter};
@@ -50,7 +52,7 @@ impl RemoteIdleBeacon {
 
 #[async_trait::async_trait]
 impl IdleBeacon for RemoteIdleBeacon {
-    async fn request(&self, database: DatabaseId, through: Version) -> Result<Version> {
+    async fn request(&self, database: DatabaseId, through: Version) -> Result<Option<IdleMark>> {
         let budget = &DispatchBudget::standard(self.dialer.monotonic());
         let channel = self.channel(database, budget);
         let expired = || Anomaly::from_code(HOME_UNREACHABLE, "The idle-owner request reached its deadline");
@@ -69,7 +71,7 @@ impl IdleBeacon for RemoteIdleBeacon {
     }
 }
 
-async fn idle_owner_time(channel: Channel, through: Version) -> Result<Version> {
+async fn idle_owner_time(channel: Channel, through: Version) -> Result<Option<IdleMark>> {
     let mut grpc = tonic::client::Grpc::new(channel)
         .max_decoding_message_size(MAX_MESSAGE_BYTES)
         .max_encoding_message_size(MAX_MESSAGE_BYTES);
@@ -81,7 +83,8 @@ async fn idle_owner_time(channel: Channel, through: Version) -> Result<Version> 
         .await.map_err(call_error)?.into_inner();
     match reply.error {
         Some(error) => Err(decode_anomaly(&error)),
-        None => Ok(Version(reply.w)),
+        // A peer of an earlier build tells no time, and every time lies at or above the least one.
+        None => Ok((reply.w > 0).then(|| IdleMark { at: Version(reply.w), time: Timestamp(reply.time_micros.unwrap_or(i64::MIN)) })),
     }
 }
 

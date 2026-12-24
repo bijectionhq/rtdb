@@ -3,7 +3,7 @@
 //! The fields are private to this module, so no reader changes the window, the time or the floor that the witness gave, and
 //! each use of the key can check the bucket again.
 
-use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 
 use super::{Bucket, Window, cell::LiveBucket, check_live_bucket};
 use crate::DataKey;
@@ -22,7 +22,7 @@ impl EligibleBucket {
         Self { live, witnessed_now, key }
     }
 
-    pub(super) fn window(&self) -> Window { self.live.window }
+    pub fn window(&self) -> Window { self.live.window }
     pub(super) fn witnessed_now(&self) -> Timestamp { self.witnessed_now }
     pub(super) fn key(&self) -> &DataKey { &self.key }
 
@@ -30,9 +30,11 @@ impl EligibleBucket {
         check_live_bucket(expected, &self.live.bucket, self.live.window, self.witnessed_now)
     }
 
-    pub(super) fn check_cut(&self, expected: &Bucket, through: u64) -> Result<()> {
+    /// `at` is the version of the cut on the database's own line, as the floor is. The log position of the cut is another number
+    /// after a restore in place and in a replacement.
+    pub(super) fn check_cut(&self, expected: &Bucket, at: Version) -> Result<()> {
         self.check(expected)?;
-        if through < self.live.restorable_floor {
+        if at < self.live.restorable_floor {
             return Err(Anomaly::from_code(
                 Kind::NotFound(NotFoundKind::CutRetired).code(), "Recovery request precedes the signed restorable floor",
             ));

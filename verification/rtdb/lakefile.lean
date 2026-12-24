@@ -3,9 +3,13 @@ open Lake DSL
 
 package rtdb where
   leanOptions := #[⟨`warningAsError, true⟩]
+  -- Every checkout of a machine shares its builds. The oleans are linked into
+  -- .lake/build, where the audits read them.
+  enableArtifactCache := true
+  restoreAllArtifacts := true
 
 require logkeeper from git "https://github.com/bijectionhq/logkeeper" @
-  "190d512500875f2470757733f82949d56a1e33c1" / "verification/lean"
+  "742d74890da37c283ec8d0cf3f885bc9d23f462e" / "verification/lean"
 
 @[default_target]
 lean_lib RTDB
@@ -45,7 +49,6 @@ lean_lib RTDB.Recovery where
     .one `RTDB.Recovery.Cover,
     .one `RTDB.Recovery.CoverLedger,
     .one `RTDB.Recovery.Cursor,
-    .one `RTDB.Recovery.FoldableLog,
     .one `RTDB.Recovery.ForkLineage,
     .one `RTDB.Recovery.Framing,
     .one `RTDB.Recovery.Image,
@@ -54,6 +57,7 @@ lean_lib RTDB.Recovery where
     .one `RTDB.Recovery.Readiness,
     .one `RTDB.Recovery.ReclaimedReceipts,
     .one `RTDB.Recovery.Select,
+    .one `RTDB.Recovery.StoredRecords,
     .one `RTDB.Recovery.Successor,
     .one `RTDB.Recovery.Tail,
     .one `RTDB.Recovery.Trace,

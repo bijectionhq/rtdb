@@ -175,7 +175,7 @@ proof fn a_read_adds_its_count(input: Seq<u8>, count: nat, held: Seq<Chunk>)
 
 proof fn chunks_have_one_form(a: Seq<u8>, b: Seq<u8>, count: nat, held: Seq<Chunk>)
     requires canonical(held), chunks_in(a, count, held) is Some, chunks_in(a, count, held) == chunks_in(b, count, held),
-    ensures a == b, canonical(chunks_in(a, count, held)->0.0),
+    ensures a == b, canonical(chunks_in(a, count, held)->Some_0.0),
     decreases count,
 {
     if count > 0 {
@@ -185,7 +185,7 @@ proof fn chunks_have_one_form(a: Seq<u8>, b: Seq<u8>, count: nat, held: Seq<Chun
         let at = held.len() as int;
         a_read_adds_its_count(rest_a, (count - 1) as nat, held.push(chunk_a));
         a_read_adds_its_count(rest_b, (count - 1) as nat, held.push(chunk_b));
-        let chunks = chunks_in(a, count, held)->0.0;
+        let chunks = chunks_in(a, count, held)->Some_0.0;
         assert(chunks.take(at + 1)[at] == chunk_a && chunks.take(at + 1)[at] == chunk_b);
         let more = held.push(chunk_a);
         assert(canonical(more)) by {
@@ -207,8 +207,8 @@ proof fn chunks_have_one_form(a: Seq<u8>, b: Seq<u8>, count: nat, held: Seq<Chun
 /// encoding.
 pub proof fn a_set_has_one_encoding(a: Seq<u8>, b: Seq<u8>)
     requires
-        set_in(a) is Some, set_in(b) is Some, set_in(a)->0.1 == set_in(b)->0.1,
-        forall|word: int| #[trigger] bits_at(set_in(a)->0.0, word) == bits_at(set_in(b)->0.0, word),
+        set_in(a) is Some, set_in(b) is Some, set_in(a)->Some_0.1 == set_in(b)->Some_0.1,
+        forall|word: int| #[trigger] bits_at(set_in(a)->Some_0.0, word) == bits_at(set_in(b)->Some_0.0, word),
     ensures a == b,
 {
     let (count_a, chunks_a) = parse(a, u64::MAX)->Ok_0;
@@ -218,7 +218,7 @@ pub proof fn a_set_has_one_encoding(a: Seq<u8>, b: Seq<u8>)
     canonical_number(b, u64::MAX);
     chunks_have_one_form(chunks_a, chunks_a, count_a as nat, none);
     chunks_have_one_form(chunks_b, chunks_b, count_b as nat, none);
-    equal_sets_have_equal_chunks(set_in(a)->0.0, set_in(b)->0.0);
+    equal_sets_have_equal_chunks(set_in(a)->Some_0.0, set_in(b)->Some_0.0);
     a_read_adds_its_count(chunks_a, count_a as nat, none);
     a_read_adds_its_count(chunks_b, count_b as nat, none);
     chunks_have_one_form(chunks_a, chunks_b, count_a as nat, none);

@@ -1,6 +1,6 @@
 // What a reader of a file at hand relies on.
 
-use crate::file_block::FileBlock;
+use crate::file_block::{page_after, FileBlock};
 use vstd::prelude::*;
 
 verus! {
@@ -17,6 +17,15 @@ fn a_block_is_cut_from_its_file(file: &[u8], start: u64, metadata: u64, body: u6
             let back = &file[rest.start..rest.end];
             assert(front@.len() == metadata && back@.len() == body);
             assert(front@ + back@ =~= file@.subrange(start as int, start + metadata + body));
+        }
+    }
+}
+
+/// Pages that were taken one after another share no byte.
+fn pages_do_not_overlap(start: u64, first: core::ops::Range<u64>, second: core::ops::Range<u64>) {
+    if let Some(end) = page_after(start, &first) {
+        if let Some(_) = page_after(end, &second) {
+            assert(start <= first.start && first.end <= second.start);
         }
     }
 }

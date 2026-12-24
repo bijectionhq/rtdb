@@ -54,7 +54,7 @@ impl Seat {
     /// Asks the installed writer for a checkpointed Beacon for an admitted owner read.
     pub async fn advance_idle_owner_time(
         &self, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
-    ) -> Result<Option<rtdb_value::coord::Version>> {
+    ) -> Result<Option<rtdb_writer::writer::IdleMark>> {
         self.writes.advance_idle_owner_time(after, through).await
     }
 

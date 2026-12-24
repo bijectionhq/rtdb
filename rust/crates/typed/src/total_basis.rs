@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_index::{section::ValidSlice, total};
+use rtdb_index::{section::ValidSlice, total::{self, TotalFrame}};
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_value::{labels::RowAccess, timestamp::Timestamp};
 
@@ -12,7 +12,6 @@ use crate::{
     filter::{Predicate, ValidSelect, WitnessSelection},
     index_projection::section_keys,
     model::{IndexKind, OnExpire, PLACE, Row, TableDef},
-    query::TotalFrame,
     summary_witness::SummaryWitness,
     total_rule::{self, Carry},
 };

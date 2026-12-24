@@ -5,7 +5,7 @@ use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{ForkCap, io::{open_input, read_page}};
 use rtdb_format::{DataFormat, EventFile, batch::copy_compaction_batch, ipc::ArrowFile, metadata::MetadataFile, table_keys::TrieKey};
-use rtdb_value::{logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
+use rtdb_value::{error::Kind, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
 use super::input_io::{INPUT_WINDOW_BYTES, PrimaryReader, if_memory_available};
 use rtdb_unit_store::artefact_io::create_file;
 use rtdb_format::event::StoredOperation;
@@ -784,6 +784,17 @@ async fn an_erase_marker_above_the_horizon_survives_a_rewrite_of_its_newer_file_
     let merged = merged_under(&newer, Some(Timestamp(35))).await?;
     assert!(merged.contains(&newer[1]), "the marker survives while an older file still holds an earlier event");
     assert!(merged.contains(&newer[0]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_erase_goes_only_behind_a_newer_one_that_hides_the_same_rows_of_an_unread_file() -> Result<()> {
+    let read = versions(&[(30, StoredOperation::Erase), (20, StoredOperation::Erase)]);
+    let merged = merged_under(&read, None).await?;
+    assert_eq!(merged, read[..1]);
+    let unread = versions(&[(10, StoredOperation::DELETE)]);
+    let joined: Vec<_> = merged.into_iter().chain(unread).collect();
+    assert_eq!(merged_under(&joined, None).await?, read[..1], "the older file's version stays hidden");
     Ok(())
 }
 
@@ -1713,6 +1724,34 @@ fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
 }
 
 #[test]
+fn the_events_of_a_large_page_hold_the_page_and_no_copy_of_it() {
+    let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
+    let batch = build_event_batch(&[StoredEvent { admission: None, position: None,
+        origin: None,
+        commit_position: 0,
+        entity_key: None,
+        iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("payload".into(), rtdb_value::value::Value::Binary(vec![7; 8 << 20]))])),
+    }], Some(fields), None).unwrap();
+    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap().into();
+    let memory = MemoryBudget::new(20 << 20);
+    let mut file = EventFile::Arrow(ArrowFile::open(bytes, None).unwrap());
+    let page = read_event_page(&mut file, 0, &memory).unwrap();
+    let charge = memory.reserve(input_io::page_events_bound(page.as_record_batch().num_rows()).unwrap()).unwrap();
+    let events = EventBatch::new(page.as_record_batch().clone()).unwrap().page_events().unwrap();
+    drop(page);
+    assert!(memory.used_bytes() > 8 << 20, "the page stays charged while one of its events lives");
+    // A merge keeps a clone of a row and charges its descriptor alone.
+    let kept = events[0].clone();
+    let descriptor = memory.reserve(KEPT_ROW_BYTES).unwrap();
+    drop((events, charge));
+    assert!(memory.used_bytes() > 8 << 20, "the page stays charged while a kept row points into it");
+    assert!(kept.document_bytes().unwrap() >= 8 << 20);
+    drop((kept, descriptor));
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn compaction_reserves_encoding_scratch_before_writing_a_page() {
     let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
     let input = build_event_batch(&[StoredEvent { admission: None, position: None,
@@ -2394,6 +2433,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
         async fn completed(&self, token: &UploadToken) -> rtdb_blob::Result<Option<BlobMeta>> {
             self.inner.completed(token).await
         }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     let units = rtdb_unit_store::memory::MemoryUnits::new();
@@ -2666,7 +2706,7 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
     let section = Section::new(vec![occupancy::posting(b"place", version_of(&row), 3, row.valid_time.lower().0, [])]);
     let names = store.object_allocator()?;
     for key in [&unmaintained, &intrinsic] {
-        file.sections.push(crate::key_tables::put_section(&store, &names, key, &section).await?);
+        file.sections.push(crate::key_tables::put_section(&store, &names, key, section.clone()).await?);
     }
 
     let tables = TableCatalog::default().with_entries_for([table.clone()])?;
@@ -2792,7 +2832,7 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
     let (mut kept, mut entries) = (Vec::new(), Vec::new());
     let bytes = async |object: &rtdb_catalog::proto::publication::PhysicalObject| -> Result<Bytes> {
         let name: ObjectName = object.name.clone().expect("a stored object has a name").try_into()?;
-        store.read_object(&ObjectKey::new(published_object_key(name)?)?, rtdb_store::ObjectRead::Whole).await
+        Ok(store.read_object(&ObjectKey::new(published_object_key(name)?)?, rtdb_store::ObjectRead::Whole).await?)
     };
     for file in &pruned.wire().outputs {
         let data = bytes(file.data.as_ref().unwrap()).await?;
@@ -2866,7 +2906,8 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
         evidence.finish()
     };
     let flushed = TrieKey::l0(Version(3))?;
-    let stored = stored_file(&store, &memory, database, 1, &flushed, &[row(1, b"closed", "secret"), row(2, b"open", "kept")]).await?;
+    let rows = [row(1, b"closed", "secret"), row(2, b"open", "kept")];
+    let stored = stored_file(&store, &memory, database, 1, &flushed, &rows).await?;
     let state = PartitionValue::loaded(Default::default(), TableCatalog::default().with_entries_for([table.clone()])?, None,
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let missed = Arc::new(Missed::default());
@@ -2889,6 +2930,11 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
         };
         let searched = crate::unit_purge::may_hold_units(&file, &[closed.0], &store, &memory).await?;
         assert_eq!(searched, left_closed.is_empty(), "an erase of the unit passes the file over exactly where its evidence leaves it out");
+        let mut patched = crate::HeldUnits::of(rtdb_catalog::RecordedUnits::filter_of(&table, &CatalogTrie::published(&file)?, &memory)?);
+        patched.hold_to_page(&table, &stored_page(&rows, None)?, |unit| *unit == closed, &memory);
+        let told = patched.missed(database, &table, &input_key_of(database, 1), EvidenceRewrite::Erase);
+        assert_eq!(told.map(|told| (told.rows, told.closed, told.open)),
+            (!filter.contains(&closed)).then(|| (1, [closed].into(), Default::default())), "a patch compares the filter alone");
         let input = crate::job::CompactionInput::from_descriptor(&rtdb_catalog::file_meta(&file)?, &file, Version(4), None)?;
         let job = CompactionJob {
             table: table.clone(), base: Version(4), inputs: vec![input], part: Vec::new(),

@@ -210,7 +210,6 @@ pub struct MaintainedTopK<S, K, R> {
     lookahead: usize,
     /// The best `limit + lookahead` entries, taken once by the verified `ranked_window`.
     window: Window<S, K, R>,
-    poisoned: Option<RefillReason>,
 }
 
 impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
@@ -243,9 +242,9 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             (false, Some((score, key))) => Some(RankedKey::new(order, score, key)),
             (false, None) => return Err(RefillReason::InvalidSeed),
         };
-        let mut top = Self { order, limit, lookahead, window: Window::new(order, capacity, max_bytes, cutoff), poisoned: None };
+        let mut top = Self { order, limit, lookahead, window: Window::new(order, capacity, max_bytes, cutoff) };
         for (key, score, row) in items {
-            if top.window.places.contains_key(&key) {
+            if top.window.knows(&key) {
                 return Err(RefillReason::InvalidSeed);
             }
             top.offer(RankedKey::new(order, score, key), row, &measure_bytes)?;
@@ -270,22 +269,15 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
     pub fn retained_bytes(&self) -> u64 { self.window.retained_bytes }
 
-    pub fn buffered_len(&self) -> usize { self.window.entries.len() }
+    pub fn buffered_len(&self) -> usize { self.window.len() }
 
-    pub fn is_complete(&self) -> bool { self.poisoned.is_none() && self.window.cutoff.is_none() }
+    pub fn is_complete(&self) -> bool { self.window.is_whole() }
 
-    pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
+    pub fn is_poisoned(&self) -> bool { self.window.is_over() }
 
-    pub fn contains_key(&self, key: &K) -> bool {
-        self.poisoned.is_none() && self.window.places.contains_key(key)
-    }
+    pub fn contains_key(&self, key: &K) -> bool { self.window.knows(key) }
 
-    pub fn score_of(&self, key: &K) -> Option<&S> {
-        if self.poisoned.is_some() {
-            return None;
-        }
-        self.window.places.get(key)
-    }
+    pub fn score_of(&self, key: &K) -> Option<&S> { self.window.score(key) }
 
     /// Iterate every resident entry in deterministic rank order (`entries[..]` including lookahead).
     pub fn resident_entries(&self) -> impl Iterator<Item = (&K, &S, &R)> {
@@ -294,8 +286,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
     /// Borrow the current certified top-`limit` entries in rank order without cloning. Empty if poisoned.
     pub fn top_entries(&self) -> impl Iterator<Item = (&K, &S, &R)> {
-        let take = if self.poisoned.is_some() { 0 } else { self.limit };
-        self.window.entries.iter().take(take).map(|(rk, (row, _))| (&rk.key, &rk.score, row))
+        self.window.entries.iter().take(self.limit).map(|(rk, (row, _))| (&rk.key, &rk.score, row))
     }
 
     pub fn cutoff(&self) -> Option<(&S, &K)> {
@@ -305,15 +296,10 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     /// True iff the source holds at least one certified resident row beyond the top-`limit` page.
     /// When the window has a cutoff, maintaining `entries.len() > limit` guarantees `truncated()` cannot
     /// become false silently if unseen rows beyond `cutoff` are deleted.
-    pub fn truncated(&self) -> bool {
-        self.window.entries.len() > self.limit
-    }
+    pub fn truncated(&self) -> bool { self.window.runs_past(self.limit) }
 
     /// Current certified top-`k` rows in deterministic rank order. Empty if poisoned.
     pub fn snapshot(&self) -> Vec<(K, S, R)> {
-        if self.poisoned.is_some() {
-            return Vec::new();
-        }
         self.window.entries
             .iter()
             .take(self.limit)
@@ -327,9 +313,6 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     where
         F: Fn(&K, &S, &R) -> u64,
     {
-        if self.poisoned.is_some() {
-            return Ok(0);
-        }
         let mut total = 0u64;
         for (rk, (row, _)) in self.window.entries.iter().take(self.limit) {
             let one = checked_entry_bytes(&measure_bytes, &rk.key, &rk.score, row)?;
@@ -348,7 +331,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
     /// Immediately zero all retained entries and poison with a specific [`RefillReason`].
     pub fn invalidate_with(&mut self, reason: RefillReason) {
-        self.poison(reason);
+        self.window.end(reason);
     }
 
     /// Atomically rescore every resident entry when the window is complete (zero unseen entries),
@@ -367,11 +350,11 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         Rescore: Fn(&K, &R) -> S,
         Measure: Fn(&K, &S, &R) -> u64,
     {
-        if self.poisoned.is_some() {
+        if self.is_poisoned() {
             return TopKStep::NeedsRefill(RefillReason::Poisoned);
         }
         if !self.is_complete() {
-            self.poison(RefillReason::CorpusStatsDrifted);
+            self.window.end(RefillReason::CorpusStatsDrifted);
             return TopKStep::NeedsRefill(RefillReason::CorpusStatsDrifted);
         }
 
@@ -384,7 +367,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         for (old_rk, (row, _)) in old_entries {
             let new_score = rescore(&old_rk.key, &row);
             if let Err(reason) = self.offer(RankedKey::new(self.order, new_score, old_rk.key), row, &measure_bytes) {
-                self.poison(reason);
+                self.window.end(reason);
                 return TopKStep::NeedsRefill(reason);
             }
         }
@@ -403,14 +386,6 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         self.apply_consolidated(prev_top, prev_truncated, consolidated, measure_bytes)
     }
 
-    fn poison(&mut self, reason: RefillReason) {
-        self.window.entries.clear();
-        self.window.places.clear();
-        self.window.retained_bytes = 0;
-        self.window.cutoff = None;
-        self.poisoned = Some(reason);
-    }
-
     /// Apply one consolidated commit batch atomically.
     ///
     /// Multiple changes to the same key within one batch consolidate in order
@@ -425,7 +400,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     where
         F: Fn(&K, &S, &R) -> u64,
     {
-        if self.poisoned.is_some() {
+        if self.is_poisoned() {
             return TopKStep::NeedsRefill(RefillReason::Poisoned);
         }
 
@@ -449,10 +424,10 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         // A certified unseen suffix cannot displace a resident or change
         // truncation while a strict lookahead survives. A resident moving
         // into that suffix still needs its old posting removed.
-        if self.window.entries.len() > self.limit
+        if self.truncated()
             && let Some(bound) = &self.window.cutoff
             && consolidated.iter().all(|(key, next)| {
-                !self.window.places.contains_key(key) && next.as_ref().is_none_or(|(score, _)| {
+                !self.window.knows(key) && next.as_ref().is_none_or(|(score, _)| {
                     RankedKey::new(self.order, score, key)
                         >= RankedKey::new(self.order, &bound.score, &bound.key)
                 })
@@ -501,7 +476,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
 
         for (rk, row) in upserts {
             if let Err(reason) = self.offer(rk, row, &measure_bytes) {
-                self.poison(reason);
+                self.window.end(reason);
                 return TopKStep::NeedsRefill(reason);
             }
         }
@@ -512,7 +487,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             } else {
                 RefillReason::LookaheadExhausted
             };
-            self.poison(reason);
+            self.window.end(reason);
             return TopKStep::NeedsRefill(reason);
         }
 

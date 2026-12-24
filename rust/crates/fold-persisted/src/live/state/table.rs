@@ -259,8 +259,8 @@ impl LiveTable {
             match node {
                 TrieNode::Leaf(leaf) => break Some(leaf),
                 TrieNode::Branch { path, children } => {
-                    let bucket = Bucketer::DEFAULT.bucket(iid, path.len())? as usize;
-                    let child = children.get(bucket).ok_or_else(|| invalid("A trie branch has no such bucket"))?;
+                    let bucket = base4_bucket(&iid.0, path.len()).ok_or_else(|| invalid("A trie branch lies below the last bit of an IID"))?;
+                    let child = children.get(usize::from(bucket)).ok_or_else(|| invalid("A trie branch has no such bucket"))?;
                     let Some(child) = child else { break None; };
                     node = child;
                 }
@@ -637,6 +637,15 @@ impl BlockPages<'_> {
     /// The captured layout every copied page has, which is also the layout of a table with no rows.
     pub fn schema(&self) -> &SchemaRef { &self.schema }
 
+    /// The id of each of `rows`, and the bytes that it takes on a page.
+    pub fn weighed(&self, rows: &[u32]) -> Result<(Vec<[u8; 16]>, Vec<usize>)> {
+        rows.iter().map(|&row| {
+            let (chunk, offset) = self.table.locate_row(row)?;
+            let bytes = rtdb_format::page_limit::row_bytes(self.table.chunk(chunk)?.arrow(), offset as usize)?;
+            Ok((self.table.iid(row)?.0, bytes))
+        }).collect()
+    }
+
     /// Writes a leaf's distinct, ordered rows using the captured table layout.
     pub fn copy(&self, rows: &[u32]) -> Result<FundedBatch> {
         if let Some(sources) = &self.sources {
@@ -651,7 +660,7 @@ impl BlockPages<'_> {
             });
             match result {
                 Ok(batch) => return Ok(batch),
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => (),
+                Err(error) if error.is_memory_exhausted() => (),
                 Err(error) => return Err(error),
             }
         }
@@ -659,7 +668,7 @@ impl BlockPages<'_> {
             match self.copy_relayout(rows) {
                 Ok(Some(batch)) => return Ok(batch),
                 Ok(None) => (),
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => (),
+                Err(error) if error.is_memory_exhausted() => (),
                 Err(error) => return Err(error),
             }
         }

@@ -164,6 +164,19 @@ fn push_digit(out: &mut String, digit: u8) {
     proof! { ascii_push(old(out)@, code); }
 }
 
+/// The length of the text that [`append`] writes for `bytes`. A slice holds at most `isize::MAX` bytes, so twice its length
+/// always fits and the bound is never reached.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        2 * bytes@.len() <= usize::MAX ==> out == hex(bytes@).len(),
+        2 * bytes@.len() > usize::MAX ==> out == usize::MAX,
+))]
+pub fn text_len(bytes: &[u8]) -> usize {
+    #[cfg(verus_keep_ghost)]
+    proof! { width(bytes@); }
+    bytes.len().saturating_mul(2)
+}
+
 /// Append two lowercase digits for each byte, preserving the prefix.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures
@@ -304,7 +317,7 @@ pub fn decode_bytes<const N: usize>(text: &[u8]) -> Option<[u8; N]> {
     proof! { assert(text@.take(0) =~= hex(out@.take(0))); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= N, text@.len() == 2 * N,
+            i <= N, text@.len() == 2 * N, 2 * N <= usize::MAX,
             text@.take(2 * i as int) == hex(out@.take(i as int)),
             forall|j: int| 0 <= j < 2 * i ==> valid(#[trigger] text@[j]),
         decreases N - i,

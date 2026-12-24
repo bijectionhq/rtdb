@@ -1,9 +1,9 @@
 {
   "crate": "rtdb-pool-feed",
-  "export": "following::tests::the_transitions_are_written_for_tlc",
+  "export": ["following::tests::the_transitions_are_written_for_tlc"],
   "baseline": "Following.cfg",
   "controls": {
-    "FollowingControlDeaf.cfg": "Temporal properties were violated",
+    "FollowingControlDeaf.cfg": "Temporal property CancelEnds was violated",
     "FollowingControlLoses.cfg": "Invariant DeliveredFirst is violated"
   }
 }

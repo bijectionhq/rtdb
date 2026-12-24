@@ -86,6 +86,18 @@ pub struct QueryWork {
 /// A caller-supplied monotonic clock, consulted only when reporting work.
 pub type WorkClock<'a> = &'a (dyn Fn() -> Instant + Sync);
 
+/// What the caller of a read presents of its answers later, in a guard or in a watch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AnswerWitness {
+    /// Nothing. The answers carry no witness, so no answer is refused because its witness cannot be made.
+    Unasked,
+    /// The sealed dependency of an answer, where one fits inline.
+    Inline,
+    /// The recorded answer too, held under its handle.
+    #[default]
+    Recorded,
+}
+
 /// One call's examined erasure dependency and opt-in work, including on refusal.
 #[derive(Clone, Default)]
 pub struct ReadReport(Arc<ReadObservation>);
@@ -226,7 +238,7 @@ impl QueryWork {
             if i == 0 {
                 join.left_rows_examined = part.rows_examined;
             } else {
-                join.right_probes = join.right_probes.saturating_add(1);
+                rtdb_value::counter::count(&mut join.right_probes);
                 join.right_rows_examined = join.right_rows_examined.saturating_add(part.rows_examined);
             }
             part

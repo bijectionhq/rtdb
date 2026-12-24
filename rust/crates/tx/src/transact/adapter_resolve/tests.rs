@@ -26,6 +26,26 @@ fn bound_put_checks_its_exact_payload_and_that_it_is_carried_once() -> Result<()
     Ok(())
 }
 
+/// A log can hold the end of a ledger row from its commit on beside one over all valid time. Each lowers to its own span, in a
+/// batch and in the record of a refusal.
+#[test]
+fn an_old_and_a_new_end_of_a_ledger_row_replay_side_by_side() -> Result<()> {
+    use rtdb_typed::bound::{self, ledger::{BoundRow, Mode}};
+
+    let group = adapter::BoundGroup { table: table(), index: "total".into(), scope: Vec::new() }.bound_key().unwrap().begun(3);
+    let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
+    let parent = bound::parent_row(&group, &BoundRow { mode: Mode::Exact, ..BoundRow::new(2) }).unwrap();
+    let from_commit = rtdb_value::time::Interval::new(cut.system_time, Timestamp::MAX)?;
+    for (valid, ends) in [(adapter::DeleteValidTime::FromCommit, from_commit), (adapter::DeleteValidTime::All, rtdb_value::time::Interval::ALL)] {
+        let end = adapter::Write::Delete { table: bound::bound_blocks_table().table, key: group.block_key(0), valid, units: Default::default() };
+        let lowered = lower(std::slice::from_ref(&end), &BTreeSet::new(), 7, cut.system_time, &|_| false)?;
+        assert!(matches!(&*lowered, [LoweredOp::Delete { valid: Some(ValidTime::Literal(valid)), .. }] if *valid == ends), "the end holds over {ends:?}");
+        let effects = reclaim_effects(&[parent.clone().into(), end], cut)?;
+        assert!(matches!(&effects[1], Effect::Delete { valid, .. } if *valid == ends));
+    }
+    Ok(())
+}
+
 #[test]
 fn typed_erase_guard_uses_the_receiving_reflection_for_an_issuer_beyond_the_fork() {
     use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget};
@@ -270,14 +290,14 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
         event(11, staged(b"away", key.identity).activate(Version(11), coverage).unwrap()),
         event(12, staged(b"here", [3; 32]).activate(Version(12), coverage).unwrap()),
     ];
-    assert_eq!(first_router_change(old_or_unrelated.iter(), &projected, &predicate, at, &|_| true).unwrap(), None);
-    assert_eq!(first_router_change([event(15, retired)].iter(), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(15)));
+    assert_eq!(first_router_change(old_or_unrelated.iter(), &projected, &predicate, at).unwrap(), None);
+    assert_eq!(first_router_change([event(15, retired)].iter(), &projected, &predicate, at).unwrap(), Some(Version(15)));
     let changes = [
         event(14, tainted),
         event(13, staged(b"here", key.identity).activate(Version(13), coverage).unwrap()),
     ];
-    assert_eq!(first_router_change(changes.iter().take(1), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(14)));
-    assert_eq!(first_router_change(changes.iter().chain(&old_or_unrelated), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(13)));
+    assert_eq!(first_router_change(changes.iter().take(1), &projected, &predicate, at).unwrap(), Some(Version(14)));
+    assert_eq!(first_router_change(changes.iter().chain(&old_or_unrelated), &projected, &predicate, at).unwrap(), Some(Version(13)));
 
     // A calibration is a later version of the model row, under the same generation id and no lifecycle row.
     let model = |version: i64, place: &[u8], projection, calibrated: bool| {
@@ -294,10 +314,9 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
         model(10, b"here", key.identity, true), model(11, b"here", key.identity, false),
         model(12, b"away", key.identity, true), model(13, b"here", [3; 32], true),
     ];
-    assert_eq!(first_calibration(quiet.iter(), &projected, &predicate, at, &|_| true).unwrap(), None);
+    assert_eq!(first_calibration(quiet.iter(), &projected, &predicate, at).unwrap(), None);
     let calibrated = model(14, b"here", key.identity, true);
-    assert_eq!(first_calibration(quiet.iter().chain([&calibrated]), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(14)));
-    assert_eq!(first_calibration([&calibrated].into_iter(), &projected, &predicate, at, &|_| false).unwrap(), None);
+    assert_eq!(first_calibration(quiet.iter().chain([&calibrated]), &projected, &predicate, at).unwrap(), Some(Version(14)));
 }
 
 #[test]
@@ -515,10 +534,14 @@ fn a_decision_reads_a_placed_typed_row_at_the_iid_of_the_place_its_key_carries()
     let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
     let class = rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() };
     let key = rtdb_value::place::row_key(b"tenant", b"a");
-    let ReadKey::Point { iid, .. } = typed_point(&keys, &class, &placed_table().table_ref(), &key) else { panic!("a point read") };
+    let read = |class: &rtdb_value::id::PlacementClass| match typed_row(&keys, class, &placed_table().table_ref(), &key, Timestamp::MIN) {
+        ReadKey::Believed { iid, .. } => iid,
+        other => panic!("a decision asks for what the row shows, not {other:?}"),
+    };
+    let iid = read(&class);
     assert_eq!(iid.0[..4], keys.place("", &locality(b"tenant")), "the prefetch reads where the row was written");
-    let unplaced = typed_point(&keys, &rtdb_value::id::PlacementClass::Home, &placed_table().table_ref(), &key);
-    assert_eq!(unplaced, point(&keys, &placed_table().table_ref(), &EntityId::Binary(key)), "a table not placed is read at Home as before");
+    let home = keys.table(&placed_table().table_ref()).of(&EntityId::Binary(key.clone()));
+    assert_eq!(read(&rtdb_value::id::PlacementClass::Home), home, "a table not placed is read at Home as before");
 }
 
 #[test]
@@ -947,7 +970,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
         let (changes, _) = read_until(head, &buffers, &mut read_admission(4 << 20)?, BTreeSet::new(), |reads| {
             receipts::lookup_view(reads, head, |view| {
                 let defined = definitions(view)?.remove(&table()).expect("the table is defined");
-                rows::place_changes(view, &defined, &predicate, Version(2))
+                rows::place_changes(view, &defined, &predicate, Version(2), view.cut.system_time)
             })
         }).await?;
         Ok(changes)
@@ -966,7 +989,8 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     let masked = state.head().with_lineage_erasures(Arc::new(masks));
     assert!(matches!(changes(&masked).await?, Err(ChangeError::Retired { .. })));
 
-    // Once the ledger names the erase, the slice that it took is an image at the erase.
+    // Once the ledger names the erase, the slice that it took is an image at the erase. A read since a basis gives the version
+    // as it is stored, so the guard can compare the image with its filter.
     let mut masks = LineageErasures::default();
     masks.record_boundaries(DATABASE.0, &ErasedSubjects {
         t_e: Timestamp(100), version: 3, tables: Default::default(),
@@ -975,6 +999,81 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     let explained = state.head().with_lineage_erasures(Arc::new(masks));
     let told = changes(&explained).await?.unwrap();
     assert!(told.images.iter().any(|(at, row)| (at.0, row.valid.from) == (3, 10)));
+    assert_eq!(told.redacted, None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> Result<()> {
+    use adapter::{Instant, Mutation, PutRow};
+    use rtdb_fold_persisted::persisted::read_admission;
+    use rtdb_typed::filter::{Column, Compare, Filter};
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::{coord::{DatabaseId, SpaceId}, value::Value};
+
+    const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x00000000000040008000000000000009).as_bytes());
+    const LATER: i64 = 1 << 40;
+
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
+    let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis(DATABASE.0), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let mut state = TransactState::new(head, Arc::clone(&memory));
+    let put = |place: &[u8], id: u8, expires| Mutation::Put { table: table(), row: PutRow {
+        id: vec![id], place: place.to_vec(), units: Default::default(), columns: Default::default(),
+        valid_from: None, valid_to: None, expires: Some(Instant::At(expires)), bound_debits: Default::default(),
+    } };
+    let define = Mutation::Define(TableDef {
+        table: table(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: true, place_by: None, domain: None,
+    });
+    // The basis is the third commit, at 60, and the guards ask at 80 and around it.
+    let soon: Vec<(u8, i64)> = [60, 61, 79, 80, 81].into_iter().chain((0..40).map(|row| 41 + row * 37 % 60))
+        .zip(0..).map(|(expires, id)| (id, expires)).collect();
+    let mut rows: Vec<_> = soon.iter().map(|&(id, expires)| put(b"here", id, expires)).collect();
+    rows.extend((0..100).map(|row| put(b"here", 100 + row, LATER + i64::from(row))));
+    rows.push(put(b"away", 1, 70));
+    for (at, ops) in [(1, vec![define]), (2, rows), (3, vec![put(b"away", 2, LATER)])] {
+        let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
+            database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
+            guards: vec![], ops, alternative: None, fence_lineage: None, blinding: None, within: None,
+        }, DecisionVisibility::unrestricted());
+        let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
+        assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
+    }
+
+    let entries = Index::Expires.of(&table());
+    let here = Predicate { places: [b"here".to_vec()].into(), ..every_place(None) };
+    let one = Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_typed::model::Value::Id(vec![1]) }), ..here.clone() };
+    for commit in [60, 61, 79, 80, 81, 95].map(Timestamp) {
+        let ended = |predicate: &Predicate| {
+            let predicate = predicate.clone();
+            let (head, buffers) = (state.head(), &buffers);
+            async move {
+                read_until(head, buffers, &mut read_admission(4 << 20)?, BTreeSet::new(), |reads| {
+                    receipts::lookup_view(reads, head, |view| {
+                        let defined = definitions(view)?.remove(&table()).expect("the table is defined");
+                        let changes = rows::place_changes(view, &defined, &predicate, Version(3), commit)?.unwrap();
+                        Ok(changes.expiring.iter().map(|row| row.id.clone()).collect::<BTreeSet<_>>())
+                    })
+                }).await
+            }
+        };
+        let since_basis = |expires: i64| 60 < expires && expires <= commit.0;
+        let (told, reads) = ended(&here).await?;
+        let expected: BTreeSet<_> = soon.iter().filter(|(_, expires)| since_basis(*expires)).map(|(id, _)| vec![*id]).collect();
+        assert_eq!(told, expected, "{commit:?}");
+        let sought: usize = PlaceSeeks::of(&here).expiry_ranges(Some(61), expiry::sought_until(commit)).iter()
+            .filter_map(|(lo, hi)| reads.seek(&entries, lo, hi).ok()).map(<[_]>::len).sum();
+        assert!(sought <= soon.len(), "{sought} entries read, and 100 rows end later");
+        assert_eq!(sought == 0, commit.0 == 60);
+
+        // Every place takes the row elsewhere too, and an id only its own.
+        let elsewhere = ended(&every_place(None)).await?.0;
+        assert_eq!(elsewhere.is_empty(), !(since_basis(70) || !told.is_empty()));
+        assert!(elsewhere.is_superset(&told));
+        assert_eq!(ended(&one).await?.0, told.into_iter().filter(|id| id.as_slice() == [1]).collect::<BTreeSet<_>>());
+    }
     Ok(())
 }
 
@@ -1235,5 +1334,109 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
         assert_eq!(judge(state.head(), request, 120, 1).await?,
             ((BTreeSet::new(), vec![(3, 3)], Some(Version(5)), Ok(Branch::Alternative)), false));
     }
+    Ok(())
+}
+
+/// A read at an older cut takes the keys of a range and each row since that cut, and a seek at the head takes what stands there.
+/// Both show what the whole histories show, over puts at many valid times, deletes, erases and a new definition of the table.
+#[tokio::test]
+async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories_show() -> Result<()> {
+    use adapter::{EraseUnits, Instant, Mutation, PutRow};
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_fold_persisted::persisted::read_admission;
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::coord::{DatabaseId, SpaceId};
+
+    const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x0000000000004000800000000000000a).as_bytes());
+    const LAST: u64 = 90;
+    /// The table is dropped here and defined anew by the next commit, so the rows before it belong to an ended generation.
+    const DROPPED: u64 = 30;
+
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
+    let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis(DATABASE.0), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let mut state = TransactState::new(head, Arc::clone(&memory));
+    let mut seed = 7_u64;
+    let mut any = |below: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % below
+    };
+    let unit = |at: u64| format!("unit/{at}").into_bytes();
+    let delete = |id: u8| Mutation::Delete { table: table(), place: b"here".to_vec(), id: vec![id], units: Default::default() };
+    let mut carried = Vec::new();
+    let (mut masks, mut cuts) = (LineageErasures::default(), Vec::new());
+    for at in 1..=LAST {
+        let id = any(4) as u8;
+        let op = match any(8) {
+            _ if at == DROPPED => { carried.clear(); Mutation::DropTable { table: table(), permit: [7; 32] } }
+            _ if at == 1 || at == DROPPED + 1 => Mutation::Define(TableDef {
+                table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None,
+            }),
+            _ if at == LAST => delete(9),
+            0 if at < LAST - 1 => delete(id),
+            1 if at < LAST - 1 && !carried.is_empty() => {
+                let erased = carried.swap_remove(any(carried.len() as u64) as usize);
+                Mutation::Erase(EraseUnits { units: [unit(erased)].into(), permit: [7; 32], hold: None, requested_at: None })
+            }
+            kind => {
+                // The last put lies after every commit, so the delete ends all of it.
+                let last = at == LAST - 1;
+                let (id, from) = if last { (9, 1 << 40) } else { (id, any(50) as i64) };
+                carried.push(at);
+                Mutation::Put { table: table(), row: PutRow {
+                    id: vec![id], place: b"here".to_vec(), units: [unit(at)].into(), columns: Default::default(),
+                    valid_from: (last || kind != 2).then_some(Instant::At(from)),
+                    valid_to: (kind > 4).then_some(Instant::At(from + 1 + any(50) as i64)),
+                    expires: None, bound_debits: Default::default(),
+                } }
+            }
+        };
+        let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
+            database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
+            guards: vec![], ops: vec![op], alternative: None, fence_lineage: None, blinding: None, within: None,
+        }, DecisionVisibility::unrestricted());
+        let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
+        let TransactionRecord::Tx(tx) = append.record();
+        for effect in tx.effects() {
+            let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
+            for version in versions { masks.erase_version(table, *iid, *version, (tx.receipt.system_time, at)); }
+        }
+        assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
+        cuts.push(state.head().cut());
+    }
+
+    let head = state.head().with_lineage_erasures(Arc::new(masks));
+    let stored = table().table_ref();
+    let range = index::place_rows(b"here");
+    read_until(&head, &buffers, &mut read_admission(16 << 20)?, BTreeSet::new(), |reads| {
+        receipts::lookup_view(reads, &head, |view| {
+            let defined = definitions(view)?.remove(&table()).expect("the table is defined");
+            let shown = |rows: Vec<(&[u8], &[StoredEvent])>, cut: Cut| -> Result<BTreeMap<Vec<u8>, Vec<typed::Row>>> {
+                let mut shown = BTreeMap::new();
+                for (id, events) in rows {
+                    let events = rows::unmasked(view, &stored, events);
+                    let rows = cells::visible_rows(&defined, id, events.iter().map(Cow::as_ref).filter(|event| !event_after(event, cut)))?;
+                    if !rows.is_empty() { shown.insert(id.to_vec(), rows); }
+                }
+                Ok(shown)
+            };
+            let (lo, hi) = &range;
+            let whole = view.reads.range(&stored, lo, hi)?;
+            let whole = |cut| shown(whole.iter().map(|(id, events)| (id.as_slice(), events.as_slice())).collect(), cut);
+            for (cut, since) in cuts.iter().zip(all_read(cuts.iter().map(|cut| rows::rows_since(view, &stored, &range, cut.basis.version())))?) {
+                assert_eq!(shown(since.iter().map(|(id, events)| (id.as_slice(), *events)).collect(), *cut)?, whole(*cut)?, "{cut:?}");
+            }
+            let sought = view.reads.seek(&stored, lo, hi)?;
+            let standing = shown(sought.iter().map(|(id, events)| (id.as_slice(), events.as_slice())).collect(), view.cut)?;
+            assert_eq!(standing, whole(view.cut)?);
+            let before = cuts.iter().rev().nth(1).copied().expect("a cut before the last");
+            let ended = rtdb_value::place::row_key(b"here", &[9]);
+            assert!(whole(cuts[DROPPED as usize])?.is_empty() && !standing.is_empty(), "no row of the ended generation shows");
+            assert!(whole(before)?.contains_key(&ended) && !standing.contains_key(&ended));
+            Ok(())
+        })
+    }).await?;
     Ok(())
 }

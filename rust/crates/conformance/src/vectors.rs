@@ -1206,7 +1206,6 @@ impl Fixture {
                 project: Projection::All,
                 limit: 32,
                 after: None,
-                resume_empty_window: false,
                 include_system_from: false,
             },
         );
@@ -1261,24 +1260,12 @@ impl Fixture {
             op: Compare::Eq,
             value: Value::Utf8("hit".into()),
         });
-        let mut strict = shape(
-            &def,
-            Shape::PrimaryRows {
-                project: Projection::All,
-                limit: 1,
-                after: None,
-                resume_empty_window: false,
-                include_system_from: false,
-            },
-        );
-        strict.predicate.filter = filter.clone();
         let mut page1 = shape(
             &def,
             Shape::PrimaryRows {
                 project: Projection::All,
                 limit: 1,
                 after: None,
-                resume_empty_window: true,
                 include_system_from: true,
             },
         );
@@ -1289,14 +1276,13 @@ impl Fixture {
                 project: Projection::All,
                 limit: 1,
                 after: Some(rtdb_typed::filter::Keyset(vec![Value::Binary(row_key(HERE, &[2]))])),
-                resume_empty_window: true,
                 include_system_from: true,
             },
         );
         page2.predicate.filter = filter;
         Vector {
-            name: "Primary rows resume past empty matching windows and return _system_from",
-            features: &["typed.primary-rows-empty-window", "typed.primary-rows-system-from"],
+            name: "Primary rows go on past an empty page and return _system_from",
+            features: &["typed.rows-end-early", "typed.primary-rows-system-from"],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 applied(
@@ -1310,7 +1296,6 @@ impl Fixture {
                     ),
                     "seeded",
                 ),
-                read(Some("seeded"), strict, Expected::Read(ReadAnswer::InvalidQuery)),
                 read(Some("seeded"), page1, Expected::Rows { cells: vec![] }),
                 read(Some("seeded"), page2, cells(HERE, 3, [("body", Value::Utf8("hit".into()))])),
             ],
@@ -2110,7 +2095,7 @@ impl Fixture {
                 ),
                 submit(
                     invalid_witness,
-                    Expected::Refused(Refusal::InvalidReadWitness),
+                    Expected::Refused(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }),
                 ),
                 submit(
                     late,

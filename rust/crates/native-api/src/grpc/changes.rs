@@ -122,8 +122,8 @@ impl NativeService {
             let through = page.through;
             let handoff = || async {
                 let grant = delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+                service.renew_caller(&call).await?;
                 let release = service.check_query_delivery(&call, &database)?;
-                service.check_attachment(&call, &database)?;
                 call.handoff(grant, release, cutoff.clone()).map_err(status::map_status)
             };
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;

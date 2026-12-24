@@ -2,6 +2,9 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/word_bits.rs"]
+pub mod word_bits;
+
 #[path = "../../../rust/crates/value/src/truth.rs"]
 pub mod truth;
 

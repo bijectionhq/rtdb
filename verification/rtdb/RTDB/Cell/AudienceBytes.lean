@@ -11,7 +11,7 @@ access. This module writes the bytes that are hashed, and proves that two audien
 An opener that compares the signed digest with the digest of the audience it expects therefore learns the audience,
 unless SHA-256 collides on the two (`digest_binds`).
 
-Production correspondence: `history/src/lineage/audience/layout.rs`. The Verus area `reply_inputs` proves that `digest`
+Production correspondence: `history/src/lineage/audience/layout.rs` and, for an identity, `domain/src/tenant/layout.rs`. The Verus area `reply_inputs` proves that `digest`
 hashes exactly these bytes under its domain, and the link area `decision_encoding` equates the layouts.
 -/
 

@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_catalog::{CatalogEvent, ErasedRows, OwedNotice, Taint};
+use rtdb_catalog::{Admission, CatalogEvent, ErasedRows, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
@@ -10,21 +10,18 @@ use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
 use super::checked::{Appendable, Checked, unrecordable};
-use super::cut_step::{CutSource, cut_source, recorded_time};
+use super::candidate::valid_lower;
+use super::cut_step::{CutSource, claim_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
 use crate::index_derive::EpochRows;
 use crate::text_place_step::{self, Asked, rows_to_read};
 use super::db_writer::{
     DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordEndedLabels, RecordRowAddresses, RecordTextWrites, Staged,
-    Version, head_cut, point, stage, whole_table,
+    Version, head_cut, history_read, row_read, shown_read, stage, whole_table,
 };
-use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, read_admission};
+use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, replay_admission};
 use super::*;
-
-/// The bytes the reads one applied record derives its index entries from may hold: the histories of the rows it writes
-/// in typed tables, and the definition registry.
-const INDEX_READ_BYTES: u64 = 64 << 20;
 
 /// The outcome of one resolve round.
 pub enum Resolved {
@@ -911,9 +908,11 @@ impl RebindableAppend {
                     return Ok(None);
                 }
                 if request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) {
+                    // The decision held each claim at its own time, which may lie after the new one.
+                    let held_at = tx.receipt.system_time.0;
                     let judged = crate::claim_step::Judged {
                         position: snapshot_cut.basis.position(), time: snapshot_cut.system_time.0,
-                        live_at: snapshot_cut.system_time.0, valid_at: snapshot_cut.system_time.0, now: cut.system_time.0,
+                        live_at: held_at, valid_at: held_at, now: cut.system_time.0,
                     };
                     for guard in &request.guards {
                         let Guard::Unchanged(token) = guard else { continue };
@@ -921,13 +920,13 @@ impl RebindableAppend {
                         if claim.basis.database_id() != predecessor.basis.database_id() { return Ok(None); }
                         let Some(regions) = claim.footprint.regions() else { return Ok(None) };
                         for region in regions {
-                            let ClaimRegion::Row { table, iid } = region else { return Ok(None) };
+                            let ClaimRegion::Row { table, iid, standing } = region else { return Ok(None) };
                             if meta.defined_at(table).is_some_and(|at| !at.order(claim.basis).is_some_and(|order| order.is_le())) { return Ok(None); }
-                            if !reads.contains(&ReadKey::Point { table: table.clone(), iid: *iid }) {
-                                return Ok(None);
-                            }
+                            let since = claim.basis.position();
+                            if !reads.contains(&db_writer::claim_read(table, *iid, *standing, since)) { return Ok(None); }
                             // The reads are those of the head the decision was resolved over, so only time can move the claim.
-                            let history = current_generation(meta, table, db_writer::versions(reads.point(table, *iid)?));
+                            let events = if *standing { reads.since(table, *iid, since)? } else { reads.point(table, *iid)? };
+                            let history = current_generation(meta, table, db_writer::versions(events));
                             if !decide::history_stands(&judged, &history)? { return Ok(None); }
                         }
                     }
@@ -1443,14 +1442,20 @@ fn newest_batch_time(meta: &DbHead, head: Cut) -> Option<Option<Timestamp>> {
     rtdb_fold_persisted::persisted::trailing_data_time(head, restore, meta.starts_below_root(version))
 }
 
+/// The cut of `basis`, also where a restore undid it. A caller that answers from the cut asks [`DbHead::check_not_undone`] too.
 pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
+    named_cut(reads, head, basis, None)
+}
+
+/// The cut that `basis` names. `undone` is the refusal of the restore that undid it.
+fn named_cut(reads: &Reads<'_>, head: Cut, basis: Basis, undone: Option<Anomaly>) -> Result<Cut> {
     let observed = reads.head();
     let applied = head.frontier(observed.applied_version());
     let unknown = |message: &'static str| Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, message);
     // A fork that has written nothing yet starts at its parent's root, and reads less of it than its own version says.
     let below_root = observed.meta.starts_below_root(head.basis.version());
     let same_database = basis.database_id() == head.basis.database_id();
-    match cut_source(same_database, basis.position(), head.basis.position(), applied.0, below_root) {
+    match claim_source(same_database, undone, basis.position(), head.basis.position(), applied.0, below_root)? {
         CutSource::Unknown => Err(unknown("The basis is not an applied cut of this history")),
         CutSource::Head => Ok(head),
         CutSource::Trailing => {
@@ -1480,12 +1485,9 @@ pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
 }
 
 /// The cut a claim's basis names. A basis of this database that an in-place restore undid is refused first
-/// ([`DbHead::check_not_undone`]); any other is [`exact`]'s.
+/// ([`claim_source`]); any other is [`exact`]'s.
 pub(crate) fn claim_cut(meta: &DbHead, reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
-    if basis.database_id() == head.basis.database_id() {
-        meta.check_not_undone(basis.position())?;
-    }
-    exact(reads, head, basis)
+    named_cut(reads, head, basis, meta.check_not_undone(basis.position()).err())
 }
 
 /// Reads of rows by the rules every guard and constraint uses: before a decision, at [`View`];
@@ -1494,8 +1496,8 @@ pub(crate) trait Rows {
     fn meta(&self) -> &DbHead;
     fn reads(&self) -> &Reads<'_>;
     fn head(&self) -> Cut;
-    /// Every version of one entity, newest first, in the table's current generation.
-    fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>>;
+    /// The versions of one entity that stand at the head from `from` on, newest first, in the table's current generation.
+    fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>>;
     /// Every entity of a table, for whole-table predicates.
     fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>>;
     /// Entities in `range` visible at `at`, counted beyond `range.n` only as far as needed.
@@ -1526,11 +1528,11 @@ impl Rows for View<'_> {
 
     fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
         let generation = self.meta().table(table).map_or(0, |definition| definition.generation);
-        Ok(Version::visible_event(self.reads.events(table, id)?, generation, at))
+        Ok(Version::visible_event(self.reads.standing_events(table, id, at)?, generation, at))
     }
 
-    fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        Ok(current_generation(self.meta(), table, self.reads.history(table, id)?))
+    fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>> {
+        Ok(current_generation(self.meta(), table, self.reads.standing(table, id, from)?))
     }
 
     fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
@@ -1556,11 +1558,13 @@ impl TransactState {
 
 
     /// The reads applying `record` derives its index entries from (wave 46 I1, `dev/architecture/index.md`): the
-    /// definition registry for typed declarations and writes, and the history of each row written to an indexed table.
+    /// definition registry for typed declarations and writes, and of each row written to an indexed table the versions that
+    /// stand, or its whole history where the record erases it.
     /// A follower and a replay prefetch them at the head and hand them over before the record applies.
     pub fn index_reads(&self, record: &TransactionRecord) -> BTreeSet<ReadKey> {
         let TransactionRecord::Tx(tx) = record;
         let snapshot = self.head.snapshot();
+        let head_time = self.head.cut().system_time;
         let mut keys = BTreeSet::new();
         let mut typed_writes = tx.metadata.defines().iter().any(|(table, _)| db_writer::typed_data_table(table));
         let mut sql_vector_rows = false;
@@ -1600,7 +1604,16 @@ impl TransactState {
                 | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
             };
             if let Some(iid) = iid {
-                keys.insert(ReadKey::Point { table: table.clone(), iid });
+                // An erase changes the entries of what stands, as a delete does. Only the text counts of a placed SQL row can ask
+                // its older versions for the place.
+                let locates = effect.is_erase() && !class.is_home()
+                    && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND);
+                let from = match effect {
+                    Effect::Put { valid, .. } | Effect::Delete { valid, .. } | Effect::DeletePlaced { valid, .. } =>
+                        valid.lower().min(head_time),
+                    _ => Timestamp::MIN,
+                };
+                keys.insert(if locates { history_read(table, iid) } else { row_read(table, iid, from) });
                 typed_writes |= typed;
                 sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }
@@ -1617,24 +1630,51 @@ impl TransactState {
     }
 
     /// Prefetches at this state's head the reads applying `record` derives its index entries from
-    /// ([`Self::index_reads`]) through `buffers` and hands them over ([`Self::with_index_reads`]).
-    pub async fn prefetch_index_reads(&mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord) -> Result<()> {
+    /// ([`Self::index_reads`]) through `buffers` and hands them over ([`Self::with_index_reads`]). The answer holds their
+    /// memory until the record is applied.
+    async fn prefetch_index_reads(
+        &mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord,
+    ) -> Result<Option<Admission>> {
+        let Some((reads, funded)) = self.derivation_reads(buffers, record).await? else { return Ok(None) };
+        self.with_index_reads(reads);
+        Ok(Some(funded))
+    }
+
+    /// What [`Self::prefetch_index_reads`] hands over and the memory that it holds, or `None` for a record that derives no
+    /// entry.
+    ///
+    /// The record is ordered, so no size of its reads is refused. Reads that the node has no room for wait for their turn
+    /// instead. The first attempt gives up everything it read before it waits, and the second already has the turn, so no
+    /// replay waits for another while that one waits for it.
+    pub(super) async fn derivation_reads(
+        &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord,
+    ) -> Result<Option<(ReadSet, Admission)>> {
         let TransactionRecord::Tx(tx) = record;
         let keys = self.index_reads(record);
         if keys.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
-        let mut admission = read_admission(INDEX_READ_BYTES)?;
-        let mut reads = prefetch(self.head(), buffers, &keys, self.head.cut(), &mut admission).await?;
-        let mut bootstrap = self.sql_epoch_bootstrap_reads(tx, &keys, &reads)?;
+        let mut admission = Admission::read(&self.memory.replay_overdraft())?;
+        let mut reads = self.read_to_apply(buffers, tx, &keys, &mut admission).await;
+        if reads.as_ref().is_err_and(|refused| refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT) {
+            drop(admission);
+            admission = Admission::read(&self.memory.replay_overdraft_in_turn().await)?;
+            reads = self.read_to_apply(buffers, tx, &keys, &mut admission).await;
+        }
+        Ok(Some((reads?, admission)))
+    }
+
+    async fn read_to_apply(
+        &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, tx: &ResolvedTransact, keys: &BTreeSet<ReadKey>,
+        admission: &mut Admission,
+    ) -> Result<ReadSet> {
+        let reads = prefetch(self.head(), buffers, keys, self.head.cut(), admission).await?;
+        let mut bootstrap = self.sql_epoch_bootstrap_reads(tx, keys, &reads)?;
         if keys.contains(&whole_table(&crate::typed::cells::definitions())) {
             bootstrap.extend(self.epoch_bootstrap_reads(tx, &reads)?);
         }
-        if !bootstrap.is_empty() {
-            reads = prefetch(self.head(), buffers, &bootstrap, reads, &mut admission).await?;
-        }
-        self.with_index_reads(reads);
-        Ok(())
+        if bootstrap.is_empty() { return Ok(reads); }
+        prefetch(self.head(), buffers, &bootstrap, reads, admission).await
     }
 
     /// The names of the typed text indexes at this head, for a control record whose `evidence` corrects numbers that are not
@@ -1647,7 +1687,7 @@ impl TransactState {
         let meta = &self.head.meta;
         if evidence.is_none_or(|evidence| derive::unheld_corrections(meta, evidence).next().is_none()) { return Ok(Default::default()); }
         let registry = cells::definitions();
-        let mut admission = read_admission(INDEX_READ_BYTES)?;
+        let mut admission = replay_admission()?;
         let reads = prefetch(self.head(), buffers, &BTreeSet::from([whole_table(&registry)]), self.head.cut(), &mut admission).await?;
         let definitions = derive::registry_definitions(
             reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
@@ -1675,8 +1715,7 @@ impl TransactState {
             if !asked.insert((table.clone(), place.to_vec())) { return Ok(()); }
             match crate::index_settlement::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())? {
                 EpochRows::Table => { bootstrap.insert(whole_table(table)); }
-                EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid })
-                    .filter(|key| !keys.contains(key))),
+                EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| row_read(table, iid, self.head.cut().system_time)).filter(|key| !reads.contains(key))),
             }
             Ok(())
         };
@@ -1684,14 +1723,18 @@ impl TransactState {
             snapshot.contains_table(table) && definition.maintained_sql_indexes(time).any(|declaration| declaration.kind == SEARCH_KIND)
         });
         for key in keys {
-            let ReadKey::Point { table, iid } = key else { continue; };
+            let (table, events) = match key {
+                ReadKey::Point { table, iid } => (table, reads.point(table, *iid)?),
+                ReadKey::Believed { table, iid, from } => (table, reads.believed(table, *iid, *from)?),
+                _ => continue,
+            };
             let Some(definition) = text(table) else { continue; };
             let class = snapshot.placement(table);
             if class.is_home() {
                 counts(table, definition, b"")?;
                 continue;
             }
-            for event in reads.point(table, *iid)? {
+            for event in events {
                 let StoredOperation::Put(cells) = &event.operation else { continue; };
                 counts(table, definition, &put_place(table, class, cells)?)?;
             }
@@ -1786,7 +1829,7 @@ impl TransactState {
     pub async fn apply_prefetched_staged(
         &mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, position: u64, record: TransactionRecord,
     ) -> Result<Applied> {
-        self.prefetch_index_reads(buffers, &record).await?;
+        let _funded = self.prefetch_index_reads(buffers, &record).await?;
         self.apply_staged(position, record)
     }
 
@@ -2361,7 +2404,7 @@ pub(crate) fn prepare(
 /// Both encode the document of a put from the cells that the record carries. An author's publication intent is the one its
 /// canonical request retains, and a replay derives it from the record. The receipt keys, the text evidence and the row addresses reach the owner
 /// sections and the index, and no row of a table: an author builds them and a replay takes the ones the entry carries.
-enum Route<'a> {
+pub(super) enum Route<'a> {
     Author {
         publication_intent: Option<[u8; 32]>,
         receipt_keys: Option<&'a ReceiptKeys>, author: super::decide::author::Author,
@@ -2370,7 +2413,7 @@ enum Route<'a> {
 }
 
 /// The rows, metadata and owner sections `tx` writes over `base`. A decision and the replay of its record both stage here.
-fn stage_record(
+pub(super) fn stage_record(
     base: &HeadState, tx: &ResolvedTransact, route: Route<'_>, memory: &Arc<MemoryBudget>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let appended = tx.appended.as_ref();
@@ -2440,17 +2483,27 @@ pub(super) fn read_keys(
     meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>,
 ) -> BTreeSet<ReadKey> {
     let lineage_keys = snapshot.lineage_keys();
-    let point = |table: &TableRef, id: &EntityId| point(lineage_keys, table, id);
     let rows = |table: &TableRef| rtdb_value::id::RowIids::new(lineage_keys.table(table), snapshot.placement(table).clone());
-    let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| {
-        rows(table).of(id, locality).map(|iid| ReadKey::Point { table: table.clone(), iid })
+    // No commit lies before the head, so a write that begins at its commit begins at the head's time or later.
+    let head_time = meta.head().system_time;
+    let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>, valid: Option<ValidTime>|
+        rows(table).of(id, locality).map(|iid| row_read(table, iid, valid_lower(valid, head_time).min(head_time)));
+    let learned = snapshot.contains_table(&crate::typed::routers::router_models_table());
+    let erased = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| {
+        let iid = rows(table).of(id, locality);
+        let asks = learned || meta.visibility_columns(table).next().is_some();
+        let shown = iid.filter(|_| asks).map(|iid| ReadKey::Shown(shown_read(meta, snapshot, table, iid)));
+        iid.map(|iid| row_read(table, iid, Timestamp::MIN)).into_iter().chain(shown)
     };
     let mut keys = BTreeSet::new();
     let namespace = authority.map(|authority| authority.receipt_namespace);
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
     for guard in request.requires.iter().chain(&request.guards) {
         match guard {
-            Guard::Version { table, id, .. } => { keys.insert(point(table, id)); }
+            Guard::Version { table, id, valid_at, .. } => {
+                let from = valid_at.map_or(head_time, |at| at.min(head_time));
+                keys.insert(row_read(table, lineage_keys.table(table).of(id), from));
+            }
             Guard::CountAtMost { range, .. } => {
                 if let (Some(at), Some(index)) = (range.valid_at, count_index(meta, range)) {
                     keys.insert(db_writer::count_key(range, index, at));
@@ -2492,16 +2545,24 @@ pub(super) fn read_keys(
                             Some(Cell::Value(value)) => value.owned_entity_id().ok(),
                             _ => None,
                         });
-                        written(table, &row.id, locality.as_ref())
+                        written(table, &row.id, locality.as_ref(), row.valid)
                     }));
                     constrained(meta, table, &mut keys);
                 }
-                RowEffect::Delete { table, ids, .. } | RowEffect::Erase { table, ids, .. } => {
-                    keys.extend(ids.iter().filter_map(|id| written(table, id, None)));
+                RowEffect::Delete { table, ids, valid } => {
+                    keys.extend(ids.iter().filter_map(|id| written(table, id, None, *valid)));
                     constrained(meta, table, &mut keys);
                 }
-                RowEffect::ErasePlaced { table, rows: erased, .. } | RowEffect::DeletePlaced { table, rows: erased, .. } => {
-                    keys.extend(erased.iter().filter_map(|row| written(table, &row.id, Some(&row.locality))));
+                RowEffect::DeletePlaced { table, rows: deleted, valid } => {
+                    keys.extend(deleted.iter().filter_map(|row| written(table, &row.id, Some(&row.locality), *valid)));
+                    constrained(meta, table, &mut keys);
+                }
+                RowEffect::Erase { table, ids, .. } => {
+                    keys.extend(ids.iter().flat_map(|id| erased(table, id, None)));
+                    constrained(meta, table, &mut keys);
+                }
+                RowEffect::ErasePlaced { table, rows, .. } => {
+                    keys.extend(rows.iter().flat_map(|row| erased(table, &row.id, Some(&row.locality))));
                     constrained(meta, table, &mut keys);
                 }
             }

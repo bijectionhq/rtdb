@@ -17,7 +17,6 @@ pub const ENTRY_METADATA: Code = Code::new("rtdb.tx/entry-metadata", Kind::Fault
 pub const FEATURE_REQUIRED: Code = Code::new("rtdb/feature-required", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FORK_DEPTH_MISMATCH: Code = Code::new("rtdb/fork-depth-mismatch", Kind::Fault(FaultKind::Internal));
 pub const FORK_HEADER: Code = Code::new("rtdb.log/fork-header", Kind::Fault(FaultKind::Internal));
-pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FORWARDED_TRANSACTION: Code =
     Code::new("rtdb/forwarded-transaction", Kind::Incorrect(IncorrectKind::Invalid));
 /// The copies that the writer wrote ahead of an erase under a hold are not the ones that the erase keeps. It closes nothing.
@@ -55,8 +54,6 @@ pub const KEPT_EVENT_FORGED: Code = Code::new("rtdb.shard/kept-event-forged", Ki
 pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
 pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const METADATA_ERASURE_UNIT: Code =
-    Code::new("rtdb.tx/metadata-erasure-unit", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_ENTRY: Code = Code::new("rtdb.log/mixed-entry", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_VISIBILITY_LABELS: Code =
     Code::new("rtdb/mixed-visibility-labels", Kind::Incorrect(IncorrectKind::Invalid));
@@ -70,23 +67,20 @@ pub const REPLAY: Code = Code::new("rtdb.adapter/replay", Kind::Fault(FaultKind:
 /// Internal ordering signal. The writer parks the request without replying or retaining a refusal.
 pub const BINDING_REPLAN: Code = Code::new("rtdb.shard/binding-replan", Kind::Busy(BusyKind::Busy));
 
-/// A Stage proposal carries a closed binding incarnation.
-pub const BINDING_CLOSURE: Code = Code::new("rtdb.shard/binding-closure", Kind::Busy(BusyKind::Busy));
-
 pub fn binding_replan() -> Anomaly {
     Anomaly::from_code(BINDING_REPLAN, "The write needs a fresh ordered predecessor")
 }
 
-/// A settled Stage closure identifies the request reference without disclosing binding state.
-pub fn staged_binding_closed(location: crate::anchors::StageBindingLocation) -> Anomaly {
-    Anomaly::from_code(BINDING_CLOSURE, "A sealed binding proposal has closed")
+/// The refusal of a Stage whose binding reference at `location` names the closed `unit`.
+pub fn staged_binding_closed(location: crate::anchors::StageBindingLocation, unit: Vec<u8>) -> Anomaly {
+    Anomaly::erased(unit)
         .with_context("mutation-ordinal", u64::from(location.mutation_ordinal).into())
         .with_context("binding-ref-index", u64::from(location.binding_ref_index).into())
 }
 
-/// Read Stage refusal coordinates. A candidate closure replan has no Stage coordinates.
+/// The binding reference that [`staged_binding_closed`] refused. The refusal of a unit that a row carries names none.
 pub fn staged_binding_location(error: &Anomaly) -> Option<crate::anchors::StageBindingLocation> {
-    if error.code != BINDING_CLOSURE { return None; }
+    error.erased_unit()?;
     let coordinate = |key| u32::try_from(error.context.get(key)?.as_u64()?).ok();
     Some(crate::anchors::StageBindingLocation {
         mutation_ordinal: coordinate("mutation-ordinal")?,
@@ -121,6 +115,12 @@ pub const SCHEMA_HISTORY: Code = Code::new("rtdb/schema-history", Kind::Conflict
 pub const SHARD_FRAME_UNSUPPORTED: Code = rtdb_history::errors::SHARD_FRAME_UNSUPPORTED;
 /// A payload that a record carries is not one resolved transaction. The code keeps the string that callers already know.
 pub const CARRIED_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::Incorrect(IncorrectKind::Invalid));
+/// The writer did not read something that a decision needs. Nothing is written, and the same request may be sent again.
+pub const EVIDENCE_NOT_READ: Code =
+    Code::new("rtdb.tx/evidence-not-read", Kind::NotFound(NotFoundKind::IncompleteHistory));
+/// The stored rows that a decision needs contradict each other. Nothing is written, and the same request finds the same rows.
+pub const STORED_CONTRADICTION: Code =
+    Code::new("rtdb.tx/stored-contradiction", Kind::Fault(FaultKind::UnrecordableDecision));
 pub const STORED_ROW: Code = Code::new("rtdb.typed/stored-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SYSTEM_TABLE: Code = Code::new("rtdb/system-table", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const SYSTEM_TIME_LEAD: Code = Code::new("rtdb/system-time-lead", Kind::Incorrect(IncorrectKind::Invalid));

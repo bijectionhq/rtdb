@@ -251,11 +251,6 @@ impl LogTier {
         directory.refresh(&log).await.map_err(read_error)
     }
 
-    /// The segment lifetime every client of this tier rolls segments within.
-    pub fn segment_lifetime(&self) -> std::time::Duration {
-        self.config.segment_lifetime
-    }
-
     pub fn with_root_time(mut self, root_time: RootTime) -> Self {
         self.root_time = Some(root_time);
         self

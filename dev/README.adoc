@@ -25,12 +25,37 @@ Builds, tests and static checks are optional before pushing.
 
 == Optional static checks
 
+Before you land a change to a proof, a control, a shell law or the inventory, run `python3 -B verification/preflight.py`.
+It reads the source and reports mistakes that your branch can have caused: a control or a shell law whose text moved, a `lean-link` marker without its Lean name, a deprecated Lean name, a contract that Verus cannot parse, a model file without an inventory row.
+`--all` reads the whole repository.
+It is advice and no landing gate, it compiles nothing, and a clean result proves nothing.
+
 `dev/check-static.sh` checks for missing shell laws, crate-layer violations, crate cycles, stale or missing root-entrypoint allowances, references to retired sharding interfaces, unexpected persisted-name disappearances, and any Logkeeper pin site (lock files, keeper fleet `UPSTREAM`, Lean dependency, persisted-name ledger) that names another commit than `Cargo.toml`.
 The runner reads the working tree and derives crate metadata from the manifests without invoking Cargo.
 Run it directly with `dev/check-static.sh`.
 
 The RTDB workflow runs the full static suite through `dev/lint-vocabulary.sh`.
 It also checks transitive dependency boundaries using Cargo's resolved graph.
+
+== Moving the Logkeeper pin
+
+`Cargo.toml` decides which Logkeeper commit RTDB uses, and every other pin site must name the same commit.
+The tool that moves them together is `verification/gate/pin_sync.py` in the Bijection repository.
+It runs only Git, so it builds and proves nothing.
+Run these commands from a Bijection checkout:
+
+. Preview what changes for RTDB with `python3 verification/gate/pin_sync.py --diff-boundary --logkeeper <sha>`.
+It lists the public Rust items and Lean statements that differ, and the files that name them.
+. Create a private RTDB worktree from a freshly fetched `origin/main`.
+. Move the pins there with `python3 verification/gate/pin_sync.py --apply --logkeeper <sha> --rtdb-repo <worktree>`.
+Add `--dry-run` to see the edits without writing them.
+. Run the Cargo and Lake commands that it prints, or record them in `VERIFY-DEBT.md` as not run.
+. Settle its review list: keeper fleet module changes to carry over, dependency areas to read again, and texts that name the old commit.
+. Commit the move as a whole and push it to `main`.
+. Move Bijection last, with `--apply --logkeeper <sha> --rtdb <sha>`, where the RTDB commit is the one now on `main`.
+
+`dev/check-logkeeper-pin.py` refuses a pin site that was left behind and prints the command that repairs it.
+`--status` shows every pin of both repositories and how far each is behind.
 
 == Building and testing
 
@@ -46,6 +71,7 @@ cargo test --locked -p <crate> <test_filter>
 ```
 
 Whole-system and deterministic simulation tests run via `cargo test` in the host crate.
+`python3 -B verification/rtdb/dst_shell_map.py` ranks the unproved code that these simulations do not reach or do not put under fault. See link:../.claude/skills/rtdb-testing/SKILL.md[Testing RTDB].
 The acceptance catalog lists SQL, driver, bitemporal history and recovery cases.
 Each SQL case must contain at least one statement or query that applies to RTDB before the first applicable `halt`.
 For SQL and bitemporal history, launch the PostgreSQL fixture with `--fixture-tls` as CI does.

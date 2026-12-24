@@ -104,6 +104,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "settled_at_always_0": {
+      "defect": "`at` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "pub fn at(&self) -> u64 { self.at }",
+          "replace": "pub fn at(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_keeps_none": {
+      "defect": "`top` does not keep a higher cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "top = Some(cap);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "function": "top",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

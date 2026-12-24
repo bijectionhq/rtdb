@@ -69,7 +69,9 @@ impl ReadSet {
                 if let FoldedRowDeadline::Armed { row, role, armed } = decode_folded_row_deadline(bytes)?
                     && !self.settled_deadlines.contains_key(&armed.event_id)
                 {
-                    let Some(row_key) = self.points.get(&(row.table.clone(), row.iid)).and_then(stored_row_key) else { continue; };
+                    let at = (row.table.clone(), row.iid);
+                    let mut read = self.points.get(&at).into_iter().chain(self.believed.get(&at).map(|held| &held.events));
+                    let Some(row_key) = read.find_map(stored_row_key) else { continue; };
                     armings.entry(RowAddress { table: row.table, row_key }).or_insert_with(BTreeMap::new)
                         .insert((role, armed.event_id), armed);
                 }

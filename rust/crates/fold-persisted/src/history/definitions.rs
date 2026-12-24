@@ -37,9 +37,18 @@ impl Definitions {
 
     /// The entry of [`Definitions::definition`]. None for a basis of another database: every entry names this one.
     pub(crate) fn defined(&self, table: &TableRef, basis: Basis) -> Option<&Defined> {
+        line::newest(self.history(table, basis)?, Asked::Position(basis.position()), Defined::line)
+    }
+
+    /// The first version whose rows a read of `table` at `basis` shows ([`line::shown_from`]).
+    pub(crate) fn shown_from(&self, table: &TableRef, basis: Basis) -> u64 {
+        self.history(table, basis).map_or(0, |history| line::shown_from(history, basis.position(), Defined::line))
+    }
+
+    /// The definitions of `table` in the database that `basis` names.
+    fn history(&self, table: &TableRef, basis: Basis) -> Option<&[Defined]> {
         let history = self.tables.get(table)?;
-        if history.last()?.basis.database_id() != basis.database_id() { return None; }
-        line::newest(history.as_slice(), Asked::Position(basis.position()), Defined::line)
+        (history.last()?.basis.database_id() == basis.database_id()).then_some(history.as_slice())
     }
 
     /// The definition of `table` current at system time `time`: the newest set by a transaction at or before it.

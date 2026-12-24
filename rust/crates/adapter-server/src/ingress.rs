@@ -28,7 +28,7 @@ use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transpo
 use tower::ServiceExt;
 
 use crate::protocol::{Verb, ingress_step::{self, KeyClaim, RouteRefusal}, status::{
-    FeedPin, RefusalEffect, birth_status, feed_open_status, feed_status, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
+    FeedPin, RefusalEffect, feed_open_status, feed_status, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
     told_of, unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status, write_of,
 }};
 
@@ -107,7 +107,7 @@ impl RoutedIngress {
         // HTTP/2 can poll each forwarding path on a separate task; each forwarded call is fenced by its own egress.
         let service = service_fn(move |request: http::Request<Incoming>| -> BoxFuture<'static, std::result::Result<http::Response<Body>, Infallible>> {
             let (ingress, client, hint, fence) = (self.clone(), client.clone(), hint.clone(), Arc::new(StreamEgress::default()));
-            let connection = connection.clone();
+            let (connection, clock) = (connection.clone(), Arc::clone(self.effects.monotonic()));
             Box::pin(async move {
                 let request = whole_request(request.map(Body::new));
                 let verb = Verb::from_path(request.uri().path());
@@ -116,11 +116,11 @@ impl RoutedIngress {
                 let response = response.unwrap_or_else(|status| {
                     rtdb_grpc::status::map_status(ingress_refusal(verb, status, sent.load(Ordering::SeqCst))).into_http()
                 });
-                Ok(rtdb_grpc::egress::fenced(response, fence, connection))
+                Ok(rtdb_grpc::egress::fenced(response, fence, connection, clock))
             })
         });
         let serving = http2::Builder::new(TokioExecutor::new()).max_concurrent_streams(MAX_STREAMS_PER_CLIENT)
-            .max_header_list_size(8192).serve_connection(socket, service);
+            .max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES).serve_connection(socket, service);
         // Dropping the connection drops every frame still queued on it.
         let result = tokio::select! {
             biased;
@@ -335,8 +335,8 @@ fn lost_call(error: &(dyn std::error::Error + 'static), effect: RefusalEffect) -
 
 /// The ingress's own refusal of a call, which it had `sent` on or not.
 fn ingress_refusal(verb: Option<Verb>, status: Status, sent: bool) -> Status {
-    match ingress_step::key_claim(verb.is_some_and(Verb::is_keyed_write), sent) {
-        KeyClaim::Unkeyed => birth_status(verb, status),
+    match ingress_step::key_claim(verb.is_some_and(Verb::is_repeatable), sent) {
+        KeyClaim::Unkeyed => status,
         KeyClaim::Unsettled => unsettled_write_status(status),
         KeyClaim::Unappended => unappended_write_status(status),
     }
@@ -435,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn an_ingress_refusal_leaves_only_a_keyed_write_unsettled() {
+    fn an_ingress_refusal_leaves_only_a_keyed_write_or_an_order_unsettled() {
         use rtdb_adapter_api::{cell_paths, data_paths, data::v1::refusal::{Effect, Reason}};
 
         for (path, expected) in [
@@ -443,7 +443,9 @@ mod tests {
             (data_paths::PUBLISH, Effect::MayHaveApplied),
             (data_paths::PUBLISH_PAGES, Effect::MayHaveApplied),
             (DATA_READ, Effect::NotApplied),
-            (cell_paths::CREATE, Effect::NotApplied),
+            (cell_paths::CREATE, Effect::MayHaveApplied),
+            (cell_paths::DROP, Effect::MayHaveApplied),
+            (cell_paths::HEADS, Effect::NotApplied),
         ] {
             for sent in [false, true] {
                 let status = ingress_refusal(Verb::from_path(path), forbidden_status("another pool"), sent);

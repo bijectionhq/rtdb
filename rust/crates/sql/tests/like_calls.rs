@@ -47,7 +47,7 @@ async fn sql_like_uses_java_pattern_semantics_and_ignores_escape_expressions() {
         let sides = vec![V::Binary(input),V::Binary(pattern)];
         assert_eq!(query("SELECT $1 LIKE $2,$1 NOT LIKE $2",sides.clone()).await.unwrap(),[vec![V::Bool(matches),V::Bool(!matches)]],"{sides:?}");
     }
-    assert_eq!(query("SELECT X'1003' LIKE X'1253',X'100353' LIKE X'102553'",vec![]).await.unwrap(),[vec![V::Bool(false),V::Bool(true)]]);
+    assert_eq!(query("SELECT X('1003') LIKE X('1253'),X('100353') LIKE X('102553')",vec![]).await.unwrap(),[vec![V::Bool(false),V::Bool(true)]]);
     assert!(query("SELECT $1 ILIKE $2",vec![V::Binary(vec![15]),V::Binary(vec![2,95])]).await.is_err());
     let context = context();
     for source in ["SELECT 1 LIKE 'x'","SELECT like('x','x')","SELECT ilike('x','x')"] {

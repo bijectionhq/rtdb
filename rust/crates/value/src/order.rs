@@ -211,6 +211,17 @@ impl LocalTime {
     }
 }
 
+/// The normal form of a date or a time in one session zone: two of them are equal exactly when their places are
+/// (Lean `RTDB.Query.KeyHash.Time.same_iff_place`).
+///
+/// The zone showed every reading that it did not skip, so the instant of such a reading decides it. A skipped reading
+/// equals no instant and no other reading, so it stands for itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TimePlace {
+    At { seconds: i128, nanos: u32 },
+    Skipped { seconds: i128, nanos: u32 },
+}
+
 /// Structural order key: the sole total order over RTDB values.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum OrderKey<'a> {
@@ -402,6 +413,19 @@ impl<'a> OrderKey<'a> {
         }
     }
 
+    /// The normal form of a date or a time, and `None` for a key of any other family.
+    pub fn time_place(&self) -> Option<TimePlace> {
+        let at = |instant: Instant| TimePlace::At { seconds: instant.seconds().into(), nanos: instant.nanos() };
+        match self {
+            Self::Day(day) => Some(TimePlace::At { seconds: i128::from(*day) * 86_400, nanos: 0 }),
+            Self::Local(LocalTime { reading, skipped_at: Some(_), .. }) =>
+                Some(TimePlace::Skipped { seconds: reading.seconds().into(), nanos: reading.nanos() }),
+            Self::Local(local) => Some(at(local.instant)),
+            Self::Instant(instant) => Some(at(*instant)),
+            _ => None,
+        }
+    }
+
     /// SQL three-valued equality over two order keys: the equality of the order a predicate compares by
     /// ([`compare_predicate_values`]: the total order, with byte buffers of different families compared by their bytes).
     /// So `=` holds exactly when `<=` and `>=` do, for every family (Lean `Relational.compared_eq_le_ge`,
@@ -583,7 +607,7 @@ impl Ord for OrderKey<'_> {
                 crate::lex_native::compare(a.as_bytes(), b.as_bytes()),
             (Self::Binary(a), Self::Binary(b)) => crate::lex_native::compare(a, b),
             (Self::Uuid(a), Self::Uuid(b)) => crate::lex_native::compare(a, b),
-            (Self::Uri(a), Self::Uri(b)) => compare_uris(a, b),
+            (Self::Uri(a), Self::Uri(b)) => uri_form(a).cmp(&uri_form(b)),
             (
                 Self::TimestampTzRange { lower: la, upper: ua },
                 Self::TimestampTzRange { lower: lb, upper: ub },
@@ -609,19 +633,7 @@ impl Hash for OrderKey<'_> {
             Self::Int(v) => hash_canonical_int(*v, state),
             Self::Decimal { unscaled, scale } => hash_canonical_decimal(unscaled, *scale, state),
             Self::Float(f) => hash_canonical_float(*f, state),
-            Self::Day(d) => {
-                (i128::from(*d) * 86_400).hash(state);
-                0u32.hash(state);
-            }
-            Self::Local(local) => {
-                let place = local.skipped_at.unwrap_or(local.instant);
-                i128::from(place.seconds()).hash(state);
-                place.nanos().hash(state);
-            }
-            Self::Instant(inst) => {
-                i128::from(inst.seconds()).hash(state);
-                inst.nanos().hash(state);
-            }
+            Self::Day(_) | Self::Local(_) | Self::Instant(_) => self.time_place().hash(state),
             Self::TimeNanos(t) => t.hash(state),
             Self::DurationNanos(d) => d.hash(state),
             Self::IntervalYearMonth(m) => m.hash(state),
@@ -639,10 +651,7 @@ impl Hash for OrderKey<'_> {
             Self::Binary(b) => b.as_ref().hash(state),
             Self::Uuid(u) => u.hash(state),
             Self::Keyword(k) => k.as_ref().hash(state),
-            Self::Uri(u) => match crate::uri::UriParts::parse(u) {
-                Ok(parts) => Some(parts.java_hash_code()).hash(state),
-                Err(_) => u.as_ref().hash(state),
-            },
+            Self::Uri(u) => uri_form(u).hash(state),
             Self::Oid(o) => o.hash(state),
             Self::RegClass(r) => r.hash(state),
             Self::RegProc(r) => r.hash(state),
@@ -667,7 +676,6 @@ pub struct Direction {
 
 impl Direction {
     pub const ASC_NULLS_LAST: Self = Self { descending: false, nulls_first: false };
-    pub const ASC_NULLS_FIRST: Self = Self { descending: false, nulls_first: true };
     pub const DESC_NULLS_FIRST: Self = Self { descending: true, nulls_first: true };
     pub const DESC_NULLS_LAST: Self = Self { descending: true, nulls_first: false };
 
@@ -790,16 +798,10 @@ fn instants(left: Instant, right: Instant) -> Ordering {
     ).into()
 }
 
-/// URIs order by their normal form ([`crate::uri::UriParts::compare`]). A spelling that does not parse orders after
-/// every URI, by its bytes.
-fn compare_uris(left: &str, right: &str) -> Ordering {
-    use crate::uri::UriParts;
-    match (UriParts::parse(left), UriParts::parse(right)) {
-        (Ok(left), Ok(right)) => left.compare(&right),
-        (Ok(_), Err(_)) => Ordering::Less,
-        (Err(_), Ok(_)) => Ordering::Greater,
-        (Err(_), Err(_)) => crate::lex_native::compare(left.as_bytes(), right.as_bytes()),
-    }
+/// What a URI compares and hashes by: its normal form, or its text where that does not parse. The texts that do not parse
+/// come after every URI.
+fn uri_form(text: &str) -> std::result::Result<crate::uri::UriForm<'_>, &str> {
+    crate::uri::UriParts::parse(text).map(|parts| parts.form()).map_err(|_| text)
 }
 
 /// A day is the instant of its UTC midnight: seconds, then nanoseconds (`scalar_order::then`).
@@ -1843,6 +1845,7 @@ mod tests {
             for (index, left) in keys.iter().enumerate() {
                 for right in &keys[index..] {
                     assert!(left <= right && right >= left, "{left:?} {right:?}");
+                    assert_eq!(left == right, left.time_place() == right.time_place(), "{left:?} {right:?}");
                     if left == right { assert_eq!(hash_of(left), hash_of(right), "{left:?} {right:?}"); }
                     assert_eq!(left.sql_eq(right), Some(left == right), "{left:?} {right:?}");
                 }
@@ -1913,9 +1916,9 @@ mod tests {
         let zone = ZoneId::parse("America/New_York").unwrap();
         let at = |value, zoned| OrderKey::from_timestamp(value, Second, zoned, zone).unwrap();
         let float = |value| OrderKey::Float(TotalF64::new(value));
-        // New York skipped 02:30 on 2026-03-08, which resolves to the instant of 03:30.
+        // New York skipped 02:30 on 2026-03-08, which resolves to the instant of 03:30 and equals no instant.
         let (skipped, shown, instant) = (at(1_772_937_000, false), at(1_772_940_600, false), at(1_772_955_000, true));
-        assert_eq!(skipped.sql_eq(&instant), Some(true));
+        assert_eq!(skipped.sql_eq(&instant), Some(false));
         assert_eq!(shown.sql_eq(&instant), Some(true));
         let times = [skipped, shown, instant];
         let set = |mut members: Vec<OrderKey<'static>>, flip: bool| {

@@ -5,7 +5,7 @@ use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_value::retry_identity::same_slot;
 use super::*;
 use rtdb_typed::judge::bounded_add;
-use super::licence::{By, Change, Occasion, Ruling, licensed, ruling};
+use super::licence::{Asks, By, Change, Occasion, Ruling, licensed, names, ruling};
 
 use crate::transact::erasure_ids as erasures;
 
@@ -60,9 +60,12 @@ impl<'a> Asked<'a> {
 
     fn drops(&self, table: &TableName) -> bool { self.dropped.contains(table) }
 
-    /// Whether an operation names the row, drops its table, or erases under a hold that keeps copies.
-    fn puts(&self, table: &TableName, key: Vec<u8>) -> bool {
-        self.drops(table) || (self.holds && table.is_legal_hold()) || self.rows.contains(&(table.clone(), key))
+    /// What the operations say of a put to the row.
+    fn puts(&self, table: &TableName, key: Vec<u8>) -> Asks {
+        Asks {
+            row: self.rows.contains(&(table.clone(), key)), table: self.drops(table), units: false,
+            copies: self.holds && table.is_legal_hold(),
+        }
     }
 
     fn deletes(&self, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>) -> bool {
@@ -148,35 +151,32 @@ pub(in crate::transact) fn check_record(
         return Err(invalid_record());
     }
     if submit.names_sweep().is_some() && (
-        *principal != adapter::SWEEP_PRINCIPAL
-        || !adapter.sole().and_then(adapter::Submit::sweep_entries).is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
+        !adapter.maintenance().and_then(adapter::Submit::sweep_entries).is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
     ) {
         return Err(invalid_record());
     }
     if submit.names_bound_reclaim().is_some() && (
-        *principal != adapter::SWEEP_PRINCIPAL || adapter.sole().and_then(adapter::Submit::bound_reclaim).is_none()
+        adapter.maintenance().and_then(adapter::Submit::bound_reclaim).is_none()
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
     ) {
         return Err(invalid_record());
     }
     if submit.names_bound_seed().is_some() && (
-        *principal != adapter::SWEEP_PRINCIPAL
-        || !matches!((adapter.sole().and_then(adapter::Submit::bound_seed), frame.outcome()), (Some(page), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. })
+        !matches!((adapter.maintenance().and_then(adapter::Submit::bound_seed), frame.outcome()), (Some(page), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. })
             if seeds_only(page, writes))
     ) {
         return Err(invalid_record());
     }
     if submit.names_index_expiry().is_some() && (
-        *principal != adapter::SWEEP_PRINCIPAL
-        || !adapter.sole().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry| {
+        !adapter.maintenance().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry| {
             !rtdb_index::lifecycle::stage_live_at(receipt.system_time.0, expiry.expires_at_micros)
         })
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. }
             if matches!(writes.as_slice(), [adapter::Write::Define {
                 def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..
             }, ends @ ..] if adds.is_empty() && ends.iter().all(|write| matches!(write, adapter::Write::Put { table, .. }
-                if *table == rtdb_typed::bound::bound_ends_table().table)) && adapter.sole().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry|
+                if *table == rtdb_typed::bound::bound_ends_table().table)) && adapter.maintenance().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry|
                 expiry.table == def.table && staged.iter().all(|stage| stage.index.name != expiry.name))))
     ) {
         return Err(invalid_record());
@@ -567,7 +567,7 @@ fn check_changes<'w>(
     let by = if page.is_some() { By::Sweep } else if reclaimed.is_some() { By::Reclaim } else { By::Batch };
     let asked = Asked::by(ops, condition);
     let mut unexplained = BTreeSet::new();
-    let mut admits = |table, change, named, bare| match ruling(occasion, licensed(by, owner_of(table), change, named, bare)) {
+    let mut admits = |table, change, asks, bare| match ruling(occasion, licensed(by, owner_of(table), change, names(change, asks), bare)) {
         Ruling::Pass => true,
         Ruling::Report => { unexplained.insert((table, change)); true }
         Ruling::Refuse => false,
@@ -580,20 +580,21 @@ fn check_changes<'w>(
                     let version = VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
                     event.deadline <= time.0 && (ended_rows.contains(&row) || erased_versions.contains(&(row, version)))
                 });
-                admits(table, Change::Fold, explained, true)
+                admits(table, Change::Fold, Asks { row: explained, ..Asks::default() }, true)
             }
-            adapter::Write::Define { def, .. } => admits(&def.table, Change::Declare, true, true),
-            adapter::Write::InstantSeries(edit) => admits(&edit.table, Change::Declare, true, true),
+            adapter::Write::Define { def, .. } => admits(&def.table, Change::Declare, Asks::default(), true),
+            adapter::Write::InstantSeries(edit) => admits(&edit.table, Change::Declare, Asks::default(), true),
             // A global lies in no table.
             adapter::Write::SetGlobal { .. } => matches!(by, By::Batch),
             adapter::Write::Put { table, row } =>
                 admits(table, Change::Put, asked.puts(table, row.key()), row.units.is_empty()),
-            adapter::Write::Drop(table) => admits(table, Change::Drop, asked.drops(table), true),
+            adapter::Write::Drop(table) =>
+                admits(table, Change::Drop, Asks { table: asked.drops(table), ..Asks::default() }, true),
             adapter::Write::Erase { table, permit, units, .. } =>
-                admits(table, Change::Erase, asked.erases(permit, units), units.is_empty()),
-            adapter::Write::EndExpiries { table, .. } => admits(table, Change::EndExpiries, false, true),
+                admits(table, Change::Erase, Asks { units: asked.erases(permit, units), ..Asks::default() }, units.is_empty()),
+            adapter::Write::EndExpiries { table, .. } => admits(table, Change::EndExpiries, Asks::default(), true),
             adapter::Write::Delete { table, key, valid, units } => {
-                let (change, named) = match valid {
+                let (change, row) = match valid {
                     // The deciding view chooses the all-time span for a table without valid time, and the span from the
                     // commit for one with it. `check_binding_writes` matches each ended attachment with its adoption.
                     adapter::DeleteValidTime::All if rtdb_typed::erase::binding::is_system_table(table) =>
@@ -603,7 +604,7 @@ fn check_changes<'w>(
                     adapter::DeleteValidTime::Interval(valid) =>
                         (Change::RemoveInterval, asked.retracts(table, key, units, *valid, time)),
                 };
-                admits(table, change, named, units.is_empty())
+                admits(table, change, Asks { row, ..Asks::default() }, units.is_empty())
             }
         };
         if !allowed { return Err(invalid_record()); }
@@ -806,6 +807,30 @@ mod tests {
         assert!(check_condition_adds(&[], &results, &writes, Timestamp(11)).is_err());
     }
 
+    /// An older build gave the row that an add creates all of valid time, whatever slices the row had beside it.
+    #[test]
+    fn a_created_counter_replays_over_all_of_valid_time_and_over_a_gap() {
+        let table = TableName::new("app", "stock").unwrap();
+        let add = BoundedAdd {
+            table: table.clone(), place: vec![1], id: vec![2], column: "units".into(), delta: 1,
+            min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse, expires: None,
+            units_on_create: BTreeSet::new(), bound_debits: BoundDebits::default(), bindings: Vec::new(),
+        };
+        let result = adapter::AddResult { mutation_ordinal: 0, effective_delta: 1 };
+        for valid in [typed::ValidTime::ALWAYS, typed::ValidTime { from: 5, to: Some(20) }] {
+            let writes = [adapter::Write::Put { table: table.clone(), row: typed::Row {
+                place: vec![1], id: vec![2], units: BTreeSet::new(), valid, expires: None,
+                columns: [("units".into(), typed::Value::Int64(1))].into(),
+            } }];
+            for occasion in [Occasion::BeforeAppend, Occasion::Recorded] {
+                let ops = [Mutation::Add(add.clone())];
+                assert!(check_changes(None, &ops, &[], &[], &writes, Timestamp(11), occasion).unwrap().is_empty());
+                assert!(check_changes(None, &[], std::slice::from_ref(&add), std::slice::from_ref(&result), &writes, Timestamp(11), occasion)
+                    .unwrap().is_empty());
+            }
+        }
+    }
+
     #[test]
     fn a_change_that_no_operation_names_is_refused_before_its_append_and_reported_after() {
         let table = TableName::new("app", "stock").unwrap();
@@ -822,14 +847,18 @@ mod tests {
             erase(None),
         ];
         let asked = Asked::by(&ops, &[]);
-        assert!(asked.puts(&table, key(b"one")) && !asked.puts(&table, key(b"two")));
-        assert!(asked.puts(&other, key(b"two")) && !asked.puts(&held, key(b"two")));
+        let unasked = Asks::default();
+        assert_eq!(asked.puts(&table, key(b"one")), Asks { row: true, ..unasked });
+        assert_eq!(asked.puts(&table, key(b"two")), unasked);
+        assert_eq!(asked.puts(&other, key(b"two")), Asks { table: true, ..unasked });
+        assert_eq!(asked.puts(&held, key(b"two")), unasked);
+        assert!(!names(Change::Put, unasked) && !names(Change::Erase, Asks { row: true, ..unasked }));
         assert!(asked.deletes(&table, &key(b"one"), &none) && !asked.deletes(&table, &key(b"two"), &none));
         assert!(asked.drops(&other) && !asked.drops(&table));
         assert!(asked.erases(&[7; 32], &[b"unit".to_vec()].into()));
         assert!(!asked.erases(&[8; 32], &[b"unit".to_vec()].into()) && !asked.erases(&[7; 32], &[b"else".to_vec()].into()));
         let holds = [erase(Some(adapter::Hold { id: vec![1; 16], at: adapter::HoldAt::Source }))];
-        assert!(Asked::by(&holds, &[]).puts(&held, key(b"two")));
+        assert_eq!(Asked::by(&holds, &[]).puts(&held, key(b"two")), Asks { copies: true, ..unasked });
 
         let bounds = rtdb_typed::bound::bounds_table().table;
         for change in [Change::Put, Change::Erase, Change::Drop, Change::RemoveFromCommit] {
@@ -844,6 +873,11 @@ mod tests {
         assert_eq!(licensed(By::Batch, owner_of(&rtdb_typed::erase::binding::table()), Change::Put, false, true), Licence::Given);
         assert_eq!(licensed(By::Reclaim, owner_of(&bounds), Change::RemoveAlways, false, true), Licence::Given);
         assert_eq!(licensed(By::Reclaim, owner_of(&table), Change::RemoveAlways, true, true), Licence::Refused);
+        for by in [By::Batch, By::Sweep, By::Refusal] {
+            for end in [Change::RemoveFromCommit, Change::RemoveAlways] {
+                assert_eq!(licensed(by, owner_of(&bounds), end, false, true), Licence::Given, "the old end of a ledger row and the new one");
+            }
+        }
         for refund in [Change::Put, Change::RemoveFromCommit] {
             assert_eq!(licensed(By::Sweep, owner_of(&bounds), refund, false, true), Licence::Given);
             assert_eq!(licensed(By::Sweep, owner_of(&table), refund, false, true), Licence::Refused);
@@ -866,13 +900,14 @@ mod tests {
         assert!(check_sweep(&page, &[delete.clone(), end([2].into())]).is_err());
         assert!(check_sweep(&page, &[end([1].into()), end([1].into())]).is_err());
 
-        let refund = |table: TableName| adapter::Write::Delete {
-            table, key: key.clone(), valid: adapter::DeleteValidTime::FromCommit, units: BTreeSet::new(),
-        };
-        let swept = |last| check_sweep(&page, &[delete.clone(), end([1, 2].into()), last]);
-        assert!(swept(refund(rtdb_typed::bound::bound_blocks_table().table)).is_ok());
-        assert!(swept(refund(rtdb_typed::bound::bound_seeds_table().table)).is_err());
-        assert!(swept(refund(TableName::new("app", "other").unwrap())).is_err());
+        for valid in [adapter::DeleteValidTime::FromCommit, adapter::DeleteValidTime::All] {
+            let refund = |table: TableName| adapter::Write::Delete { table, key: key.clone(), valid, units: BTreeSet::new() };
+            let swept = |last| check_sweep(&page, &[delete.clone(), end([1, 2].into()), last]);
+            assert!(swept(refund(rtdb_typed::bound::bound_blocks_table().table)).is_ok());
+            assert!(swept(refund(rtdb_typed::bound::bounds_table().table)).is_ok());
+            assert!(swept(refund(rtdb_typed::bound::bound_seeds_table().table)).is_err());
+            assert!(swept(refund(TableName::new("app", "other").unwrap())).is_err());
+        }
     }
 
     #[test]

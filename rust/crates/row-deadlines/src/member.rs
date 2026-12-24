@@ -12,7 +12,7 @@ use rtdb_typed::{
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest, id::Iid};
 use uuid::Uuid;
 
-use super::{RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
+use super::{RowDeadlineIndex, TreeEdits, invalid, strictly_after};
 
 const MEMBER_FORMAT: u32 = 1;
 
@@ -90,7 +90,7 @@ impl RowDeadlineIndex<'_> {
 
     pub(super) async fn withdraw_member_progress(&self, roots: RowDeadlineRoots, id: Uuid) -> Result<RowDeadlineRoots> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots); };
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(member_prefix(id)), self.memory).await?;
+        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, member_prefix(id), self.memory).await?;
         if rows.is_empty() { return Ok(roots); }
         let slots = self.apply_slots(roots.slots, Some(&root), rows.into_iter().map(|row| (row.key, None)).collect(), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
@@ -101,7 +101,7 @@ impl RowDeadlineIndex<'_> {
     pub(super) async fn edit_member_progress_rewind(
         &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, edits: &mut TreeEdits,
     ) -> Result<()> {
-        let range = prefix_keys(KeyNamespace::ReactionMemberProgress.key());
+        let range = KeyNamespace::ReactionMemberProgress.key()..KeyNamespace::ReactionMemberProgress.end();
         self.rewind_range(roots, historical, range, edits, |value| {
             let _: MemberProgress = decode_value(MEMBER_FORMAT, value)?;
             Ok(())
@@ -160,6 +160,31 @@ mod tests {
         assert_eq!(index.member_progress(withdrawn, &address).await.unwrap(), None);
     }
 
+    /// An id that ends in 0xff bytes selects its own progress, and none of the next id.
+    #[tokio::test]
+    async fn a_withdrawal_removes_the_progress_of_its_own_reaction_for_every_id() {
+        let objects = DeadlineStore::in_memory();
+        let memory = MemoryBudget::new(1 << 22);
+        let table = TableName::new("app", "jobs").unwrap();
+        for (db, id) in [0xff, 0xffff, u128::MAX].into_iter().enumerate() {
+            let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(db as u128 + 1)))
+                .with_lineage(&rtdb_keys::memory::lineage_keys());
+            let progress = MemberProgress::fresh(Version(5));
+            let mut roots = RowDeadlineRoots::default();
+            let [own, below, above] = [id, id - 1, id.checked_add(1).unwrap_or(1)].map(Uuid::from_u128);
+            let address = |id| ReactionAddress::new(table.table_ref(), b"queue", id).unwrap();
+            for id in [own, below, above] {
+                let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();
+                roots = index.stage_reaction_enroll(roots, [3; 32], interest, Version(1)).await.unwrap();
+                roots = index.write_member_progress(roots, &address(id), progress).await.unwrap();
+            }
+            let (roots, withdrawn) = index.stage_reaction_withdraw(roots, [3; 32], own).await.unwrap();
+            assert_eq!(withdrawn.unwrap().interest.id, own);
+            assert_eq!(index.member_progress(roots, &address(own)).await.unwrap(), None);
+            for other in [below, above] { assert_eq!(index.member_progress(roots, &address(other)).await.unwrap(), Some(progress)); }
+        }
+    }
+
     /// Progress stays after the last row of its place is erased, so its key holds a digest and no byte of the place.
     #[tokio::test]
     async fn progress_names_its_place_by_a_keyed_digest_only() {
@@ -171,8 +196,8 @@ mod tests {
         let table = TableName::new("app", "jobs").unwrap();
         let address = ReactionAddress::new(table.table_ref(), b"person@example.org", id).unwrap();
         let roots = index.write_member_progress(RowDeadlineRoots::default(), &address, MemberProgress::through(Version(5))).await.unwrap();
-        for name in objects.list_all("rtdb/").await.unwrap() {
-            let (bytes, _) = objects.get_tagged(&name).await.unwrap().unwrap();
+        for name in objects.objects().list_all("rtdb/").await.unwrap() {
+            let (bytes, _) = objects.objects().get_tagged(&name).await.unwrap().unwrap();
             assert!(!bytes.windows(18).any(|part| part == b"person@example.org"), "{name} holds the place");
         }
         assert_eq!(index.member_progress(roots, &address).await.unwrap().map(MemberProgress::after), Some(Version(5)));

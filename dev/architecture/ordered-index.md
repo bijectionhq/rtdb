@@ -14,6 +14,8 @@ The pinned file's section key identifies the table incarnation and projection.
 The shared read validates the section format and stored digest, applies the file's fork cap, and reconstructs a missing or damaged section from that file's retained history.
 Readers emit `ClaimShape::Narrow` IID sets or `ClaimShape::Ordered` `(Iid, OrderBound)` streams for `BoundMerge` and `SortLimit`, with rank-cutoff stopping over `OrderBound` and `(order key, iid)` in `rtdb-query-operators::sort` and `rtdb-value::order`.
 
+The keys of one family lie in the order that SQL compares by (Verus `sql_key_order`), so such a range answers its comparison.
+The key holds the two zeros apart and SQL does not, so a predicate on a zero or a NaN reads the whole index (`float_bits::bounds_a_range`).
 A value that the key cannot order, such as a 256-bit decimal or a fixed-size binary, has no order key.
 One such value makes the partition answer an ordered claim with an unordered nomination of all its rows, which the scan reads before it consults a bound.
 A date bound is a day without a zone, while the sort places a day at its start in the session's zone.

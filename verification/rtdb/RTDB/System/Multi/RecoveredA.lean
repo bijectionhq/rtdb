@@ -32,14 +32,6 @@ theorem receipts :
   rw [continued_six] at after
   exact ⟨a, b, before, after, rfl⟩
 
-/-- The selected end is unique even for another valid voter choice
-at this state. A fact alone would give only the lower bound. -/
-theorem cut {F : Nat → Bool} {n : Nat} (cert : Cert (fenced row) 1 F n) : n = 6 := by
-  have recorded : retainedFact ∈ (fenced row).facts := by
-    rw [(receipts row).2.2.2.1]
-    exact List.mem_cons_self
-  exact end_eq inj (reached row) recorded (Nat.le_refl 6) cert
-
 /-- The symbolic seals of the original sends are checked on the retained
 branch itself. No use of the trimmed branch's later writer fact. -/
 theorem partition :
@@ -71,7 +63,7 @@ theorem unique {F : Nat → Bool} {n : Nat} (cert : Cert (fenced row) 1 F n)
     (page : Log.Logkeeper.VerifiedPage HistoryA.hash [] (fenced row))
     (birth : page.after = 0) (covered : n ≤ page.records.length) :
     select n (packets row) page.records = some (birthPage row).records := by
-  have endAt := cut row cert
+  have endAt := RTDB.System.Multi.PriorWriter.unique_end row cert
   subst n
   rw [selected (partition row) page.records covered]
   apply congrArg some

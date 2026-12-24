@@ -8,6 +8,7 @@ extern crate self as rtdb_unit_store;
 
 pub mod crypt;
 pub mod cache;
+pub mod collection_kind;
 pub mod damaged;
 pub mod recovery_point;
 pub mod plaintext_cache;
@@ -37,6 +38,7 @@ pub use object_store::{SealedPages, StoredUnit};
 
 pub use rtdb_keys::keyrings;
 pub mod record_payload;
+mod remembered_rows;
 pub mod unit;
 pub mod unit_name;
 

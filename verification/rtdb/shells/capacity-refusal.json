@@ -47,7 +47,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/history/pins.rs"],
       "require": {
-        "the ordered pin fold charges only live keys": "(?s)pub\\(crate\\) fn apply_pin\\(.*?\\{\\s*check_window\\(pin\\)\\?;\\s*self\\.expire_pins\\(witnessed_lo\\);(?:(?!\\bfn ).)*?let pin = fold_pin\\(&name, pin, self\\.pins\\.iter\\(\\), limit, witnessed_lo\\)\\?;",
+        "the ordered pin fold charges only live keys": "(?s)pub\\(crate\\) fn apply_pin\\(.*?\\{\\s*check_window\\(pin, witnessed_lo\\)\\?;\\s*self\\.expire_pins\\(witnessed_lo\\);(?:(?!\\bfn ).)*?let pin = fold_pin\\(&name, pin, self\\.pins\\.iter\\(\\), limit, witnessed_lo\\)\\?;",
         "the ordered cursor fold uses the same pin register": "(?s)pub\\(crate\\) fn apply_cursor_pin\\(.*?\\{\\s*self\\.expire_pins\\(witnessed_lo\\);(?:(?!\\bfn ).)*?let pin = fold_cursor_pin\\(&name, pin, self\\.pins\\.iter\\(\\), limit, position, witnessed_lo\\)\\?;"
       }
     },

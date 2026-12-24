@@ -335,13 +335,13 @@ message ParkedHead {
 }
 
 // An exact fenced end proved by a keeper quorum. It carries no writer signature and confers no batch coverage.
-// Among custody receipts, only TerminalSealed can carry this arm. Erase, revocation and fork receipts use Exact anchors.
+// Only a parked head carries it. Custody receipts use Exact anchors.
 
 message FenceBacked {
   // Canonical Logkeeper Checkpoint bytes, with Sealed evidence and the signing members' cell-CA certificate chains.
   // Verify the checkpoint offline against the trusted cell CA, including its database, cut and chain.
   // Terminality and the RTDB epoch come from the settled head.
   bytes checkpoint = 1;
-  // The epoch of the parked checkpoint. For a terminal receipt it equals the decision's writer_epoch.
+  // The epoch of the parked checkpoint.
   uint64 writer_epoch = 2;
 }

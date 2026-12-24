@@ -29,8 +29,8 @@ impl DispatchBudget {
         Self::until(&self.clock, self.deadline.min(self.clock.now() + duration))
     }
 
-    pub(crate) fn register_deadline(&self) -> tokio::time::Instant {
-        tokio::time::Instant::from_std(self.deadline.into_std())
+    pub(crate) fn register_deadline(&self) -> rtdb_cell_records::timing::ReadBefore<'_> {
+        rtdb_cell_records::timing::ReadBefore::new(self.clock.as_ref(), self.deadline)
     }
 
     pub fn expired(&self) -> bool { self.clock.now() >= self.deadline }

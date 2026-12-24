@@ -3,7 +3,8 @@
 //! equal key on successful opening. No injectivity assumption is needed.
 
 use crate::{
-    catalog_candidates::{self, member, same},
+    catalog_candidates::{self, member},
+    comparison::same,
     schedule,
     tasks::{self, Task, TopDependencies},
 };

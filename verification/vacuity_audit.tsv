@@ -1,0 +1,366 @@
+hazard	path	verdict	items	basis	reason
+control	rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs	owed	needed		No negative control breaks the promise yet.
+control	rust/crates/adapter-server/src/data/writer_step.rs	owed	needs verb_of		No negative control breaks the promise yet.
+control	rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs	owed	RestoreContinuation::marker		No negative control breaks the promise yet.
+control	rust/crates/adapter-server/src/protocol/status/class.rs	owed	number outcome_unknown retry_is_final told unbinds		No negative control breaks the promise yet.
+control	rust/crates/adapter-server/src/protocol/verb/ingress_step.rs	owed	writer_read_verb		No negative control breaks the promise yet.
+control	rust/crates/blob/src/key/path.rs	owed	ObjectKey::as_str delimited		No negative control breaks the promise yet.
+control	rust/crates/blob/src/object/gathering.rs	owed	Observed::latest		No negative control breaks the promise yet.
+control	rust/crates/blob/src/object/listing.rs	owed	ListContinuation::as_str ListingCursors::default		No negative control breaks the promise yet.
+control	rust/crates/catalog/src/account.rs	owed	Accounted::none KeptRows::into_parts		No negative control breaks the promise yet.
+control	rust/crates/catalog/src/rebuild_account.rs	owed	RebuildAccount::over		No negative control breaks the promise yet.
+control	rust/crates/cell-due/src/due_kind.rs	owed	Told::not_handed_over		No negative control breaks the promise yet.
+control	rust/crates/cell-due/src/due_runner/director.rs	owed	Director::new		No negative control breaks the promise yet.
+control	rust/crates/cell-records/src/seal_history/restore_walk.rs	owed	RestoreWalk::from		No negative control breaks the promise yet.
+control	rust/crates/cell/src/control/balancer/attach_turns.rs	owed	AttachTurns::new		No negative control breaks the promise yet.
+control	rust/crates/cell/src/lifecycle/tenure.rs	owed	SealedTenure::epoch Tenure::epoch		No negative control breaks the promise yet.
+control	rust/crates/cell/src/peer/relay_admission.rs	owed	RelayAdmission::released		No negative control breaks the promise yet.
+control	rust/crates/columnar/src/probe_rows.rs	owed	ProbeRows::contiguous ProbeRows::first_run ProbeRows::input_row ProbeRows::new ProbeRows::push ProbeRows::rows ProbeRows::run_at		No negative control breaks the promise yet.
+control	rust/crates/columnar/src/row_runs.rs	owed	RowRuns::at RowRuns::count RowRuns::end RowRuns::item RowRuns::lengthen RowRuns::new RowRuns::push RowRuns::rows RowRuns::start		No negative control breaks the promise yet.
+control	rust/crates/database/src/attached/tenant_access.rs	owed	TenantAccess::restricted		No negative control breaks the promise yet.
+control	rust/crates/database/src/read/bound.rs	owed	ReplicaRead::cut ReplicaRead::from_read_index		No negative control breaks the promise yet.
+control	rust/crates/database/src/read_selector.rs	owed	ReadSelector::as_of ReadSelector::latest ReadSelector::with_floor		No negative control breaks the promise yet.
+control	rust/crates/database/src/serving/access.rs	owed	AttachmentAccess::default		No negative control breaks the promise yet.
+control	rust/crates/effects/src/actor/contract.rs	owed	every_run_keeps_the_invariant		No negative control breaks the promise yet.
+control	rust/crates/effects/src/actor/exclusive.rs	owed	every_turn_keeps_the_invariant		No negative control breaks the promise yet.
+control	rust/crates/erase-ledger/src/masking_mark/decision.rs	owed	ProvedMark::database ToldThrough::database		No negative control breaks the promise yet.
+control	rust/crates/erasure/src/audits.rs	owed	Audits::failures Audits::still_reached		No negative control breaks the promise yet.
+control	rust/crates/fold-core/src/temporal/ceiling_step.rs	owed	split_at		No negative control breaks the promise yet.
+control	rust/crates/fold-persisted/src/durable_roots/publication/stored.rs	owed	Stored::named		No negative control breaks the promise yet.
+control	rust/crates/fold-persisted/src/durable_roots/root_choice.rs	owed	RootSearch::new		No negative control breaks the promise yet.
+control	rust/crates/fold-persisted/src/history/declared_line.rs	owed	DeclaredLine::first		No negative control breaks the promise yet.
+control	rust/crates/fold-persisted/src/history/value_line.rs	owed	ValueLine::new		No negative control breaks the promise yet.
+control	rust/crates/fold-persisted/src/live/install.rs	owed	ByTable::new		No negative control breaks the promise yet.
+control	rust/crates/fold-persisted/src/live/relation.rs	owed	add_group		No negative control breaks the promise yet.
+control	rust/crates/fold-persisted/src/sections/fields.rs	owed	take		No negative control breaks the promise yet.
+control	rust/crates/format/src/bloom/probe_step.rs	owed	hashes		No negative control breaks the promise yet.
+control	rust/crates/format/src/float_xor/bit_stream.rs	owed	BitWriter::new		No negative control breaks the promise yet.
+control	rust/crates/format/src/float_xor/window_step.rs	owed	Window::named		No negative control breaks the promise yet.
+control	rust/crates/format/src/iid_block.rs	owed	in_order intersects		No negative control breaks the promise yet.
+control	rust/crates/format/src/iid_bounds.rs	owed	IidPrefixRange::covering		No negative control breaks the promise yet.
+control	rust/crates/format/src/key_bound.rs	owed	joined		No negative control breaks the promise yet.
+control	rust/crates/format/src/label_slots.rs	owed	Stems::insert Stems::new		No negative control breaks the promise yet.
+control	rust/crates/format/src/packed_bits.rs	owed	PackedBits::exact		No negative control breaks the promise yet.
+control	rust/crates/format/src/packed_cells.rs	owed	PackedCells::with_capacity		No negative control breaks the promise yet.
+control	rust/crates/format/src/page_facts.rs	owed	PageFold::finish		No negative control breaks the promise yet.
+control	rust/crates/format/src/page_ids.rs	owed	joined		No negative control breaks the promise yet.
+control	rust/crates/format/src/segment_bitmap/chunks.rs	owed	Chunks::join Chunks::set_word Chunks::with_capacity		No negative control breaks the promise yet.
+control	rust/crates/format/src/series_pack/bit_lanes.rs	owed	Carry::new		No negative control breaks the promise yet.
+control	rust/crates/format/src/timeseries/retraction_cut.rs	owed	Deltas::all Deltas::is_empty Deltas::new Deltas::seen		No negative control breaks the promise yet.
+control	rust/crates/format/src/trie/insert_step.rs	owed	insert_row insert_rows		No negative control breaks the promise yet.
+control	rust/crates/format/src/trie/leaf_sort_step.rs	owed	merge_overflow_rows merge_pending_rows		No negative control breaks the promise yet.
+control	rust/crates/geometry/src/cells/id.rs	owed	CellId::faces		No negative control breaks the promise yet.
+control	rust/crates/geometry/src/spatial_key.rs	owed	append_cell_ranges append_cover_ranges		No negative control breaks the promise yet.
+control	rust/crates/history/src/basis/interval.rs	owed	RestoreLink::span RestoreMark::span		No negative control breaks the promise yet.
+control	rust/crates/history/src/entry/wire.rs	owed	encode		No negative control breaks the promise yet.
+control	rust/crates/history/src/lineage/audience/layout.rs	owed	put_ceilings put_identities		No negative control breaks the promise yet.
+control	rust/crates/history/src/lineage/statement.rs	owed	AudienceDigest::bytes AudienceDigest::new BirthStatement::bytes		No negative control breaks the promise yet.
+control	rust/crates/history/src/writer_evidence/path.rs	owed	VerifiedSeal::end VerifiedSeal::holds VerifiedSeal::seal VerifiedSeal::segment_id		No negative control breaks the promise yet.
+control	rust/crates/index/src/derive/coverage.rs	owed	ValidCoverage::begun ValidCoverage::cover ValidCoverage::new		No negative control breaks the promise yet.
+control	rust/crates/index/src/derive/moves.rs	owed	moved record		No negative control breaks the promise yet.
+control	rust/crates/index/src/derive/row_changes.rs	owed	changes_after place slices_at		No negative control breaks the promise yet.
+control	rust/crates/index/src/kept_total/coverage.rs	owed	SumColumn::name		No negative control breaks the promise yet.
+control	rust/crates/index/src/section/blocks.rs	owed	Reach::nothing Reach::with		No negative control breaks the promise yet.
+control	rust/crates/index/src/spatial/leaf_range.rs	owed	first_meeting		No negative control breaks the promise yet.
+control	rust/crates/lineage/src/lineage/chain.rs	owed	take		No negative control breaks the promise yet.
+control	rust/crates/log-release/src/trim_cut.rs	owed	TrimCut::checkpoint		No negative control breaks the promise yet.
+control	rust/crates/log/src/clock_envelope.rs	owed	ClockEnvelope::authenticated ClockEnvelope::fleet_bounds ClockEnvelope::new join		No negative control breaks the promise yet.
+control	rust/crates/log/src/released_record.rs	owed	ReleasedRecord::at		No negative control breaks the promise yet.
+control	rust/crates/log/src/scoped_head/annex_step.rs	owed	accounted is		No negative control breaks the promise yet.
+control	rust/crates/log/src/scoped_head/cut.rs	owed	RecordedCut::parked reopen		No negative control breaks the promise yet.
+control	rust/crates/log/src/scoped_head/restore.rs	owed	basis ends issue_end untouched		No negative control breaks the promise yet.
+control	rust/crates/log/src/seal_pack/header.rs	owed	Header::birth Header::index Header::offsets_end Header::openings		No negative control breaks the promise yet.
+control	rust/crates/log/src/segment_log/cover.rs	owed	Cover::seals		No negative control breaks the promise yet.
+control	rust/crates/log/src/time/deadline.rs	owed	WitnessedDeadline::as_timestamp WitnessedDeadline::at		No negative control breaks the promise yet.
+control	rust/crates/maintenance/src/compact/same_time_step.rs	owed	PartsSeen::none		No negative control breaks the promise yet.
+control	rust/crates/maintenance/src/merge/dealt.rs	owed	Dealt::none		No negative control breaks the promise yet.
+control	rust/crates/pool-feed/src/following.rs	owed	Following::new		No negative control breaks the promise yet.
+control	rust/crates/pool-feed/src/head_read.rs	owed	HeadSweeps::new OwnerWord::new		No negative control breaks the promise yet.
+control	rust/crates/query-operators/src/row_chains.rs	owed	Chains::new Runs::finish Runs::new Runs::reserve Runs::rows		No negative control breaks the promise yet.
+control	rust/crates/query-operators/src/slot_table.rs	owed	SlotTable::new		No negative control breaks the promise yet.
+control	rust/crates/query-operators/src/sort/stable.rs	owed	merge sort		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/collection/basis.rs	owed	RootRegister::select Selected::basis		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/collection/codec.rs	owed	RootRegister::to_bytes array put_root take_entries take_root take_roots		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/collection/edit.rs	owed	Edited::answer Edited::register ParkAdmission::belongs_to StagedRoot::database StagedRoot::epoch StagedRoot::root		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/collection/readback.rs	owed	same_bytes		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/collection/register.rs	owed	CoveredRoot::clone PublishedRoot::root RegisteredEntry::is_birth		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/collection/validation.rs	owed	before		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/collection/winners.rs	owed	request		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/root_history/coverage.rs	owed	RootHistory::winners past position trim		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/root_history/projection.rs	owed	dense		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/root_history/publication.rs	owed	past position		No negative control breaks the promise yet.
+control	rust/crates/reclaim/src/unneeded.rs	owed	Abandoned::object Unneeded::database Unneeded::object		No negative control breaks the promise yet.
+control	rust/crates/seal/src/chunk_nonce.rs	owed	ChunkNonces::new chunk_nonce		No negative control breaks the promise yet.
+control	rust/crates/session/src/admission/authority.rs	owed	DatabaseAdmission::reader_scope		No negative control breaks the promise yet.
+control	rust/crates/session/src/txn/budget.rs	owed	Budget::end		No negative control breaks the promise yet.
+control	rust/crates/session/src/txn/characteristics.rs	owed	TxnCharacteristics::read_only TxnCharacteristics::read_write		No negative control breaks the promise yet.
+control	rust/crates/session/src/txn/submission_key.rs	owed	SubmissionKey::identity		No negative control breaks the promise yet.
+control	rust/crates/tx/src/replay/batch.rs	owed	StagedBatch::binding StagedBatch::new StagedBatch::shared StagedBatch::write		No negative control breaks the promise yet.
+control	rust/crates/tx/src/replay/birth.rs	owed	Opening::root		No negative control breaks the promise yet.
+control	rust/crates/tx/src/replay/decided.rs	owed	Decided::encoded Decided::later Decided::of		No negative control breaks the promise yet.
+control	rust/crates/tx/src/replay/standing.rs	owed	Shown::standing		No negative control breaks the promise yet.
+control	rust/crates/tx/src/transact/held.rs	owed	Held::get Held::opened Held::succeeding		No negative control breaks the promise yet.
+control	rust/crates/tx/src/transact/judged.rs	owed	Judged::held Judged::into_parts Judged::record Judged::rows		No negative control breaks the promise yet.
+control	rust/crates/tx/src/transact/publication.rs	owed	publish		No negative control breaks the promise yet.
+control	rust/crates/typed/src/algebra/evidence.rs	owed	AdmittedPlan::check_governed_maintained_structure AdmittedPlan::eligible AdmittedPlan::requested MaintainedAdmissionEvidence::epochs_digest MaintainedAdmissionEvidence::kind MaintainedAdmissionEvidence::scope MaintainedScopeBinding::authority_epoch_digest MaintainedScopeBinding::read_digest		No negative control breaks the promise yet.
+control	rust/crates/typed/src/algebra/properties.rs	owed	Dependency::snapshot		No negative control breaks the promise yet.
+control	rust/crates/typed/src/bound/timeline/span.rs	owed	Span::one		No negative control breaks the promise yet.
+control	rust/crates/typed/src/changes/coverage.rs	owed	Coverage::reach		No negative control breaks the promise yet.
+control	rust/crates/typed/src/changes/envelope.rs	owed	before_block		No negative control breaks the promise yet.
+control	rust/crates/typed/src/changes/prior_slices.rs	owed	PriorSlices::new		No negative control breaks the promise yet.
+control	rust/crates/typed/src/changes/window_step.rs	owed	earliest_start edges meeting		No negative control breaks the promise yet.
+control	rust/crates/typed/src/changes/writer_cursor.rs	owed	WriterChangeCursor::commit WriterChangeCursor::event WriterChangeCursor::version		No negative control breaks the promise yet.
+control	rust/crates/typed/src/filter/mask.rs	owed	joined		No negative control breaks the promise yet.
+control	rust/crates/typed/src/filter/meaning.rs	owed	any_null each each_may one		No negative control breaks the promise yet.
+control	rust/crates/typed/src/filter/valid.rs	owed	ValidSelect::span		No negative control breaks the promise yet.
+control	rust/crates/typed/src/judge/bounds/debits.rs	owed	Changes::new Histories::new		No negative control breaks the promise yet.
+control	rust/crates/typed/src/judge/bounds/prefix.rs	owed	Prefix::new Prefix::record		No negative control breaks the promise yet.
+control	rust/crates/typed/src/judge/bounds/rows.rs	owed	Groups::new		No negative control breaks the promise yet.
+control	rust/crates/typed/src/judge/judge_step.rs	owed	any_matches		No negative control breaks the promise yet.
+control	rust/crates/typed/src/judge/row_history.rs	owed	Masks::read		No negative control breaks the promise yet.
+control	rust/crates/typed/src/maintained/counts.rs	owed	RowsMoved::none		No negative control breaks the promise yet.
+control	rust/crates/typed/src/maintained/signed384.rs	owed	Signed384::size Signed384::zero divided negated raised ten_to term		No negative control breaks the promise yet.
+control	rust/crates/typed/src/maintained/window.rs	owed	Window::new		No negative control breaks the promise yet.
+control	rust/crates/typed/src/ordered_merge/selection.rs	owed	arrange		No negative control breaks the promise yet.
+control	rust/crates/typed/src/read/page_room.rs	owed	WalkCount::new		No negative control breaks the promise yet.
+control	rust/crates/typed/src/read/row_page.rs	owed	RowPage::into_parts RowPage::new		No negative control breaks the promise yet.
+control	rust/crates/typed/src/seek/posting.rs	owed	ChangedRow::into_parts RowBatch::entry RowBatch::new RowBatch::other		No negative control breaks the promise yet.
+control	rust/crates/typed/src/seek/term.rs	owed	expiry_window		No negative control breaks the promise yet.
+control	rust/crates/typed/src/submit/decision/layout.rs	owed	put_adds put_cancelled put_deadlines put_erasures put_groups put_singles put_values		No negative control breaks the promise yet.
+control	rust/crates/typed/src/submit/erasure.rs	owed	erasure_bytes		No negative control breaks the promise yet.
+control	rust/crates/value/src/algebra/cut.rs	owed	partition_point		No negative control breaks the promise yet.
+control	rust/crates/value/src/algebra/heap.rs	owed	arrange		No negative control breaks the promise yet.
+control	rust/crates/value/src/budget.rs	owed	count_admits_one		No negative control breaks the promise yet.
+control	rust/crates/value/src/calendar/civil_date.rs	owed	CivilDate::ymd date_of		No negative control breaks the promise yet.
+control	rust/crates/value/src/codec.rs	owed	tag_commit		No negative control breaks the promise yet.
+control	rust/crates/value/src/coord/cut.rs	owed	Cut::database_id Cut::new Cut::version		No negative control breaks the promise yet.
+control	rust/crates/value/src/exact_sum/digits.rs	owed	lowest odd_part		No negative control breaks the promise yet.
+control	rust/crates/value/src/exact_sum/magnitude.rs	owed	highest_of negated window		No negative control breaks the promise yet.
+control	rust/crates/value/src/exact_sum/nearest.rs	owed	nearest		No negative control breaks the promise yet.
+control	rust/crates/value/src/exact_sum/ratio.rs	owed	rounded_ratio		No negative control breaks the promise yet.
+control	rust/crates/value/src/exact_sum/state.rs	owed	ExactSum::add_units ExactSum::copied ExactSum::merge ExactSum::zero LinearSum::add_bits LinearSum::add_integer LinearSum::empty add_limbs widened		No negative control breaks the promise yet.
+control	rust/crates/value/src/index_key/field.rs	owed	ordered_instant		No negative control breaks the promise yet.
+control	rust/crates/value/src/index_key/span.rs	owed	KeySpan::new KeySpan::of		No negative control breaks the promise yet.
+control	rust/crates/value/src/lapse/deadline.rs	owed	before_reserve		No negative control breaks the promise yet.
+control	rust/crates/value/src/outcome.rs	owed	Outcome::of Outcome::retry_boundary		No negative control breaks the promise yet.
+control	rust/crates/value/src/percentile.rs	owed	discrete		No negative control breaks the promise yet.
+control	rust/crates/value/src/proto_field.rs	owed	take_fixed take_signed		No negative control breaks the promise yet.
+control	rust/crates/value/src/record_field.rs	owed	fixed		No negative control breaks the promise yet.
+control	rust/crates/value/src/retry_identity/ledger.rs	owed	BoundedIdentity::as_bytes BoundedIdentity::horizon BoundedIdentity::into_bytes PerpetualIdentity::as_bytes PerpetualIdentity::into_bytes		No negative control breaks the promise yet.
+control	rust/crates/value/src/schema/frame.rs	owed	Framed::family Framed::from_parts Framed::schema		No negative control breaks the promise yet.
+control	rust/crates/value/src/time/interval.rs	owed	Interval::lower Interval::upper		No negative control breaks the promise yet.
+control	rust/crates/value/src/time/log_cutoff.rs	owed	TimedLogCutoff::before TimedLogCutoff::certificate_sha256		No negative control breaks the promise yet.
+control	rust/crates/value/src/time/origin_bytes.rs	owed	encode		No negative control breaks the promise yet.
+control	rust/crates/value/src/time/position_bytes.rs	owed	encode		No negative control breaks the promise yet.
+control	rust/crates/value/src/varint.rs	owed	split split_u128		No negative control breaks the promise yet.
+control	rust/crates/writer/src/pipeline/writer/publication_turn.rs	owed	TurnLine::new		No negative control breaks the promise yet.
+control	rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	owed	Serving::replayed		No negative control breaks the promise yet.
+control	rust/crates/writer/src/pipeline/writer/stages/answer.rs	owed	Answer::into_receipt		No negative control breaks the promise yet.
+control	rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	owed	OwnedNow::installed		No negative control breaks the promise yet.
+control	rust/crates/writer/src/speculation/order.rs	owed	Pending::contents Queue::entries Queue::new		No negative control breaks the promise yet.
+control	verification/rtdb/dependencies/append_groups/positioned.rs	owed	received sent		No negative control breaks the promise yet.
+control	verification/rtdb/dependencies/own_cut/proof.rs	owed	installed_head reopened		No negative control breaks the promise yet.
+control	verification/rtdb/dependencies/receipt_lifetime/opening.rs	owed	reopen round_trip		No negative control breaks the promise yet.
+control	verification/rtdb/dependencies/receipt_lifetime/proof.rs	owed	Restores::checked additional_restore exact_mask_observation		No negative control breaks the promise yet.
+control	verification/rtdb/dependencies/restore_pages/served.rs	owed	lookup		No negative control breaks the promise yet.
+control	verification/rtdb/dependencies/restore_pages/walk.rs	owed	complete entries same_verdict single		No negative control breaks the promise yet.
+control	verification/rtdb/dependencies/segment_collection/deliveries.rs	owed	direct_shape		No negative control breaks the promise yet.
+control	verification/rtdb/dependencies/segment_collection/proof.rs	owed	admitted_park annex_len annex_view carried_takeover control_octet control_roundtrip masking_witness open_shape partial_restore private_park publication_restart reopen replayed_object restore_readback signed_batch successor_coverage trim_then_edit witnessed_terminal writer_retry		No negative control breaks the promise yet.
+control	verification/rtdb/dependencies/segment_collection/rollback.rs	owed	claim_and_cancel crashed_attempt cycle_round install prepare		No negative control breaks the promise yet.
+control	verification/verus/actor_passes/laws.rs	owed	no_run_has_two_passes		No negative control breaks the promise yet.
+control	verification/verus/adapter_submit_judge/laws.rs	owed	a_condition_is_the_fold_of_its_guards a_version_the_judge_passed_answers_the_same an_admitted_batch_left_no_guard_in_conflict plan_operations record_operation		No negative control breaks the promise yet.
+control	verification/verus/anomaly_kind/laws.rs	owed	the_fate_of_a_kind		No negative control breaks the promise yet.
+control	verification/verus/answer_delivery/proof.rs	owed	Authorized::reader_scope ReaderScope::clone		No negative control breaks the promise yet.
+control	verification/verus/append_landing/laws.rs	owed	a_current_seat_speaks_for_its_groups		No negative control breaks the promise yet.
+control	verification/verus/attach_turns/laws.rs	owed	no_run_scans_a_pool_twice_at_a_time		No negative control breaks the promise yet.
+control	verification/verus/attachment_access/proof.rs	owed	TenantSelectors::admits TenantSelectors::contains_audience		No negative control breaks the promise yet.
+control	verification/verus/basis_selection/laws.rs	owed	an_admitted_version_stays_open both_ends_of_a_restore_open		No negative control breaks the promise yet.
+control	verification/verus/bit_run/laws.rs	owed	a_run_reads_back flags_read_back		No negative control breaks the promise yet.
+control	verification/verus/block_dates/laws.rs	owed	a_block_shows_its_samples_from_the_version_that_wrote_them a_later_block_holds_only_later_samples a_mask_hides_only_what_its_block_shows a_merged_repeat_hides_what_one_of_the_two_hides all_fit no_cut_shows_two_samples_of_one_start		No negative control breaks the promise yet.
+control	verification/verus/block_entry/laws.rs	owed	a_block_with_a_sample_in_the_window_is_read		No negative control breaks the promise yet.
+control	verification/verus/burst_step/laws.rs	owed	a_landing_keeps_the_stage_right		No negative control breaks the promise yet.
+control	verification/verus/byte_budget/laws.rs	owed	one_overdraft_at_a_time_goes_beyond the_parent_gets_back_what_it_gave		No negative control breaks the promise yet.
+control	verification/verus/byte_sum/laws.rs	owed	a_refusal_is_the_callers a_reservation_is_the_whole_sum		No negative control breaks the promise yet.
+control	verification/verus/cadence/laws.rs	owed	a_stop_is_final		No negative control breaks the promise yet.
+control	verification/verus/cell_rounds/laws.rs	owed	no_run_has_two_rounds		No negative control breaks the promise yet.
+control	verification/verus/change_images/laws.rs	owed	a_filter_that_selects_no_image_did_not_change a_rows_images_are_all_that_its_history_changed an_image_has_its_edits_position every_moved_slice_is_an_image the_slices_handed_over_are_all_that_changed		No negative control breaks the promise yet.
+control	verification/verus/change_posting/proof.rs	owed	a_changed_row_is_posted_at_its_batch		No negative control breaks the promise yet.
+control	verification/verus/change_reach/laws.rs	owed	a_guards_ranges_hold_every_later_change a_put_is_found_by_its_unit_and_its_expiry a_selected_expiry_is_sought a_sweep_ends_only_unneeded_entries		No negative control breaks the promise yet.
+control	verification/verus/civil_date/laws.rs	owed	a_day_has_one_date		No negative control breaks the promise yet.
+control	verification/verus/codec/read_back.rs	owed	sections_open		No negative control breaks the promise yet.
+control	verification/verus/cold_offload/laws.rs	owed	a_run_that_nothing_owes_leaves no_owed_rewrite_leaves_the_plans		No negative control breaks the promise yet.
+control	verification/verus/cold_skip/laws.rs	owed	a_skipped_manifest_shows_nothing a_skipped_summary_hides_no_run a_summary_above_a_floor_owes_it_nothing a_summary_speaks_for_each_run		No negative control breaks the promise yet.
+control	verification/verus/compaction_heap/laws.rs	owed	a_run_holds_each_row_once_in_order		No negative control breaks the promise yet.
+control	verification/verus/compaction_step/laws.rs	owed	a_dated_output_bounds_its_rows a_merged_row_goes_only_where_no_read_finds_it a_same_time_row_goes_only_without_a_part the_counts_are_those_of_the_fates		No negative control breaks the promise yet.
+control	verification/verus/compaction_step/merge_order.rs	owed	asked the_outputs_hold_exactly_the_kept_rows		No negative control breaks the promise yet.
+control	verification/verus/compaction_step/visit_cells.rs	owed	a_merge_keeps_what_a_read_can_show a_visit_tells_what_the_newer_events_ended opened shown taken		No negative control breaks the promise yet.
+control	verification/verus/contributor_page/proof.rs	owed	clock_witness expiry_agrees expiry_transition same_charge		No negative control breaks the promise yet.
+control	verification/verus/counter/laws.rs	owed	a_line_with_room_goes_on no_number_is_given_twice		No negative control breaks the promise yet.
+control	verification/verus/covered_drop/laws.rs	owed	a_pass_may_stop_after_any_drop		No negative control breaks the promise yet.
+control	verification/verus/cow_range/laws.rs	owed	a_child_passed_over_holds_no_key a_range_read_of_a_leaf_is_exact		No negative control breaks the promise yet.
+control	verification/verus/dated_file/laws.rs	owed	an_added_value_is_found		No negative control breaks the promise yet.
+control	verification/verus/decided_once/proof.rs	owed	a_control_record_keeps_the_cut appends_in_time applies_a_record applies_in_time applies_in_turn compact decides_at_its_own_head folds_a_record inherited keeping lookup reopen replace restores_to_its_end row_at stages_each_row takes_the_place		No negative control breaks the promise yet.
+control	verification/verus/decimal20/laws.rs	owed	a_listing_by_name_is_a_listing_by_position		No negative control breaks the promise yet.
+control	verification/verus/decimal_join/laws.rs	owed	the_joined_type_holds_both		No negative control breaks the promise yet.
+control	verification/verus/decision_encoding/leaf.rs	owed	double entries event raised row_key single text		No negative control breaks the promise yet.
+control	verification/verus/decode_charge/laws.rs	owed	a_charge_covers_each_of_its_columns		No negative control breaks the promise yet.
+control	verification/verus/definition_line/laws.rs	owed	a_read_after_a_drop_shows_no_row_before_it a_row_left_out_is_shown_to_no_read a_scan_shows_no_row_that_a_rewrite_leaves_out		No negative control breaks the promise yet.
+control	verification/verus/dod_directory/laws.rs	owed	an_accepted_stream_has_every_row_in_order		No negative control breaks the promise yet.
+control	verification/verus/due_director/laws.rs	owed	no_run_serves_a_shard_twice_at_a_time		No negative control breaks the promise yet.
+control	verification/verus/due_tenure/laws.rs	owed	no_sweep_works_on_the_queue		No negative control breaks the promise yet.
+control	verification/verus/ended_slices/laws.rs	owed	a_version_ends_when_nothing_is_left an_edit_takes_exactly_what_it_covers		No negative control breaks the promise yet.
+control	verification/verus/entry/checkpoint.rs	owed	catalog installed installed_bytes payload readback reload renamed		No negative control breaks the promise yet.
+control	verification/verus/epoch_step/laws.rs	owed	a_restore_moves_every_bucket		No negative control breaks the promise yet.
+control	verification/verus/erase_part/laws.rs	owed	the_parts_name_every_version units_of		No negative control breaks the promise yet.
+control	verification/verus/error_codes/laws.rs	owed	the_codes_of_two_kinds_stay_apart		No negative control breaks the promise yet.
+control	verification/verus/event_page/laws.rs	owed	a_page_names_each_rows_operation a_position_reads_back		No negative control breaks the promise yet.
+control	verification/verus/exact_sum/laws.rs	owed	a_merge_stands_for_both a_state_stands_for_its_changes		No negative control breaks the promise yet.
+control	verification/verus/feed_delivery/laws.rs	owed	a_feed_goes_on_from_the_floor_that_it_named a_feed_without_a_time_floor_goes_on_from_the_floor_that_it_named a_page_held_back_is_not_whole a_page_keeps_the_least a_page_with_a_version_in_reach_advances a_restore_gives_no_number_again the_scan_starts_where_the_page_does		No negative control breaks the promise yet.
+control	verification/verus/feed_following/laws.rs	owed	no_run_outlasts_its_refusals		No negative control breaks the promise yet.
+control	verification/verus/feed_freshness/laws.rs	owed	a_current_follower_is_not_told a_head_read_in_between_is_not_told a_head_that_stays_unread_is_told a_sweep_proves_only_what_was_delivered an_advance_is_delivered_or_the_follower_is_told an_unread_head_proves_nothing		No negative control breaks the promise yet.
+control	verification/verus/feed_wait/laws.rs	owed	a_posting_stands_while_a_registration_does an_uncertain_version_goes_back_to_the_page every_new_version_is_looked_at		No negative control breaks the promise yet.
+control	verification/verus/filter_meaning/leaf.rs	owed	compare		No negative control breaks the promise yet.
+control	verification/verus/finished_erase/laws.rs	owed	a_receipt_waits_for_every_database an_owed_erase_is_answered no_puncture_is_forgotten what_is_remembered_settled		No negative control breaks the promise yet.
+control	verification/verus/floor_raise/laws.rs	owed	a_raise_keeps_what_a_recovery_reads		No negative control breaks the promise yet.
+control	verification/verus/fold/foldable_log.rs	owed	visited_checkpoint		No negative control breaks the promise yet.
+control	verification/verus/fold/journal_checkpoint.rs	owed	applied_root_chain replayed_root_chain resident_root_chain scanned_root_chain seeded_root_chain		No negative control breaks the promise yet.
+control	verification/verus/fold/journal_pages.rs	owed	any_answers clipped_deliveries		No negative control breaks the promise yet.
+control	verification/verus/fold/laws.rs	owed	replay_charges shown_holds_every_decision_once		No negative control breaks the promise yet.
+control	verification/verus/fold/root_rotation.rs	owed	a_journalled_publication_lies_inside_the_prefix applied_publication_keeps_two_distinct_roots the_opening_publication_is_not_journalled trim_forgets_only_older_roots_below_the_floor		No negative control breaks the promise yet.
+control	verification/verus/fresh_cut/laws.rs	owed	a_leased_answer_holds_every_earlier_commit a_prefix_that_holds_the_read_holds_every_earlier_commit an_answer_holds_every_earlier_commit the_round_of_a_read_is_sent_after_it		No negative control breaks the promise yet.
+control	verification/verus/group_budget/laws.rs	owed	a_group_ends		No negative control breaks the promise yet.
+control	verification/verus/head_round/laws.rs	owed	only_another_writer_fences_the_seat		No negative control breaks the promise yet.
+control	verification/verus/header_commitment/laws.rs	owed	header_commits_record names_what_its_body_reads sealed_header written_opens		No negative control breaks the promise yet.
+control	verification/verus/held_seat/laws.rs	owed	an_answer_is_final		No negative control breaks the promise yet.
+control	verification/verus/held_tail/laws.rs	owed	a_certified_walk_leaves_no_gap		No negative control breaks the promise yet.
+control	verification/verus/history_floor/laws.rs	owed	a_pin_at_the_cap_stays a_raise_keeps_no_more a_renewed_cursor_keeps_its_origin		No negative control breaks the promise yet.
+control	verification/verus/host_supervision/laws.rs	owed	a_stopped_process_stays_stopped		No negative control breaks the promise yet.
+control	verification/verus/iid_block/laws.rs	owed	a_written_block_hides_no_row		No negative control breaks the promise yet.
+control	verification/verus/iid_bounds/laws.rs	owed	a_file_records_every_row a_page_of_two_leaves_hides_no_row		No negative control breaks the promise yet.
+control	verification/verus/key_purpose/laws.rs	owed	rows_meet_as_their_purpose_says		No negative control breaks the promise yet.
+control	verification/verus/keyring_edit/laws.rs	owed	each_new_object_takes_a_greater_ordinal		No negative control breaks the promise yet.
+control	verification/verus/last_below/laws.rs	owed	last_of_a_file the_last_batch_is_found_in_any_file		No negative control breaks the promise yet.
+control	verification/verus/late_key/laws.rs	owed	a_destroyed_key_opens_nothing_again a_tombstone_always_counts an_absent_keyring_never_counts		No negative control breaks the promise yet.
+control	verification/verus/leaf_cover/laws.rs	owed	a_met_shape_is_fetched a_ring_cut_to_the_envelope_misses_no_leaf a_settled_read_keeps_what_can_change_its_page a_sought_leaf_was_in_a_ring a_wider_ring_misses_no_leaf		No negative control breaks the promise yet.
+control	verification/verus/list_ends/laws.rs	owed	before_count		No negative control breaks the promise yet.
+control	verification/verus/live_install/laws.rs	owed	a_row_is_found		No negative control breaks the promise yet.
+control	verification/verus/live_row_address/laws.rs	owed	in_range_row_has_one_owner		No negative control breaks the promise yet.
+control	verification/verus/live_verdict/laws.rs	owed	a_stable_witness_saw_no_change an_earlier_change_is_named_before_a_conflict an_invalidation_names_no_later_cut		No negative control breaks the promise yet.
+control	verification/verus/log_extent/laws.rs	owed	a_closed_end_bounds_every_covered_frame a_settled_disposal_ends_the_wait a_yes_leaves_no_covered_frame		No negative control breaks the promise yet.
+control	verification/verus/metric_stepping/laws.rs	owed	a_close_out_of_time_ends		No negative control breaks the promise yet.
+control	verification/verus/nearest_integer/laws.rs	owed	chosen		No negative control breaks the promise yet.
+control	verification/verus/one_parent/laws.rs	owed	accepts		No negative control breaks the promise yet.
+control	verification/verus/one_table/laws.rs	owed	a_change_leaves_every_other_table		No negative control breaks the promise yet.
+control	verification/verus/ordered_selection/keys.rs	owed	a_comparison_reads_the_rows_that_answer_it values_compare_as_their_entries_sort		No negative control breaks the promise yet.
+control	verification/verus/owed_end/laws.rs	owed	at_most_one_settled_sample_is_unsealed each_sample_ends_at_the_next_edit		No negative control breaks the promise yet.
+control	verification/verus/page_end/laws.rs	owed	a_committed_record_is_never_quiet a_short_page_hides_no_row		No negative control breaks the promise yet.
+control	verification/verus/page_facts/laws.rs	owed	a_folded_page_skipped_by_its_stems_has_no_answer a_page_skipped_by_its_marks_has_no_answer a_page_skipped_by_its_slots_has_no_answer a_page_skipped_by_its_stems_has_no_answer		No negative control breaks the promise yet.
+control	verification/verus/page_instants/laws.rs	owed	a_page_that_a_scan_skips_by_its_times_shows_no_row a_row_that_a_rewrite_admits_was_never_passed_over a_row_that_is_looked_for_keeps_its_page		No negative control breaks the promise yet.
+control	verification/verus/page_leaves/laws.rs	owed	accepts		No negative control breaks the promise yet.
+control	verification/verus/page_reach/gathering.rs	owed	follows gathered		No negative control breaks the promise yet.
+control	verification/verus/page_reach/mounted.rs	owed	addressed flat leaf named reproject scope under		No negative control breaks the promise yet.
+control	verification/verus/page_reach/pagination.rs	owed	consume		No negative control breaks the promise yet.
+control	verification/verus/page_reach/proof.rs	owed	walk		No negative control breaks the promise yet.
+control	verification/verus/page_reach/register.rs	owed	admission catalog entry		No negative control breaks the promise yet.
+control	verification/verus/page_reach/retry.rs	owed	attempts		No negative control breaks the promise yet.
+control	verification/verus/page_reach/routing.rs	owed	route		No negative control breaks the promise yet.
+control	verification/verus/page_reach/visits.rs	owed	visit		No negative control breaks the promise yet.
+control	verification/verus/page_skip/laws.rs	owed	a_built_test_keeps_its_rows a_page_without_a_missing_value a_row_with_a_wanted_value_satisfies_the_membership a_skipped_page_has_no_match		No negative control breaks the promise yet.
+control	verification/verus/page_summary/laws.rs	owed	derived_summary_covers_each_input		No negative control breaks the promise yet.
+control	verification/verus/page_times/laws.rs	owed	a_passed_page_holds_nothing_that_was_looked_for		No negative control breaks the promise yet.
+control	verification/verus/patch_groups/laws.rs	owed	every_document_has_one_place		No negative control breaks the promise yet.
+control	verification/verus/physical_admission/proof.rs	owed	drain reopen		No negative control breaks the promise yet.
+control	verification/verus/physical_admission/transitions.rs	owed	change close payment		No negative control breaks the promise yet.
+control	verification/verus/plaintext_hold/laws.rs	owed	no_place_holds_past_the_published_number		No negative control breaks the promise yet.
+control	verification/verus/primary_walk/laws.rs	owed	a_point_range_holds_its_key_alone		No negative control breaks the promise yet.
+control	verification/verus/probe_rows/laws.rs	owed	an_ended_row_wrote_the_rows_up_to_its_end		No negative control breaks the promise yet.
+control	verification/verus/ranked_answer/laws.rs	owed	equal_digests_show_equal_answers		No negative control breaks the promise yet.
+control	verification/verus/ranked_answer/leaf.rs	owed	float text		No negative control breaks the promise yet.
+control	verification/verus/ranked_window/laws.rs	owed	a_changed_key_is_answered an_ended_window_shows_nothing		No negative control breaks the promise yet.
+control	verification/verus/read_ahead/laws.rs	owed	an_idle_scan_reads_on two_pages_fit_and_go		No negative control breaks the promise yet.
+control	verification/verus/read_conflict/laws.rs	owed	a_dropped_record_lies_at_or_below_every_snapshot a_table_without_a_new_write_has_no_changed_range no_write_above_a_snapshot_is_missed		No negative control breaks the promise yet.
+control	verification/verus/read_restarts/laws.rs	owed	a_kept_snapshot_is_read_once a_read_restarts_four_times_at_most another_failure_is_told_at_once		No negative control breaks the promise yet.
+control	verification/verus/receipt_evidence/laws.rs	owed	opened_receipt		No negative control breaks the promise yet.
+control	verification/verus/receipt_span/laws.rs	owed	a_read_below_the_examined_writes_stays a_read_that_moves_passes_no_write_of_its_receipt		No negative control breaks the promise yet.
+control	verification/verus/receipt_visibility/delivery.rs	owed	read retry_at		No negative control breaks the promise yet.
+control	verification/verus/receipt_visibility/proof.rs	owed	issuer_state selected		No negative control breaks the promise yet.
+control	verification/verus/receipt_visibility/round.rs	owed	accumulated fetch install		No negative control breaks the promise yet.
+control	verification/verus/receipt_visibility/storage.rs	owed	finish kept logged record stored		No negative control breaks the promise yet.
+control	verification/verus/reclaim_kernel/laws.rs	owed	checked_predecessor checked_terminal_deadline collection_receipt_matches_journal		No negative control breaks the promise yet.
+control	verification/verus/reclaim_kernel_step/laws.rs	owed	walk_to_an_empty_frontier		No negative control breaks the promise yet.
+control	verification/verus/recovery_tail/laws.rs	owed	recovers		No negative control breaks the promise yet.
+control	verification/verus/reply_inputs/hashing.rs	owed	Hashing::finish Hashing::new Hashing::part		No negative control breaks the promise yet.
+control	verification/verus/restore_spans/pages.rs	owed	split visit		No negative control breaks the promise yet.
+control	verification/verus/restore_spans/proof.rs	owed	compact_field first_surviving install		No negative control breaks the promise yet.
+control	verification/verus/restore_spans/reclaim.rs	owed	checkpoint copied debt read reclaim release restore run settle visit		No negative control breaks the promise yet.
+control	verification/verus/restore_spans/settle.rs	owed	publish query settle		No negative control breaks the promise yet.
+control	verification/verus/restore_spans/storage.rs	owed	partial_history readback scope_lookup		No negative control breaks the promise yet.
+control	verification/verus/retained_store_delivery/proof.rs	owed	cutoff_requires_open_stream_and_live_deadlines egress_requires_open_socket_live_cutoff_and_grants		No negative control breaks the promise yet.
+control	verification/verus/retained_watch_ack/proof.rs	owed	acknowledge_step		No negative control breaks the promise yet.
+control	verification/verus/retry_identity/proof.rs	owed	catalog restart_each_frame successive_jobs summarize		No negative control breaks the promise yet.
+control	verification/verus/root_choice/laws.rs	owed	a_floor_under_every_kept_root_leaves_no_gap searched		No negative control breaks the promise yet.
+control	verification/verus/root_cover/laws.rs	owed	appended cold flush names_stored oldest_lost rebuilt_iff rebuilt_names rootable_iff segments_leave window		No negative control breaks the promise yet.
+control	verification/verus/row_chains/laws.rs	owed	a_known_key_grows_by_its_row a_new_key_starts_its_rows		No negative control breaks the promise yet.
+control	verification/verus/row_placing/laws.rs	owed	tables_under_one_name_share_a_place		No negative control breaks the promise yet.
+control	verification/verus/row_runs/laws.rs	owed	an_added_row_is_found_where_it_was_added an_added_run_moves_no_row		No negative control breaks the promise yet.
+control	verification/verus/run_container/laws.rs	owed	a_denied_probe_has_a_place_in_no_container no_value_of_a_list_is_denied no_value_of_a_run_is_denied		No negative control breaks the promise yet.
+control	verification/verus/section_blocks/laws.rs	owed	a_block_bounds_its_entries a_fixed_total_stands_until_its_boundary a_kept_sum_holds_what_stands_at_the_cut a_moving_total_stands_until_its_boundary		No negative control breaks the promise yet.
+control	verification/verus/section_carry/laws.rs	owed	storing_runs_ends_within_the_limit		No negative control breaks the promise yet.
+control	verification/verus/section_status/laws.rs	owed	a_manifest_that_answers_has_no_missing_run		No negative control breaks the promise yet.
+control	verification/verus/segment_boundary/laws.rs	owed	a_group_is_stamped		No negative control breaks the promise yet.
+control	verification/verus/served_settling/laws.rs	owed	a_failed_pass_waits		No negative control breaks the promise yet.
+control	verification/verus/session_values/proof.rs	owed	Duration::is_zero Scope::clone Tick::checked_add Tick::saturating_duration_since		No negative control breaks the promise yet.
+control	verification/verus/settled_run/laws.rs	owed	a_packed_block_is_within_the_limits_or_one_block a_run_ends_only_at_a_limit end_run no_version_of_a_sample_is_lost_or_doubled		No negative control breaks the promise yet.
+control	verification/verus/shared_plans/laws.rs	owed	a_hit_is_the_entry_of_an_equal_key a_replayed_plan_saw_every_recorded_answer admitting_keeps_one_bounded_entry_per_key eviction_releases_the_oldest_entry using_a_plan_keeps_every_entry		No negative control breaks the promise yet.
+control	verification/verus/slot_table/laws.rs	owed	a_stored_cell_is_found growth_forgets_nothing		No negative control breaks the promise yet.
+control	verification/verus/sql_key_order/laws.rs	owed	a_float_walk_is_in_sql_order from_native		No negative control breaks the promise yet.
+control	verification/verus/sql_resolution_candidate/proof.rs	owed	bounded_add_projects selected_puts		No negative control breaks the promise yet.
+control	verification/verus/staged_payload/proof.rs	owed	visit		No negative control breaks the promise yet.
+control	verification/verus/stale_nomination/laws.rs	owed	a_gap_is_told_only_of_what_it_reaches		No negative control breaks the promise yet.
+control	verification/verus/standing_discharge/laws.rs	owed	a_yes_rests_on_the_named_job no_later_pass_withdraws_a_discharge		No negative control breaks the promise yet.
+control	verification/verus/stepped_line/laws.rs	owed	a_change_that_leaves_still_counts		No negative control breaks the promise yet.
+control	verification/verus/suspended_drop/laws.rs	owed	a_reading_leaves_no_gap a_suspended_writer_drops_only_what_it_read_as_erasure		No negative control breaks the promise yet.
+control	verification/verus/system_time/laws.rs	owed	given later_events_take_later_ordinals		No negative control breaks the promise yet.
+control	verification/verus/take_once/laws.rs	owed	the_first_equal_row_that_stands_is_taken		No negative control breaks the promise yet.
+control	verification/verus/temporal/laws.rs	owed	an_early_recency_stop_bounds_all_preceding_valid_intervals an_ordinary_future_event_is_excluded clipping_never_skips_a_queried_point exact_cut_excludes_a_later_position_and_applies_erasure no_older_event_survives_a_preceding_erase one_split recency_cannot_prune_a_live_point		No negative control breaks the promise yet.
+control	verification/verus/term_walk/laws.rs	owed	each_term_adds_once no_version_with_every_term_is_passed_over		No negative control breaks the promise yet.
+control	verification/verus/text_chunk/laws.rs	owed	the_chunks_reach_every_candidate		No negative control breaks the promise yet.
+control	verification/verus/time_search/laws.rs	owed	a_time_is_reached_first_at_one_version an_instant_takes_the_last_version_that_it_has_seen		No negative control breaks the promise yet.
+control	verification/verus/time_span/laws.rs	owed	a_selected_version_was_never_undone		No negative control breaks the promise yet.
+control	verification/verus/timeline_overwrite/laws.rs	owed	a_write_counts_exactly_in_its_valid_time		No negative control breaks the promise yet.
+control	verification/verus/told_erases/laws.rs	owed	a_reader_learns_every_recorded_erase_above no_retired_erase_takes_effect_later		No negative control breaks the promise yet.
+control	verification/verus/top_rows/laws.rs	owed	first_rows		No negative control breaks the promise yet.
+control	verification/verus/truth_rows/laws.rs	owed	a_page_compares_as_its_rows a_page_leaves_out_as_its_rows a_stage_keeps_the_rows_that_are_true		No negative control breaks the promise yet.
+control	verification/verus/undone_versions/laws.rs	owed	every_span_counts		No negative control breaks the promise yet.
+control	verification/verus/unseen_entry/laws.rs	owed	an_entry_past_the_valid_time_of_a_fork_goes an_entry_stays_where_no_root_was_asked an_entry_that_a_root_shows_stays an_entry_that_no_root_shows_goes every_section_with_such_an_entry_is_opened		No negative control breaks the promise yet.
+control	verification/verus/valid_selection/laws.rs	owed	a_retract_ends_the_slices_within_its_interval a_write_changes_only_the_instants_it_covers an_instant_has_what_the_last_write_over_it_left		No negative control breaks the promise yet.
+control	verification/verus/value_columns/laws.rs	owed	a_union_row_reads_its_own_value the_ends_written_separate_the_runs		No negative control breaks the promise yet.
+control	verification/verus/value_line/laws.rs	owed	a_higher_value_enters an_undone_value_is_gone the_value_at_the_floor_stays		No negative control breaks the promise yet.
+control	verification/verus/visible_slices/laws.rs	owed	a_closed_run_moves_no_start a_closure_decides_the_window a_row_shows_its_timeline a_row_shows_its_winners a_version_left_out_is_spare a_write_names_the_images_it_replaced		No negative control breaks the promise yet.
+control	verification/verus/watch_opening/laws.rs	owed	a_subscription_reports_every_advance_once		No negative control breaks the promise yet.
+control	verification/verus/witness_floor/laws.rs	owed	a_met_round_is_no_tighter_than_its_evidence no_quorum_takes_an_instant_back the_upper_end_covers_every_reading		No negative control breaks the promise yet.
+control	verification/verus/witness_record/laws.rs	owed	a_floor_never_goes_back an_admitted_loss_keeps_naming_the_newest_cut an_expired_newest_rules_out_the_older an_exposure_never_goes_back no_renewal_shortens_a_grant		No negative control breaks the promise yet.
+control	verification/verus/write_discipline/laws.rs	owed	a_register_loses_only_what_its_discipline_gives_up		No negative control breaks the promise yet.
+control	verification/verus/writer_turns/laws.rs	owed	every_turn_is_planned		No negative control breaks the promise yet.
+control	verification/verus/zone_skip/laws.rs	owed	a_skipped_page_has_no_answer		No negative control breaks the promise yet.
+ensures	rust/crates/fold-persisted/src/live/coverage.rs	accepted	Leaving::unpublished		Compiled only for tests or with `test-support`, which no Verus area sets.
+ensures	rust/crates/log/src/released_record.rs	accepted	ReleasedRecord::fixture		Compiled only for tests or with `test-fixtures`, which no Verus area sets.
+ensures	rust/crates/log/src/seat/held.rs	accepted	PacketsHeldNow::fixture		Compiled only for tests or with `test-fixtures`, which no Verus area sets.
+ensures	rust/crates/query-operators/src/slot_table.rs	accepted	bytes_hash joined_hash slot_hash word_hash		A hash promises nothing. `SlotTable` is proved for any hash that is a function of the key, and every find compares the keys. A poor hash costs time alone.
+ensures	verification/verus/session_values/proof.rs	accepted	OpenWrite::is_confirmed		Stands for the function of `session/src/connection/open_write.rs`, which the area does not mount. It promises nothing, so no proof takes anything from it.
+trust	rust/crates/cell-due/src/due_runner/director.rs	accepted	review	verification/rtdb/TRACE.md#`review` returns, and it changes nothing but the pending shards and the hints	It has no contract, so the proof takes nothing from its result.
+trust	rust/crates/format/src/iid_native.rs	accepted	<u128>::from_be_bytes	verification/rtdb/TRACE.md#`u128::from_be_bytes` gives the number that the bytes spell	Documented by the standard library.
+trust	rust/crates/value/src/lex_native.rs	accepted	<[T]asOrd>::cmp	verification/rtdb/TRACE.md#The library compares slices item by item	Documented by the standard library.
+trust	verification/verus/error_codes/proof.rs	accepted	Kind::name	verification/rtdb/TRACE.md#The name of a kind has no property in the proof of its code	The stand-in promises nothing.
+trust	verification/verus/exact_sum/wide.rs	accepted	Wide at_least bits of shifted	verification/rtdb/TRACE.md#A whole number of `num_bigint` is a number	Each is one call of `num_bigint`.
+trust	verification/verus/exact_sum/wide.rs	owed	divided of_limbs	verification/rtdb/TRACE.md#`divided` gives the quotient and how the rest compares	Our bodies over `num_bigint` are not proved.
+trust	verification/verus/filter_meaning/kernels.rs	accepted	Mask both either filled flipped settled unsupported	verification/rtdb/TRACE.md#Arrow's bit masks combine, negate, fill and count	The bit masks are Arrow's, and a refusal has no contract.
+trust	verification/verus/filter_meaning/kernels.rs	owed	compare contains present starts_with	verification/rtdb/TRACE.md#`present`, `compare`, `starts_with` and `contains` answer for each row	The choice of the array type and of the Arrow kernel is ours and not proved.
+trust	verification/verus/filter_meaning/leaf.rs	accepted	alike starts_with	verification/rtdb/TRACE.md#`alike` and `starts_with` of two values are functions of the two values	The results have a name and no other property.
+trust	verification/verus/filter_meaning/leaf.rs	owed	position read	verification/rtdb/TRACE.md#A reader shows one value for a column however often it is asked	No caller shows that its reader gives one value for a column.
+trust	verification/verus/filter_meaning/leaf.rs	owed	alike_ties	verification/rtdb/TRACE.md#Two values that `alike` settles tie mutually	Not proved of `tuple_expr::alike`.
+trust	verification/verus/filter_meaning/leaf.rs	owed	contains	verification/rtdb/TRACE.md#`contains` of a list is membership by a tie	Our loop over `compare` is not proved.
+trust	verification/verus/ranked_window/window_maps.rs	accepted	Entries Places forget last len no_entries no_places precedes put take take_last	verification/rtdb/TRACE.md#A map of the library inserts, removes and finds as an ordered map	`BTreeMap` of the library, on keys in a strict total order.
+trust	verification/verus/ranked_window/window_maps.rs	owed	ordered	verification/rtdb/TRACE.md#Ranks have a strict total order	`Ord` of `RankedKey` and of the score and key types is ours and not proved.
+trust	verification/verus/ranked_window/window_maps.rs	owed	note recall score	verification/rtdb/TRACE.md#The place of a key gives back the rank that was noted for it	That a clone equals its original, and that the entries of a window rank in one direction, are not proved.
+trust	verification/verus/trie_leaf_merge/laws.rs	accepted	<[T;N]asOrd>::cmp	verification/rtdb/TRACE.md#The library compares arrays item by item	Documented by the standard library.

@@ -22,7 +22,9 @@
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
       ],
       "require": {
-        "freshly attached and refreshed ledger masks bind to the captured history": "(?s)pub fn with_lineage_erasures\\(.*?Some\\(history\\) => project_masks\\(history, erased\\).*?pub async fn remasked\\(.*?handle\\.reader\\.remasked\\(&handle\\.ledgers, &self\\.visible\\.erased\\)\\.await\\?;.*?Some\\(history\\) => project_masks\\(history, masks\\)"
+        "freshly attached and refreshed ledger masks bind to the captured history": "(?s)pub fn with_lineage_erasures\\(.*?Some\\(history\\) => project_masks\\(history, erased\\).*?pub async fn remasked\\(.*?handle\\.reader\\.remasked\\(&handle\\.ledgers, &self\\.visible\\.erased\\)\\.await\\?;.*?Some\\(history\\) => project_masks\\(history, masks\\)",
+        "a reader of files refuses a patch of an erase that its admitted masks miss": "let tries = self\\.visible\\.trie_catalog\\.current_tries\\(table\\);\\s*for trie in &tries \\{ self\\.check_patches_held\\(table, trie\\)\\?; \\}\\s*Ok\\(tries\\)[\\s\\S]*?pub fn check_patches_held\\([^{]*\\{\\s*let Some\\(admitted\\) = &self\\.visible\\.admitted else \\{ return Ok\\(\\(\\)\\) \\};\\s*if trie\\.patched_by\\(\\)\\.iter\\(\\)\\.all\\(\\|&\\(issuer, position\\)\\| admitted\\.holds_erase_of\\(issuer, position\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,",
+        "a snapshot that shows masked rows again keeps the masks it was admitted under": "pub fn without_masks\\(self\\) -> Self \\{\\s*let admitted = self\\.visible\\.admitted\\.clone\\(\\);\\s*self\\.masked_by\\(Arc::new\\(LineageErasures::default\\(\\)\\), admitted\\)\\s*\\}"
       }
     },
     {
@@ -30,7 +32,9 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)": "async fn read_masks\\(&self\\)[\\s\\S]*?self\\.database\\.erasure_reader\\.refresh\\(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh\\)\\.await\\s*\\}"
+        "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)": "async fn read_masks\\(&self\\)[\\s\\S]*?self\\.database\\.erasure_reader\\.refresh\\(self\\.database\\.chain_of\\(descent\\), rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh\\)\\.await\\s*\\}",
+        "an applied head gets its masks from a reading or is refused": "pub fn mask_applied_head\\([^)]*\\) -> Result<HeadState> \\{\\s*let read = reader\\.require_reading\\(\\)\\?;\\s*Ok\\(head\\.with_lineage_erasures\\(Arc::clone\\(read\\.erasures\\(\\)\\)\\)",
+        "a due report counts ledgers that were not read as an unfinished erase": "\\.reading\\(\\)\\.is_none_or\\(\\|read\\| read\\.erasures\\(\\)\\.has_unresolved\\(\\)\\),\\s*\\.\\.crate::due::DeriveInput::default\\(\\)"
       }
     },
     {
@@ -38,7 +42,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)": "pub async fn admit_replica_read\\([\\s\\S]*?let \\(masks, _\\) = self\\.writes\\.read_masks\\(\\)\\.await\\?;\\s*Ok\\(ReadAdmission \\{ floor, masks \\}\\)[\\s\\S]*?fn observe_family_mask\\(&self\\) -> Result<Arc<LineageErasures>> \\{\\s*self\\.writes\\.read_masks\\(\\)\\.await\\.map\\(\\|\\(masks, _\\)\\| masks\\)\\s*\\}"
+        "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)": "pub\\(crate\\) async fn admit_head\\(&self, floor: ReadFloor, _head: &UnopenedHead\\)[\\s\\S]*?let \\(masks, _\\) = self\\.writes\\.read_masks\\(\\)\\.await\\?;\\s*Ok\\(ReadAdmission \\{ floor: floor\\.0, masks \\}\\)[\\s\\S]*?fn observe_family_mask\\(&self\\) -> Result<Arc<LineageErasures>> \\{\\s*self\\.writes\\.read_masks\\(\\)\\.await\\.map\\(\\|\\(masks, _\\)\\| masks\\)\\s*\\}"
       }
     },
     {
@@ -46,7 +50,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "unsharded typed and SQL change pages check the captured family mask before returning": "let \\(head, floor\\) = self\\.admitted_change_head\\(\\)\\.await\\?;\\s*let page = change_page\\(self\\.change_source_with\\(&head, storage, floor\\), request, scope\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)[\\s\\S]*?let admission = self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?;\\s*let head = admission\\.mask\\(&head\\);\\s*let page = crate::feeds::read_adapter_changes_from_floor\\(\\s*&head, &self\\.storage, &request, admission\\.floor_in_force\\(\\),\\s*\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)"
+        "unsharded typed and SQL change pages check the captured family mask before returning": "let \\(head, floor\\) = self\\.admitted_change_head\\(\\)\\.await\\?;\\s*let page = change_page\\(self\\.change_source_with\\(&head, storage, floor\\), request, scope\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)[\\s\\S]*?let admission = self\\.handle\\.admit_replica_read\\(&head, None\\)\\.await\\?;\\s*let head = admission\\.mask\\(&head\\);\\s*let page = crate::feeds::read_adapter_changes_from_floor\\(\\s*&head, &self\\.storage, &request, admission\\.floor_in_force\\(\\),\\s*\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)"
       }
     },
     {
@@ -106,7 +110,7 @@
       ],
       "require": {
         "the capture admits erase positions through the seen head": "let\\s+Some\\(erase\\)\\s*=\\s*head\\.catalog\\(\\)\\.last_erase\\(table\\)\\.filter\\(\\|erase\\|\\s*erase\\.0\\s*>\\s*cut\\.position\\(\\)\\)\\s*else\\s*\\{\\s*continue;\\s*\\};\\s*if\\s+masks\\.hold_erase_at\\(head\\.meta\\.ancestors\\(\\),\\s*erase\\.0\\)\\s*\\{\\s*continue;\\s*\\}",
-        "initial capture masks the snapshot using the admitted erases": "let\\s+masks\\s*=\\s*Arc::clone\\(snapshot\\.lineage_erasures\\(\\)\\);[\\s\\S]*?let\\s+snapshot\\s*=\\s*snapshot\\.with_lineage_erasures\\(masks\\)\\.with_label_columns\\(label_columns\\);",
+        "a read keeps the masks that its head was admitted under": "fn read_prefix\\([^{]*\\{\\s*let snapshot = root\\.snapshot\\(\\)\\.clone\\(\\)\\.with_read_floor\\((?:(?!with_lineage_erasures|without_masks)[\\s\\S])*?Ok\\(Read \\{ head: HeadState::new\\(snapshot, Arc::clone\\(root\\.catalog\\(\\)\\), meta\\), cut \\}\\)",
         "reopened reads get the same captured erases": "pub async fn open\\(head: &HeadState, cut: TimedCut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut\\.basis, tables\\)\\.await\\?;\\s*head\\.meta\\.check_held_copies_shown\\(cut\\.basis\\.version\\(\\), tables\\)\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)\\s*\\}"
       }
     },
@@ -149,7 +153,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "projected histories read needed unit attachments and return the requested projection": "async\\s+fn\\s+visit_judged\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+extra:\\s+Vec<_>\\s+=\\s+unit_mask_columns\\(erased,\\s+table\\)\\.iter\\(\\)\\.copied\\(\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+source_columns\\s+=\\s+with_units\\.as_deref\\(\\)\\.or\\(put_columns\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.visit_source_rows\\(table,\\s+selected,\\s+source_columns,\\s+None,\\s+zone_map_filter,\\s+stats,\\s+\\|batch,\\s+row,\\s+trie\\|\\s+\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?batch\\.read_event_with_put_columns\\(row,\\s+source_columns\\)\\?(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+judged\\s+=\\s+self\\.judge\\(erased,\\s+table,\\s+trie,\\s+event\\)\\.map\\(\\|mut\\s+event\\|\\s+\\{\\s+if\\s+let\\s+StoredOperation::Put\\(cells\\)\\s+=\\s+&mut\\s+event\\.operation\\s+\\{\\s+for\\s+column\\s+in\\s+&extra\\s+\\{\\s+let\\s+_\\s+=\\s+cells\\.remove\\(\\*column\\);\\s+\\}\\s+\\}\\s+event\\s+\\}\\);\\s+visit\\(trie,\\s+judged\\)[\\s\\S]*?async\\s+fn\\s+seek_iids_projecting_with_zone_map<(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+extra:\\s+Vec<_>\\s+=\\s+unit_mask_columns\\(erased,\\s+table\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+source_columns\\s+=\\s+with_units\\.as_deref\\(\\)\\.or\\(put_columns\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.seek_histories_opened\\(\\s+table,\\s+&tries,\\s+&keyed,\\s+iids,\\s+source_columns,",
+        "projected histories read needed unit attachments and return the requested projection": "async\\s+fn\\s+visit_judged\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+extra:\\s+Vec<_>\\s+=\\s+unit_mask_columns\\(erased,\\s+table\\)\\.iter\\(\\)\\.copied\\(\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+source_columns\\s+=\\s+with_units\\.as_deref\\(\\)\\.or\\(put_columns\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.visit_source_rows\\(table,\\s+selected,\\s+source_columns,\\s+None,\\s+None,\\s+zone_map_filter,\\s+stats,\\s+\\|batch,\\s+row,\\s+trie\\|\\s+\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?batch\\.read_event_with_put_columns\\(row,\\s+source_columns\\)\\?(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+judged\\s+=\\s+self\\.judge\\(erased,\\s+table,\\s+trie,\\s+event\\)\\.map\\(\\|mut\\s+event\\|\\s+\\{\\s+if\\s+let\\s+StoredOperation::Put\\(cells\\)\\s+=\\s+&mut\\s+event\\.operation\\s+\\{\\s+for\\s+column\\s+in\\s+&extra\\s+\\{\\s+let\\s+_\\s+=\\s+cells\\.remove\\(\\*column\\);\\s+\\}\\s+\\}\\s+event\\s+\\}\\);\\s+visit\\(trie,\\s+judged\\)[\\s\\S]*?async\\s+fn\\s+seek_iids_projecting_with_zone_map<(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+extra:\\s+Vec<_>\\s+=\\s+unit_mask_columns\\(erased,\\s+table\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+source_columns\\s+=\\s+with_units\\.as_deref\\(\\)\\.or\\(put_columns\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.seek_histories_opened\\(\\s+table,\\s+&tries,\\s+&keyed,\\s+iids,\\s+source_columns,",
         "a row that a read or a rebuild judges is masked by its erasures first": "fn\\s+judge\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+event\\s+=\\s+masked_stored_event\\(erased,\\s+table,\\s+event\\)\\.ok_or\\(RebuildReason::Masked\\)\\?;\\s+if\\s+self\\.admits\\(&event\\)\\s+\\{\\s+Ok\\(event\\)"
       }
     },
@@ -195,13 +199,19 @@
         "physical purge captures a masking mark before selecting the committed prefix": "pub async fn purge_positions[\\s\\S]*?let mark = self\\.read\\(issuer\\)\\.await\\?;\\s*let \\(retired, positions\\) = retained_positions\\(store, &self\\.domain, issuer\\)\\.await\\?;[\\s\\S]*?let count = positions\\.len\\(\\);\\s*let positions = committed_prefix\\(positions, issuer, mark, retired\\)\\?;[\\s\\S]*?let prepared = positions\\.len\\(\\) < count;",
         "both fresh capture and remasking use the marked ledger prefix": "async fn committed\\([\\s\\S]*?let \\(mark, positions\\) = self\\.whole\\(store, db, mark, retired, positions\\)\\.await\\?;\\s*committed_prefix\\(positions, db, mark, retired\\)[\\s\\S]*?\\(Some\\(marks\\), Some\\(read\\)\\) => marks\\.committed\\(store, \\*db, read, before, positions\\)\\.await\\?,\\s*_ => unmarked\\(\\*db, before, positions\\)\\?,[\\s\\S]*?for position in committed_prefix\\(positions, db, mark, retired\\)\\?\\.into_iter\\(\\)",
         "a ledger whose mark was lost is refused, and an entry follows the mark of the erase before it": "(?s)pub async fn open\\(.*?if mark\\.erase\\.is_none\\(\\) \\{.*?retained_positions\\(.*?if !may_enter\\(mark\\.erase, after, others, retired\\) \\{.*?missing\\(Db\\(db\\)\\).*?open_masking_mark\\(.*?async fn whole\\(.*?if mark\\.erase\\.is_some\\(\\) \\|\\| \\(positions\\.is_empty\\(\\) && retired\\.is_none\\(\\)\\) \\{ return Ok\\(\\(mark\\.over\\(retired\\), positions\\)\\); \\}\\s*let read = self\\.reread\\(db, positions\\.len\\(\\), retired\\.is_some\\(\\)\\)\\.await\\?;\\s*let positions = positions_above\\(store, &self\\.domain, db, retirement::through\\(retired\\)\\)\\.await\\?;\\s*require_frontier\\(store, &self\\.domain, db, retired\\)\\.await\\?;.*?async fn reread\\(.*?masking_mark\\(&self\\.domain, Db\\(db\\)\\)\\.await\\?;\\s*if !is_whole\\(.*?\\{ return Err\\(missing\\(Db\\(db\\)\\)\\); \\}.*?pub async fn write_with_kept_totals\\(.*?\\(None, _\\) => return Err\\(unconfigured\\(Db\\(self\\.database\\)\\)\\),.*?\\(Some\\(marks\\), None\\) => match marks\\.open\\(&self\\.store, self\\.database, owed\\.position, owed\\.after\\)\\.await\\? \\{.*?write_entry\\(.*?pub async fn refresh\\(.*?mark = Some\\(marks\\.whole_over_a_told_erase\\(\\*db, read\\)\\.await\\?\\);.*?\\(Some\\(marks\\), Some\\(read\\)\\) => marks\\.committed\\(store, \\*db, read, before, positions\\)\\.await\\?,",
-        "an older refresh cannot replace a newer cached ledger prefix": "read\\.retain\\(\\|db, ledger\\| cache\\.ledgers\\.get\\(db\\)\\.is_none_or\\(\\|current\\| \\{\\s*ledger\\.retired >= current\\.retired && ledger\\.newest\\(\\) >= current\\.newest\\(\\)\\s*&& \\(ledger\\.newest\\(\\), ledger\\.retired\\) != \\(current\\.newest\\(\\), current\\.retired\\)\\s*\\}\\)\\);[\\s\\S]*?cache\\.ledgers\\.extend\\(read\\);",
+        "an older refresh cannot replace a newer cached ledger prefix": "if let Some\\(held\\) = self\\.ledgers\\.get\\(db\\) && !ledger\\.is_later\\(held\\) \\{ \\*ledger = Arc::clone\\(held\\); \\}[\\s\\S]*?if turn > self\\.turn \\{\\s*self\\.turn = turn;\\s*\\} else \\{\\s*next = self\\.ledgers\\.iter\\(\\)[\\s\\S]*?fn is_later\\(&self, held: &Self\\) -> bool \\{ is_later\\(self\\.newest\\(\\), self\\.retired, held\\.newest\\(\\), held\\.retired\\) \\}",
         "inherited correction subjects come only from the bounded captured ancestor suffix": "(?s)pub fn inherited_positions\\(.*?cache\\.ledgers\\.get\\(&issuer\\)\\.filter\\(\\|_\\| issuer != self\\.own\\).*?let end = ledger\\.positions\\.binary_search\\(&through\\).*?let start = ledger\\.positions\\[\\.\\.end\\]\\.partition_point\\(\\|position\\| Some\\(\\*position\\) <= after\\);\\s*Ok\\(ledger\\.positions\\[start\\.\\.end\\]\\.to_vec\\(\\)\\).*?pub async fn inherited_subjects\\(.*?let positions = self\\.inherited_positions\\(issuer, after, through\\)\\?;.*?for position in positions \\{\\s*let \\(_, entry_subjects\\) = subjects\\(self\\.store\\.as_ref\\(\\), &self\\.domain, issuer, position\\)\\.await\\?;",
         "a subject erased twice in one transaction keeps its later ordinal": "let\\s+latest\\s+=\\s+by_table\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.0\\.entry\\(\\*iid\\)\\.or_insert\\(\\*ordinal\\);\\s+\\*latest\\s+=\\s+\\(\\*latest\\)\\.max\\(\\*ordinal\\);",
-        "a deletion judges a ledger against its mark, which it reads before the listing": "pub async fn active_erases\\([\\s\\S]*?Some\\(\\(marks, marks\\.read\\(issuer\\)\\.await\\?\\)\\)[\\s\\S]*?let positions = stored_listing\\(store, domain, issuer\\)\\.await\\?;[\\s\\S]*?require_frontier\\(store, domain, issuer, before\\)\\.await\\?;[\\s\\S]*?marks\\.committed\\(store, issuer, mark, before, listed\\.to_vec\\(\\)\\)\\.await,[\\s\\S]*?None => unmarked\\(issuer, before, listed\\.to_vec\\(\\)\\),[\\s\\S]*?MASKING_MARK_MISSING => Some\\(error\\),[\\s\\S]*?Ok\\(ActiveErases \\{ listed, retired, short \\}\\)",
+        "a deletion judges a ledger against its mark, which it reads before the listing": "pub async fn active_erases\\([\\s\\S]*?Some\\(\\(marks, marks\\.read\\(issuer\\)\\.await\\?\\)\\)[\\s\\S]*?let positions = stored_listing\\(store, domain, issuer\\)\\.await\\?;[\\s\\S]*?require_frontier\\(store, domain, issuer, before\\)\\.await\\?;[\\s\\S]*?marks\\.committed\\(store, issuer, mark, before, listed\\.to_vec\\(\\)\\)\\.await,[\\s\\S]*?None => unmarked\\(issuer, before, listed\\.to_vec\\(\\)\\),[\\s\\S]*?MASKING_MARK_MISSING\\]\\) => Some\\(error\\),[\\s\\S]*?Ok\\(ActiveErases \\{ listed, retired, short \\}\\)",
         "the erases that name a table come only from a ledger without a gap": "pub async fn naming_table\\([\\s\\S]*?\\(retirement::entries\\(retired\\), retirement::through\\(retired\\)\\);[\\s\\S]*?number \\+= 1;[\\s\\S]*?if entry\\.number != number \\{ return Err\\(gap\\(issuer, position\\)\\); \\}[\\s\\S]*?newest = Some\\(position\\);[\\s\\S]*?Ok\\(\\(newest >= Some\\(through\\)\\)\\.then_some\\(naming\\)\\)",
-        "a refresh reads every mark of the chain and keeps only a held ledger that reaches it": "pub async fn refresh\\(&self, chain: &\\[Uuid\\][\\s\\S]*?for db in chain \\{\\s*let mark = match ancestors \\{\\s*_ if \\*db == self\\.own => marks\\.read\\(\\*db\\)\\.await\\?,\\s*AncestorMarks::Leased => marks\\.leased\\(\\*db\\)\\.await\\?,\\s*AncestorMarks::Fresh => marks\\.fresh\\(\\*db\\)\\.await\\?,\\s*\\};\\s*masked\\.insert\\(\\*db, mark\\);[\\s\\S]*?&& cached\\.is_some_and\\(\\|ledger\\| is_held\\(ledger\\.newest\\(\\), mark\\.erase, retired\\)\\)\\s*\\{\\s*continue;[\\s\\S]*?let start = positions\\.partition_point\\(\\|position\\| Some\\(\\*position\\) <= ledger\\.newest\\(\\)\\);",
-        "a fresh mark is read from the register and never from the lease": "pub async fn fresh\\(&self, db: Uuid\\) -> Result<MaskingMark> \\{\\s*let started = self\\.clock\\.now\\(\\);\\s*let mark = self\\.read\\(db\\)\\.await\\?;"
+        "a refresh reads every mark of the chain and keeps only a held ledger that reaches it": "pub async fn refresh\\(\\s*&self, chain: impl Future<Output = Result<Vec<Uuid>>>, [\\s\\S]*?let \\(turn, captured\\) = self\\.cache\\.lock\\(\\)[^;]*\\.begin\\(\\);\\s*let chain = chain\\.await\\?;[\\s\\S]*?for db in &chain \\{\\s*let mark = match ancestors \\{\\s*_ if \\*db == self\\.own => marks\\.read\\(\\*db\\)\\.await\\?,\\s*AncestorMarks::Leased => marks\\.leased\\(\\*db\\)\\.await\\?,\\s*AncestorMarks::Fresh => marks\\.fresh\\(\\*db\\)\\.await\\?,\\s*\\};\\s*masked\\.insert\\(\\*db, mark\\);[\\s\\S]*?&& is_held\\(ledger\\.newest\\(\\), mark\\.erase, retired\\)\\s*\\{\\s*judged\\.insert\\(\\*db, Arc::clone\\(ledger\\)\\);\\s*continue;[\\s\\S]*?let start = positions\\.partition_point\\(\\|position\\| Some\\(\\*position\\) <= ledger\\.newest\\(\\)\\);",
+        "a fresh mark is read from the register and never from the lease": "pub async fn fresh\\(&self, db: Uuid\\) -> Result<MaskingMark> \\{\\s*let started = self\\.clock\\.now\\(\\);\\s*let mark = self\\.read\\(db\\)\\.await\\?;",
+        "a reader that read no ledger refuses instead of answering that nothing is erased": "pub fn require_reading\\(&self\\) -> Result<Reading> \\{\\s*self\\.reading\\(\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(\\s*crate::errors::ERASES_UNREAD,",
+        "a refresh answers from the ledgers of its own chain": "let erasures = if same_ledgers\\(&judged, &next\\) \\{\\s*Arc::clone\\(&shared\\.erasures\\)\\s*\\} else \\{\\s*Reading::of\\(own, &judged, &self\\.birth_masks\\)\\.erasures\\s*\\};",
+        "only a finished refresh forms a reading, and another debt at birth ends it": "(?s)if cache\\.birth_masks != masks \\{\\s*cache\\.birth_masks = masks;\\s*cache\\.current = None;\\s*\\}.*?let erasures = cache\\.settle\\(self\\.own, turn, judged\\);\\s*self\\.charge\\(&mut cache\\);\\s*Ok\\(erasures\\)"
+      },
+      "forbid": {
+        "no erase ledger is taken as empty without a reading": "LineageErasures::none|unwrap_or_default\\(\\)\\.erasures"
       }
     },
     {
@@ -233,7 +243,7 @@
         "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "require": {
-        "the erase pass patches each block through the erase's own subject slots": "let\\s+slot\\s+=\\s+\\|iid:\\s+rtdb_value::id::Iid,\\s+system_from:\\s+Timestamp,\\s+version:\\s+u64,\\s+ordinal:\\s+u64\\|\\s*\\{\\s*subjects\\.slot\\(site\\.table,\\s+iid,\\s+system_from,\\s+version,\\s+ordinal\\)\\s*\\};\\s+let\\s+Some\\(block\\)\\s+=\\s+patch_block_slots\\(&decoder,\\s+block,\\s+bytes,\\s+slot,\\s+blooming\\.contains\\(&block\\),\\s+site\\.seed,\\s+memory\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};"
+        "the erase pass patches each block through the erase's own subject slots": "let\\s+slot\\s+=\\s+\\|iid:\\s+rtdb_value::id::Iid,\\s+system_from:\\s+Timestamp,\\s+version:\\s+u64,\\s+ordinal:\\s+u64\\|\\s*\\{\\s*subjects\\.slot\\(site\\.table,\\s+iid,\\s+system_from,\\s+version,\\s+ordinal\\)\\s*\\};\\s+let\\s+Some\\(block\\)\\s+=\\s+patch_block_slots\\(\\s*&decoder,\\s+block,\\s+bytes,\\s+slot,\\s+\\|stored\\|\\s+units\\.hold_to_page\\(site\\.table,\\s+stored,\\s+closes,\\s+memory\\),\\s+blooming\\.contains\\(&block\\),\\s+site\\.seed,\\s+memory,?\\s*\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};"
       }
     },
     {
@@ -250,7 +260,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "point projection preserves all events and changes their disclosure in place": "fn project_point_redactions[\\s\\S]*?for \\(\\(table, _\\), events\\) in &mut self\\.points \\{\\s*let access = access\\(table\\);\\s*for event in events \\{\\s*crate::erasure::project_read_event\\(event, access\\);"
+        "point projection preserves all events and changes their disclosure in place": "fn project_point_redactions[\\s\\S]*?for \\(\\(table, _\\), events\\) in self\\.points\\.iter_mut\\(\\)\\.chain\\(believed\\) \\{\\s*let access = access\\(table\\);\\s*for event in events \\{\\s*crate::erasure::project_read_event\\(event, access\\);"
       }
     },
     {
@@ -477,7 +487,31 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "a live snapshot reads the mark of its whole chain afresh for each read": "async fn committed_masks\\(&self\\)[\\s\\S]*?let chain = rtdb_maintenance::jobs::lineage_chain\\([\\s\\S]*?\\)\\.await\\?;\\s*return snapshot\\.erasures\\.refresh\\(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh\\)\\.await;"
+        "a live snapshot reads the mark of its whole chain afresh for each read": "async fn committed_masks\\(&self\\)[\\s\\S]*?let chain = rtdb_maintenance::jobs::lineage_chain\\([\\s\\S]*?\\);\\s*return snapshot\\.erasures\\.refresh\\(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/cold_manifests.rs"
+      ],
+      "require": {
+        "a cold run is refused like a hot file": "\\.with_patched_by\\(patched_by\\);\\s*snapshot\\.check_patches_held\\(table, &trie\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "the successor walk names the erase of each patch it follows": "async fn follow_with\\([\\s\\S]*?patched_by\\.insert\\(patching_erase\\(&successor\\.patch\\)\\?\\);[\\s\\S]*?for page in overlay\\.values\\(\\) \\{ patched_by\\.insert\\(patching_erase\\(page\\.patch\\.as_str\\(\\)\\)\\?\\); \\}[\\s\\S]*?Ok\\(followed\\.map\\(\\|file\\| FollowedFile \\{ file: Arc::new\\(file\\), patched_by \\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "require": {
+        "an applied head is given out after its erase ledgers were read": "Self::AppliedHead\\(reply\\) => \\{\\s*let result = async \\{\\s*db\\.read_erases_once\\(\\)\\.await\\?;\\s*db\\.require_prefix\\(\\)\\?\\.capture_basis\\(db\\.applied_head\\(\\)\\?\\)"
       }
     }
   ]

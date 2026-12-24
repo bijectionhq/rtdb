@@ -120,6 +120,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_subtree_holds_no_leaf": {
+      "defect": "A subtree reaches no leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "find": "    (start, start + wide)\n",
+          "replace": "    (start, start)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "function": "leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

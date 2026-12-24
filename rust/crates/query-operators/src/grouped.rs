@@ -1,3 +1,4 @@
+use crate::invalid;
 use crate::BatchShape;
 use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 
@@ -11,17 +12,13 @@ use rtdb_columnar::{ArrowCell, CellReadCheck, plain_scalar};
 use rtdb_plan::{AggregateExpr, AggregateFunction};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::Result,
     logical::{LogicalType, ScalarType},
     numeric_list::{NumericCell, NumericSpan},
     value::Value,
 };
 
 use crate::{AggregateTypes, ScalarAccumulator, ScalarKey, SumFactory, without_nullability};
-
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(code, message.to_string())
-}
 
 #[derive(Clone, Copy)]
 pub struct Rows<'a> {
@@ -173,6 +170,7 @@ impl<'a> Rows<'a> {
                 ScalarKey::Text(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory, || Value::Utf8(text.to_owned()))),
                 ScalarKey::Keyword(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory,
                     || Value::Keyword(rtdb_value::id::Keyword::from_name(text)))),
+                ScalarKey::Uri(text) => Some(state.uri_extremum(text, minimum, memory)),
                 ScalarKey::Bytes(bytes) => Some(state.byte_extremum(bytes, minimum, memory, || Value::Binary(bytes.to_vec()))),
                 _ => None,
             },
@@ -258,7 +256,7 @@ impl ScalarGroups {
     ) -> Result<()> {
         use AggregateFunction as A;
         match aggregate.function {
-            A::Sum | A::Average => {
+            A::Sum | A::SqlSum | A::Average => {
                 let summer = SumFactory::new(types.input(), types.output_type())?;
                 self.ensure(group_count)?;
                 self.sum_page(page, mapping, selected, argument, &summer, work)?;

@@ -1,41 +1,36 @@
 //! Restartable delta-of-delta pages. Differences live in Z/(2^64), so
 //! even a jump between signed extrema is reversible at full width.
 use crate::{
-    series_pack::{ROWS, code_rows, open, pack, packed, read, rows_of, seal, take},
+    series_pack::{ROWS, begin, code_rows, open, pack, packed, rows_of, seal},
     time_rows::rows_within,
     timeseries::damaged,
 };
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use std::ops::Range;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod directory;
-use directory::{Entry, holds, rows_at};
+use directory::{Entry, Misread, holds, read_directory, rows_at, write_directory};
 
 const MAGIC: &[u8; 4] = b"DOD1";
-const HEADER: usize = 33;
 const _: () = assert!(directory::ROWS == ROWS);
 
 pub struct DodBlock;
 
 impl DodBlock {
     pub fn encode(timestamps: &[i64]) -> Vec<u8> {
-        let mut out = MAGIC.to_vec();
-        out.extend_from_slice(&(timestamps.len() as u64).to_le_bytes());
-        out.push(u8::from(timestamps.is_sorted()));
+        let mut out = begin(MAGIC, timestamps.len() as u64);
+        let mut entries = Vec::with_capacity(timestamps.len().div_ceil(ROWS));
         let mut data = Vec::new();
         for page in timestamps.chunks(ROWS) {
             let Some(&first) = page.first() else { continue };
             let (delta, codes, width) = code_rows(page);
-            out.extend_from_slice(&first.to_le_bytes());
-            out.extend_from_slice(&page.iter().copied().fold(first, i64::max).to_le_bytes());
+            let max = page.iter().copied().fold(first, i64::max);
             // Pages are byte aligned, so offsets use byte units.
-            out.extend_from_slice(&(data.len() as u64).to_le_bytes());
-            out.extend_from_slice(&delta.to_le_bytes());
-            out.push(width);
+            entries.push(Entry { first, max, offset: data.len() as u64, delta, width });
             pack(&mut data, &codes, page.len().saturating_sub(2), width);
         }
-        out.extend(data);
+        write_directory(&mut out, timestamps.is_sorted(), &entries, &data);
         seal(out)
     }
 
@@ -57,12 +52,11 @@ pub(crate) fn scan(
     bounds: Option<(i64, i64)>,
     outer: Option<(usize, i64, i64)>,
 ) -> Result<(Range<usize>, Vec<i64>)> {
-    let (count, mut input) = open(bytes, MAGIC)?;
-    let [order] = read::<1>(&mut input)?;
-    if order > 1 || (order == 0 && (bounds.is_some() || outer.is_some())) {
-        return Err(damaged("Expected ordered timestamp stream"));
+    let (count, input) = open(bytes, MAGIC)?;
+    let (ordered, directory, mut input) = read_directory(input, count.div_ceil(ROWS)).map_err(misread)?;
+    if !ordered && (bounds.is_some() || outer.is_some()) {
+        return Err(misread(Misread::Order));
     }
-    let directory = take(&mut input, count.div_ceil(ROWS) * HEADER)?;
     let length = input.len();
     let mut out = Vec::new();
     let mut start = 0;
@@ -70,15 +64,10 @@ pub(crate) fn scan(
     let mut last = None;
     let mut initial = 0;
     let (from, to) = bounds.unwrap_or((i64::MIN, i64::MAX));
-    for (i, mut h) in directory.chunks_exact(HEADER).enumerate() {
+    for (i, entry) in directory.iter().enumerate() {
         let n = rows_at(count, i);
-        let first = i64::from_le_bytes(read(&mut h)?);
-        let max = i64::from_le_bytes(read(&mut h)?);
-        let offset = u64::from_le_bytes(read(&mut h)?);
-        let delta = i64::from_le_bytes(read(&mut h)?);
-        let [width] = read::<1>(&mut h)?;
-        let entry = Entry { first, max, offset, delta, width };
-        if !entry.stands(n, (length - input.len()) as u64, order == 1, last) {
+        let Entry { first, max, delta, width, .. } = *entry;
+        if !entry.stands(n, (length - input.len()) as u64, ordered, last) {
             return Err(damaged("Inconsistent timestamp directory"));
         }
         if i == 0 {
@@ -91,7 +80,7 @@ pub(crate) fn scan(
             end += n;
             continue;
         }
-        if first > to && order == 1 {
+        if first > to && ordered {
             continue;
         }
         if bounds.is_some() && outer.is_none() && first >= from && max <= to {
@@ -100,7 +89,7 @@ pub(crate) fn scan(
         }
         let page = rows_of(first, delta, &packed.codes(), n);
         let page = page.get(..n).ok_or_else(|| damaged("Timestamp extent or bounds mismatch"))?;
-        if !holds(page, max, order == 1) {
+        if !holds(page, max, ordered) {
             return Err(damaged("Timestamp page disagrees with directory"));
         }
         let rows = if bounds.is_some() { rows_within(page, from, to) } else { 0..n };
@@ -114,6 +103,13 @@ pub(crate) fn scan(
         return Err(damaged("Timestamp extent or bounds mismatch"));
     }
     Ok((if from > to { 0..0 } else { start..end }, out))
+}
+
+fn misread(why: Misread) -> Anomaly {
+    damaged(match why {
+        Misread::Order => "Expected ordered timestamp stream",
+        Misread::Truncated => "Truncated series page",
+    })
 }
 
 #[cfg(test)]

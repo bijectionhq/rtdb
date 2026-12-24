@@ -1,5 +1,5 @@
 {
-  "summary": "The rows of one key in an index: a walk from the first one ends, and it meets every row appended behind it once, in input order, and no other row. The index grows through Runs, which holds the end of each key's walk, so a row of one key never joins the walk of another.",
+  "summary": "The rows of one key in an index: a walk from the first one ends, and it meets every row appended behind it once, in input order, and no other row. The index grows through Runs, which holds the end of each key's walk, so a row of one key never joins the walk of another. An index that starts each new key and extends each known one leads from the one row that started a key to exactly the rows of the key (a_key_leads_to_exactly_its_rows).",
   "caller_sources": [
     "rust/crates/query-operators/src/join_storage.rs",
     "rust/crates/query-operators/src/keys/batch.rs",
@@ -27,7 +27,10 @@
     "proof::row_chains::Runs::start": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::Runs::extend": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::Runs::keep": "rust/crates/query-operators/src/row_chains.rs",
-    "proof::row_chains::Runs::finish": "rust/crates/query-operators/src/row_chains.rs"
+    "proof::row_chains::Runs::finish": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::laws::a_key_leads_to_exactly_its_rows": "verification/verus/row_chains/laws.rs",
+    "proof::laws::a_new_key_starts_its_rows": "verification/verus/row_chains/laws.rs",
+    "proof::laws::a_known_key_grows_by_its_row": "verification/verus/row_chains/laws.rs"
   },
   "controls": {
     "an_appended_row_is_not_linked": {
@@ -43,7 +46,7 @@
         {
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "append",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -60,7 +63,7 @@
         {
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "append",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -95,6 +98,11 @@
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "keep",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "keep",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -111,7 +119,7 @@
         {
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "extend",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -128,6 +136,125 @@
         {
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "extend",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "chains_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.count()))]\n    pub fn len(&self) -> usize { self.rows.len() }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.count()))]\n    pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "runs_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.chains().count()))]\n    pub fn len(&self) -> usize { self.rows.len() }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.chains().count()))]\n    pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rows_are_dropped_with_their_links": {
+      "defect": "The rows of a key are lost when the links are taken off.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "pub fn into_rows(self) -> Vec<Row<T>> { self.rows }",
+          "replace": "pub fn into_rows(self) -> Vec<Row<T>> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "into_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_item_is_not_written": {
+      "defect": "A row keeps its old item where the caller gives a new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "self.rows.keep(row, item);",
+          "replace": "let _ = item;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "room_for_more_rows_drops_the_rows": {
+      "defect": "Making room for more rows forgets the rows that are kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "pub fn reserve(&mut self, more: usize) { self.rows.reserve(more); }",
+          "replace": "pub fn reserve(&mut self, more: usize) { self.rows.clear(); self.rows.reserve(more); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_row_answers_the_first_item": {
+      "defect": "Each row answers with the item of the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "{ self.rows[row].item }",
+          "replace": "{ self.rows[0].item }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "item",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_key_gets_no_row": {
+      "defect": "A row is added, and the caller hears that there was no number left.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "assert(old(self).rows.ends(old(self).last@[other] as int));\n                }\n            }\n        }\n        Some(row)",
+          "replace": "assert(old(self).rows.ends(old(self).last@[other] as int));\n                }\n            }\n        }\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "start",
           "category": "postcondition not satisfied"
         }
       ]

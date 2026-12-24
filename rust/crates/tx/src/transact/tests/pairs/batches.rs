@@ -24,8 +24,8 @@ use rtdb_value::{
 
 pub(super) const PLACE: &[u8] = b"home";
 /// The database that holds an attached unit, for the harness that has evidence of one.
-const DESCENDANT: DatabaseId = DatabaseId([3; 16]);
-const UNIT: &[u8] = b"unit/subject-of-the-pairs";
+pub(super) const DESCENDANT: DatabaseId = DatabaseId([3; 16]);
+pub(super) const UNIT: &[u8] = b"unit/subject-of-the-pairs";
 const HOLD: &[u8] = b"hold/pairs";
 /// The unit of the samples, which only [`Batch::EraseSamples`] closes.
 const SAMPLED: &[u8] = b"unit/samples-of-the-pairs";

@@ -14,16 +14,16 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::iid_block::chained": "rust/crates/format/src/iid_block.rs",
+    "proof::lex::chained": "rust/crates/value/src/lex.rs",
     "proof::iid_block::contains": "rust/crates/format/src/iid_block.rs",
     "proof::iid_block::in_order": "rust/crates/format/src/iid_block.rs",
     "proof::iid_block::intersects": "rust/crates/format/src/iid_block.rs",
-    "proof::iid_block::leads": "rust/crates/format/src/iid_block.rs",
+    "proof::lex::leads": "rust/crates/value/src/lex.rs",
     "proof::iid_block::less": "rust/crates/format/src/iid_block.rs",
     "proof::iid_block::meets": "rust/crates/format/src/iid_block.rs",
     "proof::iid_block::seek": "rust/crates/format/src/iid_block.rs",
     "proof::iid_block::seek_probe": "rust/crates/format/src/iid_block.rs",
-    "proof::iid_block::trails": "rust/crates/format/src/iid_block.rs",
+    "proof::lex::trails": "rust/crates/value/src/lex.rs",
     "proof::laws::a_point_skips_no_row": "verification/verus/iid_block/laws.rs",
     "proof::laws::a_range_skips_no_row": "verification/verus/iid_block/laws.rs",
     "proof::laws::a_selection_skips_no_row": "verification/verus/iid_block/laws.rs",
@@ -73,6 +73,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "intersects",
+          "category": "possible arithmetic underflow/overflow"
+        },
         {
           "file": "rust/crates/format/src/iid_block.rs",
           "function": "intersects",
@@ -154,7 +159,7 @@
         {
           "file": "rust/crates/format/src/iid_block.rs",
           "find": "while row < rows {\n        let id = match id_at(row)",
-          "replace": "while row + 1 < rows {\n        let id = match id_at(row)"
+          "replace": "while rows - row > 1 {\n        let id = match id_at(row)"
         }
       ],
       "expect": [
@@ -229,6 +234,125 @@
         {
           "file": "rust/crates/format/src/iid_block.rs",
           "function": "is_fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "less_always_true": {
+      "defect": "`less` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "iid_native::before(left, right)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "less",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rank_omits_less_left_right": {
+      "defect": "`rank` never takes the branch of `less(left, right)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "if less(left, right) { Ordering::Less } else if less(right, left) { Ordering::Greater } else { Ordering::Equal }",
+          "replace": "if false && less(left, right) { Ordering::Less } else if less(right, left) { Ordering::Greater } else { Ordering::Equal }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contains_always_true": {
+      "defect": "`contains` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "if i < at { lex::order(keys@[i]@, key@); } else { lex::leads(key@, keys@[at as int]@, keys@[i]@); }\n            }\n        }\n    }\n    found",
+          "replace": "if i < at { lex::order(keys@[i]@, key@); } else { lex::leads(key@, keys@[at as int]@, keys@[i]@); }\n            }\n        }\n    }\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seek_stays": {
+      "defect": "`seek` does not leave its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "    let at = cut::partition_within(keys, from, to, test);\n    at\n",
+          "replace": "    let _ = cut::partition_within(keys, from, to, test);\n    from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "seek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seek_probe_stays": {
+      "defect": "`seek_probe` does not leave its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "    let at = cut::partition_within(probes, from, to, test);\n    at\n",
+          "replace": "    let _ = cut::partition_within(probes, from, to, test);\n    from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "seek_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_identifier_is_the_same": {
+      "defect": "Two identifiers count as one when the first is the later.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "!less(left, right) && !less(right, left)",
+          "replace": "!less(left, right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_starts_past_every_selected_identifier": {
+      "defect": "A walk starts behind the last selected identifier, so no selected row is found.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "let at = seek_probe(probes, 0, &lower.0);\n        Self { probes, at }",
+          "replace": "let at = probes.len();\n        Self { probes, at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "from",
           "category": "postcondition not satisfied"
         }
       ]

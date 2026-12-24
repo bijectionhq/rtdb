@@ -41,6 +41,7 @@ pub const HTTPS_CA_PEM: &str = "RTDB_AWS_HTTPS_CA_PEM";
 
 const SERVICE_TIMEOUT_SECONDS: u64 = 120;
 const SERVICE_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(1 << 30).unwrap();
+const _: () = assert!(SERVICE_RESPONSE_BYTES.get() >= rtdb_blob::WHOLE_OBJECT_BYTES);
 const METADATA_TIMEOUT_SECONDS: u64 = 5;
 const METADATA_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(16_384).unwrap();
 const IMDS_TOKEN_TTL_SECONDS: &str = "21600";

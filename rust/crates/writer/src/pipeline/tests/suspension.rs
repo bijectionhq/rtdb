@@ -1,6 +1,6 @@
 use rtdb_store::register::Db;
 use crate::{Narrowing, ScopeRef, SeatGrant, WriterAdmission};
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{Lsn, SuspensionFence, Version};
 use rtdb_value::error::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
 
 use super::*;
@@ -209,7 +209,7 @@ async fn a_suspended_writer_finds_erasure_past_its_fence_and_names_the_first_rec
         3,
         SeatGrant::from_admission(WriterAdmission::Suspended {
             scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
-            fence: Some(TerminalCut { position: fence, time_micros: None }),
+            fence: Some(SuspensionFence { at: Lsn(fence), version: Version(fence), time_micros: None }),
             retired_through: 0,
         }),
     ).await;

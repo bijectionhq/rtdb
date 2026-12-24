@@ -1,7 +1,9 @@
 // What the rights of a write are for, and where the paths agree.
 
-use crate::grant_step::{Grant, Told, granted, holds};
-use crate::write_step::{WritePath, WriteUse, needs};
+use crate::effect_use::{Does, EffectUse};
+use crate::grant_step::{Grant, Told, grant, granted, holds};
+use crate::write_step::{WriteBits, WritePath, WriteUse, holds_needs, needed_bits, needs};
+use crate::set::{Right, RightSet};
 use vstd::prelude::*;
 
 verus! {
@@ -64,6 +66,70 @@ proof fn a_wider_grant_admits_no_less(held: u16, wider: u16, needed: u16, told: 
     ensures granted(wider, needed, told) is Whole,
 {
     assert(wider & held == held && held & needed == needed ==> wider & needed == needed) by (bit_vector);
+}
+
+// LAW: who may open a write whose statements are not known has the rights of every later statement that does not erase.
+proof fn an_open_write_covers_all_but_an_erase(used: WriteUse, open: WriteUse)
+    requires !used.erases, open == (WriteUse { erases: false, writes: true, reads: true }),
+    ensures ({
+        let held = needs(WritePath::Session, open);
+        let asked = needs(WritePath::Session, used);
+        &&& !asked.erase && !held.erase
+        &&& asked.write ==> held.write
+        &&& asked.read ==> held.read
+    }),
+{
+}
+
+proof fn zero_holds_nothing(right: u16)
+    ensures 0u16 & right == 0u16,
+{
+    assert(0u16 & right == 0u16) by (bit_vector);
+}
+
+/// A grant admits a write exactly if it holds each right that the write needs on its path, and one that needs none is admitted
+/// by nobody.
+pub(crate) fn a_grant_admits_what_the_write_needs(held: u16, path: WritePath, used: WriteUse, bits: WriteBits, told: Told)
+    requires bits.erase != 0, bits.write != 0, bits.read != 0,
+{
+    let needed = needed_bits(path, used, bits);
+    let answer = grant(held, needed, told);
+    let ghost asked = needs(path, used);
+    proof {
+        zero_holds_nothing(needed);
+        assert(0u16 & bits.erase == 0u16) by { zero_holds_nothing(bits.erase); }
+        assert(0u16 & bits.write == 0u16) by { zero_holds_nothing(bits.write); }
+        assert(0u16 & bits.read == 0u16) by { zero_holds_nothing(bits.read); }
+        assert(held & needed == needed <==> holds_needs(held, asked, bits));
+        assert(needed == 0 <==> holds_needs(0, asked, bits));
+    }
+    assert(answer is Whole <==> (asked.erase || asked.write || asked.read) && holds_needs(held, asked, bits));
+}
+
+/// A right alone admits its own work and no other: who may only read can neither write nor erase, who may only write learns
+/// nothing of stored rows, and Erase does not follow from Write.
+pub(crate) fn a_right_alone_admits_its_own_work(right: Right, path: WritePath, used: WriteUse) {
+    let out = RightSet::only(right).grant(RightSet::of_write(path, used));
+    assert(out is Whole ==> {
+        &&& used.erases ==> right == Right::Erase
+        &&& used.writes ==> right == Right::Write
+        &&& used.reads ==> right == Right::Read
+    });
+}
+
+/// A set that grows by one right gains that right and nothing else.
+pub(crate) fn a_grant_grows_by_what_is_named(held: RightSet, right: Right, other: Right) {
+    let before = held.contains(other);
+    let after = held.with(right).contains(other);
+    assert(after == (before || other == right));
+}
+
+/// An effect that was counted asks for its right on every path, whatever is counted after it and whatever the other branch does.
+pub(crate) fn a_counted_effect_is_asked(before: EffectUse, does: Does, later: Does, other: EffectUse, path: WritePath, reads: bool) {
+    let used = before.with(does).with(later).and(other);
+    let ghost asked = needs(path, WriteUse { erases: used.erases, writes: used.writes, reads });
+    assert(does is Erases ==> asked.erase);
+    assert(does is Writes ==> asked.write);
 }
 
 }

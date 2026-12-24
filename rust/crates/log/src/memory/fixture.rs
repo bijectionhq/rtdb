@@ -19,7 +19,7 @@ const CELL_KEEPERS: usize = 3;
 /// reads and fails over what another wrote. The keepers' clocks only move forward, as a real keeper's signed time does
 /// (`law::witness_time`); a test sets them with [`KeeperCell::set_time`] or [`KeeperCell::set_interval`]. A writer is
 /// failed over through [`KeeperCell::silence`]: its node's calls on that segment stop reaching the keepers, and the
-/// keepers judge it silent after `q` of real time, which their store measures.
+/// keepers judge it silent once a timer has waited `q`.
 #[derive(Clone)]
 pub struct KeeperCell {
     shared: Arc<CellShared>,
@@ -48,6 +48,8 @@ struct CellShared {
     partitions: Partitions,
     /// Segments whose writer's calls no longer reach the keepers, by the writer's key.
     silenced: Arc<Mutex<HashMap<logkeeper_contract::SegmentId, KeyDigest>>>,
+    /// Who keeps the claims of each node that serves, one per node as a process has one.
+    claims: Mutex<HashMap<NodeId, crate::served::ClaimKeeper>>,
 }
 
 struct CellClocks {
@@ -114,6 +116,16 @@ impl KeyCopy for HomeCopy {
     }
 }
 
+fn quiet_ms(quiet: std::time::Duration) -> u64 {
+    u64::try_from(quiet.as_millis()).expect("the keepers' quiet period fits in milliseconds")
+}
+
+fn seeded_signer(keeper: KeeperId) -> Result<Signer> {
+    let mut seed = [0; 32];
+    seed[..16].copy_from_slice(&keeper.0.to_be_bytes());
+    Ok(Signer::from_seed(&seed))
+}
+
 pub use logkeeper_keeper::WalSyncTotals;
 
 /// A measurement never keeps a stopped store alive or crosses a restart.
@@ -138,7 +150,6 @@ impl WalSample {
 }
 
 impl KeeperCell {
-    #[cfg(any(test, feature = "sim"))]
     pub fn keeper_set(&self) -> &KeeperSet {
         &self.shared.keepers
     }
@@ -155,10 +166,17 @@ impl KeeperCell {
     }
 
 
-    #[cfg(any(test, feature = "sim"))]
-    /// Three virtual-clock simulated keepers in three zones, driven by the supplied monotonic clock and entropy
-    /// with zero background WAL threads and zero real-time `Instant::now()` / `boot_ms()` checks.
-    /// Immune to CPU-starvation `MonotonicDiverged` under parallel runs.
+    /// Three keepers in three zones of cell `cell`, pool `pool`, judging a writer silent after `quiet`, their clocks at `[0, 0]`.
+    ///
+    /// A test has one clock for them, the one it sets with [`Self::set_time`]. Their elapsed time follows it, and the time that a
+    /// test waits or needs counts only within what Logkeeper allows a slow wall clock (`keeper_time`). They answer on the
+    /// caller's task and keep their files in memory, so a paused runtime never waits for a disk.
+    pub fn new(quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>) -> Result<Self> {
+        let host = logkeeper::NodePorts::host();
+        Self::simulated(quiet, segment_keys, host.monotonic, host.entropy)
+    }
+
+    /// [`Self::new`] on the timers and the entropy of a deterministic runtime.
     pub fn simulated(
         quiet: std::time::Duration,
         segment_keys: Arc<dyn SegmentKeys>,
@@ -168,7 +186,6 @@ impl KeeperCell {
         Self::simulated_cluster(CELL_KEEPERS, CELL_KEEPERS, quiet, segment_keys, monotonic, entropy)
     }
 
-    #[cfg(any(test, feature = "sim"))]
     /// Simulated keepers distributed round-robin across the requested zones.
     pub fn simulated_cluster(
         keeper_count: usize,
@@ -178,88 +195,46 @@ impl KeeperCell {
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     ) -> Result<Self> {
-        let scope = Scope {
-            cell: CellId::new("cell").expect("a valid cell name"),
-            pool: logkeeper_contract::PoolId::new(
-                logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new("pool").unwrap(),
-            ),
-        };
-        let quiet_ms = u64::try_from(quiet.as_millis()).expect("the keepers' quiet period fits in milliseconds");
         let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
-        let node_ports = logkeeper::NodePorts {
-            monotonic,
-            entropy,
-            wall: rtdb_effects::manual::SharedWall::over(wall.clone()),
-        };
+        let ports = logkeeper::NodePorts { monotonic, entropy, wall: rtdb_effects::manual::SharedWall::over(wall.clone()) };
+        let scope = Self::only_scope();
         let sim = SimulatedKeepers::open(
-            scope.cell.clone(),
-            keeper_count,
-            zones,
-            quiet_ms,
-            logkeeper_contract::ClockBounds::DEFAULT,
-            node_ports.monotonic.clone(),
-            node_ports.wall.clone(),
-            node_ports.entropy.clone(),
-            |keeper| {
-                let mut seed = [0; 32];
-                seed[..16].copy_from_slice(&keeper.0.to_be_bytes());
-                Ok(Signer::from_seed(&seed))
-            },
+            scope.cell.clone(), keeper_count, zones, quiet_ms(quiet), logkeeper_contract::ClockBounds::DEFAULT,
+            ports.monotonic.clone(), ports.wall.clone(), super::keeper_time::KeeperTime::Set, ports.entropy.clone(), seeded_signer,
         )?;
         let keepers = KeeperSet { backend: KeeperBackend::Simulated(Arc::clone(&sim)) };
-        let ports = KeeperPorts { backend: KeeperBackend::Simulated(sim) };
-        keepers.read_keys(home_copies(&segment_keys, &scope));
-        let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
-        Ok(Self {
-            shared: Arc::new(CellShared {
-                node_ports,
-                keepers,
-                ports,
-                scope,
-                quiet,
-                wall,
-                clocks: Mutex::new(CellClocks { lower: 0, upper: 0, keepers: clocks }),
-                registers: Arc::new(logkeeper::MemoryRegisters::new()),
-                segment_keys,
-                partitions: Arc::default(),
-                silenced: Arc::default(),
-            }),
-        })
+        Ok(Self::over(keepers, KeeperPorts { backend: KeeperBackend::Simulated(sim) }, scope, quiet, segment_keys, ports, wall))
     }
 
-    /// Three keepers in three zones of cell `cell`, pool `pool`, judging a writer silent after `quiet`, their clocks
-    /// at `[0, 0]`.
-    pub fn new(quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>) -> Result<Self> {
-        let scope = Scope {
+    /// Three keepers that write their files to a disk on threads of their own, for a measurement of that work. They count the
+    /// time of the host, so the caller has to move their clock along with it ([`Self::set_time`]). No other test takes them.
+    pub fn on_disk(quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>) -> Result<Self> {
+        let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let ports = logkeeper::NodePorts { wall: rtdb_effects::manual::SharedWall::over(wall.clone()), ..logkeeper::NodePorts::host() };
+        let scope = Self::only_scope();
+        let (keepers, boundary) = open_keepers(
+            scope.cell.clone(), CELL_KEEPERS, CELL_KEEPERS, quiet_ms(quiet), logkeeper_contract::ClockBounds::DEFAULT,
+            ports.wall.clone(), ports.monotonic.clone(), ports.entropy.clone(), seeded_signer,
+        )?;
+        Ok(Self::over(keepers, boundary, scope, quiet, segment_keys, ports, wall))
+    }
+
+    fn only_scope() -> Scope {
+        Scope {
             cell: CellId::new("cell").expect("a valid cell name"),
             pool: logkeeper_contract::PoolId::new(
                 logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new("pool").unwrap(),
             ),
-        };
-        let quiet_ms = u64::try_from(quiet.as_millis()).expect("the keepers' quiet period fits in milliseconds");
-        let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
-        let node_ports = logkeeper::NodePorts {
-            wall: rtdb_effects::manual::SharedWall::over(wall.clone()),
-            ..logkeeper::NodePorts::host()
-        };
-        let (keepers, ports) = open_keepers(
-            scope.cell.clone(),
-            CELL_KEEPERS,
-            CELL_KEEPERS,
-            quiet_ms,
-            logkeeper_contract::ClockBounds::DEFAULT,
-            node_ports.wall.clone(),
-            node_ports.monotonic.clone(),
-            node_ports.entropy.clone(),
-            |keeper| {
-                let mut seed = [0; 32];
-                seed[..16].copy_from_slice(&keeper.0.to_be_bytes());
-                Ok(Signer::from_seed(&seed))
-            },
-        )?;
+        }
+    }
+
+    fn over(
+        keepers: KeeperSet, ports: KeeperPorts, scope: Scope, quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>,
+        node_ports: logkeeper::NodePorts, wall: Arc<std::sync::atomic::AtomicI64>,
+    ) -> Self {
         keepers.read_keys(home_copies(&segment_keys, &scope));
         let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
-        Ok(Self {
+        Self {
             shared: Arc::new(CellShared {
                 node_ports,
                 keepers,
@@ -272,8 +247,9 @@ impl KeeperCell {
                 segment_keys,
                 partitions: Arc::default(),
                 silenced: Arc::default(),
+                claims: Mutex::default(),
             }),
-        })
+        }
     }
 
     /// The key node `node` writes under.
@@ -302,9 +278,6 @@ impl KeeperCell {
         logkeeper::Objects::get(self.shared.registers.as_ref(), &key).await.expect("registers in memory answer").map(|(bytes, _)| bytes)
     }
 
-    /// The directory that holds the files of every keeper, where the keepers write files.
-    pub fn media(&self) -> Option<&std::path::Path> { self.shared.keepers.disk_shared().map(|shared| shared.root.as_path()) }
-
     pub fn segment_keys(&self) -> Arc<dyn SegmentKeys> {
         Arc::clone(&self.shared.segment_keys)
     }
@@ -313,6 +286,16 @@ impl KeeperCell {
     /// starts does. It never reuses a witnessed interval, so a clock the test sets is read at once.
     pub fn handle(&self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>) -> logkeeper::Log {
         self.handle_on(node, roots, self.shared.registers.clone())
+    }
+
+    /// Who keeps what `node` serves. Every log of the node shares it: a second keeper would fence the node's served log under
+    /// the first, whose next answer then has no claim.
+    pub fn claims(&self, node: NodeId, roots: Arc<dyn logkeeper_contract::RootFetch>) -> crate::served::ClaimKeeper {
+        self.shared.claims.lock().entry(node).or_insert_with(|| {
+            let log = Arc::new(self.handle(u8::try_from(node.0).expect("a cell's nodes are numbered in a byte"), roots));
+            let served = crate::served::node_served_log(self.shared.scope.cell.clone(), self.shared.scope.pool.clone(), node);
+            crate::served::ClaimKeeper::Own(Arc::new(crate::served::Revocations::over(log.clone(), log, served, self.verifier())))
+        }).clone()
     }
 
     pub fn scoped_handle(
@@ -402,6 +385,14 @@ impl KeeperCell {
         let lower = clocks.lower.max(micros);
         let upper = clocks.upper.max(micros);
         self.set_interval_locked(&mut clocks, lower, upper);
+    }
+
+    /// Lets the keepers' time pass every write that a writer whose wall clock reads `wall` has sent, so that an erase sent next
+    /// has its stamp. A write takes its time ahead of the keepers by what a seat allows for their clocks, less than a second and
+    /// a half, and an erase is refused as pending until that time has passed.
+    pub fn pass_writes(&self, wall: i64) {
+        let upper = self.interval().1;
+        self.reach_time(upper.max(wall).saturating_add(2_000_000));
     }
 
     fn set_interval_locked(&self, clocks: &mut CellClocks, lower: i64, upper: i64) {
@@ -535,7 +526,7 @@ mod keeper_cell_tests {
 
     #[test]
     fn wal_samples_exclude_cross_incarnation_counts() {
-        let cell = cell();
+        let cell = KeeperCell::on_disk(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
         let start = cell.wal_sample().unwrap();
         assert_eq!(start.since(&start), Some(WalSyncTotals::default()));
         cell.replace_keepers(0);
@@ -623,6 +614,47 @@ mod keeper_cell_tests {
         cell.set_time(20 * 60 * 1_000_000);
         let witnessed = log.witness(&cell.scope()).await.unwrap();
         assert_eq!((witnessed.time.lo, witnessed.time.hi), (20 * 60 * 1_000_000, 20 * 60 * 1_000_000), "a jump past the witness step restarts the keepers");
+    }
+
+    /// Neither a slow machine nor the jumps of a paused runtime move the wall clock that a test holds still. The keepers sign on,
+    /// and every step that the test makes is one they accept.
+    #[tokio::test(start_paused = true)]
+    async fn keepers_sign_whatever_time_a_test_takes_and_wherever_it_sets_the_clock() {
+        let cell = cell();
+        let log = cell.handle(1, Arc::new(NoRoots));
+        let mut set = 10;
+        for step in [1_000, 1_500_000, 61_000_000, 1] {
+            for wait in [0, 3, 3, 3_600] {
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+                let witnessed = log.witness(&cell.scope()).await.unwrap();
+                assert!(witnessed.time.lo <= set && witnessed.answers.len() >= 2);
+            }
+            set += step;
+            cell.set_time(set);
+            let witnessed = log.witness(&cell.scope()).await.unwrap();
+            assert_eq!((witnessed.time.lo, witnessed.time.hi), (set, set));
+        }
+    }
+
+    /// A wait of a test silences a writer although the wall clock stands still.
+    #[tokio::test(start_paused = true)]
+    async fn a_silenced_writer_loses_its_segment_while_the_wall_stands_still() {
+        let cell = cell();
+        let Scope { cell: name, pool } = cell.scope();
+        let db = DbRef { cell: name, pool, db: DbId(1) };
+        let hot = |version| logkeeper_contract::SealEnvelope::new(&db, version, Next::Hot { checkpoint: None, last_allowed: None });
+        let first = cell.handle(1, Arc::new(NoRoots));
+        let born = first.birth(&db, Birth::empty(db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
+        let (mut head, mut writer) = first.seal(hot(born.version)).await.unwrap().into_parts();
+        let mut handles = vec![first];
+        for node in 2..8 {
+            let segment = writer.as_ref().unwrap().segment().id;
+            cell.silence(segment, KeeperCell::key(node - 1)).await;
+            let next = cell.handle(node, Arc::new(NoRoots));
+            (head, writer) = next.seal(hot(head.version)).await.unwrap().into_parts();
+            handles.push(next);
+        }
+        assert_eq!(cell.interval(), (0, 0));
     }
 
     #[tokio::test]

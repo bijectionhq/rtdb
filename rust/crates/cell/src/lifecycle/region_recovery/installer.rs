@@ -281,8 +281,7 @@ impl RegionalReplacementInstaller {
 
     pub(super) async fn install(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>) -> Result<DeclaredLossBirth> {
         let certified = cut.database(intent.source)?;
-        if certified.covered_version == 0 || certified.covered_position != intent.covered_position
-            || certified.covered_version != intent.covered_version
+        if !certified.is_taken_over_at(intent.covered_position, intent.covered_version)
             || certified.certificate_digest != intent.database_certificate_digest
         {
             return Err(another_import());

@@ -600,6 +600,7 @@ impl BlobStore for MemoryBlobStore {
             .map(|entry| self.meta_of(token.key(), entry));
         Ok(token.reply(expected, observed))
     }
+    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 #[async_trait]

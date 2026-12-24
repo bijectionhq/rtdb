@@ -15,13 +15,16 @@ use vstd::prelude::*;
 /// under the encoder the base names, and a build with another encoder refuses the base before it folds any of them.
 /// Advance it with every change to either, also where no page or section format changes. Such a change replaces the stored
 /// logs and roots.
+/// Advance it too where this build stops reading a record that it keeps beside the log: the fork list, the archive index, the
+/// custody of a staged payload. The log would still open, and a later erase of the database could never end.
 /// Encoder 1 wrote receipt rows without the write admission their decision committed.
 /// Encoder 2 wrote a last-write version, which no fold set apart from the flushed one, into each table of the top page.
 /// Encoder 3 wrote a fork edge and a fork's birth root without the version of the inherited root.
 /// Encoder 4 kept the text statistics of a named place after its last row had left, in some of its builds even after an erase.
 /// Encoder 5 wrote the labels of a batch in the clear into its record and its row of `rtdb$batches`.
 /// Encoder 6 kept the text statistics of a named place that a restore took back to a cut where it counted nothing.
-pub const FOLD_ENCODER: u64 = 7;
+/// Encoder 7 wrote the fork list, the archive index and the custody of a staged payload without the lengths of their lists.
+pub const FOLD_ENCODER: u64 = 8;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

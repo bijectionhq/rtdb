@@ -695,6 +695,244 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "floor_always_0": {
+      "defect": "`floor` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "if retired_through == u64::MAX { retired_through } else { retired_through + 1 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_of_confuses_some_named": {
+      "defect": "`epoch_of` answers `None` where it must answer `Some(named.epoch())` for `Some(named)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "Some(named) => Some(named.epoch()),",
+          "replace": "Some(named) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "epoch_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "begins_after_always_true": {
+      "defect": "`begins_after` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "succeeds(predecessor, epoch_of(named))",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "begins_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_holds_inverts_epoch_epoch": {
+      "defect": "`holds` compares `self.epoch == epoch` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "self.epoch == epoch",
+          "replace": "self.epoch != epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sealover_version_always_0": {
+      "defect": "`version` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "self.version\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sealover_pinned_always_true": {
+      "defect": "`pinned` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "self.pinned\n    }",
+          "replace": "true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "pinned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "named_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "self.epoch\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_key_omits_a_i_b_i": {
+      "defect": "`same_key` omits the check `a[i] != b[i]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "if a[i] != b[i] {",
+          "replace": "if false && a[i] != b[i] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "same_key",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "serving_read_omits_serves_occupied_epoch_of_named": {
+      "defect": "`read` omits the check `!serves(occupied, epoch_of(named))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "if !serves(occupied, epoch_of(named)) {",
+          "replace": "if false && !serves(occupied, epoch_of(named)) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sealedtenure_select_omits_admits_sealed_floor_pinned": {
+      "defect": "`select` never takes the branch of `admits(sealed, floor, pinned)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "if admits(sealed, floor, pinned) {",
+          "replace": "if false && admits(sealed, floor, pinned) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_reseated_without_continues_epoch_opened_recorded": {
+      "defect": "`reseated` no longer asks for `continues(self.epoch, opened, recorded)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "if continues(self.epoch, opened, recorded) && serves {",
+          "replace": "if serves {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "reseated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_key_omits_a_i_b_i_2": {
+      "defect": "`same_key` omits the check `a[i] != b[i]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "if a[i] != b[i] {",
+          "replace": "if false && a[i] != b[i] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "same_key",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "named_learn_without_in_pool": {
+      "defect": "`learn` no longer asks for `in_pool`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "if in_pool && bound { Some(Self { epoch: recorded }) } else { None }",
+          "replace": "if bound { Some(Self { epoch: recorded }) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "learn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_tenure_at_turns_the_scope": {
+      "defect": "`HeldTenure::at` answers the opposite scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "        Self { epoch, scoped }",
+          "replace": "        Self { epoch, scoped: !scoped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

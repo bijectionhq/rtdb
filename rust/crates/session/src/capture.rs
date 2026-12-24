@@ -1,3 +1,6 @@
+mod kind;
+pub use kind::QueryCapture;
+
 use std::{pin::pin, sync::{Arc, Weak}};
 
 use futures::{StreamExt, future::select, stream::FuturesUnordered};
@@ -5,6 +8,7 @@ use rtdb_database::read_files::DatabaseFiles;
 use rtdb_database::held_read::HeldRead;
 use rtdb_keys::claims::Claim;
 use rtdb_query::{DatabaseSnapshot, HeldJudgement};
+use rtdb_domain::claim::ClaimReads;
 use rtdb_value::labels::ReaderScope;
 use rtdb_database::read_capture::{DatabaseCapture, ReadCut};
 use rtdb_database::{read_progress::InflightBasis, serving::ServingAttachment};
@@ -13,7 +17,7 @@ use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::{StatementRead, node_runtime::Database};
+use crate::{StatementRead, node_runtime::Database, restart::Snapshot};
 
 /// A session's read of one database held across its statements: the cell's admitted read, from which each statement
 /// opens the stored tables it scans (Pass J §3.1).
@@ -39,14 +43,6 @@ pub struct AdmittedQuery {
     pub reader_scope: ReaderScope,
 }
 
-impl AdmittedQuery {
-    /// An unscoped read at the admitted read's own cut.
-    pub fn unscoped(read: HeldRead, claim: Option<Claim>) -> Self {
-        let cut = read.cut();
-        Self { read, cut, claim, reader_scope: ReaderScope::Unrestricted }
-    }
-}
-
 /// The engine's database over an admitted read, whose statements each open the tables they scan.
 pub async fn admitted_snapshot(read: HeldRead, storage: &DatabaseFiles) -> Result<DatabaseSnapshot> {
     DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(storage.engine_files()), rtdb_query::open_source)?.with_definitions().await
@@ -57,7 +53,7 @@ pub async fn admitted_snapshot(read: HeldRead, storage: &DatabaseFiles) -> Resul
 pub struct TransactionCapture<A> {
     pub(crate) attachment: Weak<A>,
     pub(crate) capture: DatabaseCapture,
-    pub(crate) claim_reads: Arc<rtdb_domain::claim::ClaimReads>,
+    pub(crate) claim_reads: Arc<ClaimReads>,
 }
 
 impl<A> std::fmt::Debug for TransactionCapture<A> {
@@ -105,24 +101,40 @@ struct Watched {
     held: Weak<HeldTransactionRead<Database>>,
     /// `None` once a write is with its writer, which nothing stops.
     work: Option<CancellationToken>,
+    /// The work under way was ended because the read must go.
+    stopped: bool,
 }
 
 impl HeldWatch {
     pub(crate) fn new(monotonic: Arc<dyn Monotonic>, cancellation: CancellationToken) -> Self {
-        Self { watched: Arc::new(Mutex::new(Watched { held: Weak::new(), work: None })), monotonic, cancellation }
+        Self { watched: Arc::new(Mutex::new(Watched { held: Weak::new(), work: None, stopped: false })), monotonic, cancellation }
     }
 
     pub(crate) fn keeps(&self, held: &Arc<HeldTransactionRead<Database>>) { self.watched.lock().held = Arc::downgrade(held); }
 
-    pub(crate) fn runs(&self, work: CancellationToken) { self.watched.lock().work = Some(work); }
+    pub(crate) fn runs(&self, work: CancellationToken) {
+        let mut watched = self.watched.lock();
+        watched.work = Some(work);
+        watched.stopped = false;
+    }
 
     /// The writer judges what it commits.
-    pub(crate) fn submits(&self) { *self.watched.lock() = Watched { held: Weak::new(), work: None }; }
+    pub(crate) fn submits(&self) { *self.watched.lock() = Watched { held: Weak::new(), work: None, stopped: false }; }
 
     fn held(&self) -> Option<Arc<HeldTransactionRead<Database>>> { self.watched.lock().held.upgrade() }
 
     /// Whether the open transaction keeps a read.
     pub fn holds(&self) -> bool { self.held().is_some() }
+
+    /// What another attempt of a statement would read from.
+    pub fn snapshot(&self) -> Snapshot { if self.holds() { Snapshot::Kept } else { Snapshot::Renewed } }
+
+    /// The error that a statement of the session failed with, as its client is told it. One that failed because the snapshot
+    /// of its open transaction is not to be read any more asks for a new transaction.
+    pub fn of_transaction(&self, error: Anomaly) -> Anomaly {
+        if !self.holds() || !(self.watched.lock().stopped || crate::restart::overtaken(&error)) { return error; }
+        crate::restart::superseded().with_context("cause", error.diagnostic_code().into())
+    }
 
     /// Judges the transaction's read if that is due. An error says that the transaction must let it go now.
     pub async fn judge(&self) -> Result<()> {
@@ -154,7 +166,11 @@ impl HeldWatch {
 
     /// Ends the statement under way, as its time limit does, so that the session can let a refused read go.
     pub fn stop(&self) {
-        if let Some(work) = &self.watched.lock().work { work.cancel(); }
+        let mut watched = self.watched.lock();
+        if let Some(work) = &watched.work {
+            work.cancel();
+            watched.stopped = true;
+        }
     }
 }
 
@@ -175,14 +191,7 @@ pub async fn judge_in_rounds<F: Future<Output = ()>>(monotonic: Arc<dyn Monotoni
     }
 }
 
-pub enum QueryCapture<A> {
-    Log(Arc<LogQueryCapture<A>>),
-    Transaction(Arc<TransactionCapture<A>>),
-}
-
 impl<A> QueryCapture<A> {
-    pub fn is_log(&self) -> bool { matches!(self, Self::Log(_)) }
-
     /// The cut that the read answers at.
     pub fn cut(&self) -> ReadCut {
         match self {
@@ -191,19 +200,19 @@ impl<A> QueryCapture<A> {
         }
     }
 
+    /// Whether the read answers a session that must see `floor`.
+    pub fn floor_held(&self, floor: rtdb_value::coord::Cut) -> rtdb_value::cut_selection::FloorHeld<Anomaly> {
+        match self {
+            Self::Log(log) => log.read.floor_held(floor),
+            Self::Transaction(tx) => tx.capture.read().floor_held(floor),
+        }
+    }
+
     /// The clock floor of a held read: its cut's system time.
     pub fn clock_floor(&self) -> Option<rtdb_value::instant_text::Instant> {
         match self {
             Self::Log(db_log) => db_log.read.cut().recorded_time.map(Into::into),
             Self::Transaction(_) => None,
-        }
-    }
-
-    /// The claim recorder of an open read-write transaction's reads.
-    pub fn claim_reads(&self) -> Option<&Arc<rtdb_domain::claim::ClaimReads>> {
-        match self {
-            Self::Log(_) => None,
-            Self::Transaction(tx) => Some(&tx.claim_reads),
         }
     }
 }

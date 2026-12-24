@@ -104,15 +104,24 @@ pub(super) open spec fn shares_cut(facts: CatalogFacts) -> bool {
     }
 }
 
-/// The parent's version that the child of a selected birth reads. A projected catalog holds its own, and the successor
-/// of a lost database reads all that the root covers.
-pub(super) open spec fn read_at(facts: CatalogFacts) -> u64 {
-    match (facts.cut, facts.filtered) {
-        (CutFacts::Loss { .. }, _) => facts.frontier,
-        (_, Some(image)) => image.position,
-        (CutFacts::Head, None) => facts.frontier,
-        (CutFacts::Exact(point), None) => point.position,
+/// The parent's version that the child reads, if the root says it. The successor of a lost child reads what that child
+/// read. Beside a shared catalog the root of such a successor names only a time, and the lost child's manifest the version.
+pub(super) open spec fn read_at(facts: CatalogFacts) -> Option<u64> {
+    if let Some(image) = facts.filtered {
+        Some(image.position)
+    } else if cut_position(facts.cut) is Some {
+        cut_position(facts.cut)
+    } else if facts.shared is Some {
+        None
+    } else {
+        Some(facts.frontier)
     }
+}
+
+/// The birth of the successor of a lost child that was itself born on `facts`.
+pub(super) open spec fn handed_on(facts: CatalogFacts) -> CatalogFacts {
+    let inherited = if facts.filtered is None && facts.shared is None { cut_position(facts.cut) } else { None };
+    CatalogFacts { cut: CutFacts::Loss { of_parent: false, inherited }, ..facts }
 }
 
 pub(super) open spec fn sound(facts: CatalogFacts) -> bool {
@@ -162,14 +171,29 @@ pub(super) fn judge(facts: CatalogFacts) -> Result<(), Unsound> {
 /// On a sound root the version is that of an exact cut, and the child's versions follow it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == read_at(facts),
-    sound(facts) ==> out <= facts.frontier && (facts.cut matches CutFacts::Exact(point) ==> out == point.position),
+    sound(facts) ==> (out matches Some(version) ==> version <= facts.frontier)
+        && (facts.cut matches CutFacts::Exact(point) ==> out == Some(point.position)),
 ))]
-pub(super) fn read_version(facts: CatalogFacts) -> u64 {
-    match facts.cut {
-        CutFacts::Loss { .. } => facts.frontier,
-        CutFacts::Head => match facts.filtered { Some(image) => image.position, None => facts.frontier },
-        CutFacts::Exact(point) => match facts.filtered { Some(image) => image.position, None => point.position },
+pub(super) fn read_version(facts: CatalogFacts) -> Option<u64> {
+    match facts.filtered {
+        Some(image) => Some(image.position),
+        None => match facts.cut {
+            CutFacts::Exact(point) => Some(point.position),
+            CutFacts::Loss { inherited: Some(position), .. } => Some(position),
+            CutFacts::Head | CutFacts::Loss { inherited: None, .. } => {
+                if facts.shared.is_some() { None } else { Some(facts.frontier) }
+            }
+        },
     }
+}
+
+/// Whether the successor of a lost child takes over the child's exact cut. A projected or a shared catalog already holds it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> facts.filtered is None && facts.shared is None,
+    handed_on(facts).cut == (CutFacts::Loss { of_parent: false, inherited: if out { cut_position(facts.cut) } else { None } }),
+))]
+pub(super) fn hands_on_cut(facts: CatalogFacts) -> bool {
+    facts.filtered.is_none() && facts.shared.is_none()
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -192,12 +216,17 @@ mod tests {
     }
 
     #[test]
-    fn a_child_reads_its_cut_and_the_successor_of_a_loss_reads_the_whole_root() {
+    fn a_child_reads_its_cut_and_the_successor_of_a_lost_child_reads_the_same() {
         let read = |cut, filtered| read_version(CatalogFacts { cut, filtered, ..FORK });
         let image = Some(Point { position: 6, time: 5 });
-        assert_eq!((read(FORK.cut, None), read(FORK.cut, Some(AT))), (4, 4));
-        assert_eq!((read(CutFacts::Head, None), read(CutFacts::Head, image)), (9, 6));
-        assert_eq!(read(CutFacts::Loss { of_parent: true, inherited: None }, image), 9);
+        assert_eq!((read(FORK.cut, None), read(FORK.cut, Some(AT))), (Some(4), Some(4)));
+        assert_eq!((read(CutFacts::Head, None), read(CutFacts::Head, image)), (Some(9), Some(6)));
+        assert_eq!(read(CutFacts::Loss { of_parent: true, inherited: None }, None), Some(9), "the successor of the parent reads all that its root covers");
+        let lost = |inherited| CutFacts::Loss { of_parent: false, inherited };
+        assert_eq!((read(lost(Some(4)), None), read(lost(None), image)), (Some(4), Some(6)));
+        let shared = CatalogFacts { shared: Some(SharedFacts { time: 5, of_parent: false }), ..FORK };
+        assert_eq!((hands_on_cut(FORK), hands_on_cut(shared)), (true, false));
+        assert_eq!((read_version(shared), read_version(CatalogFacts { cut: lost(None), ..shared })), (Some(4), None));
     }
 
     #[test]

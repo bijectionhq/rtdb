@@ -48,7 +48,7 @@ use super::{cut_evidence::HomeFrameLookup, writer::{TransactionOrder, Writes, Wr
 pub fn fenced(current: Option<u64>) -> Anomaly {
     let error = Anomaly::from_code(crate::errors::FENCED, "The adapter writer binding was superseded");
     match current {
-        Some(epoch) => error.with_context("epoch", epoch.into()),
+        Some(epoch) => error.with_epoch_in_force(epoch),
         None => error,
     }
 }
@@ -77,15 +77,23 @@ impl SeatLifecycle<'_> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         seat.writer.keep_votes().await;
         seat.stand().mark_fenced();
-        fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
-            seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-        let head = self.database.applied_head()?;
-        let (cut, schemas) = (head.cut(), head.meta.admitted_schemas().clone());
-        let version = super::seat::seat_version(&seat).await?.0;
+        // This writer appends nothing more, and its segment can be fenced, whatever stops the answer.
+        let (cut, version, schemas) = self.fence_for_successor(&seat).await.map_err(Anomaly::with_prior_use_unknown)?;
         let last_writer = seat.segment().genesis.writer;
         self.database.writes().withdraw_writer();
         self.database.seat.phase.hand_off();
         Ok(AdapterHandoff { epoch, cut, version, last_writer, schemas })
+    }
+
+    /// Fences the segment of `seat`. Returns the cut, the head version and the schemas that a successor starts from.
+    async fn fence_for_successor(
+        &self, seat: &rtdb_log::segment_log::SeatedLog,
+    ) -> Result<(rtdb_value::coord::TimedCut, u64, rtdb_history::admission::AdmittedSchemas)> {
+        fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
+            seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
+        let head = self.database.applied_head()?;
+        let (cut, schemas) = (head.cut(), head.meta.admitted_schemas().clone());
+        Ok((cut, super::seat::seat_version(seat).await?.0, schemas))
     }
 }
 
@@ -309,6 +317,15 @@ pub struct EraseSite {
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
     masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
     retirement_due: Option<std::sync::Arc<dyn crate::due::DueReporter>>,
+    deadlines: Option<DeadlineSite>,
+}
+
+/// Passive: where the pending deadlines of a seated database are read beside its writer.
+#[derive(Clone)]
+struct DeadlineSite {
+    log: rtdb_log::DatabaseLog,
+    objects: rtdb_row_deadlines::DeadlineStore,
+    memory: std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
 }
 
 impl EraseSite {
@@ -319,6 +336,21 @@ impl EraseSite {
 
     pub fn erase_dues(&self) -> Option<&dyn crate::due::DueReporter> {
         self.retirement_due.as_deref()
+    }
+
+    /// The enrollments of the wakes that stand in the head now on one of `places`
+    /// ([`RowDeadlineIndex::standing_wakes`](rtdb_row_deadlines::RowDeadlineIndex::standing_wakes)). `None` where this node
+    /// holds no seat of the database or no store of its deadlines.
+    pub async fn standing_wakes(
+        &self, erased: rtdb_value::coord::Version, places: &rtdb_keys::lineage::ErasedPlaces,
+        tables: &std::collections::BTreeSet<rtdb_value::id::TableRef>, rows: usize, most: usize,
+    ) -> Result<Option<rtdb_row_deadlines::StandingWakes>> {
+        let Some(DeadlineSite { log, objects, memory }) = &self.deadlines else { return Ok(None) };
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let slots = log.retained_deadline_slots(&observed).await.map_err(rtdb_log::log_error)?;
+        rtdb_row_deadlines::RowDeadlineIndex::new(objects, memory, log.db.cell.as_str(), rtdb_store::register::Db(log.database()))
+            .standing_wakes(rtdb_log::deadline::RowDeadlineRoots { slots, fired: None }, erased, places, tables, rows, most).await
+            .map(Some)
     }
 }
 
@@ -332,6 +364,9 @@ impl super::erasure::ErasureView<'_> {
             erase_inflight: self.database.options.erase_inflight,
             masking_marks: self.database.options.masking_marks.clone(),
             retirement_due: self.database.options.due_reporter.clone(),
+            deadlines: self.database.db_log.seat().zip(self.database.options.row_deadline_store.as_ref()).map(|(seat, objects)| DeadlineSite {
+                log: seat.log.clone(), objects: objects.clone(), memory: std::sync::Arc::clone(&self.database.options.memory),
+            }),
         }
     }
 }

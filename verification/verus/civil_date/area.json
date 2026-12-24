@@ -100,6 +100,11 @@
         {
           "file": "rust/crates/value/src/calendar/civil_date.rs",
           "function": "on_date",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "on_date",
           "category": "precondition not satisfied"
         }
       ]
@@ -117,6 +122,57 @@
         {
           "file": "rust/crates/value/src/calendar/civil_date.rs",
           "function": "iso_day_of_week",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "civildate_month_length_confuses_2": {
+      "defect": "`month_length` answers `30` where it must answer `if leap_year(year) { 29 } else { 28 }` for `2`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "2 => if leap_year(year) { 29 } else { 28 },",
+          "replace": "2 => 30,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "month_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "civildate_epoch_day_always_0": {
+      "defect": "`epoch_day` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "pub fn epoch_day(self) -> i64 { self.epoch_day }",
+          "replace": "pub fn epoch_day(self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "epoch_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "civildate_on_day_omits_epoch_day_min_epoch_day_epoch_day_max_epoch_day": {
+      "defect": "`on_day` omits the check `epoch_day < MIN_EPOCH_DAY || epoch_day > MAX_EPOCH_DAY`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "if epoch_day < MIN_EPOCH_DAY || epoch_day > MAX_EPOCH_DAY { return Err(refuse()); }",
+          "replace": "if false && (epoch_day < MIN_EPOCH_DAY || epoch_day > MAX_EPOCH_DAY) { return Err(refuse()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "on_day",
           "category": "postcondition not satisfied"
         }
       ]

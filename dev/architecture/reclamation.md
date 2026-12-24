@@ -108,7 +108,23 @@ A claim, admission or send that observes a validated closed or settled register 
 Conflicting immutable bytes, malformed records and exhausted open counters cannot authorize a writer to select another name.
 At r = 2^64 − 2 with no outstanding sends, accepting another create would leave no revision for its answer.
 The store refuses it before contacting the provider.
-An uncertain send can still block retirement indefinitely.
+An unanswered send of a unit of the erase ledger or of an erase's progress still blocks its retirement for ever while its database lives.
+
+The name of a root object closes over an unanswered send, although a late root opens without a key.
+Every reader that finds a root in a list goes through `durable_roots::read_open_root`: it reads the object and then asks the register of the name (`UnitStore::name_is_closed`).
+A late object arrives after the close, so it is always read after the close and never taken (`RTDB.Reclaim.Admission.late_untaken`).
+The register of the name is not the root register of the database. Where the root register is lost, it still says which listed roots are late. Where both are lost, a listed root counts as open.
+A late root is no birth (`lineage::has_root`), takes part in no ranking (`RootInventory`) and never reaches the recovery region, whose copy of a closed name is withdrawn for good.
+`delete_late_roots` deletes it at the start of the next collection. The files that it names wait for that and no longer.
+A slow writer is refused at its answer, so it publishes no such root. The log still holds every record that it acknowledged.
+A root that arrives after the receipt of its database's disposal stays, because no pass lists that database again. No reader takes it. It shows ids, log positions, times, chain digests and, in a root born with them, the digests of the audience and of owed erases. It shows no row, table name, range or statistic.
+
+The name of a data object, a catalog page, an erasure patch or adapter evidence closes over an unanswered send.
+Each upload of these families has a claim that names its keyring before it is sent.
+The claim leaves only once that keyring opens the object no more: it is retired, the object is punctured under it, or every ordinal without a name is punctured and no other claim names the keyring.
+A process that is slow and not dead is refused at one of two steps. Its answer finds the name closed (`rtdb.storage/admission-closed`), or its publication finds the keyring retired or the ordinal punctured (`PublicationKeys::publish`). A root is written only after both.
+What shows that no root names the object is the reach of every current root and the claims, read after the observed revision. The count of sends shows nothing.
+Bytes that arrive later open nowhere. In a live database they stay as litter until a later retirement of the name or the disposal.
 The [finite register model](../../verification/rtdb/RTDB/Reclaim/Admission.lean) derives exactly the valid open and closed states and projects their transitions into the existing physical retirement proof.
 Even a probe that reports only whether k replies or k admissions could succeed distinguishes every local open pair.
 The reply threshold is n and the admission threshold is 2^64 − 1 − r − n.
@@ -215,7 +231,7 @@ A disposed database is under [Whole-log disposal](#whole-log-disposal).
 | The same root | A fork, a fork's birth, a registered root, a pending upload | Four holds, any one of which is enough | The same function, `independent_kept`, `fork_kept` |
 | A page, a file or a catalog object | Any reader that opens a kept root, a fork that shares the object, a pending upload | Reach from every kept root of every sharing database, and the claim of the upload. Unknown generations keep everything. | `removal_step` and `reach_step` (area `reclaim_kernel_step`), `Reclaim.Safety.reach_disjoint_granted`, `Reclaim.SharedReach` |
 | A checkpoint of the reactions in the deadline index | A restore, a continuing fork, an exported image, the successor of a declared loss. A missing checkpoint reads as a database without reactions, so no reader sees the loss. | A trim keeps the newest checkpoint at or below its bar and all later ones. The bar is the lower of the floor and the newest registered root, or the oldest kept root. A birth below the floor is refused. | `trim_reaction_cuts_below`, `RowDeadlineIndex::inherited`, `Reclaim.CheckpointTrim.every_reader_finds_its_checkpoint` |
-| A page of the deadline index | The head's roots, the slots that a dropped head keeps, every checkpoint they hold, a publication in progress | A listing before the head is read, reach from all of them, and a move of the head after the listing | `delete_unreached`, `Erase.DeadlineSweep` |
+| A page of the deadline index | The head's roots, the slots that a dropped head keeps, every checkpoint they hold, a publication in progress | A listing before the head is read, reach from all of them, and a move of the head after the listing. The owner of the writer sweeps while the database works, in bounded rounds, and an erase review sweeps the whole index, also in bounded rounds. A reader of a head superseded more than five minutes ago can find a page missing, which is an error that it retries over the current head and never an empty answer. A page missing under a head that has not moved is lost, which is a damaged object with an alert. | `PageSweep`, `delete_unreached`, `Erase.DeadlineSweep` |
 | A row version that a rewrite leaves out | A read, a pin, a scoped hold or a restore at or above the read floor | The horizon of the rewrite is the lowest of the read floor, the holds, the pins and the pinned reads. It is judged at the publication and again at the replay. The read floor never falls, and a restore below it is refused. | `compaction_horizon`, `Erase.{DroppedRows,UndoneRows}` |
 
 What each row rests on, in the order of the table. A contract is Verus on the function that decides. In every row, that the caller hands that function the true lists is read in the source.
@@ -243,13 +259,15 @@ A deletion of an object rests on lists that do not name it: no root, no birth, n
 `rtdb_blob::Listing` is such a list, and only a reader that took the last page makes one. A refused, cut or repeated page makes none, and a directory of no known family is refused.
 Each reading carries its place in one order of the process, drawn before its first request. `RetirementProbe` draws its place once it saw the admission of the candidate.
 `decide_object_removal` takes the roots and the claims as such values, and a member without its list of births is missing evidence. `Delete` carries `rtdb_reclaim::Unneeded`, which names the database, the object and the earliest place of all that the decision read. It cannot be copied.
-`RetirementProbe::close_after` takes it, refuses evidence about another object, and closes the name only if that place follows the probe. So "read after the probe" is a comparison of two values, and a caller that reads in the wrong order deletes nothing.
+`RetirementProbe::close_after` takes it, refuses evidence about another object, and closes the name only if that place follows the probe. `close_ended` does the same for a name of a database whose tombstone was read after the probe, and it closes every name over an unanswered send. So "read after the probe" is a comparison of two values, and a caller that reads in the wrong order deletes nothing.
 A protection can pass from one list to another without a new admission: a root takes over from a claim, and a birth from a root. The list that gives is therefore read first. The decision keeps an object whose roots were read before its claims, and the walk refuses births that were read before the roots (`RTDB.Reclaim.ProbedReading.handed_is_seen`).
 
 A database's pins and scoped holds are read from the newest root and not listed. The deletion of a root object reads the register again after its probe and stops if it changed.
 The ranking alone gives `Superseded`, which permits nothing. `Superseded::unneeded` forms the evidence from the claims, the register and the lineage as they are after the probe.
-The units of a retired erase rest on its stored retirement record, which never goes. `decide_retired_erase` forms the evidence from that record, read after the probe of each unit. No other call in production closes a name.
-Families that close no admission, such as registers, have no probe and make no comparison. `ObjectRetirement::retire_ungated` takes the evidence itself, and `retire` refuses such a name.
+The units of a retired erase rest on its stored retirement record, which never goes. `decide_retired_erase` forms the evidence from that record, read after the probe of each unit. `decide_late_birth` does the same for a root object that was stored after the disposal of its database, from the completed disposal. No call in production closes a name without such evidence.
+Families that close no admission, such as registers and leases, have no probe and make no comparison, so nothing stops a later creation. `ObjectRetirement::retire_ungated` therefore takes `rtdb_reclaim::Abandoned`, which `decide_abandoned` forms only where the tombstone of the database was found. No reader opens an ended database, so what is written there late serves nobody, and its next inventory finds it. `retire` refuses such a name. A claimed name of this kind stays while its database lives.
+One reading of a family serves many names. `settle_retired_objects` and `sweep_disposed` probe up to 1,024 names first, a larger record alone, then read the claims, the family and the withdrawn roots once, and then decide over each name. An older reading fails `close_after`, so a batch cannot delete by an old answer. What changes after the reading either moves the admission of the name, which refuses the close, or lets go of a protection, which only keeps the name for one more pass.
+Two retirement records that name one object are settled apart, because the close for the first refuses the probe of the second.
 The disposal of a successor of a declared loss asks for the readers of each of its patches again after the probe, because a fork beside the loss is not in the walk from the successor.
 
 Collection of packs stops at a gap in the index (`whole_prefix`, `whole` of `DroppedRecord.Filed`), because its mark answers for every record below it. A pack that never arrives keeps all later packs of its database.
@@ -259,6 +277,17 @@ It deletes keys whose segments it cannot place, so one of them can belong to an 
 The sweep now also takes an `AccountedHistory`: packs hold every record from the start of the log through the barrier, or collection let them go. If the archive misses one, the sweep and all later drops of that log wait, and the writer reports it.
 
 One thing is still read from the source and not proved: the pack at a position comes from the segment that was installed there.
+
+### A delete marker of a row stays
+
+A deleted row leaves its newest version, which says that the row is gone. No merge drops it, so each deleted key costs one marker until the key is written again.
+A marker may go only if all three hold:
+
+1. Its system time lies before every cut that can still be read and before every version that a restore can reach.
+2. The rewrite reads every file that can hold an older version of the row: the lower levels, aged runs, cold archives, and the files that a fork reads under its cap.
+3. The older versions go in the same rewrite.
+
+If the second fails, an older version stands up again as current. With a history window of 100 years the first is not met in practice.
 
 ### Every place that deletes
 
@@ -270,14 +299,14 @@ Paths are relative to `rust/crates/`.
 | `erasure/src/passes/collection.rs` and `collection/root_objects.rs` | Objects of a live, dropped or lost database, and their keys | The table above, with an `Unneeded` for each name |
 | `erasure/src/passes/erasure/swap.rs` | Uploads of an erase that no swap installed, by their key | A claim of the same pass that no publication took |
 | `reclaim-ledger/src/collection/staged_payload.rs` | The payload of a commit that was not sent, or of a disposed database | The record has no accepted frame, or the tombstone stands |
-| `reclaim-ledger/src/held_answers.rs` | Kept answers | Their lease lapsed by the keepers' lower bound |
-| `reclaim-ledger/src/collection.rs`, `keeper_release.rs` | Claims, journals, hints, tombstones, the root register, keeper releases | A root or the deletion settled the claim, the stored ending precedes the register, every keeper answered |
+| `reclaim-ledger/src/held_answers.rs` | Kept answers | The held-answer floor passed their cut, a purge matched them, or the database ended. No time ends them |
+| `reclaim-ledger/src/collection.rs`, `keeper_release.rs` | Claims, journals, hints, tombstones, the root register, keeper releases, a birth root stored after the disposal | Its disposal was completed, a root or the deletion settled the claim, the stored ending precedes the register, every keeper answered |
 | `unit-store/src/publication.rs` | Claims of one pass | The log-tail claim of the landed publication holds the object |
 | `log/src/segment_log.rs`, `writer/src/pipeline/cut_evidence.rs` | Keys of single records and of a staged fork filter | A registered root covers the record and a pack holds it, or the filter was refused |
 | `writer/src/pipeline/{flush,fork,park,seat,writer}.rs`, `writer/ports.rs`, `cell/src/lifecycle/seats/parking.rs`, `log/src/database_scope.rs`, `database_scope/dead_keys.rs` | Log segments and their keys | `TrimBasis` and `KeptRecords`, or the end of the log |
 | `keys/src/database_keys.rs`, `family_head/recovery/buckets.rs`, `lineage/src/lineage_secrets.rs`, `lineage/hold_fence.rs` | The key series of a database, an expired recovery bucket, the secret and the fence of a family | The ended database gave up its last object, the bucket's time passed, the last member of the family is gone |
 | `lineage/src/lineage.rs` | Edges, birth references and index entries | The child ended, or a disposal receipt stands |
-| `writer/src/pipeline/{flush,writer/row_deadlines}.rs`, `cell-due/src/due_runner/row_deadlines.rs`, `row-deadlines/src/ended_copies.rs` | Checkpoints and pages of the deadline index | The two rows above, or an `UnreadHead` |
+| `writer/src/pipeline/{flush,writer/row_deadlines}.rs`, `cell-due/src/due_runner/row_deadlines.rs`, `row-deadlines/src/{ended_copies,page_sweep,stored}.rs` | Checkpoints and pages of the deadline index | The two rows above, or an `UnreadHead` |
 | `cell-due/src/{due_queue,fired_dues}.rs` | Timers and fired entries | The delete names the write that was listed before the head was read, or the database is disposed |
 | `cell/src/disposal.rs`, `log/src/terminal_register.rs`, `cell-records/src/{records,fences}.rs` and `records/*.rs` | Control records of a database, a pool or a node | The drop is proven, or the delete names the write that was judged (`Erase.JudgedDelete`) |
 | `cell-records/src/records.rs` `retire_membership`, `records/routes.rs` `trim_route_journal` | Old membership changes and route pages | A published summary or floor names what stays, and a reader starts there |
@@ -290,7 +319,7 @@ Each row names one act that deletes, the proof that covers what it deletes, and 
 
 | Act | Function | Proof | If it is stale, or runs again |
 | --- | --- | --- | --- |
-| Retired files | `settle_records`, `settle_final_retirement` through `settle_retired_objects` | Claims, reach of the family and withdrawn roots, all read after the probe, then `close_after` | A stale reading fails the close. A close is for ever, and the record keeps the seals. |
+| Retired files | `settle_records`, `settle_final_retirement` through `settle_retired_objects` | Claims, reach of the family and withdrawn roots, read once after the probes of all names of the batch, then `close_after` | A stale reading fails the close. A close is for ever, and the record keeps the seals. |
 | Ended uploads | `collect_orphans` | Keeper time read before the claims, and the claims read again after the probes | The claim stays until each keyring is retired. |
 | Catalog pages | `sweep_retired_catalog_pages` | The keyring is retired in both regions, and no claim or root accounts for the page | The same close decides. |
 | Root objects | `retire_root_objects` | The ranking, with the register and the claims read again, birth roots and fork edges | A changed register stops the pass. Owed closes resume. |
@@ -343,12 +372,12 @@ Where the log removes something, see "Where a removal can stop" in [writer.md](w
 | Keyring of ended objects, `RingInventory::retire` | No other claim names the ring and every object is absent, or its discard is closed. The write names the revision that was judged. | the `RETIRING` fence, before both tombstones | The ring holds no seed, and no object can register in it. | The inventory, the settlement and an update recognise the fence and finish it. Claims go only once the ring answers retired. |
 | One object or page, `puncture_object`, `puncture_then_delete` | Nobody else reads the object, the leases of readers lapsed, both regions are settled. | the puncture in the primary, before the recovery copy | The act answers `Unsettled` and the object stays. | It punctures the recovery copy, and deletes the object only then. |
 | Swaps of an erase, `close_swaps`, `confirm_swaps` | The generation that is closed is the one of the pass. | some rings are closed | The closure stays owed, because no answer counts as closed. | It closes the other rings, and confirms the primary revision of each. |
-| Family secret, `destroy_last_member` | No other member that was born or imported here is outside its own disposal. `hold_fence::retire_slot` refuses while an instance, a waiter or a lease stands. | the lineage record is removed, before the secret | The birth record of the last member, which goes last. The register of the family is permanent and still lists it. | It finds the step by the birth record, and destroys the secret and then the slot. |
+| Family secret, `destroy_last_member` | No other member that was born or imported here is outside its own disposal, and no other can still be imported: the images of the lost region have ended by a keeper round (`awaited_imports`). `hold_fence::retire_slot` refuses while an instance, a waiter or a lease of a stream whose id is not spent stands, and removes a lease that a stale writer opened after its database was disposed. | the lineage record is removed, before the secret | The birth record of the last member, which goes last. The register of the family is permanent and still lists it. | It finds the step by the birth record, and destroys the secret and then the slot. |
 | Recovery bucket, `ExpiredBucket::of` | A round of the keepers lies wholly past the expiry. | some of its three generations are destroyed | The bucket is registered as live and its keys are gone. Its expiry refused every use already. | It destroys the others, and then the witness closes the bucket. |
 | Family head, `FamilyHead::commit` | Both regions are prepared and the witness compares the head. | the preparation, or the witness | The witness alone says which head stands. An epoch that is still open stays pending. | It reads the outcome and settles both regions by it. |
 
 The last two run only behind `RecoveryActivation` and `EraseActivation`, which refuse in production.
-The comment at each gate names the defects to fix before it opens.
+What blocks `RecoveryActivation` is in [storage.md](storage.md#what-a-region-recovery-promises), and the comment at `EraseActivation` says what blocks the other.
 A disposal without a `KeyRetirement` refuses with `rtdb.erasure/disposal-without-retirement` before it spends the id of the database, so the tombstone stays and leads a later pass to the keys.
 `erase-ledger/src/masking_mark.rs` and `fold-persisted/src/persisted/page_reader.rs` delete in tests only.
 Caches and in-memory indexes are not listed: a miss reads the store again.
@@ -465,7 +494,11 @@ A concurrent change after that read still races the transfer admission on the ph
 
 RootInventory reads the permanent admission directory and the descriptor directory, then freshly opens their outstanding names once each.
 The position reader uses the same two directories restricted to one cut and probes additional names before returning them.
-Before head lookup, collect_db visits the permanent root admission names and reads each state without creating a row.
+Before head lookup, `collect_db` lists the permanent root admissions and pays for each closed name, sixteen at once, without creating a row.
+An admission is never deleted, so a pass reads only the names that the listing does not show as settled.
+A settled register is shorter than every other state (`Admission::settled_length`), and no edit leaves that state, so the listed size is enough and no mark is stored.
+A name that was opened late, or closed by a pass that stopped, has another size at any place of the order, and the next pass reads it.
+The listing itself still walks every name, one request for each 1,000.
 This costs one additional directory traversal and one tagged read per historical root name, with linear temporary name storage.
 Only an irreversible unpaid close can resume even when the head, root register or descriptor has gone.
 A listed miss with an open row refuses inventory. An unlisted open reservation with no body remains pending.
@@ -720,13 +753,49 @@ A later pass still waits for staging and lineage holds to clear before requestin
 Discharging the last provider handle alone cannot authorize series destruction.
 A loss whose roots, retirement and lineage have been collected cannot start release again.
 
+## Records without a write identity
+
+A register whose every write carries a `WriteId`, and that is never deleted, does not return to bytes it held (`RTDB.System.Multi.DurableRegister.a_register_never_returns`).
+The records below carry none, or are deleted.
+For each the question is what a write does that lands late: a replacement over bytes that came back, or a create after the delete.
+The answers come from reading the source.
+
+| Record | Can its bytes come back? | What a late write does |
+| --- | --- | --- |
+| Segment drop journal, `DisposalReady`, seal archive index, head of the erase ledger, hold-fence slot, keeper release, `LossHolds` | Not while it exists: each write moves a state, a mark or a counter forward. | A late replacement finds other bytes and changes nothing. |
+| Fork list page (`custody.rs`, only its head was read) | Not while it exists: a floor and the children only grow. | The same. |
+| `KeySweepCursor`, `SegmentDropCursor` | Yes, a sweep starts over. | A sweep looks again, or looks in another order. |
+| Hold lease under one `seq` | Yes, after two recoveries. | It lowers `sent_through`, but only below frames that were gated under the same fence, so no frame escapes the fence. |
+| Flags of unread relatives and owed erases | Yes, by a pass that writes its own statement again. | The next pass writes its statement again. |
+| `Retirement` | Yes, a root can be published again after its record was collected. | It adds candidates, and each is decided again by reachability. A publisher checks every object it adds after the join, so nothing rests on the absence of the record. |
+| Child, loss, disposing and birth-root entries, late birth record, staged payload custody, keeper release row | Yes, by a create after the delete. | A later pass finds the entry and removes it. A create attempt that comes after the disposal removes its own birth record. |
+| Hold lease of a disposed fork | Yes, by a stale writer. | `retire_slot` removes it, because the id of its stream is spent. |
+| Segment journal, `LogKeysRetired`, cursors and tombstone of a settled database | Yes, by a create after the delete. | It stays as litter. The receipt decides, and no pass reads the litter against it. |
+
+Not read for this question: births of root objects by `Passthrough` beyond the rows above, and `custody.rs` beyond the head of its page.
+
 ## Exact census and first moments
 
 Each database keeps a versioned `CensusRegister` of at most 64 groups and `BoundedAdd` counters plus an exact ungrouped remainder; writer quarantine is the sole unknown census state.
 A group is a table and a place selector (`rtdb_value::place::Selector`): explicit places, or a place family matching place bytes up to the zero separator.
 A row counts in the group of its table whose selector admits the place its storage key names; groups of one table are disjoint, and there are no raw key-prefix groups.
 The register digest binds the canonical typed form under the domain `rtdb/census-register/v2`.
-For every exact census quantity `S`, RTDB maintains its first moment `M = sum(delta_S * census_moment) mod 2^128` using the keeper-witnessed `census_moment`, continuous across erase, restore, mask, park, move, and suspend, with `as_of` fencing later commits.
+For every exact census quantity `S`, RTDB maintains its first moment `M = sum(delta_S * census_moment) mod 2^128` using the keeper-witnessed `census_moment`, continuous across erase, restore, mask, park, move, and suspend.
+
+`LogicalCensus` answers the totals at a cut and a moment `as_of`, and no batch after the cut is timed below `as_of`, neither by its census moment nor by its commit time.
+For an awake database the order of the log proves it: `RecordOrder::check` refuses a record whose census moment lies below its predecessor's, in the writer and in every replay.
+A restore marker, a register edit and an inherited erase are held to the same order.
+The census reads a copy of the database at the durable end of its log, and `as_of` is the moment of the last batch in it.
+A busy writer pays nothing for it: the node that answers replays the records since the newest root, and the writer neither waits nor holds a commit back.
+A quiet database is asked for one Beacon, and only where the caller names a moment (`final_at_micros`) that its last batch does not reach.
+The Beacon is ordered with nothing in flight, and `DbHead::census_floor` starts every later grant at its time.
+If no writer can be reached, or if it wrote less than a second ago, the answer is `NotFinal` without totals, and the caller asks again.
+For a parked or suspended database `as_of` is the keeper time of the read.
+Nothing in its log carries that time, so the census writes it as a durable fence that the next writer reads.
+The census first makes the fence durable and then looks at the head again, and it answers only if the head is still parked at the same version.
+The next writer first moves the head and then reads the fence, once for its whole tenure, so it finds the fence of every census that answered (`RTDB.Read.CensusFence`).
+A batch in a log whose commit time lies before its census moment would break the promise. Every replay looks for one and logs an incident with its position, but does not refuse it.
+The retained size of the files is not read at the same cut: a cut of an awake database lies above its newest root, and only a root names files.
 
 
 ## Wrapping generation floors
@@ -818,10 +887,14 @@ The driver checks all admissions for agreement before projecting the ending, the
 A failed inventory read aborts the decision.
 The observer needs no tombstone key or list of names, but `sweep_disposed` rereads the names and keeps progress while a patch still has a reader.
 The driver still enumerates unsettled admissions even when a primary prefix is empty.
-The sweep lists only `ScopedObjectPath` directories, whose last component names the disposed database, and refuses a listed key that lies outside its directory.
+The sweep lists only `ScopedObjectPath` directories, and refuses a listed key that lies outside its directory.
+Every key family names the directories the sweep takes from it, or says why it takes none (`swept_directories`), and a family without an answer does not compile.
+Every kind of `collection/` record is declared once in [`collection_kinds!`](../../rust/crates/unit-store/src/collection_kind.rs) with its name and its disposition: swept, deleted by a step with a condition of its own, or kept for a stated reason.
+The sweep takes exactly the swept kinds, so a new kind can neither be forgotten by the disposal nor deleted while it is still owed.
 A bare string or key does not compile there, so no edit can hand the sweep the directory of a whole family.
-Two databases differ only in the value that such a directory carries, so the constructor compares it with the database, and the compiler does not.
-The [one-owner law](../../verification/verus/page_reach/owned.rs) proves that no key lies under two different directories of equal length.
+The constructor takes a family and a database and writes the database's component itself, so there is no finished path to compare.
+The records of a database are named relative to its directory, and `ScopedObjectPath::object` alone joins the two.
+The [one-owner law](../../verification/verus/page_reach/owned.rs) proves that no key lies under two different directories of equal length, and that a name joined to one of them lies in no other.
 The projection saves retained decision state, with no bound on listing time or retries.
 Once no retained object or lineage reference needs the database, the terminal segment and its discoverable fenced predecessors enter the durable segment retirement catalog.
 Even without an answer from a predecessor, its checked successor identifies both ends of the predecessor’s range.
@@ -845,12 +918,13 @@ A checked empty terminal head or unborn fence supplies the empty case.
 A declared loss can release its objects without certifying an unrecorded volatile log tail.
 What only that tail can name waits for a decision about legal holds, which RTDB does not know. The record is `collection/loss-holds/<lost database>`, and it opens when the loss is released.
 It stays `waiting` while nobody has decided, whatever the reason. Meanwhile the last segment, its key, the staged payload keys and every object with a `LogTail` claim above the start of the successor stay (`LossRemains::keeps`), and the disposal sweeps nothing. Where the segment before the last one was lost too, it stays as well, because the End then stands above that start (`LossNamed::of`). Older segments of the lost log go, because the successor continues from their end.
-The wait is about the position where the successor starts, which the lost log's own End says, also after the successor is gone. The cut in the record of the lost name can be absent then, and no gate reads it.
+The wait is about the place where the successor starts, which the lost log's own End says, also after the successor is gone.
+The End's control record keeps that place in both numbers, its log position and its version, and the version comes from the birth root of the successor (`DatabaseLog::loss_line`). An imported database counts them apart. RTDB compares the position with records of the lost log. The custodian is told the version (`end_version`), and the version at which it read the successor must lie above it. The cut in the record of the lost name can be absent then, and no gate reads it.
 When the End's control record cannot say where the successor starts, the loss is not released. Everything stays and no decision is taken. Each pass then counts in `rtdb_erasure_disposal_waits_total` and names the lost database and the error code (`UnreadWait::LossStart`). An outage counts too, because it can give the same code as a damaged record.
 The record changes once, to a decision for exactly this lost database, successor and end, or to `nothing_left` when every keeper store of the segment holds nothing or is recorded as destroyed and no such object is left. An exact repeat gets the first answer, and another decision is refused.
 `read_to_end` counts only where a fence of the lost segment itself chose the end. Otherwise a quorum can have acknowledged later commits before it was lost, and nobody can have read them.
 After 24 hours without a decision each pass counts in `rtdb_erasure_disposal_waits_total` and names the loss. An erase that the kept segment may contain is listed as not proven complete, and an erase whose frames must be gone near its deadline raises its own alert earlier.
-The record holds ids, positions, times and at most a digest. It outlives the lost database, so that a repeat is answered. Nothing ends it today, because the birth record of a lost database stays for ever too.
+The record holds ids, the end in both numbers, times and at most a digest. It outlives the lost database, so that a repeat is answered. Nothing ends it today, because the birth record of a lost database stays for ever too.
 The collector persists the prepared receipt before removing the tombstone so a crash after removal can resume publication.
 It creates the permanent disposal receipt only after the tombstone, root objects, root register and final retirement are gone.
 The root register goes, and a log is given up, only with an ending read back from the final retirement or the tombstone.
@@ -907,7 +981,13 @@ Coverage from an earlier selector cannot certify a mask until a new audit passes
 The family purge retires held answer dependency records for the issuer, its members and their owner databases before it records settlement.
 The purge retires recognized answers issued under the obsolete held-image attachment premise.
 The name of a held answer is an HMAC of the digest of its body under the object-name key of its lineage, under its database and its cut ([`AnswerHome::key`](../../rust/crates/unit-store/src/ephemeral.rs)), so a listing of the bucket confirms no guess of an answer.
+Its body is sealed under a key that the same lineage key gives, bound to the name (`AnswerHome::seal`), because it names units by plain digest and spells places.
+The seal is deterministic, since a second reader at one cut compares what it finds with what it would store.
+A body from before the seal lies under another name and is never opened: its handle is refused as `InvalidReadWitness`, as one past the floor is, and the next purge or the floor retires it.
 An answer and its name go when an erase that reaches the answer purges it, at the first collection after a restore, an explicit raise or the history window passed its cut, or with the database.
+A pass at the floor lists the answers in the order of their cuts and stops at the first one that the floor leaves.
+The writer raises its own floor (`AnswerFloor`) before the stored one. It then refuses a guard with an answer below it, also one that a request opened before, so no send commits with an answer that a repeat no longer finds.
+A new writer may accept what its predecessor refused, if that one stopped before it stored the floor: the refusal is on no record, and the answer still stands.
 The window ends an answer only at a cut that the head refuses to every read and guard (`WriterCore::end_passed_answers`), so the end changes no decision. A repeat of a recorded request is answered from its receipt, which names no answer. A request without a receipt is refused as `InvalidReadWitness` and applies nothing.
 The window is measured on the time of the data. A database that is parked or gets no new root keeps the answers of its last window, as it keeps that history.
 Recognized evidence that fails decoding or violates its declared current premise aborts the purge before settlement.
@@ -951,6 +1031,10 @@ Purge also depends on regional key settlement and expiry of outstanding leases.
 ### Pending segment attempts
 
 The [retirement journal](../../rust/crates/reclaim-ledger/src/collection.rs) stores one row at `collection/segment-drops/<db>/<segment>`.
+The rows stay until the disposal of the database.
+Each reader lists them, so a row that is gone is never answered.
+A process reads a settled row once: it keeps the bytes under the tag that came with them, and a row that is listed under another tag is read again (`UnitStore::remembered_row`).
+A new process remembers nothing and reads every row, sixteen at once.
 Each read sees the exact fenced span, its strongest observed ancestry and the current [retirement state](../../rust/crates/reclaim-ledger/src/collection/retirement.rs) together.
 
 | State | Live send | Withdrawal |

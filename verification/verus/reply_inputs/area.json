@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes hashed for a reply besides its decision. The receipt key hashes its domain, the principal, a zero and the whole retry key, and keeps the first bytes of that key, which say its class and horizon. A receipt namespace hashes its owner under the domain of its kind, with every name after its length, and a request digest hashes its domain and the encoded request. A frame commitment hashes the digest of the encoded header, then the record leaf. The digest that a birth signs hashes its audience: every identity after its kind, every ceiling with its two rights, and both lists after their counts. The hash is any function of the bytes. Lean RTDB.Transaction.ReplyHashes and RTDB.Cell.AudienceBytes have the same byte strings, and the link area decision_encoding equates them.",
+  "summary": "The bytes hashed for a reply besides its decision. The receipt key hashes its domain, the principal, a zero and the whole retry key, and keeps the first bytes of that key, which say its class and horizon. A receipt namespace hashes its owner under the domain of its kind, with every name after its length, and a request digest hashes its domain and the encoded request. A frame commitment hashes the digest of the encoded header, then the record leaf. The digest that a birth signs hashes its audience: every identity after its kind, every ceiling with its two rights, and both lists after their counts. Every digest over an actor hashes its identity by the same layout as an audience. A configured grant hashes its account, its database key, its rights, its labels and whether it controls, and a revoked authority hashes its kind, its cell and its id. The hash is any function of the bytes. Lean RTDB.Transaction.ReplyHashes and RTDB.Cell.AudienceBytes have the same byte strings, and the link area decision_encoding equates them.",
   "flags": [
     "--edition",
     "2024",
@@ -14,7 +14,9 @@
     "rust/crates/trust/src/receipt_namespace.rs",
     "rust/crates/adapter-api/src/evidence/request.rs",
     "rust/crates/history/src/frame_header.rs",
-    "rust/crates/history/src/lineage/audience.rs"
+    "rust/crates/history/src/lineage/audience.rs",
+    "rust/crates/domain/src/tenant.rs",
+    "rust/crates/trust/src/actor.rs"
   ],
   "required_functions": {
     "proof::receipt::derived": "rust/crates/value/src/retry_identity/receipt.rs",
@@ -30,11 +32,16 @@
     "proof::framing::apart": "rust/crates/value/src/framing.rs",
     "proof::framing::parted_never_meets": "rust/crates/value/src/framing.rs",
     "proof::plain_commitment::of": "rust/crates/history/src/frame_header/plain_commitment.rs",
-    "proof::audience::put_identity": "rust/crates/history/src/lineage/audience/layout.rs",
+    "proof::identity::put_identity": "rust/crates/domain/src/tenant/layout.rs",
     "proof::audience::put_ceiling": "rust/crates/history/src/lineage/audience/layout.rs",
     "proof::audience::put_identities": "rust/crates/history/src/lineage/audience/layout.rs",
     "proof::audience::put_ceilings": "rust/crates/history/src/lineage/audience/layout.rs",
-    "proof::audience::digest": "rust/crates/history/src/lineage/audience/layout.rs"
+    "proof::audience::digest": "rust/crates/history/src/lineage/audience/layout.rs",
+    "proof::actor::of_actor": "rust/crates/trust/src/actor/layout.rs",
+    "proof::actor::put_label_set": "rust/crates/trust/src/actor/layout.rs",
+    "proof::actor::put_labels": "rust/crates/trust/src/actor/layout.rs",
+    "proof::actor::of_grant": "rust/crates/trust/src/actor/layout.rs",
+    "proof::actor::of_authority": "rust/crates/trust/src/actor/layout.rs"
   },
   "controls": {
     "principal_unhashed": {
@@ -160,14 +167,14 @@
       "defect": "A key and an OIDC subject of the same names share a digest.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/domain/src/tenant/layout.rs",
           "find": "            to.tag(2);\n            to.bytes(*cell);",
           "replace": "            to.tag(1);\n            to.bytes(*cell);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "file": "rust/crates/domain/src/tenant/layout.rs",
           "function": "put_identity",
           "category": "assertion failed"
         }
@@ -203,6 +210,91 @@
         {
           "file": "rust/crates/history/src/lineage/audience/layout.rs",
           "function": "put_ceiling",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "grant_rights_unhashed": {
+      "defect": "The id of a grant keeps no trace of its low eight rights, so an edit of them names the same grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "find": "    input.tag(grant.rights as u8);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "function": "of_grant",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "grant_write_labels_unhashed": {
+      "defect": "The id of a grant leaves out the labels that it may write.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "find": "            put_label_set(to, write.as_slice());\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "function": "put_labels",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "authority_kind_unhashed": {
+      "defect": "A capability and a configured grant of one id share a revocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "find": "Authority::Capability(id) => { input.tag(1); *id }",
+          "replace": "Authority::Capability(id) => { input.tag(0); *id }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "function": "of_authority",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_digest_of_an_actor_leaves_it_out": {
+      "defect": "The digest of an actor covers only its domain, so all actors share one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "find": "    put_identity(&mut input, actor);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "function": "of_actor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_label_is_written_as_the_first": {
+      "defect": "Every label of a set is hashed as the first one, so grants over different labels share a digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "find": "to.bytes(items[i]);",
+          "replace": "to.bytes(items[0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "function": "put_label_set",
           "category": "assertion failed"
         }
       ]

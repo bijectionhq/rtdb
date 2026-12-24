@@ -32,7 +32,7 @@ impl BoundHeads {
         let (pool, statement) = match answer {
             EndAnswer::Unknown => return Err(Reason::Unauthorized(Default::default())),
             EndAnswer::AskAgain(error) => {
-                if let Some(error) = error { tracing::warn!(database = %db, %error, "The head of a database could not be read for a signed end"); }
+                if let Some(error) = error { tracing::warn!(database = %db, code = %error.code.name, "The head of a database could not be read for a signed end"); }
                 return Err(Reason::Unavailable(Empty {}));
             }
             EndAnswer::Unexplained => return Err(gone(GoneCause::Unspecified)),
@@ -66,7 +66,7 @@ impl BoundHeads {
         };
         let pool = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
-        let release = watch.release_directory(&self.heads, capability, DirectoryRead::Route { pool: &pool, id: database.0, birth_key: &birth_key })?;
+        let release = watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route { pool: &pool, id: database.0, birth_key: &birth_key })?;
         Ok((statement, release))
     }
 }

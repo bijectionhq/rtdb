@@ -205,6 +205,8 @@ pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
+    use num_bigint::BigInt;
+
     use super::{decimal_integer, nearest_decimal_integer, nearest_float_integer, real, sql_real, DecimalValue, Value};
 
     fn whole(coefficient: i128, scale: i32) -> Option<i128> {

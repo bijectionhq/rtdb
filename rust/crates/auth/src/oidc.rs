@@ -1,7 +1,7 @@
 use std::num::{NonZeroU64, NonZeroUsize};
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use std::time::Duration;
 
 use rtdb_outbound::{Destination, EgressPolicy, HostRule, HttpAuth, HttpExchange, HttpMethod, HttpRequest, HttpResponse, NonZeroTimeout, TransportSecurity, TrustAnchors};
@@ -191,15 +191,53 @@ enum RefreshGrant {
 pub(crate) struct Credentials {
     provider: Arc<Provider>,
     grant: RefreshGrant,
-    token: Mutex<Token>,
+    proof: Mutex<Proof>,
+    /// How many renewals of this proof have failed.
+    failures: AtomicU64,
 }
 
+/// The proof of one login. Every principal that came from the login shares it, and no other login does.
+struct Proof {
+    token: Token,
+    failed: Option<FailedRenewal>,
+}
+
+/// The last failed renewal. Those who waited for it take its answer, and nobody asks again before `again_at`.
+struct FailedRenewal {
+    error: Anomaly,
+    again_at: Tick,
+}
+
+/// How long an issuer that gave no answer is not asked again for the same proof.
+const UNANSWERED_PAUSE: Duration = Duration::from_secs(1);
+
 impl Credentials {
+    /// Renews the proof once it has ended. Many callers of one login make one request, and a request that failed answers
+    /// each of them that waited for it.
     pub async fn revalidate(&self, subject: &str) -> Result<()> {
-        let mut token = self.token.lock().await;
-        if !token.expired(self.provider.monotonic.as_ref()) {
+        let seen = self.failures.load(Ordering::Acquire);
+        let mut proof = self.proof.lock().await;
+        let clock = self.provider.monotonic.as_ref();
+        if !proof.token.expired(clock) {
             return Ok(());
         }
+        if let Some(failed) = &proof.failed
+            && (self.failures.load(Ordering::Acquire) != seen || clock.now() < failed.again_at)
+        {
+            return Err(failed.error.clone());
+        }
+        let Err(error) = self.renew(&mut proof.token, subject).await else {
+            proof.failed = None;
+            return Ok(());
+        };
+        let now = clock.now();
+        let again_at = if error.category().leaves_unjudged() { now.saturating_add(UNANSWERED_PAUSE) } else { now };
+        proof.failed = Some(FailedRenewal { error: error.clone(), again_at });
+        self.failures.fetch_add(1, Ordering::Release);
+        Err(error)
+    }
+
+    async fn renew(&self, token: &mut Token, subject: &str) -> Result<()> {
         let fields = match &self.grant {
             RefreshGrant::Password => fields([
                 ("grant_type", "refresh_token"),
@@ -453,7 +491,9 @@ impl Provider {
     async fn authenticate_token(self: &Arc<Self>, mut token: Token, grant: RefreshGrant) -> Result<ProvedAccount> {
         let sub = self.prove(&mut token, self.client_for(&grant)).await?;
         let identity = AccountIdentity::Oidc { issuer: self.issuer.clone(), sub };
-        let refresh = Arc::new(Credentials { provider: Arc::clone(self), grant, token: Mutex::new(token) });
+        let refresh = Arc::new(Credentials {
+            provider: Arc::clone(self), grant, proof: Mutex::new(Proof { token, failed: None }), failures: AtomicU64::new(0),
+        });
         Ok(ProvedAccount { identity, refresh: Some(refresh) })
     }
 

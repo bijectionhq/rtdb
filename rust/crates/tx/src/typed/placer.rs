@@ -87,7 +87,7 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
         && head.meta.definition(&table, head.meta.head().basis).is_none()
         && !rtdb_typed::bound::is_parent_table(&table)
     {
-        return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")));
+        return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")).with_table(&table));
     }
     Ok(declared_cell(head, &table, key))
 }

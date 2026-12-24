@@ -1,7 +1,7 @@
 import Logkeeper.Fold
+import Logkeeper.FoldableLog
 import RTDB.Log.Port
 import RTDB.Recovery.Cover
-import RTDB.Recovery.FoldableLog
 
 set_option autoImplicit false
 
@@ -38,6 +38,7 @@ of successful page reads at a given capacity.
 namespace RTDB.Recovery.Tail
 
 open _root_.Logkeeper.Fold (Fold)
+open _root_.Logkeeper.Recovery (Resumable)
 open _root_.Logkeeper.Fold.Fold (admitsPagePosition afterPage PageProgress Delivery Reader Holds replay inOrder)
 
 /-- One record as `records_from` releases it: its position and entry, with the

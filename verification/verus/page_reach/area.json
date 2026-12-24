@@ -38,7 +38,7 @@
     "rust/crates/blob/src/object/reading.rs"
   ],
   "required_functions": {
-    "proof::catalog_candidates::order": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+    "proof::comparison::comparison": "rust/crates/value/src/comparison.rs",
     "proof::catalog_candidates::congruent": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
     "proof::catalog_candidates::more": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
     "proof::catalog_candidates::checked": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -101,6 +101,7 @@
     "proof::visits::family": "verification/verus/page_reach/visits.rs",
     "proof::fixed::width": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::equal_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::text_len": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::append": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::write_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::address::start": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
@@ -211,9 +212,61 @@
     "proof::gathering::gathered": "verification/verus/page_reach/gathering.rs",
     "proof::gathering::partial_is_refused": "verification/verus/page_reach/gathering.rs",
     "proof::gathering::follows": "verification/verus/page_reach/gathering.rs",
-    "proof::owned::one_owner": "verification/verus/page_reach/owned.rs"
+    "proof::owned::one_owner": "verification/verus/page_reach/owned.rs",
+    "proof::owned::a_name_stays_with_its_owner": "verification/verus/page_reach/owned.rs"
   },
   "controls": {
+    "a_text_has_one_digit_a_byte": {
+      "defect": "The text of a digest is given half the room that it needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "bytes.len().saturating_mul(2)",
+          "replace": "bytes.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "text_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_directory_holds_another": {
+      "defect": "One directory may lie in the other, as that of a whole family does.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/owned.rs",
+          "find": "-> (both: bool)\n    requires mine.raw().len() == theirs.raw().len(), mine.raw() != theirs.raw(),",
+          "replace": "-> (both: bool)\n    requires mine.raw() != theirs.raw(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/owned.rs",
+          "function": "one_owner",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_name_is_asked_of_another": {
+      "defect": "A name is joined to the directory of the other database.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/owned.rs",
+          "find": "mine.joined(name)",
+          "replace": "theirs.joined(name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/owned.rs",
+          "function": "a_name_stays_with_its_owner",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_capital_digit_spells_a_digest": {
       "defect": "One digest has two names, so a name does not say which object it is.",
       "mutate": [
@@ -2156,6 +2209,363 @@
         {
           "file": "rust/crates/blob/src/key/path.rs",
           "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "starts_always_true": {
+      "defect": "`starts` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "found\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "starts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserved_inverts_raw_root_len_b": {
+      "defect": "`reserved` compares `raw[root.len()] == b'/'` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "starts(raw, root) && (raw.len() == root.len() || raw[root.len()] == b'/')",
+          "replace": "starts(raw, root) && (raw.len() == root.len() || raw[root.len()] != b'/')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "objectkey_valid_component_always_true": {
+      "defect": "`valid_component` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "allowed(component.as_bytes(), false)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "valid_component",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "readsince_follows_always_true": {
+      "defect": "`follows` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "pub fn follows(self, observed: Observed) -> bool { began_after(self.0, observed.0) }",
+          "replace": "pub fn follows(self, observed: Observed) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_digest_always_true": {
+      "defect": "`same_digest` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "equal\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "same_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "named_always_true": {
+      "defect": "`named` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "same\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyfamily_ships_to_recovery_always_true": {
+      "defect": "`ships_to_recovery` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "matches!(self, Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch | Self::RootOfPositions)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "ships_to_recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyfamily_sealed_always_true": {
+      "defect": "`sealed` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "pub fn sealed(self) -> bool { matches!(self.space(), FamilySpace::Unit) }",
+          "replace": "pub fn sealed(self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyfamily_space_confuses_object_catalogpage_eraseledger_eraseprogress": {
+      "defect": "`space` answers `FamilySpace::Immutable` where it must answer `FamilySpace::Unit` for `Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch |...`.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "Self::ErasurePatch | Self::AdapterEvidence => FamilySpace::Unit,\n            Self::WrappedTokenKey | Self::RootOfPositions => FamilySpace::Immutable,",
+          "replace": "Self::ErasurePatch | Self::AdapterEvidence => FamilySpace::Immutable,\n            Self::WrappedTokenKey | Self::RootOfPositions => FamilySpace::Immutable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "space",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "suffix_answers_nothing": {
+      "defect": "`ObjectKey::suffix` finds no suffix below the base.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "rest@));\n        }\n        Some(rest)",
+          "replace": "rest@));\n        }\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_takes_the_earlier": {
+      "defect": "`later` answers the earlier of two numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "if one <= other { other } else { one }",
+          "replace": "if one <= other { one } else { other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "component_omits_raw_i_b": {
+      "defect": "`component` omits the check `raw[i] == b'/'`.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "if raw[i] == b'/' {",
+          "replace": "if false && raw[i] == b'/' {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "component",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "write_digit_moves_the_bound_of_digit_10": {
+      "defect": "`write_digit` compares `digit < 10` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "if digit < 10 { b'0' + digit } else { b'a' - 10 + digit }",
+          "replace": "if digit <= 10 { b'0' + digit } else { b'a' - 10 + digit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "write_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "push_digit_omits_out_push_code_char": {
+      "defect": "`push_digit` omits `out.push(code as char)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "out.push(code as char);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "push_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decode_bytes_omits_text_len_2_n_text": {
+      "defect": "`decode_bytes` omits the check `text.len() / 2 != N || text.len() % 2 != 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "if text.len() / 2 != N || text.len() % 2 != 0 { return None; }",
+          "replace": "if false && (text.len() / 2 != N || text.len() % 2 != 0) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "decode_bytes",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "prefix_omits_start_space_buffer": {
+      "defect": "`prefix` omits `start(space, &mut buffer)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "start(space, &mut buffer);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_omits_start_space_out": {
+      "defect": "`snapshot` omits `start(space, &mut out)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "pub(super) fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {\n    start(space, &mut out);",
+          "replace": "pub(super) fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {\n    ;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "snapshot",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "observe_confuses_some_seq": {
+      "defect": "`observe` answers `next` where it must answer `crate::catalog::readback::include(next, seq)` for `Some(seq)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "Some(seq) => crate::catalog::readback::include(next, seq),",
+          "replace": "Some(seq) => next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "observe",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "copy_leaves_out_a_page": {
+      "defect": "`copy` passes over a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "out.push(pages[i]);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "copy",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "leaves_leaves_out_a_page": {
+      "defect": "`leaves` passes over a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "out.push((Task::Page, pages[i]));",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "leaves",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sequence_always_0": {
+      "defect": "`sequence` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "seq\n}",
+          "replace": "0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "sequence",
           "category": "postcondition not satisfied"
         }
       ]

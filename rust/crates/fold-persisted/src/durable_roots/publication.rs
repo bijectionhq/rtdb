@@ -1,7 +1,7 @@
 //! Store Home root objects under the publishing writer’s upload tag, and read back which of them are published.
 //!
 //! A root passes through four stages, and each has its own evidence:
-//! - written: an object lies under the root's key ([`put_root`]);
+//! - written: an object lies under the root's key ([`put_root`]), and its register held the root before ([`StagedRoot`]);
 //! - verified: the bytes read back name their own position and root digest;
 //! - certified: the `Checkpoint` beside them verifies, so a quorum holds the history it covers (Logkeeper's judgment);
 //! - published: the retained projection names the covered identity ([`PublishedCheckpoint`]).
@@ -9,53 +9,59 @@
 //!
 //! No stage implies the next. Logkeeper sees the first three and cannot see the fourth.
 
+mod certified;
 mod files;
 mod published;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod stored;
+pub use certified::CertifiedRoot;
 pub use files::{FileRecords, InStore, Output};
 pub use published::PublishedCheckpoint;
 pub use stored::{Claim, PublishableNow, Stored, claim_outlasts};
 
 use rtdb_unit_store::unit_store::UnitStore;
-use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
+use logkeeper_contract::RootBasis;
 use rtdb_catalog::publish::RootPublish;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, RegisteredRoot};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, RegisteredRoot, StagedRoot};
 use rtdb_reclaim_ledger::errors::ROOT_RELEASED;
-use super::{ColdImage, ColdRoot, RootNamed, RootRef, malformed};
+use super::{ColdImage, ColdRoot, RootNamed, malformed};
+#[cfg(any(test, feature = "test-support"))]
+use super::RootRef;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-/// Writes `root` as `db`'s root object at its `through`, named for the writer epoch `epoch`, on `checkpoint`, the `Committed` checkpoint its writer took
-/// there for exactly these root bytes, before the `RootPublish` that names it, so a published root always has its
-/// object and its checkpoint. It is tagged for the writer epoch `epoch` first: once its root is registered as
-/// published, collection retires it by [`retired`], and one whose `RootPublish` never landed leaves when that writer epoch
-/// has ended. A repeat with the same bytes is a completed retry. The answer is the only value a writer's `RootPublish` is
-/// appended from, and exists only once the claim and the object's bytes are confirmed.
-pub async fn put_root(store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: Checkpoint) -> Result<Stored<RootPublish>> {
-    put_root_leased(store, db, epoch, root, checkpoint, 0).await
+/// Writes a root object at the cut of `certified`, named for the writer epoch of `staged`, before the `RootPublish` that
+/// names it, so a published root always has its object and its checkpoint. The two arguments are what a put rests on: the
+/// register held the root before, and the checkpoint certifies the records its image folds. A caller without either has no
+/// value to pass.
+///
+/// The object is tagged for the writer epoch first: once its root is registered as published, collection retires it by
+/// [`retired`], and one whose `RootPublish` never landed leaves when that writer epoch has ended. `expires` is the
+/// keeper-witnessed lease of the upload in Unix microseconds, or 0 for none: under a lease, collection can take such an
+/// object within the live writer epoch. A repeat with the same bytes is a completed retry. The answer is the only value a
+/// writer's `RootPublish` is appended from, and exists only once the claim and the object's bytes are confirmed.
+pub async fn put_root(
+    store: &UnitStore, staged: &StagedRoot, certified: &CertifiedRoot, expires: u64,
+) -> Result<Stored<RootPublish>> {
+    if staged.root() != certified.identity() {
+        return Err(malformed("the register staged another root than the one to put"));
+    }
+    let db = Uuid::from_u128(staged.database());
+    put_object(store, db, staged.epoch(), expires, certified.image(), staged.root()).await?;
+    let claim = Claim {
+        database: rtdb_value::coord::DatabaseId::from_uuid(db), epoch: rtdb_value::coord::WriterEpoch(staged.epoch()), expires,
+    };
+    Ok(stored::stored(certified.root().root_publish.clone(), claim))
 }
 
-/// [`put_root`] with a keeper-witnessed upload attempt lease (`expires`, Unix microseconds; `0` = unleased)
-/// so an overtaken root object whose `RootPublish` never landed can be reclaimed within the live writer epoch.
-pub async fn put_root_leased(
-    store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: Checkpoint, expires: u64,
+/// [`put_root`] for a test that registers nothing and whose image took no record.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn put_unstaged_root(
+    store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: logkeeper_contract::Checkpoint,
 ) -> Result<Stored<RootPublish>> {
-    let image = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Checkpoint(Box::new(checkpoint)))?;
-    let RootBasis::Checkpoint(checkpoint) = &image.basis else {
-        return Err(malformed("a root's image is not built on its checkpoint"));
-    };
-    if checkpoint.root != root_digest(&image.root) || checkpoint.last_masking != root.last_masking {
-        return Err(malformed("a root's checkpoint names other root bytes"));
-    }
-    if !matches!(image.decode()?, ColdRoot::Root(read) if read == *root) {
-        return Err(malformed("a root does not read back from its bytes"));
-    }
-    put_object(store, db, epoch, expires, &image, (root.root_publish.through.0, root.root_publish.root)).await?;
-    let claim = Claim {
-        database: rtdb_value::coord::DatabaseId::from_uuid(db), epoch: rtdb_value::coord::WriterEpoch(epoch), expires,
-    };
-    Ok(stored::stored(root.root_publish.clone(), claim))
+    let certified = CertifiedRoot::of(root.clone(), checkpoint, rtdb_log::segment_log::ImageEnd::Opened)?
+        .ok_or_else(|| malformed("an image that took no record is admitted by every checkpoint"))?;
+    put_root(store, &StagedRoot::fixture(db, epoch, certified.identity()), &certified, 0).await
 }
 
 /// Writes the root object of a `Cold` head after the log supplies its sealed checkpoint. A wake writes it

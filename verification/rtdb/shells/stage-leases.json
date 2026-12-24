@@ -14,7 +14,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "Stage append rechecks the strict lease cutoff after preparation": "(?s)let at = self\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\.await\\?;\\s*if let Some\\(cutoff\\) = lease_cutoff \\{\\s*self\\.require_live_publication_time\\(at, cutoff\\)\\.await\\?;.*?edit\\.at_stage_decision\\(at, lease_cutoff\\)\\?"
+        "Stage append rechecks the strict lease cutoff after preparation": "(?s)let at = self\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\?;\\s*if let Some\\(cutoff\\) = lease_cutoff \\{\\s*self\\.require_live_publication_time\\(at, cutoff\\)\\.await\\?;.*?edit\\.at_stage_decision\\(at, lease_cutoff\\)\\?"
       }
     },
     {
@@ -79,7 +79,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "leased Publish orders lapse at its assigned time before deciding": "(?s)if let Some\\(cutoff\\) = request\\.publication_live_until\\(\\) \\{\\s*Box::pin\\(async\\s*\\{\\s*let at = self\\.database\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\.await\\?;\\s*self\\.database\\.require_live_publication_time\\(at, cutoff\\)\\.await\\?;\\s*Ok::<_,\\s*Anomaly>\\(at"
+        "leased Publish orders lapse at its assigned time before deciding": "(?s)if let Some\\(cutoff\\) = request\\.publication_live_until\\(\\) \\{\\s*Box::pin\\(async\\s*\\{\\s*let at = self\\.database\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\?;\\s*self\\.database\\.require_live_publication_time\\(at, cutoff\\)\\.await\\?;\\s*Ok::<_,\\s*Anomaly>\\(at"
       }
     },
     {

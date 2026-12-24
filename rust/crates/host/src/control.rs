@@ -9,6 +9,7 @@ use rtdb_cell_membership::membership::{
 use rtdb_cell::peer::{self, Dialer};
 use rtdb_cell_records::records::{ControlRecords, MemberRole};
 use rtdb_cell_records::registers::Registers;
+#[cfg(feature = "servers")]
 use rtdb_adapter_server::admin::grant_roots::{GrantRootAdmin, GrantRootReads};
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -34,8 +35,10 @@ fn telemetry(
     Ok(MetricsExporter::open(modules, None, registry, process, effects, network)?.map(|(_, exporter)| exporter))
 }
 
+#[cfg(feature = "servers")]
 struct RootAdmin(Arc<ControlPlane>);
 
+#[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl GrantRootReads for RootAdmin {
     async fn current(&self) -> Result<rtdb_trust::capability::RootSet> {
@@ -43,6 +46,7 @@ impl GrantRootReads for RootAdmin {
     }
 }
 
+#[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl GrantRootAdmin for RootAdmin {
     async fn edit(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
@@ -65,8 +69,12 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let recovery_store = region_recovery.as_ref().map(|_| store.clone());
     records.require_versioned_terminal_evidence(&cell).await?;
     let listener = network.bind(peer.into()).await?;
+    #[cfg(feature = "servers")]
     let operator_listener = network.bind(operator.into()).await?;
-    let operator_bound = operator_listener.local_addr();
+    #[cfg(feature = "servers")]
+    let operator_bound = Some(operator_listener.local_addr());
+    #[cfg(not(feature = "servers"))]
+    let (operator_bound, _) = (None, (operator, home_account));
     let bound = listener.local_addr();
     let addr = peer::advertised(&bound, advertise_host.as_deref())?;
     let exporter = telemetry(&modules, Process::placed(Role::Control, &identity), &effects, &network)?;
@@ -77,6 +85,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let node_id = identity.node().to_string();
     let member_agent = Arc::new(MembershipAgent::new(
         effects.entropy().as_ref(),
+        Arc::clone(effects.monotonic()),
         Arc::clone(&peer_wall),
         Pool::new(rtdb_identity::CONTROL_POOL),
         NodeId::new(node_id.clone()),
@@ -117,6 +126,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         plane.carry_terminal_revocations().await?;
     }
     let membership = Arc::clone(plane.membership());
+    #[cfg(feature = "servers")]
     let admission = rtdb_identity::OperatorAdmission::new(identity.clone(), peer_wall.clone())?;
     let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
@@ -164,19 +174,24 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
             rtdb_cell_membership::membership::run_cell(&membership, &registers, &membership_client, refresh_wall.as_ref(), reader_entropy.as_ref(), cancellation).await
         });
     }
-    // A partner Cell's operator recovery: Control's own view, loss fence and birth records, and the designated
-    // recovery node it dials to open the source and bear replacements.
-    let region_recovery = match (region_recovery, recovery_store) {
-        (Some(ports), Some(store)) => ports.commission(
-            Arc::clone(&plane), rtdb_store::register::RegisterStore::new(store.clone()), ControlRecords::new(store),
-            identity.clone(),
-        )?,
-        _ => rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
-    };
-    driver.spawn(rtdb_adapter_server::admin::root_admin::serve_operator(
-        Arc::new(RootAdmin(plane.clone())), Arc::clone(&plane), home_account, region_recovery,
-        operator_listener, admission, cancellation.clone(),
-    ));
+    #[cfg(feature = "servers")]
+    {
+        // A partner Cell's operator recovery: Control's own view, loss fence and birth records, and the designated
+        // recovery node it dials to open the source and bear replacements.
+        let region_recovery = match (region_recovery, recovery_store) {
+            (Some(ports), Some(store)) => ports.commission(
+                Arc::clone(&plane), rtdb_store::register::RegisterStore::new(store.clone()), ControlRecords::new(store),
+                identity.clone(),
+            )?,
+            _ => rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
+        };
+        driver.spawn(rtdb_adapter_server::admin::root_admin::serve_operator(
+            Arc::new(RootAdmin(plane.clone())), Arc::clone(&plane), home_account, region_recovery,
+            operator_listener, admission, cancellation.clone(),
+        ));
+    }
+    #[cfg(not(feature = "servers"))]
+    let _ = (region_recovery, recovery_store);
     driver.spawn(peer::serve(listener, effects.monotonic().clone(), identity, peer_wall, Arc::new(ControlHandler {
         plane: Arc::clone(&plane),
     }), cancellation));
@@ -191,7 +206,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
                 PresenceState::Starting | PresenceState::Lapsed { .. } => monotonic.sleep(Duration::from_millis(100)).await,
             }
         }
-        Ok(Addresses { peer: Some(bound), operator: Some(operator_bound), node: Some(node_id), ..Addresses::default() })
+        Ok(Addresses { peer: Some(bound), operator: operator_bound, node: Some(node_id), ..Addresses::default() })
     }));
     Ok((HostHandle::new(commands, lifecycle, None).with_control_membership(handle_membership), driver))
 }

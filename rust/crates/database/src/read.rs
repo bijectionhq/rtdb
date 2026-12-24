@@ -1,3 +1,6 @@
+mod bound;
+pub use bound::{ReadConsistency, ReplicaCut, ReplicaRead};
+
 use std::sync::Arc;
 
 use logkeeper_contract::effects::Tick;
@@ -10,7 +13,7 @@ use super::DatabaseHandle;
 use super::delivery::cleared::Cleared;
 use super::read_progress::{self, InflightBasis};
 
-use rtdb_value::cut_selection;
+use rtdb_value::cut_selection::{self, FloorHeld};
 
 
 /// The least cut a read must see, and until when a followed database may take to apply it.
@@ -21,42 +24,16 @@ pub struct MinCut {
 }
 
 impl MinCut {
-    /// Refuses `rtdb/basis-ahead` unless `head` is at or above the cut ([`cut_selection::cut_ahead`]).
-    pub fn admits(&self, head: &CapturedHead) -> Result<()> { self.admits_cut(head.cut().basis) }
-
-    fn admits_cut(&self, head: Basis) -> Result<()> {
-        if cut_selection::cut_ahead(head.position(), self.position) {
-            return Err(basis_ahead(self.position));
+    /// Whether an answer at `head` holds the cut ([`cut_selection::floor_held`]). A cut that a restore undid is refused with
+    /// that restore, and one above the head with `rtdb/basis-ahead`.
+    pub fn admits(&self, head: &CapturedHead) -> Result<()> {
+        let applied = head.fold().applied_version().0;
+        match head.fold().meta.floor_held(applied, applied, self.position) {
+            FloorHeld::Held => Ok(()),
+            FloorHeld::Undone(undone) => Err(undone),
+            FloorHeld::HeadBehind | FloorHeld::AskedBefore => Err(basis_ahead(self.position)),
         }
-        Ok(())
     }
-}
-
-/// Where a read of a database may be served, decided once from its request by [`ReadConsistency::of`]: the database's
-/// writer, or a followed replica that has applied through the read's cut.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReadConsistency {
-    /// The database's latest commit, as its writer confirms it now: every read naming neither a min cut nor an exact
-    /// position (a head read, with any seal evidence), and every read bound to a writer epoch.
-    /// A follower can serve a head read once it carries the writer's certified exact cut.
-    Linearizable,
-    /// A read bounded by a cut it names, which a replica may serve once it has applied through that cut.
-    Bounded(ReplicaRead),
-}
-
-/// A read a followed replica may serve, bounded by the request or by the writer's certified read index.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ReplicaRead(ReplicaCut);
-
-/// The cut a replica read is bounded by.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReplicaCut {
-    /// Answered at the replica's applied head once that head is at or above the cut.
-    AtLeast(u64),
-    /// Answered at exactly this retained position, once the replica has applied it.
-    Exact(u64),
-    /// Answered at exactly the database and version the writer certified for this request.
-    Certified(Basis),
 }
 
 /// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut,
@@ -65,6 +42,9 @@ pub struct ReadAdmission {
     floor: u64,
     masks: Arc<LineageErasures>,
 }
+
+/// The floor that a read was let in above, before it took its head.
+pub(crate) struct ReadFloor(u64);
 
 impl ReadAdmission {
     /// An admission of `floor` and the committed `masks`, as a test reads them.
@@ -101,38 +81,6 @@ fn require_floor(floor: u64, position: u64) -> Result<()> {
     Ok(())
 }
 
-impl ReadConsistency {
-    /// The consistency a read asks for: `Linearizable` when it is bound to a writer epoch or names no cut, and
-    /// otherwise bounded by its min cut, or else by its exact position.
-    pub fn of(writer_epoch: Option<u64>, at: Option<u64>, min_cut: Option<u64>) -> Self {
-        if writer_epoch.is_some() {
-            return Self::Linearizable;
-        }
-        match (min_cut, at) {
-            (Some(cut), _) => Self::Bounded(ReplicaRead(ReplicaCut::AtLeast(cut))),
-            (None, Some(at)) => Self::Bounded(ReplicaRead(ReplicaCut::Exact(at))),
-            (None, None) => Self::Linearizable,
-        }
-    }
-}
-
-impl ReplicaRead {
-    /// Admits the read index received from the writer over an authenticated pool relay.
-    pub fn from_read_index(basis: Basis) -> Self {
-        Self(ReplicaCut::Certified(basis))
-    }
-
-    pub fn cut(&self) -> ReplicaCut { self.0 }
-
-    /// The least position the replica must have applied before it answers.
-    pub fn applied_through(&self) -> u64 {
-        match self.0 {
-            ReplicaCut::AtLeast(position) | ReplicaCut::Exact(position) => position,
-            ReplicaCut::Certified(basis) => basis.position(),
-        }
-    }
-}
-
 impl DatabaseHandle {
     /// Refuses an answer that no mask check precedes, in a cell that another region replaced or may have replaced.
     pub fn require_region(&self) -> Result<RegionServed> { self.writes.require_region() }
@@ -142,18 +90,30 @@ impl DatabaseHandle {
         self.writes.certify_read_index(scope).await.map(rtdb_writer::ReadIndex::basis)
     }
 
-    /// The shared admission for historical, followed and viewed reads. It takes the floor from the live head register
-    /// the handle was opened at, whatever the handle (`CutView` CV1), before a bounded read waits for apply, and checks
-    /// both its requested and selected cuts against that floor.
-    /// The capture uses the member's current durable family masks, even before its replica folds them.
-    /// The mask applies directly at one shard and at every owner across shards (SHARD-v2 R52): no read waits on a resolution.
-    pub async fn admit_replica_read(&self, requested: Option<u64>) -> Result<ReadAdmission> {
+    /// The shared admission of historical, followed and viewed reads, for a `head` already taken: [`Self::read_floor`] and
+    /// then [`Self::admit_head`].
+    pub async fn admit_replica_read(&self, head: &UnopenedHead, requested: Option<u64>) -> Result<ReadAdmission> {
+        let floor = self.read_floor(requested).await?;
+        self.admit_head(floor, head).await
+    }
+
+    /// The floor in the live head register the handle was opened at, whatever the handle (`CutView` CV1). It refuses a
+    /// `requested` cut below it, so a bounded read asks before it waits for a head that holds its cut.
+    pub(crate) async fn read_floor(&self, requested: Option<u64>) -> Result<ReadFloor> {
         let floor = self.floor_in_force.run(false, |_| self.writes.read_floor_in_force()).await?;
         if let Some(position) = requested {
             require_floor(floor, position)?;
         }
+        Ok(ReadFloor(floor))
+    }
+
+    /// Admits a read of `_head` above `floor`, under the member's durable family masks, even before its replica folds them.
+    /// The masks are read here, after the head was taken. A merge leaves out the versions that an erase hides, so masks older
+    /// than the head could miss an erase that only some of its files show (spec/erasure.allium `MasksFollowTheHead`).
+    /// The mask applies directly at one shard and at every owner across shards (SHARD-v2 R52): no read waits on a resolution.
+    pub(crate) async fn admit_head(&self, floor: ReadFloor, _head: &UnopenedHead) -> Result<ReadAdmission> {
         let (masks, _) = self.writes.read_masks().await?;
-        Ok(ReadAdmission { floor, masks })
+        Ok(ReadAdmission { floor: floor.0, masks })
     }
 
     pub(crate) async fn admit_speculative_read(
@@ -196,13 +156,13 @@ impl DatabaseHandle {
 
     /// Whether this handle follows its database through a replica rather than writing it.
     pub fn follows(&self) -> bool {
-        self.followed().is_some()
+        self.source.follows()
     }
 
     /// Whether this handle reads its own seat: neither a followed replica nor a cut view, whose heads may lag the
     /// writer's.
     pub fn is_seat(&self) -> bool {
-        matches!(self.source, super::Source::Seat)
+        self.source.is_seat()
     }
 
     /// Refuses `rtdb/follower-unavailable` unless this handle follows its database.
@@ -244,7 +204,7 @@ impl DatabaseHandle {
             return followed.replica.admitted(min_cut, until).await.map(UnopenedHead::from);
         }
         let head = self.applied_head().await?;
-        MinCut { position: min_cut, until }.admits_cut(head.cut().basis)?;
+        if cut_selection::cut_ahead(head.applied_version().0, min_cut) { return Err(basis_ahead(min_cut)); }
         Ok(head)
     }
 
@@ -283,8 +243,8 @@ impl DatabaseHandle {
     }
 
     /// The followed head at or above the cut a round of the log answers after this call. The replica may fold that cut and
-    /// not publish it, when no claim on it can be kept, so the published head is held to the cut: it is refused below it,
-    /// as [`Self::admitted_head`] refuses, and never handed out stale.
+    /// not publish it, when no claim on it can be kept or no mask hides an erase in it yet, so the published head is held to
+    /// the cut: it is refused below it, as [`Self::admitted_head`] refuses, and never handed out stale.
     pub async fn caught_up_follower_head(&self) -> Result<UnopenedHead> {
         let (cut, _) = self.follower_progress().await?;
         self.admitted_head(cut.position(), self.monotonic.now()).await

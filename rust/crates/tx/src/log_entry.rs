@@ -1053,9 +1053,9 @@ mod tests {
             lost: uuid::Uuid::from_u128(3).into(), start: LossStart::At(point),
         }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed))?;
         assert!(unrelated.open_import(1, aligned).is_none());
-        // At position one above the cut the birth is valid, and sealing requires an active writer.
+        // At position one above the cut the birth is valid, and sealing requires a seat.
         let error = log.encode_genesis(Lsn(1), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
-        assert_eq!(error.code, rtdb_log::errors::NO_WRITER);
+        assert_eq!(error.code, rtdb_log::errors::LOG_UNAVAILABLE);
         Ok(())
     }
 

@@ -1,17 +1,17 @@
-//! Which rows a hash join keeps whole: the decisions behind its null extension.
+//! What a hash join emits for a probe row.
 //!
 //! An outer join keeps the rows of a side whether or not they match. A hash join probes one side against a table built
 //! from the other, so it keeps a probe row by extending it with NULL when nothing matched it (`extends_probe`), and a
-//! build row by tracking whether any probe row matched it (`tracks_build`). Which of the two a kept side is depends on
-//! which side was built (`keeps_probe`). A semi or anti join keeps a probe row by whether anything matched it
+//! build row by tracking whether any probe row matched it. Which sides are kept is `rtdb_plan::extends_side`. A semi or
+//! anti join keeps a probe row by whether anything matched it
 //! (`keeps_member`), and an anti join probes the build table's hash buckets only for key families that share them
 //! (`shares_buckets`), each column's family being the one its reader's keys lie in (`reader_family`). A marked join gives
 //! each probe row the truth of `IN` over the build rows (`BuildKeys::membership`). A single-row join or subquery refuses a
 //! row's second match (`refuses_match`).
 //!
-//! Lean `RTDB.Query.OuterJoin` states these (`keepsProbe`, `tracksBuild`, `extendsProbe`) and proves that one probe
-//! row's output is `matchFor` (`probe_output_is_match`), so a left join probed from the left is `leftJoin`
-//! (`left_probe_is_left_join`). It states the mark (`marked`) and proves that it is `x IN (values)` of the three-valued
+//! Lean `RTDB.Query.OuterJoin` states these (`extendsProbe`, `keepsMember`) and proves that one kept probe row's output
+//! is `matchFor` (`probe_output_is_match`). `Semantics.hash_join_is_joined` proves that a hash join answers its join kind
+//! whichever side it builds. `OuterJoin` states the mark (`marked`) and proves that it is `x IN (values)` of the three-valued
 //! semantics (`marked_is_within`). Verus area `join_sides` checks the code against the specs, and link area `join_sides`
 //! proves the code equal to the Lean definitions.
 
@@ -19,17 +19,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// The side a join keeps whole. A single-row join keeps its probe side, which holds the outer rows.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-pub enum Kept {
-    Neither,
-    Left,
-    Right,
-    Both,
-    Probe,
-}
 
 /// The family of a hash join key column, as an anti join's direct bucket probe reads it. Lean
 /// `RTDB.Query.OuterJoin.KeyFamily`.
@@ -107,28 +96,6 @@ pub open spec fn family_rank(family: KeyFamily) -> int {
     }
 }
 
-// lean-link: join_sides
-pub open spec fn probe_kept(kept: Kept, build_left: bool) -> bool {
-    match kept {
-        Kept::Neither => false,
-        Kept::Left => !build_left,
-        Kept::Right => build_left,
-        Kept::Both => true,
-        Kept::Probe => true,
-    }
-}
-
-// lean-link: join_sides
-pub open spec fn build_tracked(kept: Kept, build_left: bool) -> bool {
-    match kept {
-        Kept::Neither => false,
-        Kept::Left => build_left,
-        Kept::Right => !build_left,
-        Kept::Both => true,
-        Kept::Probe => false,
-    }
-}
-
 /// The truth of `IN` from whether a build key equals the probe's (`None` for a NULL probe key), whether there is no build
 /// key and whether one is NULL.
 // lean-link: join_sides = RTDB.Query.OuterJoin.marked
@@ -165,36 +132,6 @@ pub open spec fn any_equal(truths: Seq<Option<bool>>) -> Option<bool> {
     if truths.contains(Some(true)) { Some(true) } else if truths.contains(None) { None } else { Some(false) }
 }
 
-}
-
-/// Whether the probe side is kept, for a table built from the left side or from the right.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == probe_kept(kept, build_left),
-))]
-// lean-link: join_sides = RTDB.Query.OuterJoin.keepsProbe
-pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {
-    match kept {
-        Kept::Neither => false,
-        Kept::Left => !build_left,
-        Kept::Right => build_left,
-        Kept::Both => true,
-        Kept::Probe => true,
-    }
-}
-
-/// Whether the build side is kept, so the join tracks which build rows a probe row matched.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == build_tracked(kept, build_left),
-))]
-// lean-link: join_sides = RTDB.Query.OuterJoin.tracksBuild
-pub fn tracks_build(kept: Kept, build_left: bool) -> bool {
-    match kept {
-        Kept::Neither => false,
-        Kept::Left => build_left,
-        Kept::Right => !build_left,
-        Kept::Both => true,
-        Kept::Probe => false,
-    }
 }
 
 /// Whether a probe row is extended with NULL: its side is kept and no build row matched it.
@@ -353,13 +290,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_kept_side_is_the_probe_or_the_build_side_by_which_side_was_built() {
-        assert!(keeps_probe(Kept::Left, false) && !tracks_build(Kept::Left, false));
-        assert!(!keeps_probe(Kept::Left, true) && tracks_build(Kept::Left, true));
-        assert!(keeps_probe(Kept::Right, true) && tracks_build(Kept::Right, false));
-        assert!(keeps_probe(Kept::Both, true) && tracks_build(Kept::Both, false));
-        assert!(keeps_probe(Kept::Probe, true) && !tracks_build(Kept::Probe, true));
-        assert!(!keeps_probe(Kept::Neither, false) && !tracks_build(Kept::Neither, true));
+    fn a_probe_row_is_emitted_by_what_matched_it() {
         assert!(extends_probe(true, false) && !extends_probe(true, true) && !extends_probe(false, false));
         assert!(keeps_member(true, true) && !keeps_member(true, false) && keeps_member(false, false) && !keeps_member(false, true));
         for (nulls, equal, truth) in [

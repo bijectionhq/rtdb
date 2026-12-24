@@ -173,6 +173,7 @@
 -- An empty place and one longer than a key are refused there too, as a destination of a place set and as its registry place, because no row stands at either.
 -- A selection without a place and without a family still selects every place, and the empty family has the places that begin with a zero byte.
 -- An absent guard is also refused where a conjunct names only ids, or a unit, that are empty or longer than a key, or an id prefix longer than one: its claim would always hold.
+-- On sys.held a filter over _units sees only the unit of the hold, so an absent guard there is refused too where a conjunct asks for a unit that has not the form of a hold's.
 -- An absent guard is refused too where its whole condition over a row is a null test of an id, the units, the start of valid time or a column that is not nullable.
 -- A null test beside its own negation stays admitted, as a program selects nothing by it on purpose.
 -- A read and an unchanged guard admit such a conjunct, as the read answers nothing and stays unchanged.
@@ -221,6 +222,7 @@
 -- A stored sketch whose register is above the rank that any hash gives in a sketch of its size is damaged and refused.
 -- Join-order planning validates bounded relationship counts, parent and barrier ordering, closed enums, permutation bijection, and receipt consistency on both server and client, gives disclosure and reader-scope restrictions strict precedence over historical cut staleness, fails closed on pre-compaction active erasure masks and untrusted materialized counts, and never transmits raw table counts or sketches or downgrades transport, admission, authority, or malformed-reply refusals into static fallback.
 -- Moving-present valid time and live-present expiry preserve clock-bound dependency across composition, and erasure-unit sensitivity preserves erasure-bound dependency.
+-- An answer over an input that is read over a valid-time interval is itself read over an interval, also beside an input at the moving present, so no governed view answers it.
 -- Physical choices over admitted inputs (join strategy, right access, probe access, relationship order, predicate staging and index seek choice) preserve all delivered properties and never enter a cursor or answer.
 -- Every admitted read separates caller-requested intent, algebraically eligible properties in a proof-carrying admitted plan, and realized runtime delivered properties.
 -- Fast paths including retained ordered pages, host-maintained delta answers, stateless ordered seek and bounded top-k maintenance over exact spatial, vector, text or depth-bounded fused orders require an admitted plan whose eligible properties explicitly admit that fast path before serving.
@@ -256,6 +258,7 @@
 -- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 -- A selection disjoint from the inclusive bounds of a published file’s IID prefixes can skip that file before opening its directory.
+-- A read decides which files it opens before it opens the first one, and leaves out no file that holds a version it needs (RTDB.Read.FileReach.point_reads_the_row).
 -- Ordered lookahead consumes page results in request order and drops outstanding work on cancellation or early exit.
 -- A queued nomination keeps its decoded page reservation until consumption or drop.
 -- Reuse of decoded persisted pages never substitutes for the current cut, fork, mask, admission or erasure decisions.
@@ -273,6 +276,14 @@
 -- A new sealed run records one sorted physical IID per row in each leaf, including repeated versions, deletes and erases.
 -- The authenticated prefix binds each block digest, page and row count and determines every block extent in leaf order before the statistics suffix.
 -- The catalog records no exact identities or plaintext block digests.
+-- A native point read at one valid and one system time holds the versions of a row down to the one that the resolver stops at: the first that holds the valid time at the cut, or an erase.
+-- It reads the live rows, then the file written last, then the page with the newest versions, but this order settles nothing: a file or a page is left out only where each of its versions is older than that one.
+-- A file under a fork's or a restore's cap names no last position and is always opened, and a page whose versions are all after the cut is still read where it may hold an erase.
+-- Where the memory of the query runs out the point read gives way to the scan, which gives the same answer.
+-- A page of a feed reads each row that it names down to the versions that stood before its first commit, and leaves the versions after its last commit undecoded, except an erase of the row.
+-- Where only deletes stand there, it goes on to the newest earlier put, which names the row.
+-- It reads a row whole only where a put after the page alone names the row or an erase took the content of the put that would, where a reader of labels is to be told of an erase by an older put that he could read, or where an erase that names no key makes it read its whole range.
+-- The changes that the page tells and their prior images are those that the whole history gives.
 -- A cold point lookup verifies the routed blocks before reading data, omitting only pages disjoint from all requested identities.
 -- A malformed extent, failed authentication, wrong digest or unordered block refuses the read.
 -- A legacy run without these blocks traverses the ordinary data pages.
@@ -302,6 +313,9 @@
 -- The refusal comes at the first poll after the drop applied, also for a waiting follower. The reader reads again and follows from the cut of that read, which lies at or after the drop, so it does not meet the drop again.
 -- A drop and a new definition in one commit are one drop. A reader from the start of the history meets a drop only if the page read a put of the table before it.
 -- A descending page keeps no copy, and a drop takes no group from it, so it goes on over a drop.
+-- An image of the native feed shows the backfills of its table's definition at the cut that the page reaches, so a copy taken from the feed up to that cut has the values of a SELECT there, for every row whose change the page gives.
+-- An image keeps to the definitions before the next drop of its table, also on a page that goes on over the drop, and whether the reader may see an image is judged by the declaration at the change's own version.
+-- A definition that adds a column with a backfill changes what older rows show and writes no row, so no group of the native feed tells of it. A follower that was past such a row before the definition reads the table again to get the value; the typed feed gives a schema event there.
 -- No other change of a definition alters a row that a native follower holds: a visibility column is declared before the first row and outlives a drop, a redeclared schema only adds columns, and an expiry rule applies to later puts, whose cells hold their expiry. A restore in place has its own marker.
 -- A drop of a table with a visibility column names the unknown label, so it advances the number of every scope that reads a label, and a feed of a label scope ends before it in the same way.
 -- Such a scope learns that some table with a visibility column was dropped, also where it could read no row of it. The refusal names the table only where the request names it, and counts the version as the scope counts.
@@ -310,6 +324,8 @@
 -- So it can learn that a batch met it where none of its rows changed, and it never learns a label, a key or a value of another scope.
 -- A drop whose record names no label shares its number with the cut before it, and a label scope passes it in silence. Builds before d0ea210ccb recorded every drop so, and later ones a drop that shares its commit with a new definition of the table.
 -- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
+-- It chooses those runs by position alone. A run is filed under a date of valid time, so a commit that writes into the past is read from its run however old that date is.
+-- The typed feeds ask for the archived runs of every date up to their head, both to find the rows that a window changed and to read the histories of those rows.
 -- Ancestral erases keep their full valid interval in owned cells.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
 -- Point entries are named with their last-change version and page in ascending key order strictly after the cursor.
@@ -530,7 +546,9 @@ entity TypedRead {
     -- Only committed Rows take row sections, Count, Aggregate and contributor redemption take aggregate sections, and StrictScan takes scan sections.
     -- Ranked and joined reads use their own positions and refuse section positions.
     -- A bounded binary row window walks its exclusive storage-key range at the read's cut and stops at its requested identity count.
+    -- A version written after the cut costs the window nothing: the pages that begin after the cut are left out, and among versions of the cut's own time the position decides.
     -- Identities with no surviving version count toward the window's work.
+    -- The ids from a bound on and below that bound followed by a zero byte are one id, and a read of them is a point read.
     -- Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages by IID bounds and per-leaf membership blocks, and resolve directly without a nomination pass.
     -- A projected physical IID batch returns one history per caller position, including repeated identities and empty histories for misses.
     -- Duplicate positions share the lookup and each retained copy counts toward admission.
@@ -540,9 +558,15 @@ entity TypedRead {
     -- Batched directory decisions agree with individual page decisions in caller order, including for absent metadata.
     -- Range seeks take key nominations from the live key directory and from file blocks whose key and IID bounds meet the range.
     -- It reads histories for nominated identities from the blocks that can hold their IID, newest system-time bound first across runs.
+    -- A block that holds one row, by its IID bounds, is not read for nominations once that row is nominated, whatever the time of its versions.
+    -- A block without any key, and one that begins after the cut, nominates nothing and is not read.
+    -- A read of rows also leaves out the blocks whose versions all ended at or before the least time that it shows, except in a file read under the cap of a fork or a restore, which can show an ended version again.
     -- Live nominations, retained versions, and examined live history headers are each bounded by the page limit plus one default trie block.
-    -- Before decoding a new persisted block body the reader checks its row count against a separate persisted-block allowance scaled to the page limit and clamped so multi-leaf IID-partitioned runs scan cleanly while unbounded scans refuse.
-    -- It refuses with a typed anomaly if the source cannot honor the bound.
+    -- The rows of each persisted block read count toward a separate allowance scaled to the page limit and clamped so multi-leaf IID-partitioned runs scan cleanly.
+    -- A window never refuses for its work. Once an allowance is spent it ends after a key that it gave out, and the next one starts after that key.
+    -- A spent window that gave no key out reads on until one settles, because nothing else says where the next one starts. It then ends at that key, also where the key's row shows nothing.
+    -- While it reads on it holds a bounded number of waiting keys. It gives up the last ones, ends before the first of them, and the next window finds them again.
+    -- A put whose whole valid time a newer delete in the same block removed names no key to a read of rows.
     -- PrimaryRows uses the same primary-key window in embedded and hosted reads.
     -- The window settles a key only when no unread persisted page and no live key left can hold that key or an earlier one in the page's direction.
     -- A page without usable key bounds, or whose stored prefix ties the key, settles nothing until it is read.
@@ -560,14 +584,19 @@ entity TypedRead {
     -- Equal pages do not imply equal observed versions across access paths.
     -- Returned ordered positions append ascending id, place for cross-place or temporal reads, and valid start on temporal tables.
     -- An authored bound may skip all ties at its precision, while a returned cursor preserves every required tie.
+    -- A page in the order of an index reads its ranges in steps and holds a bounded number of row keys of each file at a time.
+    -- An assertion that ended at or below the cut in the same file costs reading and no memory, however often its row was written.
+    -- Where a step ends depends on the files, so it never ends a page: the page holds the rows, and has the cursor, of its whole ranges.
     -- A sweep at changing head cuts can reflect inserts and deletes between pages.
-    -- Unless PrimaryRows.resume_empty_window is set, a continuation names an admitted returned row and an unresolved empty matching prefix is refused.
-    -- With PrimaryRows.resume_empty_window, an unresolved empty matching window returns an empty partial page whose continuation is the settled frontier key (paired with i64::MAX on valid-time tables) and carries no answer witness.
+    -- A page that ends early continues after the last key that it looked at (paired with i64::MAX on valid-time tables), a returned row or not.
+    -- The recorded answer of such a page covers the ids from its beginning up to that key, as a whole answer over them. A later row beyond the key does not end it.
+    -- It is offered for one named place. A page over several places, or one that ends inside a row's timeline, carries none.
+    -- So an empty page with a continuation means that keys are left. Only a page without a continuation is the last one.
     -- With PrimaryRows.include_system_from, the answered Arrow IPC stream appends nullable _system_from (Timestamp(Microsecond, "UTC"), null for staged rows) after _origin_database and carries no recorded answer witness.
     -- A Rows request in single-place id order uses the physical primary path and the same storage-key and valid-start cursor, in its requested direction.
     -- A single-place id-ordered Rows read refuses the retired logical id cursor as InvalidPredicate.
     -- Other Rows orders use an admitted ordered section or require the complete selection to fit in the primary window for a cross-place id sort.
-    -- Either row spelling using the primary path can continue from its last admitted row when the bounded window could not establish the next match.
+    -- Either row spelling using the primary path ends early in this way, in both directions.
     -- The primary path records erasure subjects from admitted page inputs without a second data seek.
     -- The primary page distinguishes exhaustion, a known matching successor and unresolved progress.
     -- Each planned disjoint range opens in physical order and drains before the next range.
@@ -728,6 +757,9 @@ entity TypedRead {
     -- Fetched rows count by the memory they hold, and operator state adds to them rather than being absorbed by them.
     -- Each further valid-time slice of a fetched row is charged before it is copied.
     -- Only admitted inputs are charged, so a budget refusal never depends on a row the reader may not see.
+    -- A typed read that alone needs more memory than its budget ever gives ends in LimitExceeded of MemoryBudget, which no retry repairs.
+    -- A typed read that would fit if other work held less ends in ResourceExhausted, which a retry may repair.
+    -- The lasting refusal names the bytes needed and allowed only to a reader who sees every row.
     -- Compositional request and standing-state accounts release every held byte exactly once on completion, refusal, retry, eviction or cancellation.
     -- A change page's applied-batch read charges its rows, batch times and identities to the caller's memory budget under one per-read ceiling, and refuses ResourceExhausted past either.
     -- Retained read results hold their reservation through response projection.
@@ -859,6 +891,10 @@ entity TypedRead {
     -- Hosted guards and live registrations check the premise under the current admitted family mask before replay.
     -- A missing record or an erase intersecting its premise refuses the handle as InvalidReadWitness; an unrelated erase leaves it redeemable.
     -- The guard refuses a lapsed handle as InvalidReadWitness and preserves answer equality after re-evaluation.
+    -- A handle lapses 24 hours after the commit that replaced its cut, or earlier with the history floor.
+    -- From then on its cut records no answer, and neither a guard, a watch nor a page of count contributors redeems the handle.
+    -- That refusal names the lowest position whose answers can still be held, and only to a caller whose seal was opened.
+    -- The caller then reads again, at a newer cut or without a record.
     -- Collection releases held records below the authoritative floor.
     -- A restore retires prior-incarnation records.
     -- A family erase retires the single-log held records intersecting the erase under its purge work.
@@ -873,6 +909,7 @@ entity TypedRead {
     -- A transient match can trigger replay and still leave the final projected page and continuation equal.
     -- The summary inputs used to update live counts, groups and totals are absent from the recorded answer dependency.
     -- Projection, visibility and erase invalidations require a new read.
+    -- Collecting its erasure premise holds the versions and units of the rows at its places and no column of them, so an answer does not refuse for the size of rows that it does not return.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
     -- A selection of every place takes such a write in the same way, so a row at a place that held none invalidates a witness that the engine admits for it.
@@ -923,9 +960,9 @@ entity TypedRead {
     -- Row images match the witnessed valid-time selection and, for recipe-backed answers, the authenticated residual.
     -- The positioned row cursor drains the invalidating observation before the interest ends.
     -- A lapsed or erased held answer refuses registration as InvalidReadWitness.
+    -- Each registration has its own answer, so a refused handle ends neither the feed nor another interest.
     -- In the embedded engine an answer holds only digests of the units in its admitted dependency and purges the hold when one of those units is erased.
-    -- For each owner part, the data places and each registry place are admitted under their respective table routes at the common judging cut.
-    -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.
+    -- The data places and each registry place are read under the definition of their own table at the judging cut.
     -- For epoch-scored text the matcher evaluates the signed candidate ranges and the authenticated epoch changes independently.
     -- An exact-corpus text witness centers its stability box from the admitted corpus and candidate order, even when no row matches.
     -- The box keeps the page only while the scores that the scorer computes, with its rounding, keep the order at each corpus in the box.
@@ -1278,6 +1315,8 @@ entity SealedSnapshotRead {
 -- It is not owed for a change of storage alone: an index, an index stage, a placement, a dependency domain or a column bound.
 -- Where the history no longer holds the definition before the commit, or an owner archive holds no table registry, the event is given.
 -- The event carries the commit's receipt and the table, and no place, row identifier or image.
+-- A follower reads the table again on a definition that adds a column with a backfill: rows written before the definition show the backfill from it on, no event names them, and the schema event does not carry the value.
+-- An image that a later event shows of such a row has the backfill.
 -- Its receipt depends on the table alone, so every page and every owner that gives the event gives the same one.
 -- Every interest on the table gets it, whatever its places, filter, key, projection and label scope.
 -- A label-restricted reader learns from it only that the table's definition changed at that commit, which the catalog it may read also shows.
@@ -1293,23 +1332,47 @@ entity SealedSnapshotRead {
 -- A keyed lane gets the schema event too, but the event has no key, so no lane is advanced to its receipt.
 -- A typed feed has one event for each put and each delete that a commit made of a row, in the order of the commit.
 -- A commit that writes one row twice over the same valid time has two events, and the second replaces the image of the first.
+-- So at each instant of valid time the events of a row sum to its change: the rows that they give less the images that they replaced are the row after the commit less the row before it, each counted only while it has not expired at the commit (`RTDB.Read.FeedSum`).
+-- Where the commit changed what an instant shows, the last event that covers the instant gives the row as the commit left it, or a delete.
+-- This holds for a reader of every row with whole images, on a commit that the page gives whole and that does not define or drop the table.
+-- It does not hold where an erase hid an image, which the event or the marker of the erase says, nor over a put that an erase sent again: there a reader forgets the row and takes the puts that follow the marker.
 -- The order within a commit is the ordinal of the stored event, which the event's receipt states before its digest, so the digest never decides between two writes.
 -- From the history floor on, no flush, merge, whole fork, import or offload to cold files leaves out, joins or reorders these events (`RTDB.Read.FeedLog`).
 -- What a selection is told of an event is a function of what a reader of every row is told of it, at the same position, unless the event replaced an expired or an erased image (`RTDB.Read.FeedTold.a_selection_narrows_the_whole_page`).
 -- Pages in a row, also where one ends within a commit, give each put and each delete between the cursor and the last page that writes or replaces an image which the selection admits (`RTDB.Read.FeedAdmits`).
 -- Where an erase took an image of such an event before the page was served, the marker of the erase stands for it. The only other exception is a feed that ends: an expired cursor, an erase, a drop or a restore.
+-- No erase ends the feed of a reader who reads every row, on a page of rows or ranges of a table without samples: it shows him each one (`RTDB.Read.FeedAdmits.no_erase_ends_the_feed_of_a_whole_reader`).
+-- An erase can end a feed whose reader never held the row: of a reader of labels where the batch names one of his labels for another row or its labels are not held, of a keyed lane where no address of the lane names the row, and of samples, whose erase names the table alone.
+-- The filter of a selection is not asked there, because the erase leaves no image to ask it of.
+-- A page leaves out a file, a cold run or a page of a file only by a stored bound that no wanted row meets, and never for its date (`RTDB.Read.FeedSources`).
 -- A page of every row shows no expired image, but a selection that held it gets a delete, so there the stored event decides and not the page.
 -- An event over valid time is told exactly if it changes something for the interest at one of the instants that it covers.
 -- A reader who applies every page from the start holds at each key the selected row of the table at the last version that it read (`RTDB.Read.FeedCopy`).
 -- An erase makes one exception: a page can hide an erased image without naming its key, and the marker of the erase, which names the key or its range, comes at the version of the erase.
 -- An erase that names a row leaves its marker at the version of the ledger entry that hides the row, whatever path it came by: by row, by exact version, by range or table, or while the database is suspended (`RTDB.Read.ErasedCopy`).
--- An erase by unit whose rows are owed hides them at once, and their markers come with the later entries that name them.
+-- An erase by unit that leaves its rows to later entries hides them at once, at its own version, and the markers of the rows come with those entries.
+-- So a typed feed tells of the closing itself, at the version of the erase, by one event that names the table alone, and its reader reads the table again.
+-- Until the last entry has named the rows, every table is told, because any table can hold a row of the unit; after it, only a table with a row that these entries name.
+-- The event has one receipt for a table and an erase, so a reader is told once and not for each entry, whatever page or cell gives it.
+-- A page that ends at the version of the erase gives it, whichever head serves the page, and a page from a cursor past that version gives the later markers.
+-- It carries no place, no key, no label and no unit, and every interest on the table gets it, whatever its places.
+-- On the wire it is an erased address with a mark that no other event carries, so a reader tells it from an event whose write was erased.
+-- The feed of a label-restricted reader of a table with labels ends there as at any erase whose rows it cannot name, and one of a table without labels passes it.
+-- A restore that undid the closing undid no erase, so a reader at its cap who may hold a row of the table gets no marker of the restore and starts over.
+-- The embedded engine names every row at the version of the erase, so it owes no such event.
 -- An erase of an ancestor hides at once too, and its markers come with the record that reflects it: at the next maintenance pass of an awake fork, and for a quiet or parked one at the visit that the erase itself arms.
+-- A reader who polls pages of a fork can still hold a row that an ancestor erased until that record: every read of the fork hides the row at once, so he reads the table again or asks a witness, and a live feed ends at once.
 -- An expiry is no erase: the sweep writes a delete, which is an event of the feed.
+-- That delete stands at the version of the sweep, which is later than the expiry, and a filtered interest that held the row gets it, also after it was away (`RTDB.Read.FeedAdmits.a_feed_gives_the_sweep_of_an_admitted_row`).
+-- No event stands at the instant of the expiry, although each read hides the row from then on, so a follower who must drop the row at the instant keeps the expiry that a full image carries and drops the row himself.
+-- An event of keys alone carries no expiry, and a suspended database sweeps after its resume.
+-- Where one slice of valid time of a row has expired and another slice lives, a follower gets no event for the expired slice, and he drops it by the expiry of its own image.
+-- The embedded engine sweeps when its host asks for it, so there the host decides how late the delete comes.
 -- Until the reader passes that version it can still hold the erased row. The marker is after the erased image, but it can be before the put or the delete that ended the image.
 -- An erase and a drop of the table do take events away, a restore takes those of the versions that it undoes, and a filtered fork those of the rows that its filter leaves out.
 -- Every put of a typed feed says what became of the images that it replaced, for an ordinary, a positioned, a keyed and a sealed page, hosted or embedded.
 -- It says one of: nothing was replaced; every replaced image is shown; an erase hides one; a selected one had expired; the interest does not select one; an erase of another version put the row again, and the row and its content did not change.
+-- The statement is about the commit of the put and about no cut: a put that replaced nothing can be of a row that stood at the cursor of the page and that a later commit ended.
 -- An erase counts before expiry, and expiry before selection.
 -- The history floor changes no such statement: a page from the first cursor is open only while the floor passed no version, so it says the same after the floor is first raised.
 -- Each source of a put names its origin, and the statement is a total match on it: a put of the commit, a put that the erase of one row repeats, and a put that the erase of a range repeats.
@@ -1456,6 +1519,8 @@ entity EmbeddedTypedFeedPage {
     -- Each receipt names the writer's database, commit and event ordinal and can be stored in the same append as consumer effects.
     -- R113. A delete carries the selected predecessor image from the last version of each valid-time slice it removes.
     -- Scoped SQL Changes uses the batch's version to select the declaration governing its images.
+    -- A change of a row is told from the versions that stood at the commit before it, so the history behind them bounds no feed.
+    -- A reader of labels is told that a row went only where a version that he could read still stood.
     -- The embedded feed differs from the hosted one on purpose in the lines below, and where another line of this file names one engine. Any other difference in what a follower comes to hold is a defect.
     -- An event whose own image an erase took names its row and shows no image. A hosted event page gives such a put as an erased address, and a hosted whole-commit page names the row.
     -- To a reader of labels such a put is a plain delete of each image that it ended and that he reads. The hosted feed shows him no image there, and tells him by the marker of the erase, which he gets where he could read an earlier put of the row.
@@ -1485,7 +1550,7 @@ entity EmbeddedKeyedFeedPage {
     -- An empty result can still advance through a complete commit.
     -- A hash range does not attest completeness for the whole storage-key range of its place.
     -- A lane page seeks each constituent hash range after its own exclusive frontier and merges the resulting receipts in order.
-    -- A keyed lane holds history at its least advanced frontier and rejects any pin whose cursor is already ahead of it.
+    -- A keyed lane with a pending wake holds history at its least advanced frontier (history.allium), and each lane rejects any pin whose cursor is already ahead of it.
     start_hash: Integer
     end_hash: Integer
     page: EmbeddedTypedFeedPage
@@ -1587,8 +1652,13 @@ entity TypedFeedPage {
     -- The hosted feed, the embedded feed and the sealed feed make the marker through `PastRestore`, which judges the erases of the interval.
     -- A feed that reads more than one table or scope gives the marker only if each of them passes.
     -- A feed that starts before the first commit holds nothing and passes the erase.
+    -- An opener can say that it keeps no row, sample or answer from an earlier read or page (`ChangesOpen.holds_nothing`, or the embedded `changes_holding_nothing`).
+    -- Its feed passes each erase at or below the head that was applied when it opened, at any cursor and in the interval of a restore, because each page is read at that head or a later one and shows nothing that the erase took.
+    -- An erase above that head ends the feed, and so does an edit of a series without a name for a reader of labels.
+    -- The promise moves no floor. It excludes a cursor inside a commit, a cursor pin and an owner scope, and the feed refuses keyed, indexed and witnessed interests.
     -- The hosted feed, the embedded feed and both SQL feeds decide this way through `erase_notice`.
     -- An unrestricted SQL feed ends in the same way at an erase whose row it can no longer name.
+    -- So does each SQL feed of a table at an erase by unit that leaves its rows to later entries, at the version of the erase, unless its reader could never read a row of the table.
     -- A label-scoped SQL cursor below the retained floor expires as an unrestricted one does.
     -- This projection applies before SQL scan and as-of resolution, point histories, ordered history resolution and feed image or marker selection.
     -- Label-restricted SQL point lookups take the visibility-aware primary scan, and the header-only fast path also defers to the primary scan when applying the mask requires stored attachments.
@@ -1661,12 +1731,18 @@ entity TypedFeedPage {
     -- A reflected erase can re-send a surviving image at its local cut.
     -- A ledger erasure with no readable key counts as unnamed in an interest when the ledger proves the key lies inside that interest's half-open range.
     -- An erasure known to lie outside the interest's range triggers no range erase for that interest.
-    -- A row that was deleted and put again can have another value in a declared key column, and a later erase of an old image is signed under the value of the newest one.
-    -- A lane that holds a change of the row before such an erase, under the old value, ends as an expired cursor unless it starts before the first commit, because no marker of the lane names the row.
+    -- A row that was deleted and put again can have another value in a declared key column. An erase is signed for the column only if every image that it takes, and the newest put of the row, have one value there.
+    -- The hosted engine reads no whole history for this, so that a long one refuses no erase. It asks for one value in all images that the row ever showed, unless the erase takes the newest put alone. So a hosted erase can name no lane where the embedded one names the lane of the value.
+    -- An image that nobody can read counts as another value, and so does one from an earlier table of the name. A null counts as a value, and a delete counts with the value of the put below it.
+    -- An erase that is signed without the column names no lane of it. Every lane of the place that has yet to pass its commit ends as an expired cursor, unless it starts before the first commit. A lane that consumed all changes of the row ends too, because its reader can hold an image that is gone.
+    -- An earlier build signed such an erase under the value of the newest image. A lane that holds a change of the row before it, under another value, ends in the same way, because no marker of the lane names the row.
     -- When the ledger cannot resolve membership and the key may lie in the range, the feed still emits an erase of the requested range.
     -- A feed over exact places on a single-owner history opens only the rows its signed keyed routes name in the page's window.
     -- Where every interest of a place pins row ids by a conjunct, only the routes of those rows open a row or end the page.
-    -- It reads the whole ranges when an erase, restore, floor raise or inherited fork prefix reaches the window, so an interest receives the same rows from both reads and an erase keeps the same receipt whichever rows are pinned.
+    -- Where every interest of a place tests the row id in another way, the page leaves out a changed row whose id none of their filters can select.
+    -- The page also opens each row that an erase after its cursor named, whatever rows are pinned, so an erase keeps the same receipt.
+    -- Where a restore, a floor raise or an inherited fork prefix reaches the window, and for a family or a whole table, the versions in the window name the rows, and an interest receives the same rows from both reads.
+    -- It reads the whole ranges only where it ends one of them for an erase whose row has no readable key.
     -- A positioned page counts only the requested table's receipts, and only the requested places' receipts when the routes name them.
     -- A hosted range erase of a place or a subrange of it carries the interest's exact half-open storage-key bounds.
     -- Where a page reads a table whole, the range starts at the least storage key and has no end, and every interest of the table hears of it, one in a single place too.
@@ -1739,6 +1815,9 @@ entity TypedChangeFeed {
     -- An opening carrying the retired reuse_certificates field is refused with InvalidArgument before protobuf decoding.
     -- The writer route, initial enrollment, page projection and reply checks use the admitted opening.
     -- A row change carries the readable before images over the valid-time slices replaced by the event and the readable put image, in ascending commit groups.
+    -- A page holds the versions of a row that its own commits wrote and those that stood before the first of them, however long the history of the row is.
+    -- It holds each erase of the row also where that lies after the page, because an erase hides older versions at every cut.
+    -- For a reader of labels it also holds an older version that he could read, if there is one, because he is told of a later erase of the row.
     -- The hosted and embedded feeds apply the same interest projection to these images.
     -- The place index probes row id, equality prefixes and ordered keyset intervals using both before and put images.
     -- A small conjunctive id membership can post each distinct id before any matching row exists.
@@ -1831,6 +1910,11 @@ entity TypedChangeFeed {
     -- A page visits each touched table’s whole-table witness posting at most once and a table touch covers every place posting on that table.
     -- The driver judges new witnesses, witnesses selected by covered applied activity, and clock-due witnesses.
     -- A stable judgment names the first instant at which time alone can invalidate the witness, its recheck_at; the hosted driver and the embedded engine (`MemoryDatabase::witness_verdict`) name it from the same footprint clock, so an idle feed wakes at its earliest interest recheck_at with no commit.
+    -- A read is answered at the clock of the last commit, so on an idle database a new read gets the cut and the clock of the old one until a sweep commits.
+    -- Every witness records the instant of a live filter that is a condition on the whole answer and lies after its cut.
+    -- A row that had ended by that instant is not in the answer, so its expiry does not end the witness, although the cut still holds the row.
+    -- A reader whose witness ended by time therefore reads again with rows live at the recheck_at that it was given, or at a later instant.
+    -- On a table with a lifetime, a read without such a filter still returns the row that ended, and its witness is told changed again until the sweep.
     -- A clock-due witness is judged at the non-folding stamp max(ordered time, witnessed now): the witnessed clock never advances the ordered time.
     -- A hosted feed's witnessed now is a fresh keeper witness's lower bound, taken when a stable witness's recheck_at is due, never the node's clock (X-7); with no keeper answer it judges at the cut alone and schedules a retry after one second for a still-due wake.
     -- A new or changed stable deadline without a clock sample requests a keeper round immediately.
@@ -2098,6 +2182,8 @@ entity FollowedRead {
     -- The number of selectors in an explicit read predicate has no independent limit.
     -- A read naming the least cut it must see (min_cut) is answered at the follower's admitted cut, its applied head
     -- once that head is at or above min_cut, and never below it.
+    -- A least cut that a restore undid is refused Undone with the marker and the cap of the newest such restore, whatever the position of the head.
+    -- The cap and the marker themselves stand, and a fork judges by the restores of the history that it was born from as well.
     -- A read naming an exact position is answered at exactly that position once the replica has applied it.
     -- Native exact-replica queries enter Session on the resolver's verified database birth and current enrollment before opening a selector or continuation.
     -- Until the exact replica offers projected History openings, only all-label unrestricted authority may open a native raw selector and receive its cut.
@@ -2113,6 +2199,7 @@ entity FollowedRead {
     -- A bound below the live floor is refused before resolving family masks.
     -- A replica without the live floor source cannot admit the read; a granted capture uses the member's current durable masks.
     -- Every seat opened at a head, whether it writes, follows or only reads, takes the floor in force from the head register it was opened or seated at, never from a fresh probe a writer alone takes; a database opened at none refuses `rtdb/floor-unread` rather than admitting every cut.
+    -- A head answers rows only under a reading of its lineage's erase ledgers; before the first one it refuses `rtdb.erasure/erases-unread` (Unavailable), and a database without any erase was read as such.
     -- The typed answer's delivery grant rechecks that its captured family closure is still current.
     -- Unsharded change pages take the same mask before reading their history and recheck it before delivery.
     -- A put masked solely by a closed attachment retains its valid-time tombstone and can contribute an admitted receipt-only change slot.
@@ -2172,6 +2259,8 @@ entity FollowedRead {
     -- min_cut is the least cut for at_least and the exact position for exact.
     consistency: ReadConsistency
     min_cut: Integer
+    -- A restore of this history undid min_cut: it lies strictly between the cap and the marker.
+    min_cut_undone: Boolean
     scope_read_a_seat: Boolean
     applied_cut: Integer
     answered_cut: Integer?
@@ -2192,6 +2281,11 @@ entity FollowedRead {
 
     invariant NeverBelowTheMinCut {
         (answered_cut != null and consistency == at_least) implies (answered_cut >= min_cut and answered_cut == applied_cut)
+    }
+
+    invariant UndoneMinCutNeverAnswered {
+        -- The record of a restore lies above all that it undid, so the position of the head alone does not show the loss.
+        min_cut_undone implies answered_cut == null
     }
 
     invariant ExactOnlyOnceApplied {
@@ -2261,6 +2355,9 @@ entity CutView {
     -- The floor is decided first: a cut below the floor refuses CutRetired even when it is also above the captured head, as it can be for a recorded or ended head below a floor raised since.
     -- A commit acknowledged before the open is covered: Logkeeper acknowledges an append only once it is durable in the segment, and the seat replays to the segment end the observation names.
     -- Every row is masked by the captured family masks, and delivery rechecks the floor and masks, refusing CutRetired or ErasedSinceBasis.
+    -- Delivery also reads the head register, and an answer of a database that has ended since is refused as gone.
+    -- A drop destroys the keys of the database, and rows that a view or a follower already opened would otherwise leave after them.
+    -- A held read that is not delivered is judged every 10 seconds and is dropped at most 30 seconds after the last judgement that served it.
     -- A view counts against its opener's bound of open views until it is dropped, whatever its selector; one more refuses `rtdb.analytical/views-full` (Busy) and never queues.
     -- A caller that derived its read from a head version opens the view at exactly that version, so a commit after its observation neither moves nor refuses the view.
     -- A Flight statement holds its view, and so its permit, until its last batch has been delivered or its stream is dropped.
@@ -2499,6 +2596,20 @@ rule AdvanceFeed {
 }
 
 ---- Invariants
+
+invariant UnchangedMeansTheSameAnswer {
+    -- An answer that is told unchanged at a time is the answer that its query gives when it is evaluated anew at that time and at the judged cut, under the same reader.
+    -- Time alone can end an answer, with no write and no sweep: a row expires, or the instant of a moving total enters or leaves a valid slice or reaches a kept count.
+    -- So each such answer names the first instant at which that can happen. Before it the clock changes nothing. From it on, a guard evaluates the query anew, and a live witness is judged again.
+    -- The named instant can be too early, which costs an evaluation. It is never too late.
+    -- It is taken from the rows as they stand at the judged cut: a row put since the read can end before every row that the read saw, though its commit changed nothing.
+    -- A total over a fixed window takes the earliest expiry among the rows that it counts. A caller that fixes the clock of its total reads at that clock at every time, so nothing expires for it.
+    -- A moving total takes the earliest start, end or expiry over each valid slice in its group, and the next kept count. A row with several valid slices has one index entry for each, and each names its own instant.
+    -- A total declared with on_expire Fold has no such instant. It counts a row before and after the expiry, its table has no valid slices, and it reads all of valid time. The ordered removal of the row is a commit, and its kept count joins at the same cut.
+    -- Relied on outside the database: a caller keeps a total or a group that it read without a view for as long as its witness is told unchanged.
+    for judgment in WitnessJudgments where judgment.unchanged:
+        judgment.recorded_answer == judgment.query.evaluated(judgment.cut, judgment.time, judgment.scope)
+}
 
 invariant UndoneCutNeverAnswered {
     -- Amendment 3: no captured read ever stands strictly inside (cap, marker) of any restore link.
@@ -2815,6 +2926,7 @@ entity ReadWithEpoch {
 -- In a mixed request only internal fusion legs consume full component windows outside the output ceiling.
 -- Each ordinary sibling selects its own byte-bounded prefix before answer recording.
 -- Optional positive `max_page_bytes` on `ReadRequest` and `SealedReadRequest` (`typed.read-page-bytes`) bounds each materialized output page (kept hits plus cursor, footprint, and side metadata) without clamping internal corpus index scanning, returning a valid byte-bounded prefix with exact continuation or refusing `LimitExceeded(PageBytes)` with only the caller's own ceiling before copying an indivisible oversized hit.
+-- The refusal of a row page also says how many bytes its first row needs, so that the caller can raise the ceiling once.
 -- On the live and sealed Data routes the same ceiling also bounds the complete encoded ReadPage, including every answer and all attached evidence.
 -- Measure after the last clock witness, before yielding that page, excluding the enclosing reply and transport framing.
 -- Equality fits and overflow refuses PageBytes with only the requested ceiling, without returning a cursor or rewriting an authenticated answer.
@@ -2844,10 +2956,19 @@ entity ReadWithEpoch {
 -- `record_answers` on `ReadRequest` marks a transactional read: one whose answers a later request presents (an OCC `Guard::Answer`, a Changes held-answer interest) or that redeems one (`CountContributors`).
 -- It defaults to false, and a read without it records no answer, holds no witness and returns empty `recorded_answer` and `answer_recipe` bytes.
 -- `CountContributors` without `record_answers` is refused `InvalidRequest`.
--- Any query whose witness can only be its recorded answer fails closed with `InvalidReadWitness` without `record_answers`.
+-- Any query whose witness can only be its recorded answer fails closed with `InvalidReadWitness` without `record_answers`, unless the read is `unwitnessed`.
+-- `unwitnessed` on `ReadRequest` says that the caller presents no witness of the read, neither in a guard nor in a watch.
+-- Its page carries none: each footprint says `unwitnessed`, never `place_wide`, and `recorded_answer` and `answer_recipe` are empty.
+-- No query of it is refused because its witness cannot be made.
+-- The field takes away only the proof: erasure, labels, epochs and the history window are checked as in every read.
+-- It carries the frame and the Exact seal of its cut only if `require_cut_evidence` is set, and is then refused `SealUnavailable` or `CutUnsealable` if the frame cannot be opened.
+-- A read at a named position without the field always carries them.
+-- `unwitnessed` together with `record_answers` or a strict scan is refused `InvalidRequest`, so a count of contributors cannot be redeemed by such a read.
 -- A transactional read holds its answer as a read witness in ephemeral custody, without a durability barrier.
 -- The witness is a Lease fenced just past its cut: the held-answer floor ends it once it passes the cut, and so does its loss (a crash that drops or tears its unsynced body, or a purge that retired it).
 -- An ended witness is never usable, so its redemption is refused `InvalidReadWitness` and the transaction is retried from a fresh read.
+-- The refusal of a guard names the guard. Where a genuine handle is older than each answer that can still be held, the refusal also names the lowest position whose answers can be held.
+-- It names that position only after the seal of the handle was opened, so a forged handle learns nothing from it.
 -- That refusal is unrecorded and says that this request applied nothing. A repeat of a recorded request never comes to it: its receipt is looked up first, holds no answer and needs none, and answers what was applied.
 -- An answer lives as long as the history window reads its cut, and no longer. A Guard::Answer below that floor was already refused before its body was read.
 -- Before opening the read masks, a recording read captures the database and provider scoped purge generation.

@@ -1,18 +1,16 @@
-//! The fixed parts of a root's bytes: the marks a birth root may carry before its kind, and the three numbers a
-//! published root starts with.
+//! The marks a birth root may carry before its kind.
 //!
 //! A mark is the format byte, a tag and one word of eight bytes, the most significant first. The custody mark comes
 //! before the floor mark, and each occurs at most once. [`split`] refuses bytes that spell the marks any other way, so
-//! a root has one set of marks. The Verus area `root_frame` proves it. The rest of a root is CBOR and protobuf, which
-//! [`super::ColdRoot::decode`] compares with a second encoding.
+//! a root has one set of marks. The Verus area `root_frame` proves it. The fixed parts under the marks are
+//! the records of `stored`. The rest of a root is CBOR and protobuf, which [`super::ColdRoot::decode`] compares with a
+//! second encoding.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use rtdb_value::big_endian;
-#[cfg(verus_keep_ghost)]
-use super::object_frame::{number, number_of_word, word, word_of_number};
 
 pub(super) const FORMAT: u8 = 23;
 pub(super) const STAMPED_BIRTH: u8 = 4;
@@ -23,13 +21,6 @@ pub(super) struct Marks {
     pub(super) custody_edep: Option<u64>,
     /// The bits of the signed time.
     pub(super) witnessed_floor: Option<u64>,
-}
-
-/// What a published root starts with.
-pub(super) struct Position {
-    pub(super) through: u64,
-    pub(super) last_masking: u64,
-    pub(super) depth: u32,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -53,10 +44,6 @@ pub(super) open spec fn bare(root: Seq<u8>) -> bool {
 
 pub(super) open spec fn marked(marks: Marks, root: Seq<u8>) -> Seq<u8> {
     mark(STAMPED_BIRTH, marks.custody_edep) + (mark(WITNESSED_FLOOR, marks.witnessed_floor) + root)
-}
-
-pub(super) open spec fn position_bytes(at: Position) -> Seq<u8> {
-    big_endian::bytes(at.through) + (big_endian::bytes(at.last_masking) + word(at.depth))
 }
 
 proof fn one_mark(tag: u8, left: Option<u64>, root: Seq<u8>, right: Option<u64>, other: Seq<u8>)
@@ -98,30 +85,6 @@ pub(super) proof fn one_set_of_marks(marks: Marks, root: Seq<u8>, others: Marks,
     one_mark(STAMPED_BIRTH, marks.custody_edep, mark(WITNESSED_FLOOR, marks.witnessed_floor) + root,
         others.custody_edep, mark(WITNESSED_FLOOR, others.witnessed_floor) + other);
     one_mark(WITNESSED_FLOOR, marks.witnessed_floor, root, others.witnessed_floor, other);
-}
-
-/// Law ROOT-POSITION-1. Two published roots with the same bytes start with the same numbers.
-pub(super) proof fn one_position(at: Position, rest: Seq<u8>, other: Position, beside: Seq<u8>)
-    requires position_bytes(at) + rest == position_bytes(other) + beside,
-    ensures at == other, rest == beside,
-{
-    let (a, b) = (position_bytes(at) + rest, position_bytes(other) + beside);
-    assert(a.subrange(0, 8) =~= big_endian::bytes(at.through));
-    assert(b.subrange(0, 8) =~= big_endian::bytes(other.through));
-    assert(a.subrange(8, 16) =~= big_endian::bytes(at.last_masking));
-    assert(b.subrange(8, 16) =~= big_endian::bytes(other.last_masking));
-    assert(a.subrange(16, 20) =~= word(at.depth));
-    assert(b.subrange(16, 20) =~= word(other.depth));
-    big_endian::value_bytes(at.through);
-    big_endian::value_bytes(other.through);
-    big_endian::value_bytes(at.last_masking);
-    big_endian::value_bytes(other.last_masking);
-    number_of_word(at.depth);
-    number_of_word(other.depth);
-    let (n, m) = (word(at.depth), word(other.depth));
-    assert(n[0] == m[0] && n[1] == m[1] && n[2] == m[2] && n[3] == m[3]);
-    assert(a.skip(20) =~= rest);
-    assert(b.skip(20) =~= beside);
 }
 
 }
@@ -227,43 +190,6 @@ pub(super) fn split(bytes: &[u8]) -> Option<(Marks, &[u8])> {
     Some((Marks { custody_edep, witnessed_floor }, root))
 }
 
-/// The twenty bytes a published root starts with.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == position_bytes(*at)))]
-pub(super) fn position(at: &Position) -> [u8; 20] {
-    let t = big_endian::encode(at.through);
-    let m = big_endian::encode(at.last_masking);
-    let n = at.depth;
-    let out = [
-        t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
-        (n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8,
-    ];
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ =~= position_bytes(*at)); }
-    out
-}
-
-/// The numbers a published root starts with and the bytes after them. None for a root cut short.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> bytes@.len() >= 20,
-    out matches Some((at, rest)) ==> bytes@ == position_bytes(at) + rest@,
-))]
-pub(super) fn split_position(bytes: &[u8]) -> Option<(Position, &[u8])> {
-    let Some((through, after)) = big_endian::split(bytes) else { return None; };
-    let Some((last_masking, tail)) = big_endian::split(after) else { return None; };
-    if tail.len() < 4 { return None; }
-    let depth = (tail[0] as u32) << 24 | (tail[1] as u32) << 16 | (tail[2] as u32) << 8 | tail[3] as u32;
-    let rest = &tail[4..];
-    let at = Position { through, last_masking, depth };
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(depth == number(tail@[0], tail@[1], tail@[2], tail@[3]));
-        word_of_number(tail@[0], tail@[1], tail@[2], tail@[3]);
-        assert(tail@ =~= word(depth) + rest@);
-        assert(bytes@ =~= position_bytes(at) + rest@);
-    }
-    Some((at, rest))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,16 +210,5 @@ mod tests {
         }
         let other = [FORMAT + 1, STAMPED_BIRTH];
         assert_eq!(split(&other).unwrap().1, other, "another format is not read as a mark");
-    }
-
-    #[test]
-    fn a_position_reads_back_and_a_shortened_one_does_not() {
-        let bytes = position(&Position { through: 0x0102, last_masking: u64::MAX, depth: 0x0304_0506 });
-        assert_eq!(bytes[6..8], [1, 2]);
-        assert_eq!(bytes[16..], [3, 4, 5, 6]);
-        let whole = [&bytes[..], b"rest"].concat();
-        let (at, rest) = split_position(&whole).unwrap();
-        assert_eq!((at.through, at.last_masking, at.depth, rest), (0x0102, u64::MAX, 0x0304_0506, &b"rest"[..]));
-        assert!((0..20).all(|end| split_position(&bytes[..end]).is_none()));
     }
 }

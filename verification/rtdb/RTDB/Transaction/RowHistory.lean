@@ -111,8 +111,9 @@ reads of the predecessor return:
 
 * `untouched`: the change index names every key at the guard's places that an edit or an erase after the basis reached.
 * `given`: each slice that `row_changes` answers is handed to the judge under its key.
-* `expiring` and `stored`: the seeks of `rows_that_can_expire` and of `Predecessor::visible` hold every selected row that
-  the predecessor shows. -/
+* `expiring`: the seek of `rows_that_expired` holds every selected row that the predecessor shows, that was live at the clock
+  of the basis and that ended by the commit.
+* `stored`: the seek of `Predecessor::visible` holds every selected row that the predecessor shows. -/
 structure Sources (reading : Reading (K × Slice)) (select : Select (K × Slice)) (read clock commit : Int) (since : Nat)
     (wholesale redacted : Option Nat) (history : K → List Past) (basis : K → Nat) (named : K → Prop)
     (pictured : K → Slice → Prop) (images : Nat × (K × Slice) → Prop) (expiring stored : K × Slice → Prop) : Prop where
@@ -120,7 +121,7 @@ structure Sources (reading : Reading (K × Slice)) (select : Select (K × Slice)
     (history key).length = basis key ∧ ∀ past, past ∈ history key → Untouched past
   given : ∀ key slice, named key → pictured key slice → ∃ at_, images (at_, (key, slice)) ∧ since < at_
   expiring : ∀ row, after history row → reading.holds select read row → ¬ reading.dead clock row →
-    reading.expires row ≠ none → expiring row
+    reading.dead commit row → expiring row
   stored : ∀ instant, select = .present instant → ∀ row, after history row → ¬ reading.dead commit row →
     reading.holds select read row ∨ reading.holds select commit row → stored row
 

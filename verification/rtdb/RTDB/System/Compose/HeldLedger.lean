@@ -16,6 +16,9 @@ keeps a ledger that it holds already where `alreadyHolds` says so, and otherwise
 * `a_new_reader_holds_every_counted_entry`: a process that lost everything reads the same, which is `Lifetime.Step.crash`.
 * `a_child_reads_every_ledger_of_its_parent`, `a_birth_keeps_every_mask`: a database born of another one reads at least the
   ledgers that its parent reads, and hides at least what its parent hides, which is `Lifetime.Step.birth`.
+* `the_later_reading_holds_both`: of two refreshes that overlap the later reading of a ledger stays, and it holds every entry
+  that either of their marks counts. So the premise `refreshed` stays true of what a refresh answers from, `settle`.
+* `a_dropped_ledger_shows_its_erase`: a refresh that answers from a chain without one of its databases shows an erased subject.
 * `a_remembered_mark_leaves_an_entry_out`: with a mark from before the erase, the held ledger is kept without its entry.
 
 Premises, each at its use: `listed` is `LedgerCount.an_admitted_listing_is_whole`; `raised` says that an erase is entered
@@ -142,6 +145,69 @@ theorem an_acknowledged_erase_is_in_every_opened_mask {start s t : Lifetime.Stat
     subject ∈ opened (t.chain db) held :=
   a_refreshed_chain_hides_what_a_view_hides raised refreshed
     (Lifetime.acknowledged_erase_hides_from_every_later_view fresh before acked after inFamily)
+
+/-- Lean form of `later` (`masking_mark/decision.rs`): the ledger read through `newest` takes the place of the one held
+through `held`. -/
+def later (newest retired held heldRetired : Option Nat) : Bool :=
+  !mayPass held newest || (mayPass newest held && !mayPass heldRetired retired)
+
+theorem passes_or_passes (a b : Option Nat) : mayPass a b = true ∨ mayPass b a = true := by
+  cases a with
+  | none => exact Or.inr rfl
+  | some a =>
+    cases b with
+    | none => exact Or.inl rfl
+    | some b =>
+      rcases Nat.le_total b a with below | below
+      · exact Or.inl (decide_eq_true below)
+      · exact Or.inr (decide_eq_true below)
+
+theorem a_later_one_reaches_as_far {newest retired held heldRetired : Option Nat}
+    (won : later newest retired held heldRetired = true) : mayPass newest held = true := by
+  rcases passes_or_passes held newest with passed | passed
+  · unfold later at won
+    rw [passed] at won
+    simp only [Bool.not_true, Bool.false_or] at won
+    exact (Bool.and_eq_true_iff.mp won).1
+  · exact passed
+
+theorem one_that_is_not_later_is_reached {newest retired held heldRetired : Option Nat}
+    (lost : later newest retired held heldRetired = false) : mayPass held newest = true := by
+  cases passed : mayPass held newest with
+  | true => rfl
+  | false =>
+    unfold later at lost
+    rw [passed] at lost
+    simp at lost
+
+/-- What `LedgerCache::settle` keeps of one ledger that two refreshes read. -/
+def settle (mine held : List Entry) (newest retired heldNewest heldRetired : Option Nat) : List Entry :=
+  if later newest retired heldNewest heldRetired then mine else held
+
+theorem reaching_further_holds_more {ledger own : List Entry} {newest mark : Option Nat} (holds : Holds ledger own newest)
+    (passed : mayPass newest mark = true) : Holds ledger own mark :=
+  fun e member counted => holds e member (reached_through passed counted)
+
+/-- **Of two readings of one ledger the later one holds what either mark counts.** -/
+theorem the_later_reading_holds_both {ledger mine held : List Entry} {newest retired heldNewest heldRetired : Option Nat}
+    (own : Holds ledger mine newest) (other : Holds ledger held heldNewest) :
+    Holds ledger (settle mine held newest retired heldNewest heldRetired) newest ∧
+      Holds ledger (settle mine held newest retired heldNewest heldRetired) heldNewest := by
+  unfold settle
+  cases won : later newest retired heldNewest heldRetired with
+  | true =>
+    rw [ite_eq_left rfl]
+    exact ⟨own, reaching_further_holds_more own (a_later_one_reaches_as_far won)⟩
+  | false =>
+    rw [ite_eq_right Bool.false_ne_true]
+    exact ⟨reaching_further_holds_more other (one_that_is_not_later_is_reached won), other⟩
+
+/-- **A ledger that another refresh dropped is missed.** Database 1 is born of a line with database 2, whose erase names
+subject 7. An answer from the ledger of database 1 alone shows it. -/
+theorem a_dropped_ledger_shows_its_erase :
+    7 ∈ opened [1, 2] (fun db => if db = 2 then [⟨5, 7⟩] else []) ∧
+      7 ∉ opened [1] (fun db => if db = 2 then [⟨5, 7⟩] else []) := by
+  decide
 
 /-- **A remembered mark leaves an entry out.** The erase at 5 was entered and its mark raised over it. A reader that takes
 the mark from before, at 3, keeps the ledger that it holds through 3. -/

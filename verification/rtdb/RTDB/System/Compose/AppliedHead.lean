@@ -19,7 +19,7 @@ variable {s t : State backend} {db : DatabaseId} {id : SessionId} {epoch cut : N
 
 theorem running (h : AppliedHead s db id epoch cut) :
     ∃ apps cover, s.nodes id.node = .running id.boot apps ∧
-      (apps db).writer.phase = .writable epoch cover ∧ (apps db).writer.applied = cut := by
+      (apps db).writer.phase = .writable epoch cover [] ∧ (apps db).writer.applied = cut := by
   obtain ⟨apps, cover, _, ready⟩ := h.live
   exact ⟨apps, cover, ready.running, ready.phase, ready.cursor.trans h.head⟩
 
@@ -44,9 +44,9 @@ theorem otherBoot (h : AppliedHead s db id epoch cut) {boot : Nat}
 
 /-- Extract the accepted interval from the actual deployment action.
 The replica at the source, not a head reply, determines the lower endpoint. -/
-theorem replay {apps : DatabaseId → Database.Replica} {cover : Nat}
+theorem replay {apps : DatabaseId → Database.Replica} {cover : Nat} {flight : List Nat}
     (live : s.nodes id.node = .running id.boot apps)
-    (phase : (apps db).writer.phase = .writable epoch cover)
+    (phase : (apps db).writer.phase = .writable epoch cover flight)
     (step : Next s (.replica db id.node (.replay cut)) t) :
     let j := backend.journal s.log db
     j.view.floor ≤ (apps db).writer.applied ∧

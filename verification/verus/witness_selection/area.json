@@ -33,6 +33,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "deadline_selected_moves_the_bound_of_premise_ordered": {
+      "defect": "`deadline_selected` compares `premise <= ordered` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+          "find": "premise <= ordered || premise_selected(lower, premise)",
+          "replace": "premise < ordered || premise_selected(lower, premise)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+          "function": "deadline_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

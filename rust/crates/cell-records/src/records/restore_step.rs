@@ -63,6 +63,22 @@ pub(super) enum Refusal {
     OtherCommit,
 }
 
+/// Why a restore was refused, as far as it says whether the same order can still run.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum RestoreRefusal {
+    /// The hold decision is about another database.
+    OtherDatabase,
+    /// The target lies past the head.
+    PastHead,
+    /// The target is the head itself, and the order wants a stamp there, which ends no suspension.
+    AtHead,
+    /// The history holds no such cut, not any more, or not at the time that the order names.
+    NoCut,
+    /// Anything else. It can pass, or its cause is not known.
+    Passing,
+}
+
 /// A suspension by the order that began it.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -152,6 +168,13 @@ pub(crate) open spec fn may_lift(by: Party, began_by: Party, relied_on: bool) ->
 /// not be the one that restores it.
 pub(crate) open spec fn may_undo(by: Party, began_by: Party, relied_on: bool) -> bool {
     by is Cell || (began_by is Caller && !relied_on)
+}
+
+/// Whether no later attempt of a refused order can run. A suspended database takes no commit, so its head never reaches a
+/// target past it, and a cut that is gone stays gone. A serving database commits, so nothing is final there. An order that
+/// keeps the undone head can have borne that fork, and it is not told as without effect.
+pub open spec fn ends(under_suspension: bool, keeps_undone: bool, refusal: RestoreRefusal) -> bool {
+    under_suspension && !keeps_undone && !(refusal is Passing)
 }
 
 /// Which orders rely on a suspension from then on.
@@ -244,6 +267,17 @@ fn undoes(by: Party<'_>, began_by: Party<'_>, relied_on: bool) -> bool {
         (Party::Cell, _) => true,
         (Party::Caller(_), Party::Caller(_)) => !relied_on,
         (Party::Caller(_), Party::Cell) => false,
+    }
+}
+
+/// Whether a refused restore is given up under its key, so that every repeat gets a final answer ([`ends`]).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ends(under_suspension, keeps_undone, refusal)))]
+pub(super) fn refused_for_good(under_suspension: bool, keeps_undone: bool, refusal: RestoreRefusal) -> bool {
+    match refusal {
+        RestoreRefusal::Passing => false,
+        RestoreRefusal::OtherDatabase | RestoreRefusal::PastHead | RestoreRefusal::AtHead | RestoreRefusal::NoCut => {
+            under_suspension && !keeps_undone
+        }
     }
 }
 

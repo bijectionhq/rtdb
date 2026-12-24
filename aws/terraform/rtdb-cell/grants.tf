@@ -136,8 +136,8 @@ locals {
   key_if_match    = { Null = { "s3:if-match" = "false" } }
 
   # Opening BucketKeyService (`open`, `requalify`), which keeps token keys, reads both key buckets' posture and refuses
-  # on drift (P5): every process that opens domain storage needs it. keyhome itself reads no posture: its buckets
-  # declare themselves unversioned (`Versioning::Unknown`), and storage.tf forbids retained copies.
+  # on drift (P5): every process that opens domain storage needs it. keyhome reads the versioning of both buckets when it
+  # opens and refuses a bucket that ever kept versions, and storage.tf forbids retained copies.
   key_posture = {
     Sid      = "KeyBucketPosture"
     Effect   = "Allow"

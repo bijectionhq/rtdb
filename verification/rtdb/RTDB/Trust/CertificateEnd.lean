@@ -1,0 +1,33 @@
+/-!
+# A certificate that is judged on a host's wall clock
+
+No keeper's time is in reach where a peer channel, an operator's permit or an ingress client's request is judged, so the host
+reads its own wall clock. That clock may be behind the time. The premise (X-19) bounds how far, `behind`, and the host counts
+the certificate as expired that long before its end (`rtdb_effects::certificate_cutoff`, `HOST_WALL_BEHIND`, 500 ms).
+
+A host whose clock is further behind breaks the premise, and then uses a certificate past its end by the rest. A clock that is
+ahead only ends the use earlier.
+-/
+
+namespace RTDB.Trust.CertificateEnd
+
+/-- Rust `now < certificate_cutoff(not_after)`, for the host's reading. A cutoff before the first instant refuses all. -/
+def Live (reading notAfter behind : Nat) : Prop := reading < notAfter - behind
+
+/-- `HOST_WALL_BEHIND`, in microseconds. -/
+def hostWallBehind : Nat := 500000
+
+theorem no_use_follows_the_end {reading time notAfter behind : Nat} (skew : time ≤ reading + behind)
+    (live : Live reading notAfter behind) : time < notAfter := by
+  unfold Live at live
+  omega
+
+/-- **Control.** Without the margin a host within the premise uses the certificate after its end. -/
+theorem without_the_margin_a_late_use_passes :
+    ∃ reading time notAfter, time ≤ reading + hostWallBehind ∧ Live reading notAfter 0 ∧ notAfter < time :=
+  ⟨0, 2, 1, by decide, by unfold Live; decide, by decide⟩
+
+end RTDB.Trust.CertificateEnd
+
+#print axioms RTDB.Trust.CertificateEnd.no_use_follows_the_end
+#print axioms RTDB.Trust.CertificateEnd.without_the_margin_a_late_use_passes

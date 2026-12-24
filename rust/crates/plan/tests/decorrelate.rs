@@ -333,7 +333,7 @@ fn an_order_on_texts_and_keywords_stays_beneath_the_grouping() {
         let groups = vec![NamedExpr { field: typed(82, "name_group", data_type), expr: name.expression() }];
         let dependent = grouped(select(rows, Expr::binary(op, name.expression(), parameter(0, &wanted))), groups,
             vec![counted(per_customer(), AggregateFunction::CountStar, None, None)]);
-        let prepared = prepare(apply(&input, dependent, vec![(0, wanted.expression())], ApplyKind::Inner, None)).unwrap();
+        let prepared = prepare(apply(&input, dependent, vec![(0, wanted.expression())], ApplyKind::Left, None)).unwrap();
         assert_eq!(applies(&prepared), kept, "{prepared:?}");
     }
 }

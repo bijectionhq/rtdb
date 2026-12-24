@@ -256,12 +256,12 @@ impl Masks {
     }
 }
 
-/// The slices of a row that are shown at only one of the basis `since` and the predecessor. `stored` holds the row's whole
-/// history, oldest first, and `clock` is the time of the basis.
+/// The slices of a row that are shown at only one of the basis `since` and the predecessor. `stored` holds the row's
+/// versions after the basis and those that stood there, oldest first, and `clock` is the time of the basis.
 ///
 /// `None` where the history does not tell them: a mask that no erase explains, a version of the basis after an edit, edits
-/// out of order, or, unless the row has versions of an earlier generation (`superseded`), no edit and no erase at all,
-/// although the change index names the row.
+/// out of order, or, unless the change is of a version left out because it shows at neither end (`superseded`), no edit and no
+/// erase at all, although the change index names the row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         settled(stored@) == kept(stored@).len() && !superseded
@@ -494,6 +494,10 @@ pub fn sought_rows<R, Reads: Fn(&R) -> (bool, Option<i64>)>(
                 assert(reversed@.push(row) =~= left);
                 pushed(reversed@, row);
                 pushed(given, row);
+                assert forall|other: R| #[trigger] reversed@.contains(other) implies all.contains(other) by {
+                    assert(reversed@.push(row).contains(other));
+                }
+                assert(reversed@.push(row).contains(row));
             }
             let (admitted, expires) = reads(&row);
             let asked = match sought {

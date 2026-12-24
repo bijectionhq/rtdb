@@ -1,7 +1,7 @@
 """Run exactly the Lean, Verus and Link proofs that this branch can affect.
 
-The changed files are those that differ from the merge base with origin/main, in commits, in the
-working tree and untracked. A Lean module is selected when it or a module it reaches changed, a Verus
+The changed files are those that differ from the merge base with --base, in commits, in the working
+tree and untracked. A Lean module is selected when it or a module it reaches changed, a Verus
 area when a file it mounts or registers changed, and a Link area when its Rust, its proofs or a Lean
 module they reach changed. A changed tool pin selects every proof of that tool. A changed runner
 selects no proof and names its self-test.
@@ -17,7 +17,7 @@ import re
 import subprocess
 import sys
 
-from gate import ERRORS, HERE, ROOT, changed_paths, guarded, tool_environment
+from gate import ERRORS, HERE, ROOT, changed_paths, git, guarded, tool_environment
 from proof_cache import affected_lean_sources, cached_lean_build, lean_closure, record_lean_pass
 from run_area import affected_areas, manifests
 
@@ -25,15 +25,24 @@ LINK = HERE / "link"
 sys.path.append(str(LINK))
 from registry import load_specs  # noqa: E402  (the Link registry)
 LEAN_PINS = {f"verification/rtdb/{name}" for name in ("lean-toolchain", "lakefile.lean", "lake-manifest.json")}
-# Code that runs proofs and judges them, with the self-test that covers it.
+# Code that runs proofs and judges them or writes their boilerplate, with the self-test that covers it.
 RUNNERS = {
     "verification/rtdb/debt.py": "verification/rtdb/debt_selftest.py",
+    "verification/rtdb/dst_shell_map.py": "verification/rtdb/dst_shell_map_selftest.py",
     "verification/rtdb/gate.py": "verification/rtdb/gate.py --selftest",
     "verification/rtdb/link/run.py": "verification/rtdb/link/run.py --selftest",
+    "verification/gen_controls.py": "verification/gen_controls_selftest.py",
     "verification/ghost_cfg.py": "verification/ghost_cfg_selftest.py",
+    "verification/heal_controls.py": "verification/heal_controls_selftest.py",
+    "verification/control_scope.py": "verification/run.py --selftest-verus-coverage",
     "verification/mutants.py": "verification/run.py --selftest-verus-coverage",
     "verification/rtdb/run_area.py": "verification/run.py --selftest-verus-coverage",
+    "verification/rtdb/queue_estate.py": "verification/verify_queue_selftest.py",
     "verification/run.py": "verification/run.py --selftest-verus-coverage",
+    "verification/scaffold_estate.py": "verification/test_scaffold_estate.py",
+    "verification/scaffold_link.py": "verification/scaffold_selftest.py",
+    "verification/vacuity_audit.py": "verification/vacuity_audit_selftest.py",
+    "verification/verify_queue.py": "verification/verify_queue_selftest.py",
 }
 
 
@@ -80,12 +89,15 @@ def link_areas(changed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--base", default="origin/main", help="compare with the merge base of this revision (default: origin/main)")
     parser.add_argument("--list", action="store_true", help="print the selected proofs and run nothing")
     parser.add_argument("--no-cache", action="store_true", help="run every selected proof and record none")
     parser.add_argument("--logkeeper-objects", type=Path, help="include dependency areas using this local Git object store")
     args = parser.parse_args()
 
-    changed = changed_paths(None)
+    changed = changed_paths(git("merge-base", args.base, "HEAD").strip()) | set(
+        git("ls-files", "--others", "--exclude-standard").splitlines()
+    )
     selftests = sorted({RUNNERS[path] for path in changed & RUNNERS.keys()})
     proofs = changed - RUNNERS.keys()
     lean = lean_modules(proofs)
@@ -109,7 +121,7 @@ def main():
     env = tool_environment()
 
     def verify_lean():
-        with cached_lean_build(HERE, "rtdb"):
+        with cached_lean_build(HERE, "rtdb", lean):
             command = guarded([env["RTDB_LAKE"], "build", *lean], env, heavy=Path(env["RTDB_HEAVY"]).is_file())
             subprocess.run(command, cwd=HERE, env=env, check=True)
             record_lean_pass(HERE, "rtdb", lean)

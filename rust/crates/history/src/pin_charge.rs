@@ -29,6 +29,16 @@ pub open spec fn surviving_spec(placements: usize, releases: usize) -> usize {
 pub open spec fn default_slots_spec(durable: bool) -> usize {
     if durable { 192 } else { 64 }
 }
+
+pub open spec fn stands_until_spec(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {
+    let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };
+    match fence { Some(fence) => if fence < first { fence } else { first }, None => first }
+}
+
+/// Whether a pin that ends at `end` still holds under the witness `lo`.
+pub open spec fn stands_spec(end: i64, lo: Option<i64>) -> bool {
+    lo matches Some(lo) ==> lo < end
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == default_slots_spec(durable)))]
@@ -59,4 +69,24 @@ pub fn surviving(placements: usize, releases: usize) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == budget::count_admits_one_spec(count, limit)))]
 pub fn admits(count: usize, limit: usize) -> bool {
     budget::count_admits_one(count, limit)
+}
+
+/// The first witness under which a replay may judge a placement otherwise than its writer did: the placement's own expiry,
+/// the expiry of the live pin that it renews, or the earliest fence of an arming that its admission counts on.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stands_until_spec(expires, held, fence)))]
+pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {
+    let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };
+    match fence { Some(fence) => if fence < first { fence } else { first }, None => first }
+}
+
+/// The earliest end that the witness admits, after the end `refused` that it did not. No instant lies after the last one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        refused < i64::MAX ==> refused < out,
+        (witnessed matches Some(lo) ==> lo < i64::MAX) && refused < i64::MAX ==> stands_spec(out, witnessed),
+        forall|end: i64| refused < end && #[trigger] stands_spec(end, witnessed) ==> out <= end,
+))]
+pub fn earliest_end(refused: i64, witnessed: Option<i64>) -> i64 {
+    let passed = match witnessed { Some(lo) => if refused < lo { lo } else { refused }, None => refused };
+    if passed < i64::MAX { passed + 1 } else { passed }
 }

@@ -1,0 +1,45 @@
+//! The clock that the queries of a connection read. Verus area `session_values`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+use rtdb_value::instant_text::Instant;
+
+/// The connection's query clock: live, or fixed at an instant that restricts the session to read-only work (Pass A §2).
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+pub enum SessionClock {
+    #[cfg_attr(not(verus_keep_ghost), default)]
+    Live,
+    Fixed(Instant),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl SessionClock {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match instant {
+        Some(at) => out == SessionClock::Fixed(at),
+        None => out is Live,
+    }))]
+    pub fn from_option(instant: Option<Instant>) -> Self {
+        match instant {
+            Some(at) => Self::Fixed(at),
+            None => Self::Live,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self {
+        SessionClock::Fixed(at) => out == Some(at),
+        SessionClock::Live => out is None,
+    }))]
+    pub fn fixed(self) -> Option<Instant> {
+        match self {
+            Self::Live => None,
+            Self::Fixed(instant) => Some(instant),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Fixed)))]
+    pub fn is_fixed(self) -> bool { matches!(self, Self::Fixed(_)) }
+}

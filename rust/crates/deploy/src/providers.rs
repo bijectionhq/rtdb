@@ -448,7 +448,7 @@ pub async fn domain_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &Po
             recovery_history,
             // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
             keys: Keys::Retiring(key_home::key_service(bound).await?.with_retirement().1),
-            key_home: key_home.home().await?,
+            key_home: key_home.node_home().await?,
             keyrings: key_home.keyrings(scope).await?,
         },
         due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -473,7 +473,7 @@ pub async fn worker_storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, sc
         objects,
         recovery_history: None,
         keys: Keys::Shared(Arc::new(key_home::key_service(bound).await?)),
-        key_home: key_home.home().await?,
+        key_home: key_home.node_home().await?,
         keyrings: key_home.keyrings(scope).await?,
     })
 }

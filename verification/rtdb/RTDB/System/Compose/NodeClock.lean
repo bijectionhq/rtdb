@@ -57,7 +57,7 @@ theorem session_applied (s : Writer.Session.State) (event : Writer.Session.Event
       | exact Or.inr ⟨_, rfl, rfl⟩
       | exact Or.inl (ready_applied _ _ _)
       | exact Or.inr ⟨_, rfl, ready_applied _ _ _⟩
-      | simp_all [ready_applied]
+      | simp_all
 
 private theorem command_applied {command : Database.Command} {through : Nat}
     (applies : command.event = some (.applied through)) : command = .checkpoint through ∨ command = .replay through := by
@@ -72,7 +72,8 @@ private theorem command_applied {command : Database.Command} {through : Nat}
     cases observation <;> simp [Database.Command.event, Database.Observation.event] at applies
   | claim guard expect => simp [Database.Command.event] at applies
   | installed epoch => simp [Database.Command.event] at applies
-  | submit basis digest => simp [Database.Command.event] at applies
+  | submit basis digest rest burst => simp [Database.Command.event] at applies
+  | failed ends => simp [Database.Command.event] at applies
   | head => simp [Database.Command.event] at applies
 
 private theorem step_applied (command : Database.Command) (replica : Database.Replica) (proposal : Nat) :

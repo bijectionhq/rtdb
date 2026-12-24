@@ -178,8 +178,6 @@ pub enum Shape {
         limit: u32,
         after: Option<Keyset>,
         #[serde(default)]
-        resume_empty_window: bool,
-        #[serde(default)]
         include_system_from: bool,
     },
     /// A complete committed count, even when the ordinary section read would return fragments.

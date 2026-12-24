@@ -28,6 +28,8 @@ A hit followed by a repeat pays once and still resolves every occurrence of the 
 A null location contributes no posting, and a non-null location without a derivable cover contributes a candidate for exact evaluation.
 The shared predicate prepares the region and admits candidate keys within its cover, or takes every indexed geometry when the operation has no usable cover.
 The SQL evaluator applies the exact `spatial_match` residual to the resolved rows at the same cut.
+The transaction resolver and the reads of a read-write transaction plan with `SideIndexes::for_decisions`, which holds no spatial reader, so each spatial condition there tests every row.
+A stored area can lack a cell of its cover, and an `ERASE` that trusted the postings would leave it.
 `nominate` applies the same inclusive IID confinement as resolution to both cover and residual postings.
 A miss followed by a seam hit must still nominate the IID, while two hits need only one lookup.
 `RTDB.Query.scoped_posting_projection` preserves repeated resolved rows under reordered nominations and non-injective projection given in-scope coverage.

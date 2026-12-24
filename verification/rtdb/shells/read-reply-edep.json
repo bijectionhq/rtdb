@@ -54,7 +54,7 @@
         "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
-        "R103 embedded point reads and refusals observe the same retained register and mask": "async\\s+fn\\s+read_at\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!queries\\.is_empty\\(\\)\\s+\\{\\s+report\\.observe_cover\\(state\\.custody_edep\\)\\?;\\s+report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;\\s+\\}\\s+\\(family\\.closed_units\\(id\\),\\s+family\\.reflect\\(id,\\s+state\\)\\?\\)\\s+\\};\\s+let\\s+definitions\\s+=\\s+state\\.definitions\\.as_ref\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*mut\\s*result\\s*=\\s*read::TypedPages::plan\\(queries\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?custody_edep:\\s*report\\.evidence\\(\\)\\.cover[\\s\\S]*?\\.await\\.map_err\\(\\|reason\\|\\s*report\\.refusal\\(reason\\)\\)"
+        "R103 embedded point reads and refusals observe the same retained register and mask": "async\\s+fn\\s+evaluate_at\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!queries\\.is_empty\\(\\)\\s+\\{\\s+report\\.observe_cover\\(state\\.custody_edep\\)\\?;\\s+report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;\\s+\\}\\s+\\(family\\.closed_units\\(id\\),\\s+family\\.reflect\\(id,\\s+state\\)\\?\\)\\s+\\};\\s+let\\s+definitions\\s+=\\s+state\\.definitions\\.as_ref\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*mut\\s*result\\s*=\\s*read::TypedPages::plan\\(queries\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?custody_edep:\\s*report\\.evidence\\(\\)\\.cover[\\s\\S]*?\\.await\\.map_err\\(\\|reason\\|\\s*report\\.refusal\\(reason\\)\\)"
       }
     },
     {

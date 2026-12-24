@@ -9,7 +9,7 @@ use {
 };
 
 use crate::head::HeadState;
-use crate::snapshot::Snapshot;
+use crate::snapshot::{Snapshot, SnapshotMasks};
 use crate::catalog::BoundedCatalog;
 use rtdb_catalog::TrieCatalog;
 #[cfg(any(test, feature = "test-support"))]
@@ -17,7 +17,6 @@ use {rtdb_catalog::CatalogTrie, rtdb_value::id::TableRef};
 use crate::live::{FrozenLive, LiveIndex, StagedWrite};
 use crate::history::DbHead;
 use rtdb_catalog::TableCatalog;
-use rtdb_fold_core::erasure::LineageErasures;
 
 /// One generation of a partition's head: the live index above the catalog's flushed cut, the scan views derived from the
 /// catalog, and, once installed, the catalog root and fold metadata a `HeadState` decides against.
@@ -36,12 +35,12 @@ pub struct PartitionValue {
 struct Root {
     catalog: Arc<BoundedCatalog>,
     meta: Arc<DbHead>,
-    erased: Arc<LineageErasures>,
+    masks: SnapshotMasks,
 }
 
 impl Root {
     fn over(&self, snapshot: Snapshot) -> HeadState {
-        HeadState::new(snapshot.with_lineage_erasures(Arc::clone(&self.erased)), Arc::clone(&self.catalog), Arc::clone(&self.meta))
+        HeadState::new(snapshot.with_masks(self.masks.clone()), Arc::clone(&self.catalog), Arc::clone(&self.meta))
     }
 }
 
@@ -58,7 +57,7 @@ impl PartitionValue {
     pub fn at_head(head: &HeadState, flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
         Self { trie_catalog: Arc::clone(head.snapshot().trie_catalog_ref()), table_catalog: Arc::clone(head.catalog().table_catalog()),
             live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None,
-            head: Some(Root { catalog: Arc::clone(head.catalog()), meta: Arc::clone(&head.meta), erased: Arc::clone(head.snapshot().lineage_erasures()) }),
+            head: Some(Root { catalog: Arc::clone(head.catalog()), meta: Arc::clone(&head.meta), masks: head.snapshot().masks() }),
             lineage_keys: head.snapshot().lineage_keys().clone() }
     }
     pub fn trie_catalog(&self) -> &Arc<TrieCatalog> { &self.trie_catalog }
@@ -193,7 +192,7 @@ impl PartitionState {
         let mut next = value.as_ref().clone();
         next.table_catalog = Arc::clone(catalog.table_catalog());
         next.trie_catalog = trie_catalog;
-        next.head = Some(Root { catalog, meta, erased: LineageErasures::none() });
+        next.head = Some(Root { catalog, meta, masks: SnapshotMasks::none() });
         *value = Arc::new(next);
     }
 

@@ -1535,6 +1535,30 @@ mod tests {
     }
 
     #[test]
+    fn a_row_keeps_its_fingerprint_beside_rows_with_more_fields() {
+        let event = |row: u8, fields: Vec<(&str, Value)>| StoredEvent {
+            admission: None, position: None, origin: Some(EventOrigin([row; 32])), entity_key: None, iid: Iid([row; 16]),
+            system_from: Timestamp(10), commit_position: 0, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(fields.into_iter().map(|(name, value)| (name.into(), value)).collect()),
+        };
+        let nested = |fields: Vec<(&str, Value)>| Value::Struct(fields.into_iter().map(|(name, value)| (name.into(), value)).collect());
+        let old = event(1, vec![("id", Value::I64(1)), ("place", nested(vec![("x", Value::I64(2))]))]);
+        let new = event(2, vec![
+            ("added", Value::I64(3)), ("id", Value::I64(2)), ("place", nested(vec![("x", Value::I64(2)), ("y", Value::I64(4))])),
+        ]);
+        let int = || LogicalType::Scalar(rtdb_value::logical::ScalarType::I64).maybe();
+        let place = LogicalType::Struct([("x".into(), int()), ("y".into(), int())].into_iter().collect());
+        let fields = [("added".into(), int()), ("id".into(), int()), ("place".into(), place)].into_iter().collect();
+        let page = EventBatch::new(build_event_batch(&[old.clone(), new], Some(fields), None).unwrap()).unwrap();
+        let read = page.read_event(0).unwrap();
+        assert_ne!(read, old, "the page gives the row the fields of its neighbour");
+        assert_eq!(read.retained_history_fingerprint().unwrap(), old.retained_history_fingerprint().unwrap());
+
+        let lost = event(1, vec![("id", Value::Null), ("place", nested(vec![("x", Value::I64(2))]))]);
+        assert_ne!(lost.retained_history_fingerprint().unwrap(), old.retained_history_fingerprint().unwrap());
+    }
+
+    #[test]
     fn write_admission_is_committed_copied_and_redacted_with_the_event() {
         let admission = EventAdmission::from_encoded(&[0x0a, 0x03, 0x00, 0xfe, 0x01]).unwrap();
         let mut event = StoredEvent {

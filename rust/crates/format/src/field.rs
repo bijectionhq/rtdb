@@ -16,7 +16,7 @@ use std::ops::Range;
 #[cfg(verus_keep_ghost)]
 use vstd::bytes::{spec_u64_from_le_bytes, spec_u64_to_le_bytes, spec_u64_to_le_bytes_open, spec_u64_to_le_bytes_to_open};
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{arithmetic::mul::lemma_mul_equality_converse, prelude::*};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -83,6 +83,68 @@ pub proof fn numbers_have_one_form()
         assert(n == a | (b << 8u32) | (c << 16u32) | (d << 24u32) && a < 256 && b < 256 && c < 256 && d < 256 ==>
             a == n & 255 && b == (n >> 8u32) & 255 && c == (n >> 16u32) & 255 && d == (n >> 24u32) & 255) by (bit_vector);
         assert(bytes32(n) =~= field);
+    }
+}
+
+/// Entries one behind the other.
+pub open spec fn joined(entries: Seq<Seq<u8>>) -> Seq<u8>
+    decreases entries.len(),
+{
+    if entries.len() == 0 { Seq::empty() } else { joined(entries.drop_last()) + entries.last() }
+}
+
+pub open spec fn each_has(entries: Seq<Seq<u8>>, width: int) -> bool {
+    forall|i: int| 0 <= i < entries.len() ==> (#[trigger] entries[i]).len() == width
+}
+
+/// The next entry stands behind those before it.
+pub proof fn one_more_entry(entries: Seq<Seq<u8>>, next: Seq<u8>)
+    ensures joined(entries.push(next)) == joined(entries) + next,
+{
+    assert(entries.push(next).drop_last() =~= entries);
+}
+
+pub proof fn joined_length(entries: Seq<Seq<u8>>, width: int)
+    requires each_has(entries, width),
+    ensures joined(entries).len() == width * entries.len(),
+    decreases entries.len(),
+{
+    let count = entries.len() as int;
+    if count == 0 {
+        assert(width * count == 0) by (nonlinear_arith) requires count == 0;
+    } else {
+        let before = entries.drop_last();
+        assert forall|i: int| 0 <= i < before.len() implies (#[trigger] before[i]).len() == width by {
+            assert(before[i] == entries[i]);
+        }
+        joined_length(before, width);
+        assert(width * count == width * (count - 1) + width) by (nonlinear_arith);
+    }
+}
+
+/// Entries of one width are known by their bytes.
+pub proof fn same_entries(a: Seq<Seq<u8>>, b: Seq<Seq<u8>>, width: int)
+    requires 0 < width, each_has(a, width), each_has(b, width), joined(a) == joined(b),
+    ensures a == b,
+    decreases a.len(),
+{
+    joined_length(a, width);
+    joined_length(b, width);
+    lemma_mul_equality_converse(width, a.len() as int, b.len() as int);
+    if a.len() > 0 {
+        let (p, q) = (a.drop_last(), b.drop_last());
+        assert forall|i: int| 0 <= i < p.len() implies (#[trigger] p[i]).len() == width by { assert(p[i] == a[i]); }
+        assert forall|i: int| 0 <= i < q.len() implies (#[trigger] q[i]).len() == width by { assert(q[i] == b[i]); }
+        joined_length(p, width);
+        joined_length(q, width);
+        a_part_is_taken(joined(p), a.last());
+        a_part_is_taken(joined(q), b.last());
+        assert(joined(p).len() == joined(q).len());
+        same_entries(p, q, width);
+        assert(a =~= p.push(a.last()));
+        assert(b =~= q.push(b.last()));
+    } else {
+        assert(a =~= b);
     }
 }
 

@@ -2,7 +2,7 @@
 // `format/src/timeseries.rs` relies on for its mask, point and range checks, count, delta recording, compaction,
 // fork truncation and rewind.
 use crate::coord::Version;
-use crate::retraction_cut::{ascending, seen_at};
+use crate::retraction_cut::{Deltas, ascending, hidden, naming, seen_at, stamps};
 use crate::retraction_frame::{
     Delta, MAX_DELTAS, a_bitmap_has_one_stored_form, a_delta_has_one_stored_form, a_stored_bitmap_reads_back,
     a_stored_delta_reads_back, bitmap_in, delta_in, deltas_in, proper_bitmap, proper_deltas, retractions_in, written_deltas,
@@ -56,6 +56,82 @@ pub fn a_new_delta_goes_after_the_seen_prefix(deltas: &[(Version, u8)], cut: Ver
     let seen = seen_at(deltas, cut);
     assert(forall |i: int| 0 <= i < seen ==> (#[trigger] deltas@[i]).0.0 < cut.0);
     assert(forall |i: int| seen <= i < deltas@.len() ==> cut.0 < (#[trigger] deltas@[i]).0.0);
+}
+
+/// Folding the deltas up to a floor into the base changes no read from the floor on.
+pub fn a_compaction_changes_no_read_from_its_floor_on(
+    deltas: Deltas<u8>, floor: Version, Ghost(names): Ghost<spec_fn(u8) -> bool>, Ghost(cut): Ghost<u64>,
+)
+    requires deltas.well(), floor.0 <= cut,
+{
+    let mut deltas = deltas;
+    let ghost before = deltas.list();
+    let folded = deltas.take_through(floor);
+    proof {
+        let after = deltas.list();
+        let count = folded@.len() as int;
+        let in_base = exists|i: int| 0 <= i < count && names((#[trigger] folded@[i]).1);
+        if in_base {
+            let i = choose|i: int| 0 <= i < count && names((#[trigger] folded@[i]).1);
+            assert(before[i] == folded@[i]);
+            assert(stamps(before)[i] <= floor.0);
+            assert(naming(before, names)[i]);
+            assert(stamps(before)[i] <= cut);
+        }
+        if hidden(after, names, cut) {
+            let i = choose|i: int| 0 <= i && i < stamps(after).len() && naming(after, names)[i]
+                && (#[trigger] stamps(after)[i]) <= cut;
+            assert(before[i + count] == after[i]);
+            assert(naming(before, names)[i + count]);
+            assert(stamps(before)[i + count] <= cut);
+        }
+        if hidden(before, names, cut) {
+            let i = choose|i: int| 0 <= i && i < stamps(before).len() && naming(before, names)[i]
+                && (#[trigger] stamps(before)[i]) <= cut;
+            if i < count {
+                assert(folded@[i] == before[i]);
+                assert(in_base);
+            } else {
+                assert(after[i - count] == before[i]);
+                assert(naming(after, names)[i - count]);
+                assert(stamps(after)[i - count] <= cut);
+            }
+        }
+        assert(hidden(before, names, cut) == (in_base || hidden(after, names, cut)));
+    }
+}
+
+/// A rewind changes no read up to its cut, and leaves no delta after it.
+pub fn a_rewind_keeps_each_read_up_to_its_cut(
+    deltas: Deltas<u8>, cut: Version, Ghost(names): Ghost<spec_fn(u8) -> bool>, Ghost(at): Ghost<u64>,
+)
+    requires deltas.well(), at <= cut.0,
+{
+    let mut deltas = deltas;
+    let ghost before = deltas.list();
+    deltas.rewind(cut);
+    proof {
+        let after = deltas.list();
+        assert forall|i: int| 0 <= i < after.len() implies (#[trigger] after[i]).0.0 <= cut.0 by {
+            assert(stamps(before)[i] <= cut.0);
+        }
+        if hidden(after, names, at) {
+            let i = choose|i: int| 0 <= i && i < stamps(after).len() && naming(after, names)[i]
+                && (#[trigger] stamps(after)[i]) <= at;
+            assert(before[i] == after[i]);
+            assert(naming(before, names)[i]);
+            assert(stamps(before)[i] <= at);
+        }
+        if hidden(before, names, at) {
+            let i = choose|i: int| 0 <= i && i < stamps(before).len() && naming(before, names)[i]
+                && (#[trigger] stamps(before)[i]) <= at;
+            assert(i < after.len());
+            assert(after[i] == before[i]);
+            assert(naming(after, names)[i]);
+            assert(stamps(after)[i] <= at);
+        }
+        assert(hidden(before, names, at) == hidden(after, names, at));
+    }
 }
 
 proof fn stored_deltas_read_back(deltas: Seq<Delta>, after: Option<u64>, tail: Seq<u8>)

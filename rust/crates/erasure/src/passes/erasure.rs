@@ -41,14 +41,14 @@ use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_value::ordered_hex::{parse_simple_uuid, parse_u64_hex16};
 use rtdb_catalog::CatalogTrie;
-use rtdb_catalog::Successors;
+use rtdb_catalog::{FollowedFile, PatchedBy, Successors};
 use rtdb_blob::{Walked, key::ObjectKey};
-use rtdb_unit_store::{recovery_point::{Reached, Recorded}, unit_store::UnitStore};
+use rtdb_unit_store::{recovery_point::{Reached, Recorded}, scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
 use rtdb_unit_store::retirement::RetirementState;
-use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::EndedCopies};
 use uuid::Uuid;
 
@@ -89,9 +89,16 @@ pub(crate) async fn condemned_until(store: &UnitStore, units: &UnitStore, domain
     Ok(until)
 }
 
+/// The erase whose patch a reader follows, as its masks name it. A patch that names none refuses the read, which could not
+/// tell whether it holds the erase.
+fn patching_erase(patch: &str) -> Result<([u8; 16], Version)> {
+    let (issuer, position) = condemned_by(patch).ok_or_else(|| corrupt(format!("The patch {patch} names no erase")))?;
+    Ok((*issuer.as_bytes(), Version(position)))
+}
+
 /// Every prefix `issuer`'s patches live under in `domain`.
-pub(crate) fn patch_prefix(domain: &str, issuer: Uuid) -> String {
-    format!("data/{domain}/patches/{}", issuer.simple())
+pub(crate) fn patch_prefix(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
+    Ok(ScopedObjectPath::new(format!("data/{domain}/patches"), issuer)?)
 }
 
 /// `object` as its key and seal, where it is sealed.
@@ -250,8 +257,10 @@ impl LineageSuccessors {
         Ok(overlay)
     }
 
-    async fn follow_with(&self, file: &Arc<publication::File>, read: ChainRead) -> Result<Option<publication::File>> {
+    /// `file` through every successor it has here, with the erases whose patches the walk met, or `None` where it has none.
+    async fn follow_with(&self, file: &Arc<publication::File>, read: ChainRead) -> Result<Option<FollowedFile>> {
         let mut followed: Option<publication::File> = None;
+        let mut patched_by = PatchedBy::new();
         let mut patch_overlay: Option<BTreeMap<u32, PatchPage>> = None;
         let mut metadata = sealed_object(file.metadata.as_ref())?;
         let mut links = 0;
@@ -261,6 +270,7 @@ impl LineageSuccessors {
             if links > SUCCESSOR_CHAIN {
                 return Err(corrupt(format!("{} links more than {SUCCESSOR_CHAIN} successors", file.trie_key.as_deref().unwrap_or("a file"))));
             }
+            patched_by.insert(patching_erase(&successor.patch)?);
             let patch = read_metadata_patch(self.store.as_ref(), &successor).await?;
             if patch.overlay.is_some() {
                 patch_overlay = patch.overlay;
@@ -299,13 +309,14 @@ impl LineageSuccessors {
                 None => self.overlay(&key, seal, pages, read).await?,
             };
             if !overlay.is_empty() {
+                for page in overlay.values() { patched_by.insert(patching_erase(page.patch.as_str())?); }
                 let view = PageView::new(key, overlay)?;
                 let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
                 let sealed = replaced.data.as_mut().and_then(|data| data.sealed.as_mut()).ok_or_else(|| corrupt("a patched data object is unsealed"))?;
                 sealed.overlay = Some(rtdb_catalog::page_overlay(&view));
             }
         }
-        Ok(followed)
+        Ok(followed.map(|file| FollowedFile { file: Arc::new(file), patched_by }))
     }
 }
 
@@ -350,7 +361,7 @@ impl std::fmt::Debug for LineageSuccessors {
 
 #[async_trait::async_trait]
 impl Successors for LineageSuccessors {
-    async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
+    async fn follow(&self, file: &Arc<publication::File>) -> Result<FollowedFile> {
         let followed = self.follow_with(file, self.read).await?;
         // A file's metadata object and data object may sit on different keyrings or expire across
         // lease boundaries; once leased reads observe any metadata or page successor, re-resolve
@@ -361,13 +372,13 @@ impl Successors for LineageSuccessors {
         } else {
             followed
         };
-        Ok(resolved.map_or_else(|| Arc::clone(file), Arc::new))
+        Ok(resolved.unwrap_or_else(|| FollowedFile::unpatched(file)))
     }
 }
 
 #[async_trait::async_trait]
 impl Successors for PrimarySuccessors {
-    async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
+    async fn follow(&self, file: &Arc<publication::File>) -> Result<FollowedFile> {
         self.0.follow(file).await
     }
 }
@@ -695,9 +706,10 @@ pub enum ErasureIncident {
         issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: images::ImagesHeld,
         holders: BTreeSet<holders::RootHolder>, damaged: BTreeSet<ObjectKey>, code: Option<String>,
     },
-    /// No complete recovery point of `database` stands in the recovery history. A pass withdrew the last one, because an erase
-    /// near its deadline took objects that it needed, or none was ever complete. `objects` names the damaged objects that
-    /// keep the newest point incomplete.
+    /// No complete recovery point of `database` stands in the recovery history. None was ever complete, or a pass withdrew the last
+    /// one, because an erase near its deadline took objects that it needed and the custodian of the legal holds had let them go. `objects` names the damaged objects that
+    /// keep the newest point incomplete. It is empty where a pass over a relative withdrew the point: the next pass of
+    /// `database` completes a newer one, or names what that one misses.
     RecoveryPointLost { database: Uuid, objects: String },
     /// The entry `entry` of a census declaration of `database` names the key or the place of a row the erase at `position` of
     /// `issuer` erased, and no live row has it. The erase stays pending until an operator replaces the declaration.
@@ -837,12 +849,12 @@ impl ErasureIncident {
             }
             Self::ImagesHeldLate { issuer, position, database, erase_by, held, holders, damaged, code } => {
                 tracing::error!(metric = IncidentKind::ImagesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
-                    ?held, ?holders, ?damaged, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline");
+                    ?held, ?holders, ?damaged, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline. Where a collection pass refuses with rtdb.erasure/recovery-point-incomplete, repair the damaged objects that it names, first from the files that a merge read to write them. Nothing that a legal hold can cover goes before that");
                 (IncidentKind::ImagesHeldLate, Some(*database))
             }
             Self::RecoveryPointLost { database, objects } => {
                 tracing::error!(metric = IncidentKind::RecoveryPointLost.metric(), %database, %objects,
-                    "This database has no whole recovery point from now on. If its region is lost, its recovery history cannot give it back. Put the bytes of the objects named here back, from a version that the provider keeps, and the next collection pass makes a new recovery point");
+                    "This database has no whole recovery point from now on. If its region is lost, its recovery history cannot give it back. Where objects are named here, put their bytes back, from a version that the provider keeps. The next collection pass of the database then makes a new recovery point");
                 (IncidentKind::RecoveryPointLost, Some(*database))
             }
             Self::CensusKeyErased { issuer, position, database, entry } => {
@@ -1038,11 +1050,10 @@ pub(super) async fn raise_if_suspended_segment_late(
 
 
 impl Collector {
-    /// Rechecks the reader's registered root when its rewrite invitation fires.
+    /// Rechecks the reader's registered root when its rewrite invitation fires. A reader without a root still owes it until
+    /// its end is recorded.
     pub async fn rewrite_condemned_owed(&self, issuer: Uuid, position: u64, reader: Uuid) -> Result<bool> {
-        let plan = ErasePlan::over(&self.storage);
-        let Some(member) = plan.member(reader).await? else { return Ok(false); };
-        plan.reads_condemned(&member, issuer, position).await
+        ErasePlan::over(&self.storage).rewrite_owed(issuer, position, reader).await
     }
 
     /// Runs `issuer`'s erase job for every erase in its ledger: what an Erasure timer of `issuer` fires, on a node of

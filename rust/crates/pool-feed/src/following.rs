@@ -89,6 +89,9 @@ verus! {
 
     impl Following {
         pub closed spec fn has_ended(&self) -> bool { self.phase is Ended }
+        pub closed spec fn ended_by(&self) -> Option<End> {
+            match self.phase { Phase::Ended(end) => Some(end), _ => None }
+        }
         pub closed spec fn delivers(&self) -> bool { self.phase is Delivering }
         pub closed spec fn reads(&self) -> bool { self.phase is Reading }
         pub closed spec fn pauses(&self) -> bool { self.phase is Pausing }
@@ -105,6 +108,7 @@ impl Following {
     }
 
     /// How the subscription ended.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ended_by(), (out is Some) == self.has_ended()))]
     pub(crate) fn end(&self) -> Option<End> {
         match self.phase {
             Phase::Ended(end) => Some(end),
@@ -168,7 +172,9 @@ impl Following {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures self.holds() ==> out.holds(), out.limit() == self.limit(), out.has_ended(), out.refused() == self.refused(),
+        ensures
+            self.holds() ==> out.holds(), out.limit() == self.limit(), out.ended_by() == Some(end),
+            out.refused() == self.refused(),
     ))]
     fn ending(self, end: End) -> Self {
         Self { phase: Phase::Ended(end), ..self }

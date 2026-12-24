@@ -1,5 +1,5 @@
 {
-  "summary": "The outer frame of a root object, the first bytes a recovery reads, and the fixed parts of the root inside it: its marks and the numbers it starts with. Splitting what was joined gives back the parts, joining what was split gives back the bytes, and any other bytes are refused. A reader that compares with a second encoding accepts one object for a value.",
+  "summary": "The outer frame of a root object, the first bytes a recovery reads, and the marks of the root inside it. Splitting what was joined gives back the parts, joining what was split gives back the bytes, and any other bytes are refused. A reader that compares with a second encoding accepts one object for a value.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/durable_roots.rs"
   ],
@@ -10,19 +10,16 @@
     "proof::laws::one_object_for_a_value": "verification/verus/root_frame/laws.rs",
     "proof::laws::one_value_for_an_object": "verification/verus/root_frame/laws.rs",
     "proof::object_frame::join": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
-    "proof::object_frame::number_of_word": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+    "proof::big_endian::value_bytes32": "rust/crates/value/src/big_endian.rs",
     "proof::object_frame::one_reading": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
     "proof::object_frame::split": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
-    "proof::object_frame::word_of_number": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+    "proof::big_endian::bytes_value32": "rust/crates/value/src/big_endian.rs",
     "proof::root_layout::floor_is_no_custody": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::join": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::one_mark": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
-    "proof::root_layout::one_position": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::one_set_of_marks": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
-    "proof::root_layout::position": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::spelled": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::split": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
-    "proof::root_layout::split_position": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::take": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs"
   },
   "controls": {
@@ -111,19 +108,36 @@
         }
       ]
     },
-    "the_masking_is_read_as_the_depth": {
-      "defect": "The two positions of a published root change places.",
+    "join_always_vec_new": {
+      "defect": "`join` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
-          "find": "let at = Position { through, last_masking, depth };",
-          "replace": "let at = Position { through: last_masking, last_masking: through, depth };"
+          "find": "bytes\n}",
+          "replace": "Vec::new()\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
-          "function": "split_position",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spelled_exchanges_two_bytes": {
+      "defect": "`spelled` answers a word with two bytes exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "find": "w[0], w[1], ",
+          "replace": "w[1], w[0], "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "function": "spelled",
           "category": "assertion failed"
         }
       ]

@@ -1,0 +1,35 @@
+//! What a page does once the caller's account was asked for again.
+//!
+//! The Verus area `place_authority` proves over [`after_asking`] that no page leaves unless the account holds, and that
+//! only an account nobody could judge is asked for again.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What follows an asked account.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum AfterAsking<E> {
+    /// The page may leave.
+    Release,
+    /// The page stays here and the account is asked for again.
+    AskAgain,
+    /// No page leaves any more, for the reason that the asking gave.
+    End(E),
+}
+
+/// What follows `asked`. `unjudged` says that a failed asking judged nothing. The page has waited `waited_us` of the
+/// `patience_us` that its caller grants.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Release == asked is Ok,
+        out is AskAgain == (asked is Err && unjudged && waited_us < patience_us),
+        out matches AfterAsking::End(error) ==> asked == Err::<(), E>(error),
+))]
+pub(crate) fn after_asking<E>(asked: Result<(), E>, unjudged: bool, waited_us: u64, patience_us: u64) -> AfterAsking<E> {
+    match asked {
+        Ok(()) => AfterAsking::Release,
+        Err(error) => if unjudged && waited_us < patience_us { AfterAsking::AskAgain } else { AfterAsking::End(error) },
+    }
+}

@@ -10,6 +10,7 @@ mod origin_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod position_bytes;
 
+pub use event_order::NewestEvent;
 pub use event_position::EventPosition;
 use interval::IntervalParts;
 pub use interval::{Interval, TemporalBounds};
@@ -123,7 +124,7 @@ impl RowVersion {
 
     /// The transaction version, or zero when the source has no recorded transaction.
     pub fn transaction_version(self) -> Version {
-        Version(event_order::transaction_version(EventPosition::transaction_of(self.position)))
+        Version(event_order::transaction_version(self.position.map(|at| at.transaction.0)))
     }
 
     /// Its order among the events of its system time: the position's ordinal, or the commit position of an event

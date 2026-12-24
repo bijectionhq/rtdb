@@ -3,6 +3,8 @@
 //! A claim read some row versions at one instant and the commit judges them at another. A version changes the claim if it
 //! was written after the claim's cut (`written_after`), or if its valid time begins or ends between the two instants
 //! (`crosses_boundary`), or if its lifetime does. [`unchanged`] asks this of each version that a claim covers.
+//! An erase need not write a version, so [`erase_after`] asks what the head knows of erases. The two together let a claim
+//! over a row be judged on the versions that stood at its cut and those written since, without the ones that had ended.
 //! `verification/verus/claim_step` mounts this file; the link area `claim_step` proves `crosses`,
 //! `boundary` and `later` equal to those of Lean `RTDB.Writer.SessionClaim`.
 
@@ -31,6 +33,22 @@ pub struct Seen {
     pub lower: i64,
     pub upper: i64,
     pub expires: Option<i64>,
+}
+
+/// What the head shows of an erase that may have taken a version which a claim read. Positions are those of this history.
+#[derive(Clone, Copy)]
+pub enum EraseSeen {
+    /// Ledger entries of erases up to this position are retired, so none of them names its rows any more.
+    Retired(u64),
+    /// An erase closed its units here and has yet to name the rows that it took.
+    Closing(u64),
+    /// A ledger entry names the row. The position is that of its erase, or none if this history has not reflected it yet.
+    Entry(Option<u64>),
+    /// A mask hides the version since this position. A version that a ledger entry names too is judged by the entry, since
+    /// the position of its mask may belong to another line.
+    Mask { at: u64, named: bool },
+    /// The erase wrote a record of the row.
+    Record { written: Option<u64>, written_at: i64 },
 }
 
 #[cfg(verus_keep_ghost)]
@@ -64,6 +82,17 @@ pub open spec fn stands(claim: Judged, version: Seen) -> bool {
     &&& live(version.expires, claim.live_at) == live(version.expires, claim.now)
 }
 
+/// The erase came after the cut `(position, time)`, or nothing says that it did not.
+pub open spec fn taken_since(position: u64, time: i64, seen: EraseSeen) -> bool {
+    match seen {
+        EraseSeen::Retired(at) => position < at,
+        EraseSeen::Closing(at) => position < at,
+        EraseSeen::Entry(at) => at matches Some(at) ==> position < at,
+        EraseSeen::Mask { at, named } => position < at && !named,
+        EraseSeen::Record { written, written_at } => later(position, time, written, written_at),
+    }
+}
+
 } // verus!
 
 /// Whether an end of the valid time `[lower, upper)` lies after `start` and no later than `end`.
@@ -82,6 +111,32 @@ pub fn written_after(position: u64, time: i64, written: Option<u64>, written_at:
     match written {
         Some(place) => place > position,
         None => written_at > time,
+    }
+}
+
+/// Whether the erase that a ledger entry records at `at` of this history came after `position`. One that this history has not
+/// reflected yet did.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == taken_since(position, 0, EraseSeen::Entry(at)),
+))]
+pub fn entry_after(position: u64, at: Option<u64>) -> bool {
+    match at {
+        Some(at) => at > position,
+        None => true,
+    }
+}
+
+/// Whether an erase that the head shows as `seen` can have taken a version after the cut `(position, time)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == taken_since(position, time, seen),
+))]
+pub fn erase_after(position: u64, time: i64, seen: EraseSeen) -> bool {
+    match seen {
+        EraseSeen::Retired(at) => at > position,
+        EraseSeen::Closing(at) => at > position,
+        EraseSeen::Entry(at) => entry_after(position, at),
+        EraseSeen::Mask { at, named } => at > position && !named,
+        EraseSeen::Record { written, written_at } => written_after(position, time, written, written_at),
     }
 }
 

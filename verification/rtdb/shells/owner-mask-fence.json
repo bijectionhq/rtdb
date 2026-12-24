@@ -47,7 +47,7 @@
       ],
       "require": {
         "custody without units cannot be constructed: a custody record carries a non-optional ProtectedUnits, and the set is non-empty by construction (SHARD-v2 R53, R37)": "pub struct StagedPayloadKey \\{[^}]*?pub units: ProtectedUnits,\\s*\\}",
-        "custody without units cannot be read back: a record naming none, or written before units were recorded, is refused (SHARD-v2 R53, R37)": "if \\*version != 2 \\{ return Err\\(bad_key\\(key, \"unknown staged payload custody format\"\\)\\); \\}[\\s\\S]*?\\(units\\.len\\(\\) == count\\)\\.then\\(\\|\\| ProtectedUnits::new\\(units\\)\\)\\.flatten\\(\\)"
+        "custody without units cannot be read back: a record naming none, or one of them twice, is refused (SHARD-v2 R53, R37)": "let custody: stored::Custody = read_image\\(bytes\\)[\\s\\S]*?custody\\.units\\.is_sorted_by\\(\\|before, after\\| before < after\\)\\s*\\.then\\(\\|\\| ProtectedUnits::new\\(custody\\.units\\.into_iter\\(\\)\\.map\\(UnitDigest\\)\\.collect\\(\\)\\)\\)\\.flatten\\(\\)\\s*\\.ok_or_else\\("
       }
     },
     {

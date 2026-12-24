@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/admission.rs"
+      ],
+      "require": {
+        "a buffer is cut from its body only at the judged place, and decodes to the judged length": "let span = placed\\(buffer\\.offset\\(\\), buffer\\.length\\(\\), body_length\\)\\.map_err\\(BufferLayoutError::Unfit\\)\\?;\\s*let length = span\\.len\\(\\);\\s*if !prefixed\\(length, compressed\\)\\.map_err\\(BufferLayoutError::Unfit\\)\\? \\{ return Ok\\(\\(span, length, false\\)\\); \\}\\s*let stated = compressed_length\\(span\\.start\\)\\.map_err\\(BufferLayoutError::Read\\)\\?;\\s*let \\(decoded, decompresses\\) = content\\(length, stated\\)\\.map_err\\(BufferLayoutError::Unfit\\)\\?;\\s*Ok\\(\\(span, decoded, decompresses\\)\\)",
+        "an LZ4 frame is read block by block, and holds exactly the stated bytes": "loop \\{\\s*let block = decoder\\.fill_buf\\(\\)\\.map_err\\(Lz4FrameError::Read\\)\\?\\.len\\(\\);\\s*if block == 0 \\{ break; \\}\\s*decoded = decoded_after\\(decoded, block, expected\\)\\.ok_or\\(Lz4FrameError::Oversize\\)\\?;\\s*decoder\\.consume\\(block\\);\\s*\\}\\s*if decoded != expected \\{ return Err\\(Lz4FrameError::Short\\); \\}",
+        "a message is admitted only after each buffer that a codec makes was read to its stated length": "compressed_buffer_length\\(body, start\\)\\s*\\}\\)\\?;\\s*if decompresses \\{ validate_lz4_frame\\(within\\(body, span\\.start \\+ 8\\.\\.span\\.end\\)\\?, expected\\)\\?; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/flight.rs"
+      ],
+      "require": {
+        "a Flight message is admitted only after each buffer that a codec makes was read to its stated length": "let \\(span, expected, decompresses\\) = buffer_layout\\(body, buffer, true\\)\\?;\\s*if !decompresses \\{ continue; \\}\\s*let frame = body\\.get\\(span\\.start \\+ 8\\.\\.span\\.end\\)[^;]*;\\s*check_lz4_frame\\(frame, expected\\)\\.map_err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/copy_input.rs"
+      ],
+      "require": {
+        "a COPY file is charged for the judged layout of each buffer, read from its own place": "checked_buffer_layout\\(buffer, body_bytes, compressed, \\|start\\| \\{\\s*reader\\.seek\\(SeekFrom::Start\\(body \\+ start as u64\\)\\)\\?;[\\s\\S]*?bound = add\\(bound, scaled\\(decoded, 4, 512, \"Arrow decompression allocation overflow\"\\)\\?\\)\\?;"
+      }
+    }
+  ]
+}

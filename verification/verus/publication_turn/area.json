@@ -12,7 +12,15 @@
     "proof::publication_turn::lets_writes_in": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
     "proof::laws::an_erasure_goes_first": "verification/verus/publication_turn/laws.rs",
     "proof::laws::the_erasure_due_earlier_goes_first": "verification/verus/publication_turn/laws.rs",
-    "proof::laws::the_catalog_root_parts_the_turns": "verification/verus/publication_turn/laws.rs"
+    "proof::laws::the_catalog_root_parts_the_turns": "verification/verus/publication_turn/laws.rs",
+    "proof::publication_turn::goes_before": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+    "proof::publication_turn::erases": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+    "proof::publication_turn::TurnLine::new": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+    "proof::publication_turn::TurnLine::place_of": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+    "proof::publication_turn::TurnLine::offer": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+    "proof::publication_turn::TurnLine::erasures": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+    "proof::publication_turn::TurnLine::drain": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+    "proof::laws::a_waiting_erasure_stands_before_the_root": "verification/verus/publication_turn/laws.rs"
   },
   "controls": {
     "a_compaction_overtakes_an_erasure": {
@@ -79,6 +87,108 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
           "function": "lets_writes_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_line_has_no_end": {
+      "defect": "One publication more waits than the writer keeps room for.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "self.entries.len() >= capacity ||",
+          "replace": "self.entries.len() > capacity ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "offer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_arrival_goes_first": {
+      "defect": "A publication that keeps arriving late holds back an older one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "&& a.2 < b.2)))\n}\n\n/// Whether the key",
+          "replace": "&& a.2 > b.2)))\n}\n\n/// Whether the key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "goes_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_root_waits_for_a_rewrite": {
+      "defect": "The catalog root stands behind publications that let writes in.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "fn erases(key: TurnKey) -> bool { key.0 == 0 }",
+          "replace": "fn erases(key: TurnKey) -> bool { key.0 <= 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "erases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_of_answers_the_end": {
+      "defect": "`TurnLine::place_of` puts every turn last.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "while at > 0 && ",
+          "replace": "while at > 0 && false && "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "place_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "erasures_counts_none": {
+      "defect": "`TurnLine::erasures` finds no erasure at the front.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "while at < self.entries.len() && ",
+          "replace": "while at < self.entries.len() && false && "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "erasures",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "turnline_drain_always_vec_new": {
+      "defect": "`drain` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "out\n    }",
+          "replace": "Vec::new()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "drain",
           "category": "postcondition not satisfied"
         }
       ]

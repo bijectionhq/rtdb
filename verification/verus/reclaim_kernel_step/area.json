@@ -36,6 +36,8 @@
     "proof::unneeded::Unneeded::database": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::earliest": "rust/crates/reclaim/src/unneeded.rs",
+    "proof::unneeded::Unneeded::abandoned": "rust/crates/reclaim/src/unneeded.rs",
+    "proof::unneeded::Abandoned::object": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::names": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::follows": "rust/crates/reclaim/src/unneeded.rs",
     "proof::laws::a_deletion_rests_on_evidence_about_its_own_object": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -263,6 +265,23 @@
         {
           "file": "rust/crates/reclaim/src/unneeded.rs",
           "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_living_database_abandons_its_names": {
+      "defect": "Permit the deletion of a name that is never closed while its database lives.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "        if ended { Some(Abandoned(self.earliest(since))) } else { None }",
+          "replace": "        Some(Abandoned(self.earliest(since)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "function": "abandoned",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1787,6 +1806,74 @@
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "function": "owed_step",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_step_always_none": {
+      "defect": "`lost_step` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "successor\n}",
+          "replace": "None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "lost_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "within_time_answers_false_for_none": {
+      "defect": "`within_time` answers `false` where it must answer `true` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "None => true,\n        Some(limit) => matches!(time, Some(t) if t <= limit),",
+          "replace": "None => false,\n        Some(limit) => matches!(time, Some(t) if t <= limit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "within_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "latest_publication_omits_published_i": {
+      "defect": "`latest_publication` omits the check `published(i)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if published(i) {",
+          "replace": "if false && published(i) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "latest_publication",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "is_visited_omits_visited_index_id": {
+      "defect": "`is_visited` omits the check `visited[index] == id`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if visited[index] == id {",
+          "replace": "if false && visited[index] == id {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "is_visited",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

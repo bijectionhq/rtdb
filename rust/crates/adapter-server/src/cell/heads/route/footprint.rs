@@ -2,9 +2,10 @@ use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::{AnswerRelease, ConfiguredFootprint};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
-    Census, CensusAt, CensusContents, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
+    Census, CensusAsk, CensusAt, CensusContents, CensusCut, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
 }};
 use rtdb_database::serving::AttachmentAccess;
+use std::num::NonZeroU64;
 use rtdb_trust::{capability::{AccessTarget, LabelCoverage, RootRef}, rights::Right};
 
 use super::*;
@@ -13,22 +14,23 @@ use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, 
 #[derive(Clone, Copy)]
 enum FootprintGrant<'a> {
     Capability { capability: &'a AdmittedCapability, watch: &'a PoolWatch },
-    Configured(&'a Principal),
+    Configured,
 }
 
 impl FootprintGrant<'_> {
-    fn release(self, binding: &Binding) -> Reply<AnswerRelease> {
+    fn release(self, renewed: Renewed<'_>, binding: &Binding) -> Reply<AnswerRelease> {
         match self {
-            Self::Capability { capability, watch } => {
-                let key = rtdb_log::feed_key::at_birth(&binding.feed_key, binding.database);
+            Self::Capability { watch, .. } => {
+                let capability = renewed.capability().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
+                let key = rtdb_log::feed_key::at_birth(&binding.feed_key, binding.database.uuid());
                 let (sampled, now) = (watch.monotonic.now(), watch.wall.now());
-                capability.authorize_footprint(&binding.pool, *binding.database.as_bytes(), &key, now)
+                capability.authorize_footprint(&binding.pool, *binding.database.uuid().as_bytes(), &key, now)
                     .and_then(|permit| permit.into_answer_release(sampled, now))
                     .map_err(|error| refusal(&error))
             }
-            Self::Configured(principal) => {
+            Self::Configured => {
                 let name = binding.name.as_deref().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
-                principal.configured_footprint(name).map(ConfiguredFootprint::into_answer_release)
+                renewed.principal().configured_footprint(name).map(ConfiguredFootprint::into_answer_release)
                     .map_err(|error| refusal(&error))
             }
         }
@@ -60,16 +62,14 @@ impl BoundHeads {
                     (database_id, answer)
                 }
                 FootprintQuery::InvalidIdentity(database_id) => {
-                    let reason = grant.as_ref().err().cloned().unwrap_or_else(|| Reason::InvalidRequest(Empty {}));
+                    let reason = grant.as_ref().err().cloned().unwrap_or_else(|| Reason::InvalidRequest(Default::default()));
                     (database_id, Err(reason))
                 }
             };
             let entry = |outcome| proto::RetainedFootprintEntry { database_id, outcome: Some(outcome) };
             match answer {
                 Ok((footprint, release)) => UnaryAnswer::cleared(Cleared::unerasable(entry(Outcome::Footprint(footprint)), NoErasable::Footprint), release),
-                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::new(
-                    reason, crate::protocol::RefusalEffect::NotApplied,
-                )))),
+                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFootprint, within_ceiling(&self.principal, reason), true)))),
             }
         }).buffered(IN_FLIGHT).collect().await;
         UnaryAnswer::batch(entries)
@@ -83,7 +83,7 @@ impl BoundHeads {
             if !self.principal.reads_some_footprint().map_err(|error| refusal(&error))? {
                 return Err(Reason::Unauthorized(Default::default()));
             }
-            return Ok(FootprintGrant::Configured(&self.principal));
+            return Ok(FootprintGrant::Configured);
         };
         let node = &self.heads;
         if capability.cell().as_str() != node.access.cell()
@@ -103,7 +103,7 @@ impl BoundHeads {
                 RootRef::Operator(root) if self.heads.census_client_roots.contains(root) => Reach::CensusClient,
                 RootRef::Operator(_) | RootRef::PoolSigner { .. } => Reach::Audience,
             },
-            FootprintGrant::Configured(_) => Reach::Audience,
+            FootprintGrant::Configured => Reach::Audience,
         }
     }
 
@@ -115,23 +115,24 @@ impl BoundHeads {
                 let target = AccessTarget::Database { id: *database.as_bytes(), birth_key, labels: &LabelCoverage::All };
                 Ok(capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::ReadFootprint)))
             };
-            let admits = |access: &AttachmentAccess| match reach {
-                Reach::Audience => access.admits(self.principal.tenant_member()),
-                Reach::CensusClient => true,
+            let audience = match reach {
+                Reach::Audience => FootprintAudience::Member(self.principal.tenant_member()),
+                Reach::CensusClient => FootprintAudience::CensusClient,
             };
             // A chain names no pool: it covers the database in whichever pool of the cell binds it. A covered database
             // another pool binds, whether it moved there or was born there, is redirected to the route's pool and
             // generation (round 28 G3: the route says where a database lives).
-            match node.access.footprint_binding(database, admits, covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
-                Ok(binding) if binding.pool.as_str() == pool => Ok(binding.into()),
-                Ok(binding) => {
+            match node.access.footprint_binding(database, audience, covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
+                Ok((binding, _)) if binding.pool.as_str() == pool => Ok(binding),
+                Ok((binding, generation)) => {
+                    let placed = Pool::new(binding.pool);
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
-                        pool: binding.pool.clone(), generation: binding.route_generation,
+                        pool: placed.clone(), generation,
                     }).await.map_err(|error| refusal(&error))?.map_err(crate::cell::heads::name_gone)?;
-                    Err(crate::cell::heads::moved(binding.pool, binding.route_generation))
+                    Err(crate::cell::heads::moved(placed, generation))
                 }
                 Err(_) => {
-                    let Some(route) = node.access.moved_from(pool, database, admits, covers)
+                    let Some(route) = node.access.moved_from(pool, database, |access: &AttachmentAccess| audience.admits(access), covers)
                         .await.map_err(|_| Reason::Unavailable(Empty {}))? else {
                         return Err(outside_reach());
                     };
@@ -156,7 +157,7 @@ impl BoundHeads {
         let Binding { pool, database, .. } = &binding;
         let node = &self.heads;
         let footprint = node.access.retained_footprint(pool, *database, node.footprint_inventory.as_ref()).await;
-        let release = grant.release(&binding)?;
+        let release = grant.release(self.renewed().await?, &binding)?;
         let footprint = footprint.map_err(|error| refusal(&error))?;
         let (bound, reason) = match footprint.bytes {
             FootprintBound::Exact(size) => (Bound::Exact(size), BoundReason::Unspecified),
@@ -187,7 +188,7 @@ impl BoundHeads {
         let database_id = Bytes::copy_from_slice(&database.0);
         let Binding { pool, database, .. } = &binding;
         let read = self.heads.floors_at(pool, *database, &database_id).await;
-        let release = grant.release(&binding)?;
+        let release = grant.release(self.renewed().await?, &binding)?;
         let mut floors = read?;
         FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?.seal(&mut floors)?;
         Ok((floors, release))
@@ -197,9 +198,9 @@ impl BoundHeads {
     /// A change feed asks the audience of every caller, a census client included.
     pub async fn floors_sealer(&self, database_id: &Bytes) -> Reply<(FloorsSealer, AnswerRelease)> {
         let grant = self.footprint_grant()?;
-        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Default::default()))?;
         let binding = self.footprint_access(database, grant, Reach::Audience).await?;
-        let release = grant.release(&binding)?;
+        let release = grant.release(self.renewed().await?, &binding)?;
         Ok((FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?, release))
     }
 
@@ -209,7 +210,7 @@ impl BoundHeads {
         let database_id = Bytes::copy_from_slice(&database.0);
         let Binding { pool, database, .. } = &binding;
         let retained = self.heads.retained_floor_at(pool, *database, &database_id).await;
-        let release = grant.release(&binding)?;
+        let release = grant.release(self.renewed().await?, &binding)?;
         let mut retained = retained?;
         FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?.seal_retained(&mut retained)?;
         Ok((retained, release))
@@ -228,9 +229,7 @@ impl BoundHeads {
                     let (outcome, closure) = outcome.split();
                     UnaryAnswer::cleared(closure.over(entry(outcome)), release)
                 }
-                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::new(
-                    reason, crate::protocol::RefusalEffect::NotApplied,
-                )))),
+                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::for_verb(Verb::LogicalCensus, within_ceiling(&self.principal, reason), true)))),
             }
         }).buffered(IN_FLIGHT).collect().await;
         UnaryAnswer::batch(entries)
@@ -239,22 +238,27 @@ impl BoundHeads {
     async fn census(
         &self, query: CensusQuery, database_id: &Bytes, grant: &Reply<FootprintGrant<'_>>,
     ) -> Reply<(Cleared<proto::logical_census_entry::Outcome>, AnswerRelease)> {
-        use proto::{SuspensionIdentity, logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, Outcome}};
+        use proto::{SuspensionIdentity, logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, NotFinal, Outcome}};
 
         let grant = *grant.as_ref().map_err(Clone::clone)?;
         let binding = self.footprint_access(uuid::Uuid::from_bytes(query.database.0), grant, self.footprint_reach(grant)).await?;
         let Binding { pool, database, .. } = &binding;
         let node = &self.heads;
-        let result = node.access.logical_census(pool, *database, query.expected_head_version.get(), node.footprint_inventory.as_ref()).await;
-        let release = grant.release(&binding)?;
-        let cut_message = |cut: rtdb_value::coord::TerminalCut| proto::Cut {
-            database_id: database_id.clone(), position: cut.position, time_micros: cut.time_micros,
+        let ask = CensusAsk { expected: query.expected_head_version.map(NonZeroU64::get), final_at: query.final_at };
+        let result = node.access.logical_census(pool, *database, ask, node.footprint_inventory.as_ref()).await;
+        let release = grant.release(self.renewed().await?, &binding)?;
+        let cut_message = |cut: CensusCut| proto::Cut {
+            database_id: database_id.clone(), position: cut.version.0, time_micros: cut.time_micros,
         };
+        let log_cut = |cut: CensusCut| cut.log_position.map(|position| proto::LogCut {
+            database_id: database_id.clone(), log_position: position.0, time_micros: cut.time_micros,
+        });
         let (census, closure) = result.map_err(|error| refusal(&error))?.split();
         let outcome = match census {
             Census::HeadChanged(current) => Outcome::HeadChanged(HeadChanged {
                 current_head_version: current.version,
                 current_cut: Some(cut_message(current.cut)),
+                current_log_cut: log_cut(current.cut),
                 register_version: current.register.version(),
                 register_digest: current.register.digest().to_vec().into(),
                 held: current.held.map(|held| SuspensionIdentity {
@@ -267,6 +271,9 @@ impl BoundHeads {
                         cell: node.access.cell().to_owned(),
                     }),
                 }),
+            }),
+            Census::NotFinal { version, cut, as_of } => Outcome::NotFinal(NotFinal {
+                head_version: version, cut: Some(cut_message(cut)), as_of_micros: as_of.0,
             }),
             Census::At(CensusAt { version, cut, register, as_of, contents }) => {
                 let contents = match contents {
@@ -286,6 +293,7 @@ impl BoundHeads {
                 Outcome::Census(proto::LogicalCensus {
                     head_version: version,
                     cut: Some(cut_message(cut)),
+                    log_cut: log_cut(cut),
                     register_version: register.version(),
                     register_digest: register.digest().to_vec().into(),
                     as_of_micros: as_of.0,
@@ -314,22 +322,22 @@ impl NodeHeads {
     /// The restorable floors of `database_id`, unsealed and admitted to no caller: what a change feed compares its
     /// advances with (wave 46 R6), delivered only under an interest's own admission ([`BoundHeads::floors_sealer`]).
     pub async fn restorable_floors_unsealed(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
-        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let binding = self.access.footprint_binding(database, |_| true, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
+        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Default::default()))?;
+        let (binding, _) = self.access.footprint_binding(database, FootprintAudience::Unreleased, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
-        self.floors_at(binding.pool.as_str(), database, database_id).await
+        self.floors_at(binding.pool.as_str(), binding.database, database_id).await
     }
 
     /// One unsealed head observation for a held change feed.
     /// The feed checks its own interests before delivery.
     pub async fn retained_floor_unsealed(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
-        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let binding = self.access.footprint_binding(database, |_| true, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
+        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Default::default()))?;
+        let (binding, _) = self.access.footprint_binding(database, FootprintAudience::Unreleased, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
-        self.retained_floor_at(binding.pool.as_str(), database, database_id).await
+        self.retained_floor_at(binding.pool.as_str(), binding.database, database_id).await
     }
 
-    async fn retained_floor_at(&self, pool: &str, database: uuid::Uuid, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
+    async fn retained_floor_at(&self, pool: &str, database: AdmittedDatabase, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
         let history = self.access.retained_floor(pool, database).await.map_err(|error| refusal(&error))?;
         Ok(proto::RetainedFloor {
             floor: Some(proto::Cut {
@@ -342,7 +350,7 @@ impl NodeHeads {
         })
     }
 
-    async fn floors_at(&self, pool: &str, database: uuid::Uuid, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
+    async fn floors_at(&self, pool: &str, database: AdmittedDatabase, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
         let history = self.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let read = self.access.incarnation_floors(pool, database, history).await
             .map_err(|error| super::seal_history::chain_refusal(database_id, None, error))?;

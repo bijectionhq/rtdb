@@ -59,6 +59,28 @@ impl Subtree {
         })
     }
 
+    /// The greatest subtrees that hold no object of `named`, which ascends. Together with those objects they are the tree.
+    pub(crate) fn without(named: &[u32]) -> Vec<Self> {
+        fn split(at: Subtree, named: &[u32], free: &mut Vec<Subtree>) {
+            if named.is_empty() {
+                free.push(at);
+                return;
+            }
+            if at.depth == OBJECT_BITS {
+                return;
+            }
+            let depth = at.depth + 1;
+            let (low, high) = (at.prefix << 1, at.prefix << 1 | 1);
+            let below = named.partition_point(|object| (u64::from(*object) >> (OBJECT_BITS - depth)) < high);
+            let (left, right) = named.split_at(below);
+            split(Subtree { depth, prefix: low }, left, free);
+            split(Subtree { depth, prefix: high }, right, free);
+        }
+        let mut free = Vec::new();
+        split(Self { depth: 0, prefix: 0 }, named, &mut free);
+        free
+    }
+
     pub(crate) fn valid(self) -> bool {
         path::in_tree(self.depth, self.prefix)
     }
@@ -219,6 +241,24 @@ impl Cover {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tree_without_its_named_objects_opens_exactly_those() {
+        assert_eq!(Subtree::without(&[]), [Subtree { depth: 0, prefix: 0 }]);
+        for named in [vec![0], vec![65535], vec![0, 1, 2, 3], vec![3, 7, 40, 41, 65535]] {
+            let original = Cover::new(Key32::new([7; 32]));
+            let mut cover = original.clone();
+            let free = Subtree::without(&named);
+            assert!(free.len() <= named.len() * usize::from(OBJECT_BITS));
+            free.iter().for_each(|gone| cover.puncture(*gone));
+            assert!(cover.excludes(&free.into_iter().collect()));
+            for object in [0, 1, 2, 3, 4, 7, 8, 39, 40, 41, 42, 65534, 65535] {
+                let leaf = Leaf { object, page: 5 };
+                let expected = if named.contains(&object) { original.leaf(leaf) } else { Err(Error::Punctured) };
+                assert_eq!(cover.leaf(leaf), expected, "{object} of {named:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_punctured_page_is_underivable_and_every_other_leaf_keeps_its_seed() {

@@ -111,7 +111,7 @@ impl ServingScope {
             let projected = storage.projected(head, memory, &self.labels, batch.cut).await?;
             if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
             let writes = &batch.writes;
-            let before = storage.point_histories(
+            let before = storage.standing_rows(
                 head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
                 CHANGE_IMAGE_READ_BYTES, &scope,
             ).await?;
@@ -121,7 +121,7 @@ impl ServingScope {
                 let visible = |event: &StoredEvent| {
                     event_visible(head, &write.table, batch.cut.basis, event, &self.labels)
                 };
-                let before = before.point(&write.table, write.event.iid)?;
+                let before = before.of(&write.table, write.event.iid)?;
                 let mut visible_before: Vec<_> = table_images(head, &write.table, batch.cut.basis, before).cloned().collect();
                 let mut has_readable_predecessor = false;
                 for event in &mut visible_before {
@@ -158,6 +158,12 @@ impl ServingScope {
             let last = group.cut.basis.position();
             if descending { last.saturating_sub(1) } else { last }
         }));
+        if source.images_typed_rows(&groups) {
+            // The cut that a read of this scope at the page's end takes.
+            let reached = Basis::new(projected_head.database_id(), if descending { upper } else { coverage.through() });
+            let (ScopedCut::At(cut) | ScopedCut::Undone(cut)) = storage.scoped_cut(head, memory, &self.labels, reached).await?;
+            source.show_backfills(&mut groups, cut.basis.position()).await?;
+        }
         Ok(ChangePage {
             restored: bound.restored,
             groups,

@@ -1,7 +1,7 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
 use super::*;
-use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead};
+use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead, WitnessError};
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
 /// it writes or adds to, the rows each `absent` guard that pins no `_id` seeks at its places, the change index entries
@@ -14,17 +14,16 @@ pub(in crate::transact) fn read_keys(
     meta: &rtdb_fold_persisted::history::DbHead, keys: &mut BTreeSet<ReadKey>,
 ) {
     let submit = &request.submit;
-    let typed_point = |table: &TableRef, key: &[u8]| {
-        let placement = class(table);
-        typed_point(lineage_keys, &placement, table, key)
-    };
+    let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key, meta.head().system_time);
     if let Some(expiry) = submit.index_stage_expiry() {
-        keys.insert(point(lineage_keys, &cells::definitions(), &entity_id(&cells::definition_id(&expiry.table))));
+        let registry = cells::definitions();
+        let iid = lineage_keys.table(&registry).of(&entity_id(&cells::definition_id(&expiry.table)));
+        keys.insert(row_read(&registry, iid, meta.head().system_time));
         return;
     }
     keys.insert(whole_table(&cells::definitions()));
     for (table, key) in submit.rows() {
-        keys.insert(typed_point(&table.table_ref(), &key));
+        keys.insert(typed_row(&table.table_ref(), &key));
     }
     for unit in submit.put_units() {
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
@@ -32,9 +31,9 @@ pub(in crate::transact) fn read_keys(
     let binding_table = rtdb_typed::erase::binding::table().table_ref();
     let attachment_table = rtdb_typed::erase::binding::attachment_table().table_ref();
     for binding in submit.binding_points() {
-        keys.insert(typed_point(&binding_table, &binding.key()));
+        keys.insert(typed_row(&binding_table, &binding.key()));
         if binding.intent.descendant().is_some() {
-            keys.insert(typed_point(&attachment_table, &binding.attachment_key()));
+            keys.insert(typed_row(&attachment_table, &binding.attachment_key()));
         }
         let proposed = binding.intent.unit().bytes();
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&proposed)));
@@ -54,7 +53,8 @@ pub(in crate::transact) fn read_keys(
             keys.insert(ReadKey::BatchTime { pos: *since });
         }
         match GuardRows::of(request, guard, predicate) {
-            GuardRows::Pinned(pinned) => keys.extend(pinned.iter().map(|key| typed_point(&predicate.table.table_ref(), key))),
+            // What the row shows now. The next round reads what changed in it since a basis, if the change index names it.
+            GuardRows::Pinned(pinned) => keys.extend(pinned.iter().map(|key| typed_row(&predicate.table.table_ref(), key))),
             GuardRows::Seek(Some(&(through, _))) => {
                 keys.extend(change_keys(predicate, through));
                 keys.insert(ReadKey::BatchTime { pos: through });
@@ -103,11 +103,6 @@ pub(super) enum GuardSeek {
 }
 
 impl GuardSeek {
-    pub(super) fn expiry_ranges(predicate: &Predicate, from: Option<i64>, to: i64) -> impl Iterator<Item = KeyRange> + '_ {
-        predicate.places.iter().map(move |place| index::expiring_at(place, from, Some(to)))
-            .chain(predicate.families.iter().map(|family| index::family_entries(family)))
-    }
-
     pub(super) fn of(predicate: &Predicate, visibility: Option<&Visibility>) -> Self {
         // A unit or expiry seek would discard governed candidates before the judge
         // could require visibility. Pinned guards already read their exact keys.
@@ -131,7 +126,7 @@ pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&Visibility>
         GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::unit_entries(&unit))],
         GuardSeek::Expires(from, to) => {
             let expires = Index::Expires.of(name);
-            GuardSeek::expiry_ranges(predicate, from, to).map(|entries| range(&expires, entries)).collect()
+            PlaceSeeks::of(predicate).expiry_ranges(from, Some(to)).into_iter().map(|entries| range(&expires, entries)).collect()
         }
         GuardSeek::Places => {
             let table = name.table_ref();
@@ -165,6 +160,22 @@ pub(super) fn head(view: &View<'_>) -> Head {
 /// versions of every row it names, the rows each `absent` guard seeks at its places, the changes at each `unchanged`
 /// guard's places, the versions its erases reach, whether an erase closed each unit a row it puts or reads carries,
 /// and its receipt.
+/// What the judge asks a predecessor for and the reads of the decision can lack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::transact) enum Piece { Rows, ExpiryEntries, Changes, Coverage, Deadlines }
+
+impl std::fmt::Display for Piece {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Rows => "rows",
+            Self::ExpiryEntries => "expiry entries",
+            Self::Changes => "changes",
+            Self::Coverage => "index coverage",
+            Self::Deadlines => "row deadlines",
+        })
+    }
+}
+
 pub(super) struct ViewPredecessor<'view, 'reads> {
     view: &'view View<'reads>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
@@ -189,6 +200,8 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
     answers: BTreeMap<(Vec<u8>, [u8; 32]), WitnessCheck>,
     unit_versions: Vec<UnitVersion>,
+    /// How many more versions than `unit_versions` holds a row has that carry an erased unit.
+    unnamed_versions: BTreeMap<(TableName, Vec<u8>), usize>,
     hold_family: Option<std::sync::Arc<[adapter::FamilyHoldVersion]>>,
     /// The versions of `hold_family` and of `unit_versions` that one erase reads. A batch can hold many erases.
     family_lookup: std::sync::OnceLock<FamilyLookup>,
@@ -200,6 +213,8 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     /// key): the deadlines a removal cancels.
     deadlines: BTreeMap<(TableName, Option<Vec<u8>>), Vec<HeldDeadline>>,
     has_open_ancestor: bool,
+    /// The first piece that the judge asked for in this round and that was not read.
+    pub(super) lacking: std::sync::OnceLock<(Piece, TableName)>,
 }
 
 /// Where the versions stand that the erases of a batch copy into their holds.
@@ -244,10 +259,10 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
             unique_counts: BTreeMap::new(), scoped_holders: BTreeMap::new(), sought: BTreeMap::new(),
-            changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
+            changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(),
             hold_family: request.hold_family.clone(), family_lookup: Default::default(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
-            has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
+            has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors, lacking: Default::default(),
         };
         if rtdb_typed::bound::require_fit_authority(submit, request.visibility.bound_authority()).is_err() {
             return Ok(predecessor);
@@ -256,7 +271,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let registry = cells::definitions();
             let id = entity_id(&cells::definition_id(&expiry.table));
             let iid = view.reads.entity_iid(&registry, &id)?;
-            let events = unmasked(view, &registry, view.reads.point(&registry, iid)?);
+            let events = unmasked(view, &registry, view.reads.believed(&registry, iid, view.meta().head().system_time)?);
             if let Some(StoredOperation::Put(stored)) = events.first().map(|event| &event.operation) {
                 let defined = cells::decode_definition(stored)?;
                 if defined.def.table != expiry.table { return Err(invalid_record()); }
@@ -277,17 +292,11 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
         predecessor.read_guards(request, submit.selection_guards(), assigned, answer_replays, submit.rows())?;
         if submit.erases() {
-            predecessor.unit_versions = erasure::unit_versions(view, &predecessor.definitions, &submit.erased_units())?;
-            let missing_erased: BTreeSet<_> = predecessor.unit_versions.iter()
-                .map(|version| (version.table.clone(), version.key.clone()))
-                .filter(|key| predecessor.definitions.contains_key(&key.0) && !predecessor.rows.contains_key(key))
-                .collect();
-            let read_erased = all_read(missing_erased.into_iter().map(|key| {
-                let def = predecessor.definitions.get(&key.0).ok_or_else(invalid_record)?;
-                let rows = entity_rows(view, def, &key.1)?;
-                Ok((key, rows))
-            }))?;
-            predecessor.rows.extend(read_erased);
+            let found = erasure::unit_versions(view, &predecessor.definitions, submit)?;
+            predecessor.unit_versions = found.versions;
+            predecessor.unnamed_versions = found.beyond;
+            let erased = predecessor.unit_versions.iter().map(|version| (version.table.clone(), version.key.clone())).collect();
+            predecessor.read_rows(erased, assigned)?;
         }
         let erased_rows = predecessor.unit_versions.iter().map(|version| (version.table.clone(), Some(version.key.clone())));
         let removable: BTreeSet<_> = submit.removable().into_iter().chain(erased_rows)
@@ -343,12 +352,14 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
                 if self.answers.contains_key(&key) { continue; }
                 let result = match (assigned, request.answers.get(&key)) {
+                    (Some(_), Some(Ok(answer))) if request.answer_floor.passed(answer.witness().cut().basis.position()) => WitnessCheck::Invalid,
                     (Some(time), Some(Ok(answer))) => answer_changed(
                         view, &self.definitions, answer, request.visibility.read_scope(), time,
                         answer_replays.map(|replays| (replays, &key)),
                     )?,
                     (Some(_), Some(Err(error))) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
+                    (_, Some(Err(error))) => WitnessCheck::unopened(error),
                     _ => WitnessCheck::Invalid,
                 };
                 self.answers.insert(key, result);
@@ -374,7 +385,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                     Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), None)?,
                     Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
-                    _ => WitnessCheck::Invalid,
+                    Some(Err(error)) => WitnessCheck::unopened(error),
+                    None => WitnessCheck::Invalid,
                 };
                 self.witnesses.insert(sealed.clone(), result);
                 continue;
@@ -400,18 +412,25 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 },
                 GuardRows::None => {}
             }
-            if let adapter::Guard::Unchanged { since, .. } = guard {
+            // The judge refuses a batch outside its window before it asks a guard.
+            if let adapter::Guard::Unchanged { since, .. } = guard && let Some(commit) = assigned {
                 let since = Version(*since);
                 if let Entry::Vacant(slot) = self.changes.entry((predicate.clone(), since)) {
                     let changes = if since > self.head.cut.through { Err(ChangeError::Unavailable) } else {
                         let prefix = request.staged_unchanged.get(&(predicate.clone(), since.0));
-                        staged_place_changes(view, def, predicate, since, prefix)?
+                        staged_place_changes(view, def, predicate, since, prefix, commit)?
                     };
                     slot.insert(changes);
                 }
             }
         }
-        let missing_ids: Vec<_> = ids.into_iter()
+        self.read_rows(ids, assigned)
+    }
+
+    /// Reads those of `keys` that are not read yet, each with the version that a fold of its expiry at `assigned` names.
+    fn read_rows(&mut self, keys: BTreeSet<(TableName, Vec<u8>)>, assigned: Option<Timestamp>) -> Result<()> {
+        let view = self.view;
+        let missing_ids: Vec<_> = keys.into_iter()
             .filter(|key| !self.rows.contains_key(key) && self.definitions.contains_key(&key.0))
             .collect();
         let loaded_rows = all_read(missing_ids.into_iter().map(|(table, id)| {
@@ -565,7 +584,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let defined = self.definitions.get(&read.table).ok_or_else(invalid_record)?;
             let table = read.table.table_ref();
             let iid = view.reads.entity_iid(&table, &entity_id(&read.key))?;
-            let history = unmasked(view, &table, view.reads.point(&table, iid)?);
+            let history = unmasked(view, &table, view.reads.believed(&table, iid, view.cut.system_time)?);
             let visible = cells::visible_versions(defined, &read.key, history.iter().map(Cow::as_ref), |_| true)?;
             let current = visible.into_iter().find(|(_, row)| row.valid.contains(read.time.0) && row.live_at(read.time.0))
                 .map(|(event, row)| {
@@ -625,6 +644,14 @@ pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<b
     Ok(view.reads.events(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter()
         .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
         .any(|event| matches!(event.operation, StoredOperation::Put(_))))
+}
+
+impl ViewPredecessor<'_, '_> {
+    /// Notes what was not read, for the answer of the decision.
+    fn lacks(&self, piece: Piece, table: &TableName) -> Refusal {
+        self.lacking.get_or_init(|| (piece, table.clone()));
+        Refusal::EvidenceUnavailable
+    }
 }
 
 impl Predecessor for ViewPredecessor<'_, '_> {
@@ -710,11 +737,12 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn versions(&self, table: &TableName, id: &[u8]) -> std::result::Result<Cow<'_, [typed::Row]>, Refusal> {
         if !self.definitions.contains_key(table) { return Ok(Cow::Borrowed(&[])); }
-        self.rows.get(&(table.clone(), id.to_vec())).map(|rows| Cow::Borrowed(rows.as_slice())).ok_or(Refusal::EvidenceUnavailable)
+        self.rows.get(&(table.clone(), id.to_vec())).map(|rows| Cow::Borrowed(rows.as_slice()))
+            .ok_or_else(|| self.lacks(Piece::Rows, table))
     }
 
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> std::result::Result<rtdb_index::projection::VersionId, Refusal> {
-        self.expiry_versions.get(&(table.clone(), key.to_vec())).copied().ok_or(Refusal::EvidenceUnavailable)
+        self.expiry_versions.get(&(table.clone(), key.to_vec())).copied().ok_or_else(|| self.lacks(Piece::ExpiryEntries, table))
     }
 
     fn unique_holders(&self, read: &UniqueRead) -> std::result::Result<u64, Refusal> {
@@ -731,12 +759,13 @@ impl Predecessor for ViewPredecessor<'_, '_> {
             Some(keys) => {
                 let mut rows = Vec::new();
                 for key in keys {
-                    let versions = self.rows.get(&(table.clone(), key)).ok_or(Refusal::EvidenceUnavailable)?;
+                    let versions = self.rows.get(&(table.clone(), key)).ok_or_else(|| self.lacks(Piece::Rows, table))?;
                     rows.extend(versions.iter().map(Cow::Borrowed));
                 }
                 Ok(rows)
             }
-            None => self.sought.get(predicate).map(|rows| rows.iter().map(Cow::Borrowed).collect()).ok_or(Refusal::EvidenceUnavailable),
+            None => self.sought.get(predicate).map(|rows| rows.iter().map(Cow::Borrowed).collect())
+                .ok_or_else(|| self.lacks(Piece::Rows, table)),
         }
     }
 
@@ -744,32 +773,43 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         match self.changes.get(&(predicate.clone(), after)) {
             Some(Ok(changes)) => Ok(changes),
             Some(Err(error)) => Err(*error),
-            None => Err(ChangeError::Unavailable),
+            None => {
+                self.lacks(Piece::Changes, &predicate.table);
+                Err(ChangeError::Unavailable)
+            }
         }
     }
 
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> std::result::Result<&IndexedGuardSelection, IndexedGuardError> {
-        self.indexed_guards.get(&(predicate.clone(), since)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?
-            .as_ref().map_err(|error| *error)
+        self.indexed_guards.get(&(predicate.clone(), since)).ok_or_else(|| {
+            self.lacks(Piece::Changes, &predicate.table);
+            IndexedGuardError::History(ChangeError::Unavailable)
+        })?.as_ref().map_err(|error| *error)
     }
 
-    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> std::result::Result<Option<Version>, Refusal> {
-        match self.witnesses.get(sealed).ok_or(Refusal::InvalidReadWitness)? {
-            WitnessCheck::Invalid => Err(Refusal::InvalidReadWitness),
+    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
+        match self.witnesses.get(sealed).ok_or(WitnessError::Invalid)? {
+            WitnessCheck::Invalid => Err(WitnessError::Invalid),
+            WitnessCheck::TooOld { answer_floor } => Err(WitnessError::TooOld { answer_floor: *answer_floor }),
             WitnessCheck::Checked { first, expiry } =>
                 Ok(first.or_else(|| expiry.filter(|expiry| *expiry <= time).map(|_| self.head.cut.through))),
         }
     }
 
-    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], _: Timestamp) -> std::result::Result<Option<Version>, Refusal> {
+    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], _: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
         match self.answers.get(&(sealed.to_vec(), rtdb_typed::recorded_answer::recipe_digest(recipe))) {
             Some(WitnessCheck::Checked { first, .. }) => Ok(*first),
-            Some(WitnessCheck::Invalid) | None => Err(Refusal::InvalidReadWitness),
+            Some(WitnessCheck::TooOld { answer_floor }) => Err(WitnessError::TooOld { answer_floor: *answer_floor }),
+            Some(WitnessCheck::Invalid) | None => Err(WitnessError::Invalid),
         }
     }
 
     fn unit_versions(&self) -> std::result::Result<&[UnitVersion], Refusal> {
         Ok(&self.unit_versions)
+    }
+
+    fn unnamed_versions(&self, table: &TableName, key: &[u8]) -> usize {
+        self.unnamed_versions.get(&(table.clone(), key.to_vec())).copied().unwrap_or(0)
     }
 
     fn erases_in_parts(&self) -> bool { true }
@@ -815,12 +855,12 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<SectionCoverage, Refusal> {
-        self.coverage.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)
+        self.coverage.get(&(table.clone(), *identity)).copied().ok_or_else(|| self.lacks(Piece::Coverage, table))
     }
 
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> std::result::Result<Vec<HeldDeadline>, Refusal> {
         if !self.definitions.contains_key(table) { return Ok(Vec::new()); }
-        self.deadlines.get(&(table.clone(), key.map(<[u8]>::to_vec))).cloned().ok_or(Refusal::EvidenceUnavailable)
+        self.deadlines.get(&(table.clone(), key.map(<[u8]>::to_vec))).cloned().ok_or_else(|| self.lacks(Piece::Deadlines, table))
     }
 }
 

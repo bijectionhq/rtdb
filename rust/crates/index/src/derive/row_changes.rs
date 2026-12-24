@@ -424,6 +424,7 @@ fn place(spans: &mut Vec<(i64, i64)>, owners: &mut Vec<usize>, span: (i64, i64),
             index <= spans@.len(),
             spans@ == had,
             owners@ == named,
+            span.0 < span.1,
             disjoint(had),
             forall|k: int| 0 <= k < had.len() ==> (#[trigger] had[k]).1 <= span.0 || span.1 <= had[k].0,
             forall|k: int| 0 <= k < index ==> (#[trigger] had[k]).1 <= span.0,
@@ -843,10 +844,14 @@ pub fn row_changes(history: &[Past], basis: usize, positions: &[u64], erased: Op
             let run = Slice { lo: slice.lo, hi: slice.hi, source };
             assert(whole_run(spans@, changes@, run));
             if !recorded(edited@, run, count) {
-                let i = source->Basis_0;
-                assert(run == basis_slice(spans@, i as int));
-                assert(has(spans@, owners@, spans@[i as int], owners@[i as int]));
-                assert(slice == Span { lo: spans@[i as int].0, hi: spans@[i as int].1, version: owners@[i as int] });
+                match source {
+                    Source::Basis(i) => {
+                        assert(run == basis_slice(spans@, i as int));
+                        assert(has(spans@, owners@, spans@[i as int], owners@[i as int]));
+                        assert(slice == Span { lo: spans@[i as int].0, hi: spans@[i as int].1, version: owners@[i as int] });
+                    }
+                    Source::Put(_) => { assert(false); }
+                }
             }
         }
     }

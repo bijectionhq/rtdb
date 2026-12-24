@@ -6,13 +6,13 @@
 //! database that created the group: a fork child that creates a group of the same id keys it apart. Revocation
 //! overwrites the key with a tombstone in both buckets, after which no fork of the family derives it again.
 
-use super::hex;
+use rtdb_value::ordered_hex::hex_bytes;
 
 pub(super) fn path(lineage_hex: &str, origin: [u8; 16], group: [u8; 16]) -> String {
     format!(
         "lineage/{lineage_hex}/custody/{}/{}",
-        hex(&origin),
-        hex(&group)
+        hex_bytes(&origin),
+        hex_bytes(&group)
     )
 }
 

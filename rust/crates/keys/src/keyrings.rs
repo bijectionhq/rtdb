@@ -31,13 +31,14 @@ mod swap_answer;
 
 pub use ggm::{Leaf, PAGE_BITS};
 pub use keyring::{Keyring, RingInventory, Successor};
-pub use lineage_secrets::{LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
+pub use lineage_secrets::{HomeMedium, LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
 pub use page::PageKey;
 use edit_step::SuccessorStep;
 use keyring::{KeyringName, Keyrings, Mutation, Settled, UpdateOutcome};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+use rtdb_value::ordered_hex::hex_bytes;
 
 /// The plaintext lineage key of one source fork family, from the recovery-region replica of the source key home.
 /// Only this crate reads its bytes, to wrap it under the replacement Cell's key home.
@@ -88,7 +89,7 @@ fn home_error(key: String, error: keyhome::Error) -> Error {
 }
 
 fn keyring_error(ring: KeyringId, error: keyhome::Error) -> Error {
-    home_error(format!("keyring {}", hex(&ring.keyring)), error)
+    home_error(format!("keyring {}", hex_bytes(&ring.keyring)), error)
 }
 
 fn home_refusal(error: &keyhome::Error) -> HomeRefusal {
@@ -102,10 +103,6 @@ fn home_refusal(error: &keyhome::Error) -> HomeRefusal {
 
 fn expired_keyring_read(object: &ObjectKey) -> Error {
     Error::KeyLeaseExpired { key: object.to_string() }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn keyring_name(id: [u8; 16]) -> KeyringName {
@@ -351,6 +348,36 @@ impl UnitKeyrings {
         Ok(())
     }
 
+    /// Makes late bytes of `objects` unreadable: uploads under `ring` that collection found missing, deleted or beaten by
+    /// an upload under another keyring. Answers those that `ring` opens no more in either region.
+    ///
+    /// An object that the keyring names is punctured. One without a name has an ordinal that only its publisher knew, so
+    /// with [`Unnamed::Withdrawn`] every ordinal without a name goes. The caller then showed that every other upload under
+    /// the keyring is settled.
+    pub async fn withdraw(&self, ring: KeyringId, objects: &BTreeSet<ObjectKey>, unnamed: Unnamed) -> Result<BTreeSet<ObjectKey>> {
+        let slot = self.leases.slot(ring);
+        let _guard = slot.lock().await;
+        slot.clear();
+        let mut gone = BTreeSet::new();
+        self.keyrings.update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
+            gone.clear();
+            let named: BTreeMap<String, u32> = keyring.objects().map(|(ordinal, name)| (name.to_owned(), ordinal)).collect();
+            for object in objects {
+                match (named.get(object.as_str()), unnamed) {
+                    (Some(ordinal), _) => keyring.puncture_object(*ordinal)?,
+                    (None, Unnamed::Withdrawn) => {}
+                    (None, Unnamed::Kept) => continue,
+                }
+                gone.insert(object.clone());
+            }
+            match unnamed {
+                Unnamed::Withdrawn => keyring.puncture_unnamed(),
+                Unnamed::Kept => Ok(()),
+            }
+        }).await.map_err(|error| keyring_error(ring, error))?;
+        Ok(gone)
+    }
+
     /// Applies `edits`, every one of them to an object of `ring`, in one compare-and-swap of that keyring: each
     /// records its pages' successors and/or punctures the leaves its [`LeafPuncture`] names, which it may only where
     /// its successors' scope covers every database that reads the object. A successor or puncture already recorded is
@@ -526,16 +553,21 @@ impl UnitKeyrings {
     async fn register(&self, ring: KeyringId, registration: Registration<'_>) -> Result<()> {
         let mut conflict = None;
         let result = self.keyrings.update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
-            let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| {
-                let ordinal = u32::from(ordinal);
+            let mut bind = |keyring: &mut Keyring, number: u16, name: &str| {
+                let ordinal = u32::from(number);
                 if keyring.object_name(ordinal).is_some_and(|held| held != name) {
                     conflict = Some(name.to_owned());
                     return Err(keyhome::Error::Conflict);
                 }
+                if keyring.object_name(ordinal).is_none() { keyring.require_not_gone(number)?; }
                 keyring.name_object(ordinal, name)
             };
             match registration {
                 Registration::Coverage(names) => names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name)),
+                Registration::Publication { names, beaten } => {
+                    names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name))?;
+                    beaten.iter().try_for_each(|&ordinal| keyring.puncture_object(u32::from(ordinal)))
+                }
                 Registration::Adoption { ordinal, object } => {
                     keyring.require_intact(ordinal)?;
                     bind(keyring, ordinal, object.as_str())
@@ -585,7 +617,7 @@ impl UnitKeyrings {
             })
             .await
             .map_err(|error| key_error(object, error))?;
-        reserved.ok_or_else(|| Error::Task(format!("Shared keyring {} reserved no ordinal for {name}", hex(&ring.keyring))))
+        reserved.ok_or_else(|| Error::Task(format!("Shared keyring {} reserved no ordinal for {name}", hex_bytes(&ring.keyring))))
     }
 
     /// `ring` as the primary holds it: `None` before it is published, and once it is retired.
@@ -876,8 +908,20 @@ impl ObjectErasure {
     }
 }
 
+/// What [`UnitKeyrings::withdraw`] does with the ordinals that no object has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unnamed {
+    /// Another upload may hold one.
+    Kept,
+    /// No upload that still counts holds one.
+    Withdrawn,
+}
+
 enum Registration<'a> {
     Coverage(&'a BTreeMap<u16, String>),
+    /// `beaten` are the ordinals of uploads that another keyring's upload of the same name preceded. An unanswered send can
+    /// still store one after that name is free again, so none opens from here on.
+    Publication { names: &'a BTreeMap<u16, String>, beaten: &'a BTreeSet<u16> },
     Adoption { ordinal: u16, object: &'a ObjectKey },
 }
 
@@ -900,6 +944,8 @@ impl Ordinal {
 struct Objects {
     created: bool,
     ordinals: BTreeMap<String, Ordinal>,
+    /// The next ordinal of a private keyring. No object takes one that another had.
+    next: u32,
 }
 
 /// Who allocates a publication keyring's ordinals.
@@ -1000,8 +1046,9 @@ impl PublicationKeys {
             let allocated = match (known, self.allocation) {
                 (Some(ordinal), _) => Some(ordinal),
                 (None, Allocation::Private) => {
-                    let next = u16::try_from(objects.ordinals.len())
-                        .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&ring.keyring))))?;
+                    let next = u16::try_from(objects.next)
+                        .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex_bytes(&ring.keyring))))?;
+                    objects.next += 1;
                     objects.ordinals.insert(name.to_owned(), Ordinal::Owned(next));
                     Some(next)
                 }
@@ -1077,9 +1124,10 @@ impl PublicationKeys {
         Ok(original)
     }
 
-    /// Publish this ring's own units. Adopted winners are already covered.
+    /// Publish this ring's own units and puncture the ordinals of the beaten ones. Adopted winners are already covered.
+    /// Whatever this publication writes under a beaten name afterwards takes a new ordinal.
     pub async fn publish(&self) -> Result<()> {
-        let objects = self.objects.lock().await;
+        let mut objects = self.objects.lock().await;
         if !objects.created {
             return Ok(());
         }
@@ -1089,7 +1137,15 @@ impl PublicationKeys {
                 Ordinal::Withdrawn(_) => None,
             })
             .collect();
-        self.keyrings.register(self.ring()?, Registration::Coverage(&names)).await
+        let beaten = objects.ordinals.values()
+            .filter_map(|ordinal| match ordinal {
+                Ordinal::Withdrawn(n) => Some(*n),
+                Ordinal::Owned(_) => None,
+            })
+            .collect();
+        self.keyrings.register(self.ring()?, Registration::Publication { names: &names, beaten: &beaten }).await?;
+        objects.ordinals.retain(|_, ordinal| matches!(ordinal, Ordinal::Owned(_)));
+        Ok(())
     }
 }
 
@@ -1213,6 +1269,49 @@ mod tests {
         other.inventory(lost.ring()).await.unwrap().unwrap().retire().await.unwrap();
         assert!(matches!(adopter.adopt(&object, lost).await, Err(Error::KeyPunctured { .. })));
         assert!(matches!(loser.publish().await, Err(Error::KeyPunctured { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_published_keyring_opens_no_beaten_upload_and_a_later_one_takes_a_new_ordinal() {
+        let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+        let lineage = LineageId([7; 16]);
+        let winner = PublicationKeys::new(keys.clone(), lineage);
+        let loser = PublicationKeys::new(keys.clone(), lineage);
+        let object = ObjectKey::new("catalog/01/0000000000000008").unwrap();
+        let own = ObjectKey::new("catalog/01/0000000000000009").unwrap();
+        let seal = winner.assign(&object).await.unwrap().seal;
+        let beaten = loser.assign(&object).await.unwrap().seal;
+        let kept = loser.assign(&own).await.unwrap().seal;
+        loser.adopt(&object, seal).await.unwrap();
+        loser.publish().await.unwrap();
+        let ring = keys.fresh(&object, beaten).await.unwrap();
+        assert!(ring.is_punctured(Leaf { object: u32::from(beaten.object), page: 0 }));
+        assert!(!ring.is_punctured(Leaf { object: u32::from(kept.object), page: 0 }));
+        assert!(!keys.fresh(&object, seal).await.unwrap().is_punctured(Leaf { object: u32::from(seal.object), page: 0 }));
+        let again = loser.assign(&object).await.unwrap().seal;
+        assert!(again.object > kept.object);
+        loser.publish().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_withdrawn_keyring_opens_only_its_other_named_objects_and_names_no_late_one() {
+        let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+        let publication = PublicationKeys::new(keys.clone(), LineageId([7; 16]));
+        let name = |at: u8| ObjectKey::new(format!("~objects/a/{at}")).unwrap();
+        let kept = publication.assign(&name(0)).await.unwrap().seal;
+        let named = publication.assign(&name(1)).await.unwrap().seal;
+        publication.publish().await.unwrap();
+        let unnamed = publication.assign(&name(2)).await.unwrap().seal;
+        let late = BTreeSet::from([name(1), name(2)]);
+        let opens = async |seal: UnitSeal| !keys.fresh(&name(0), seal).await.unwrap()
+            .is_punctured(Leaf { object: u32::from(seal.object), page: 0 });
+
+        assert_eq!(keys.withdraw(kept.ring(), &late, Unnamed::Kept).await.unwrap(), BTreeSet::from([name(1)]));
+        assert_eq!((opens(kept).await, opens(named).await, opens(unnamed).await), (true, false, true));
+        assert_eq!(keys.withdraw(kept.ring(), &late, Unnamed::Withdrawn).await.unwrap(), late);
+        assert_eq!((opens(kept).await, opens(named).await, opens(unnamed).await), (true, false, false));
+        assert!(matches!(publication.publish().await, Err(Error::KeyPunctured { .. })), "its slow publisher names nothing");
+        assert_eq!(keys.withdraw(kept.ring(), &late, Unnamed::Withdrawn).await.unwrap(), late);
     }
 
     #[tokio::test]
@@ -1927,7 +2026,7 @@ mod tests {
     }
 
     fn keyring_path(ring: KeyringId) -> String {
-        format!("keys/test/keyrings/{}/{}", hex(&ring.lineage.0), hex(&ring.keyring))
+        format!("keys/test/keyrings/{}/{}", hex_bytes(&ring.lineage.0), hex_bytes(&ring.keyring))
     }
 
     async fn held(bucket: &MemoryKeyBucket, ring: KeyringId) -> Option<Bytes> {

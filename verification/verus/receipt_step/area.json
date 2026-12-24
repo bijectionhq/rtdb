@@ -1,5 +1,5 @@
 {
-  "summary": "Pass C3 receipt steps: expiry at the pool watermark, then the skew ceiling, then the receipt the admission began on; a lost finish answers the recorded winner and never records its own outcome. A caller outside the audience of its database gets its own receipt, else learns that the key is expired, and only a key above the watermark is told that the order was never admitted.",
+  "summary": "Pass C3 receipt steps: expiry at the pool watermark, then the skew ceiling, then the receipt the admission began on; a lost finish answers the recorded winner and never records its own outcome. A caller outside the audience of its database gets its own receipt, else learns that the key is expired, and only a key above the watermark is told that the order was never admitted. A refused order is told as never recorded only on the first receipt of its key, after a certain refusal, while that receipt has no outcome and no other pool can hold one. A replay is told that no fork stands under its key only if no receipt holds one, or once the key and the reservation of an unfinished order are over. An order that its object does not show is told as never admitted only while its receipt would still be kept here.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -15,6 +15,12 @@
     "proof::production::admit_receipt_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::finish_receipt_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::outsider_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::nothing_recorded": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::no_fork_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::unseen_order_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::laws::a_free_fork_key_bore_nothing_that_can_stay": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::an_unseen_order_that_is_told_as_never_admitted_did_nothing": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::an_unrecorded_order_never_acted": "verification/verus/receipt_step/laws.rs",
     "proof::laws::never_admitted_means_that_no_receipt_was_deleted": "verification/verus/receipt_step/laws.rs",
     "proof::laws::a_key_at_or_below_the_watermark_is_expired": "verification/verus/receipt_step/laws.rs",
     "proof::laws::a_key_past_the_skew_ceiling_is_refused": "verification/verus/receipt_step/laws.rs",
@@ -177,6 +183,108 @@
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
           "function": "finish_receipt_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_is_told_as_unrecorded": {
+      "defect": "A repeat of an order that applied is told that nothing was recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "    first && for_certain && unfinished && only_here\n}\n\n/// What the receipt of a fork key",
+          "replace": "    for_certain && unfinished && only_here\n}\n\n/// What the receipt of a fork key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "nothing_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_database_is_told_as_unrecorded": {
+      "defect": "An order whose receipt lies in the former pool of its database is told that nothing was recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "    first && for_certain && unfinished && only_here\n}\n\n/// What the receipt of a fork key",
+          "replace": "    first && for_certain && unfinished\n}\n\n/// What the receipt of a fork key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "nothing_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_under_way_is_told_as_none": {
+      "defect": "A fork whose order began and did not finish is told as one that never was.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "            issued_at_millis <= watermark_millis && !reserved\n",
+          "replace": "            !reserved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "no_fork_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reserved_fork_is_told_as_none": {
+      "defect": "A fork is told as none while its reservation still runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "            issued_at_millis <= watermark_millis && !reserved\n",
+          "replace": "            issued_at_millis <= watermark_millis\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "no_fork_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_in_another_pool_is_passed_over": {
+      "defect": "An order whose receipt can lie in another pool is told as never admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "    if begun || !only_here {\n",
+          "replace": "    if begun {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "unseen_order_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_begun_order_is_told_as_never": {
+      "defect": "An order that began is told as never admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "    if begun || !only_here {\n",
+          "replace": "    if !only_here {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "unseen_order_step",
           "category": "postcondition not satisfied"
         }
       ]

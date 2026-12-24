@@ -140,6 +140,10 @@ pub struct DerivedFootprint<A> {
     #[serde(deserialize_with = "decode_projections", bound(deserialize = "A: Deserialize<'de>"))]
     projections: Vec<ProjectionFootprint<A>>,
     total_time: Option<TotalTime>,
+    /// The instant that a place selection judged expiry at, where it is later than the cut.
+    /// It stands in the filter of the recorded answer, and whoever opens the answer for a live reader sets it here.
+    #[serde(skip)]
+    selection_live_at: Option<Timestamp>,
 }
 
 /// Whether no census premise stands beside another projection.
@@ -352,7 +356,7 @@ impl<A: Clone> DerivedFootprint<A> {
             sections: Arc::new(Sections::PlaceCensus(PlaceCensusPremise { section: rtdb_index::occupancy::key(table), generation, erasure })),
             keys: Arc::new(Footprint::keys(vec![rtdb_index::occupancy::after(None)])),
             epochs: Arc::default(), live_at: None,
-        }], total_time: None }
+        }], total_time: None, selection_live_at: None }
     }
 
     pub fn place_census_premise(&self) -> Option<&PlaceCensusPremise> {
@@ -371,7 +375,7 @@ impl<A: Clone> DerivedFootprint<A> {
             keys: Arc::new(Footprint::keys(vec![range.clone()])),
             sections: Arc::new(Sections::PlaceCensusRange(PlaceCensusRangePremise { census, range, hold })),
             epochs: Arc::default(), live_at: None,
-        }], total_time: None }
+        }], total_time: None, selection_live_at: None }
     }
 
     pub fn place_census_range_premise(&self) -> Option<&PlaceCensusRangePremise> {
@@ -384,7 +388,7 @@ impl<A: Clone> DerivedFootprint<A> {
 
     /// An answer evaluated from row histories instead of a signed section.
     pub fn place_selection() -> Self {
-        Self { projections: Vec::new(), total_time: None }
+        Self { projections: Vec::new(), total_time: None, selection_live_at: None }
     }
 
     pub fn is_place_selection(&self) -> bool { self.projections.is_empty() }
@@ -394,7 +398,7 @@ impl<A: Clone> DerivedFootprint<A> {
             sections: Arc::new(Sections::Rows { places, expiry }),
             keys: Arc::new(Footprint::keys(Vec::new())),
             epochs: Arc::default(), live_at: None,
-        }], total_time: None }
+        }], total_time: None, selection_live_at: None }
     }
 
     pub fn row_scope(&self) -> Option<(&BTreeSet<Vec<u8>>, Option<Timestamp>)> {
@@ -455,14 +459,14 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn new(places: BTreeMap<SectionKey, BTreeSet<Vec<u8>>>, keys: Footprint) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::Partitioned(places)), keys: Arc::new(keys), epochs: Arc::default(), live_at: None,
-        }], total_time: None }
+        }], total_time: None, selection_live_at: None }
     }
 
     pub fn ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::OrderedRanges(section)), keys: Arc::new(Footprint::keys(ranges)),
             epochs: Arc::default(), live_at: None,
-        }], total_time: None }
+        }], total_time: None, selection_live_at: None }
     }
 
     /// Ranges of an exact vector read that never consults a learned router or calibration.
@@ -470,14 +474,14 @@ impl<A: Clone> DerivedFootprint<A> {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::ExactVector(section)), keys: Arc::new(Footprint::keys(ranges)),
             epochs: Arc::default(), live_at: None,
-        }], total_time: None }
+        }], total_time: None, selection_live_at: None }
     }
 
     pub fn summary(section: SectionKey, ranges: Vec<KeyRange>, summary: A) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::Summary(section, summary)), keys: Arc::new(Footprint::keys(ranges)),
             epochs: Arc::default(), live_at: None,
-        }], total_time: None }
+        }], total_time: None, selection_live_at: None }
     }
 
     pub fn with_membership(mut self, membership: MembershipRange) -> Self {
@@ -552,12 +556,20 @@ impl<A: Clone> DerivedFootprint<A> {
         })
     }
 
+    /// The clock at which the summary over `section` was read at `cut`.
+    pub fn summary_frame(&self, section: &SectionKey, cut: TimedCut) -> TotalFrame {
+        self.total_time.map_or_else(
+            || TotalFrame { live_at: self.live_at(section).unwrap_or(cut.system_time), moving_valid_time: false },
+            |time| time.frame,
+        )
+    }
+
     pub fn summary_clock(
         &self, cut: TimedCut, valid: ValidSlice, slices: impl IntoIterator<Item = SignedEntry>,
         kept: impl IntoIterator<Item = KeptCount>,
     ) -> Option<SummaryClock> {
         let (section, keys) = self.summary_projection()?;
-        let frame = self.total_time.map_or(TotalFrame { live_at: cut.system_time, moving_valid_time: false }, |time| time.frame);
+        let frame = self.summary_frame(section, cut);
         Some(SummaryClock::new(section.clone(), Arc::clone(keys), frame, valid, slices, kept))
     }
 
@@ -608,8 +620,24 @@ impl<A: Clone> DerivedFootprint<A> {
 
     /// This footprint of a read that judged expiry at `instant`, after its cut.
     pub fn with_live_at(mut self, instant: Timestamp) -> Self {
-        for projection in &mut self.projections { projection.live_at = Some(instant); }
+        self.set_live_at(instant);
         self
+    }
+
+    /// Records that the read judged the rows of its own table at `instant`, after its cut.
+    /// It read the grants of a registry at the cut.
+    pub fn set_live_at(&mut self, instant: Timestamp) {
+        if self.is_place_selection() { self.selection_live_at = Some(instant); }
+        for projection in &mut self.projections {
+            if !matches!(projection.sections.as_ref(), Sections::Membership(_)) { projection.live_at = Some(instant); }
+        }
+    }
+
+    /// The instant at which a read that took its rows from their histories judged expiry, where it is later than the cut.
+    pub fn rows_live_at(&self) -> Option<Timestamp> {
+        if self.is_place_selection() { return self.selection_live_at; }
+        self.projections.iter().find(|projection| matches!(projection.sections.as_ref(), Sections::Rows { .. }))
+            .and_then(|projection| projection.live_at)
     }
 
     /// The instant a read of `section` judged expiry at, where it is later than the cut. An entry that expired by then
@@ -1060,6 +1088,7 @@ mod tests {
                 assert!(built.is_err(), "no caller builds one");
                 let forged = DerivedFootprint {
                     projections: left.projections.iter().chain(&right.projections).cloned().collect(), total_time: None,
+                    selection_live_at: None,
                 };
                 let bytes = witness_encoding().serialize(&forged).unwrap();
                 assert!(witness_encoding().deserialize::<DerivedFootprint<()>>(&bytes).is_err(), "no decode admits one");

@@ -424,6 +424,60 @@ async fn an_await_token_above_the_snapshot_of_a_transaction_asks_for_a_new_trans
 }
 
 #[tokio::test]
+async fn a_write_that_is_stopped_half_way_fails_its_transaction() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    let mut stopped = 0;
+    for polls in 1.. {
+        state.begin().unwrap();
+        let staged = {
+            let mut write = std::pin::pin!(state.execute_operation(insert()));
+            let mut staged = false;
+            for _ in 0..polls {
+                if futures::poll!(write.as_mut()).is_ready() { staged = true; break; }
+                tokio::task::yield_now().await;
+            }
+            staged
+        };
+        if staged { break; }
+        match state.status() {
+            TransactionStatus::Pending => state.rollback_tx().unwrap(),
+            TransactionStatus::Failed => {
+                stopped += 1;
+                assert_eq!(state.commit_tx(None).await.unwrap_err().code.name, "rtdb.session/tx-failed", "a commit answers for no write that may be missing");
+            }
+            status => panic!("the write is neither staged nor given up: {status:?}"),
+        }
+    }
+    assert!(stopped > 0, "no write was stopped half way");
+    state.commit_tx(None).await.unwrap().applied().unwrap();
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn a_first_write_that_is_refused_fails_its_transaction_and_a_begin_there_says_so() {
+    use rtdb_auth::{PolicyGrant, Right, RightSet};
+
+    let placed = Placed::start(local()).await;
+    let grants = [("rtdb".into(), PolicyGrant::rights(RightSet::only(Right::Read)))].into();
+    let reader = authz::configured_principal("reader", grants, placed.node.memory()).await;
+    let mut session = placed.node.session("rtdb", reader).unwrap();
+    let state = session.state_mut();
+    for settings in [TransactionSettings::default(), read_write()] {
+        state.begin_with(settings).unwrap();
+        assert_eq!(state.begin().unwrap_err().code.name, "rtdb.session/tx-already-open");
+        assert_eq!(state.execute_operation(insert()).await.unwrap_err().code, rtdb_auth::errors::DATABASE_NOT_GRANTED);
+        assert_eq!(state.status(), TransactionStatus::Failed);
+        assert_eq!(state.begin().unwrap_err().code.name, "rtdb.session/tx-failed");
+        assert_eq!(state.commit_tx(None).await.unwrap_err().code.name, "rtdb.session/tx-failed", "a commit answers for no write that is missing");
+        assert_eq!(state.status(), TransactionStatus::Idle);
+    }
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_transport_can_judge_the_read_of_a_transaction_while_a_statement_runs() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();
@@ -593,6 +647,66 @@ async fn while_control_is_silent_a_keyed_commit_gets_only_the_receipt_of_its_own
     drop(session);
     drop(node);
     placed.stop().await;
+}
+
+/// Key bindings whose bind lasts longer than the proof of the account that asks, which the provider then answers for.
+struct SlowBirths {
+    issuer: Arc<rtdb_auth::test_issuer::TestIssuer>,
+    then: rtdb_auth::test_issuer::IssuerAnswer,
+    lasts: std::time::Duration,
+    binds: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl rtdb_session::key_births::KeyBirths for SlowBirths {
+    async fn bind(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
+        self.binds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.issuer.answers(self.then);
+        tokio::time::sleep(self.lasts).await;
+        Ok(rtdb_session::key_births::KeyOrigin::Current)
+    }
+
+    async fn resolve(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
+        panic!("a commit binds its key")
+    }
+
+    async fn original_receipt(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: rtdb_value::coord::DatabaseId) -> Result<rtdb_session::key_births::OriginalReceipt> {
+        panic!("no key is rebound")
+    }
+}
+
+#[tokio::test]
+async fn a_keyed_commit_whose_bind_outlives_the_account_applies_nothing() {
+    use rtdb_auth::test_issuer::{IssuerAnswer, TestIssuer};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    for (then, applied) in [(IssuerAnswer::Vouches, true), (IssuerAnswer::Refuses, false)] {
+        let (placed, mut owner) = opened().await;
+        let kept = TxOp::sql("INSERT INTO docs (_id, value) VALUES (0, 0)".into(), None);
+        assert!(owner.state_mut().execute_tx(vec![kept], AutonomousTxOptions::default()).await.unwrap().committed());
+        let proof_age = Duration::from_secs(1);
+        let (issuer, account) = TestIssuer::login(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), proof_age).await;
+        let births = Arc::new(SlowBirths { issuer, then, lasts: proof_age + Duration::from_millis(100), binds: AtomicUsize::new(0) });
+        let node = placed.node.clone().with_key_births(Arc::clone(&births) as Arc<dyn rtdb_session::key_births::KeyBirths>);
+        let mut session = node.session("rtdb", account).unwrap();
+        let state = session.state_mut();
+        state.begin_with(keyed_until(b"order-9", in_ten_minutes())).unwrap();
+        state.execute_operation(insert()).await.unwrap();
+        let answer = state.commit_tx(None).await;
+        assert_eq!(births.binds.load(Ordering::Relaxed), 1, "{then:?}");
+        if applied {
+            assert!(matches!(answer.unwrap(), CommitResult::Executed(result) if result.committed()));
+            assert_eq!(ids(&mut owner, "docs").await, [Value::I64(0), Value::I64(1)]);
+        } else {
+            let refused = answer.err().expect("the account ended while its key was bound");
+            assert_eq!(refused.code, rtdb_auth::errors::REFRESH_FAILED);
+            assert_eq!(ids(&mut owner, "docs").await, [Value::I64(0)]);
+        }
+        drop((session, owner));
+        drop(node);
+        placed.stop().await;
+    }
 }
 
 #[tokio::test]
@@ -905,6 +1019,36 @@ async fn awaited_writes_merge_await_tokens_across_database_changes() {
 }
 
 #[tokio::test]
+async fn a_session_whose_commit_a_restore_undid_is_told_once_and_then_reads_the_restored_history() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.execute_operation(insert()).await.unwrap();
+    let kept = state.last_submitted().unwrap().tx_key().system_time;
+    let standing = state.effective_read_floor().cloned();
+    state.execute_operation(TxOp::sql("INSERT INTO docs (_id, value) VALUES (2, 2)".into(), None)).await.unwrap();
+    let undone = state.effective_read_floor().cloned();
+    placed.seat("rtdb").maintenance().restore_to(kept).await.unwrap();
+
+    let refusal = session.query_sql("SELECT _id FROM docs", vec![]).await.err().unwrap();
+    assert_eq!(refusal.code.name, rtdb_value::error::CUT_UNDONE);
+    assert_eq!(session.state().effective_read_floor(), None);
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
+
+    session.state_mut().set_read_floor(undone.clone()).unwrap();
+    assert_eq!(session.state_mut().prepare_basis().await.unwrap_err().code.name, rtdb_value::error::CUT_UNDONE);
+    assert!(session.state_mut().prepare_basis().await.is_ok());
+    session.state_mut().set_read_floor(undone).unwrap();
+    assert_eq!(session.state_mut().handed_read_floor().await.unwrap_err().code.name, rtdb_value::error::CUT_UNDONE);
+    assert_eq!(session.state_mut().handed_read_floor().await.unwrap(), None);
+
+    session.state_mut().set_read_floor(standing.clone()).unwrap();
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
+    assert_eq!(session.state().effective_read_floor().cloned(), standing, "the restored cut itself stands");
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_commit_mode_override_selects_submission_or_execution() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();
@@ -1097,8 +1241,8 @@ async fn handoff_retains_the_floors_of_unattached_databases() {
     let acknowledged = image.read_floor.basis_for(&local).unwrap();
     let floor = rtdb_value::coord::Cut::new(unattached, 42);
     image.read_floor = Default::default();
-    image.read_floor.advance(local, rtdb_value::coord::Cut::new(local, 0));
-    image.read_floor.advance(unattached, floor);
+    image.read_floor.advance(rtdb_value::coord::Cut::new(local, 0));
+    image.read_floor.advance(floor);
 
     state.restore(image).unwrap();
 

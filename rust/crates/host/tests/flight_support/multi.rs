@@ -79,6 +79,8 @@ pub struct Grpc {
     pub configured_realm: Option<rtdb_domain::names::CellName>,
     pub tls: Option<rustls::ServerConfig>,
     pub auth: Option<AuthConfig>,
+    /// The identity provider that `auth` names; absent, the node reaches none.
+    pub issuer: Option<Arc<rtdb_auth::test_issuer::TestIssuer>>,
 }
 
 /// What `rtdb.v1.Rtdb` serves beside this node's catalog.
@@ -213,7 +215,11 @@ impl Running {
                 auth_config, memory, monotonic, None, realm.clone(),
                 grpc.trust_roots.clone().expect("a configured realm has recorded policy roots"),
             ).await,
-            None => Authenticator::open(auth_config, memory, monotonic, None).await,
+            None => {
+                let issuer = setup.grpc.as_ref().and_then(|grpc| grpc.issuer.clone());
+                let transport = issuer.map(|http| rtdb_auth::OidcTransport { http, wall: Arc::clone(&node_clock) });
+                Authenticator::open(auth_config, memory, monotonic, transport).await
+            }
         }.unwrap();
         let mut services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(Metrics)) };
@@ -246,13 +252,13 @@ impl Running {
         server.fixture_tls = fixture_tls;
         // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the gRPC listener
         // with Flight SQL, routed by path, behind the shared gRPC admission.
-        let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+        let mut router = rtdb_grpc::router::GrpcPathRouter::new(node.monotonic());
         if let Some(grpc) = setup.grpc.clone() {
             let admission = AdmissionLayer::new(
-                auth, grpc.trust_roots, node.memory(), Arc::clone(node.clock()),
+                auth, grpc.trust_roots, node.memory(), node.monotonic(), Arc::clone(node.clock()),
                 node.cancellation().child_token(), maximum_concurrent_calls,
             );
-            let data = grpc.data.map(|routes| admission.admit(DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), routes, admission.chains().cloned())));
+            let data = grpc.data.map(|routes| admission.admit(DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), routes, admission.chains().cloned(), std::time::Duration::from_secs(300))));
             let cell = grpc.cell.map(|routes| {
                 admission.admit(CellService::new(routes, admission.chains().cloned(), node.monotonic(), Arc::clone(node.clock())))
             });
@@ -297,7 +303,7 @@ impl Running {
                 .with_capability_scope("pool".into(), id.as_bytes().to_vec()),
         ));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot");
-        let placement = AttachmentGeneration { database: id, writer_epoch: version };
+        let placement = AttachmentGeneration { database: id.into(), writer_epoch: version };
         self.node.attach_hosted(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.names.lock().unwrap().0.get_mut(name).expect("a created name").1 = Some(Placed { id, serving, seat });
     }

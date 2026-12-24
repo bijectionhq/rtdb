@@ -108,15 +108,11 @@ pub trait Coded: Sized {
         ensures a.same(b), x == y;
 }
 
-proof fn a_word_ends(a: u64, b: u64, x: Seq<u8>, y: Seq<u8>)
-    requires word(a) + x == word(b) + y,
-    ensures a == b, x == y,
+/// A tag and what follows it, written after `held`.
+proof fn a_tag_leads(held: Seq<u8>, tag: u8, rest: Seq<u8>)
+    ensures (held + seq![tag]) + rest == held + (seq![tag] + rest),
 {
-    let (left, right) = (word(a) + x, word(b) + y);
-    assert(left.take(8) =~= word(a) && right.take(8) =~= word(b));
-    big_endian::value_bytes(a);
-    big_endian::value_bytes(b);
-    assert(left.skip(8) =~= x && right.skip(8) =~= y);
+    assert((held + seq![tag]) + rest =~= held + (seq![tag] + rest));
 }
 
 proof fn a_tag_ends(a: u8, b: u8, rest: Seq<u8>, other: Seq<u8>, x: Seq<u8>, y: Seq<u8>)
@@ -164,13 +160,13 @@ impl Coded for u32 {
 impl Coded for u64 {
     open spec fn code(self) -> Seq<u8> { word(self) }
     open spec fn same(self, other: Self) -> bool { self == other }
-    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { a_word_ends(a, b, x, y); }
+    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { big_endian::ends(a, b, x, y); }
 }
 
 impl Coded for usize {
     open spec fn code(self) -> Seq<u8> { word(self as u64) }
     open spec fn same(self, other: Self) -> bool { self == other }
-    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { a_word_ends(a as u64, b as u64, x, y); }
+    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { big_endian::ends(a as u64, b as u64, x, y); }
 }
 
 impl Coded for i128 {
@@ -181,8 +177,8 @@ impl Coded for i128 {
         let (other_high, other_low) = (((b as u128) >> 64u128) as u64, b as u64);
         assert(a.code() + x =~= word(high) + (word(low) + x));
         assert(b.code() + y =~= word(other_high) + (word(other_low) + y));
-        a_word_ends(high, other_high, word(low) + x, word(other_low) + y);
-        a_word_ends(low, other_low, x, y);
+        big_endian::ends(high, other_high, word(low) + x, word(other_low) + y);
+        big_endian::ends(low, other_low, x, y);
         assert(a == b) by (bit_vector)
             requires ((a as u128) >> 64u128) as u64 == ((b as u128) >> 64u128) as u64, a as u64 == b as u64;
     }
@@ -191,7 +187,7 @@ impl Coded for i128 {
 impl Coded for F64 {
     open spec fn code(self) -> Seq<u8> { word(leaf::one_nan(self)) }
     open spec fn same(self, other: Self) -> bool { leaf::one_nan(self) == leaf::one_nan(other) }
-    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { a_word_ends(leaf::one_nan(a), leaf::one_nan(b), x, y); }
+    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { big_endian::ends(leaf::one_nan(a), leaf::one_nan(b), x, y); }
 }
 
 impl Coded for leaf::Text {
@@ -282,7 +278,7 @@ impl<T: Coded> Coded for Vec<T> {
         count_word(b.len() as u64);
         assert(a.code() + x =~= word(a.len() as u64) + (tail + x));
         assert(b.code() + y =~= word(b.len() as u64) + (other + y));
-        a_word_ends(a.len() as u64, b.len() as u64, tail + x, other + y);
+        big_endian::ends(a.len() as u64, b.len() as u64, tail + x, other + y);
         items_end(a@, b@, x, y);
     }
 }
@@ -433,19 +429,41 @@ pub open spec fn same_answer<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R
 type Scored<R> = Vec<(RankedEntry<R>, F64)>;
 type Pairs<R> = Vec<(usize, Option<RankedEntry<R>>)>;
 
-proof fn an_answer_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x: Seq<u8>, y: Seq<u8>)
-    requires answer_bytes(a) + x == answer_bytes(b) + y,
+proof fn spatial_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x: Seq<u8>, y: Seq<u8>)
+    requires kind(a) == 1, kind(b) == kind(a), body(a) + x == body(b) + y,
     ensures same_answer(a, b), x == y,
-    decreases a,
 {
-    a_tag_ends(kind(a), kind(b), body(a), body(b), x, y);
     match (a, b) {
-        (RankedSnapshot::Spatial { entries, truncated }, RankedSnapshot::Spatial { entries: e, truncated: t }) => {
+        (
+            RankedSnapshot::Spatial { entries, truncated },
+            RankedSnapshot::Spatial { entries: e, truncated: t },
+        ) => {
             <(Scored<R>, bool)>::ends((entries, truncated), (e, t), x, y);
         }
-        (RankedSnapshot::Vector { entries, truncated, served }, RankedSnapshot::Vector { entries: e, truncated: t, served: s }) => {
+        _ => {}
+    }
+}
+
+proof fn vector_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x: Seq<u8>, y: Seq<u8>)
+    requires kind(a) == 2, kind(b) == kind(a), body(a) + x == body(b) + y,
+    ensures same_answer(a, b), x == y,
+{
+    match (a, b) {
+        (
+            RankedSnapshot::Vector { entries, truncated, served },
+            RankedSnapshot::Vector { entries: e, truncated: t, served: s },
+        ) => {
             <(Scored<R>, (bool, ExactVectorCounter))>::ends((entries, (truncated, served)), (e, (t, s)), x, y);
         }
+        _ => {}
+    }
+}
+
+proof fn text_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x: Seq<u8>, y: Seq<u8>)
+    requires kind(a) == 3, kind(b) == kind(a), body(a) + x == body(b) + y,
+    ensures same_answer(a, b), x == y,
+{
+    match (a, b) {
         (
             RankedSnapshot::Text { entries, truncated, mode, statistics },
             RankedSnapshot::Text { entries: e, truncated: t, mode: m, statistics: s },
@@ -454,6 +472,15 @@ proof fn an_answer_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x:
                 (entries, (truncated, (mode, statistics))), (e, (t, (m, s))), x, y,
             );
         }
+        _ => {}
+    }
+}
+
+proof fn fused_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x: Seq<u8>, y: Seq<u8>)
+    requires kind(a) == 4, kind(b) == kind(a), body(a) + x == body(b) + y,
+    ensures same_answer(a, b), x == y,
+{
+    match (a, b) {
         (
             RankedSnapshot::Fused { entries, pre_require_all_truncated, leg_truncated, leg_served },
             RankedSnapshot::Fused { entries: e, pre_require_all_truncated: p, leg_truncated: t, leg_served: s },
@@ -462,9 +489,64 @@ proof fn an_answer_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x:
                 (entries, (pre_require_all_truncated, (leg_truncated, leg_served))), (e, (p, (t, s))), x, y,
             );
         }
+        _ => {}
+    }
+}
+
+proof fn an_answer_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x: Seq<u8>, y: Seq<u8>)
+    requires answer_bytes(a) + x == answer_bytes(b) + y,
+    ensures same_answer(a, b), x == y,
+    decreases a, 1nat,
+{
+    a_tag_ends(kind(a), kind(b), body(a), body(b), x, y);
+    if kind(a) == 1 {
+        spatial_ends(a, b, x, y);
+    } else if kind(a) == 2 {
+        vector_ends(a, b, x, y);
+    } else if kind(a) == 3 {
+        text_ends(a, b, x, y);
+    } else if kind(a) == 4 {
+        fused_ends(a, b, x, y);
+    } else {
+        joined_ends(a, b, x, y);
+    }
+}
+
+proof fn grouped(first: Seq<u8>, second: Seq<u8>, rest: Seq<u8>)
+    ensures (first + second) + rest == first + (second + rest),
+{
+    assert((first + second) + rest =~= first + (second + rest));
+}
+
+/// A joined snapshot is its left snapshot and then the parts of its own.
+proof fn left_comes_first<R: Coded>(of: RankedSnapshot<R>, x: Seq<u8>)
+    ensures
+        match of {
+            RankedSnapshot::JoinedLeft { left, left_complete } => body(of) + x == answer_bytes(*left) + (left_complete.code() + x),
+            RankedSnapshot::Joined { left, pairs, omitted, has_more, left_complete } =>
+                body(of) + x == answer_bytes(*left) + ((pairs, (omitted, (has_more, left_complete))).code() + x),
+            _ => true,
+        },
+{
+    match of {
+        RankedSnapshot::JoinedLeft { left, left_complete } => grouped(answer_bytes(*left), left_complete.code(), x),
+        RankedSnapshot::Joined { left, pairs, omitted, has_more, left_complete } =>
+            grouped(answer_bytes(*left), (pairs, (omitted, (has_more, left_complete))).code(), x),
+        _ => {}
+    }
+}
+
+proof fn joined_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x: Seq<u8>, y: Seq<u8>)
+    requires kind(a) == 5 || kind(a) == 6, kind(b) == kind(a), body(a) + x == body(b) + y,
+    ensures same_answer(a, b), x == y,
+    decreases a, 0nat,
+{
+    // The bytes of the left snapshot stand here as one part. What they are made of is the claim of `an_answer_ends`.
+    hide(answer_bytes);
+    left_comes_first(a, x);
+    left_comes_first(b, y);
+    match (a, b) {
         (RankedSnapshot::JoinedLeft { left, left_complete }, RankedSnapshot::JoinedLeft { left: l, left_complete: c }) => {
-            assert(body(a) + x =~= answer_bytes(*left) + (left_complete.code() + x));
-            assert(body(b) + y =~= answer_bytes(*l) + (c.code() + y));
             an_answer_ends(*left, *l, left_complete.code() + x, c.code() + y);
             bool::ends(left_complete, c, x, y);
         }
@@ -473,12 +555,10 @@ proof fn an_answer_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x:
             RankedSnapshot::Joined { left: l, pairs: p, omitted: o, has_more: m, left_complete: c },
         ) => {
             let (rest, other) = ((pairs, (omitted, (has_more, left_complete))), (p, (o, (m, c))));
-            assert(body(a) + x =~= answer_bytes(*left) + (rest.code() + x));
-            assert(body(b) + y =~= answer_bytes(*l) + (other.code() + y));
             an_answer_ends(*left, *l, rest.code() + x, other.code() + y);
             <(Pairs<R>, (u64, (bool, bool)))>::ends(rest, other, x, y);
         }
-        _ => { assert(false); }
+        _ => {}
     }
 }
 
@@ -677,6 +757,63 @@ impl<R: Part> Part for FusedTopEntry<R> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + (*entries, (*truncated, (*mode, *statistics))).code()))]
+fn put_text<R: Part>(
+    to: &mut Framing, entries: &Vec<(RankedEntry<R>, F64)>, truncated: &bool, mode: &TextCorpusMode, statistics: &Option<TextStatistics>,
+) {
+    entries.put(to);
+    truncated.put(to);
+    mode.put(to);
+    statistics.put(to);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + (*entries, (*truncated, (*mode, *statistics))).code()); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + (*entries, (*truncated, (*legs, *served))).code()))]
+fn put_fused<R: Part>(
+    to: &mut Framing, entries: &Vec<FusedTopEntry<RankedEntry<R>>>, truncated: &bool, legs: &Vec<bool>, served: &Vec<Option<ExactVectorCounter>>,
+) {
+    entries.put(to);
+    truncated.put(to);
+    legs.put(to);
+    served.put(to);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + (*entries, (*truncated, (*legs, *served))).code()); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + (*entries, (*truncated, *served)).code()))]
+fn put_vector<R: Part>(
+    to: &mut Framing, entries: &Vec<(RankedEntry<R>, F64)>, truncated: &bool, served: &ExactVectorCounter,
+) {
+    entries.put(to);
+    truncated.put(to);
+    served.put(to);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + (*entries, (*truncated, *served)).code()); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + (*entries, *truncated).code()))]
+fn put_spatial<R: Part>(
+    to: &mut Framing, entries: &Vec<(RankedEntry<R>, F64)>, truncated: &bool,
+) {
+    entries.put(to);
+    truncated.put(to);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + (*entries, *truncated).code()); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + (*pairs, (*omitted, (*has_more, *left_complete))).code()))]
+fn put_pairs<R: Part>(
+    to: &mut Framing, pairs: &Vec<(usize, Option<RankedEntry<R>>)>, omitted: &u64, has_more: &bool, left_complete: &bool,
+) {
+    pairs.put(to);
+    omitted.put(to);
+    has_more.put(to);
+    left_complete.put(to);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(to@ =~= old(to)@ + (*pairs, (*omitted, (*has_more, *left_complete))).code()); }
+}
+
 /// Writes every field of the snapshot.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures final(to)@ == old(to)@ + answer_bytes(*answer),
@@ -686,45 +823,43 @@ fn put_answer<R: Part>(to: &mut Framing, answer: &RankedSnapshot<R>) {
     match answer {
         RankedSnapshot::Spatial { entries, truncated } => {
             to.tag(1);
-            entries.put(to);
-            truncated.put(to);
+            put_spatial(to, entries, truncated);
         }
         RankedSnapshot::Vector { entries, truncated, served } => {
             to.tag(2);
-            entries.put(to);
-            truncated.put(to);
-            served.put(to);
+            put_vector(to, entries, truncated, served);
         }
         RankedSnapshot::Text { entries, truncated, mode, statistics } => {
             to.tag(3);
-            entries.put(to);
-            truncated.put(to);
-            mode.put(to);
-            statistics.put(to);
+            put_text(to, entries, truncated, mode, statistics);
         }
         RankedSnapshot::Fused { entries, pre_require_all_truncated, leg_truncated, leg_served } => {
             to.tag(4);
-            entries.put(to);
-            pre_require_all_truncated.put(to);
-            leg_truncated.put(to);
-            leg_served.put(to);
+            put_fused(to, entries, pre_require_all_truncated, leg_truncated, leg_served);
         }
         RankedSnapshot::JoinedLeft { left, left_complete } => {
             to.tag(5);
             put_answer(to, left);
             left_complete.put(to);
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(to@ =~= (old(to)@ + seq![5u8]) + (answer_bytes(**left) + left_complete.code())); }
         }
         RankedSnapshot::Joined { left, pairs, omitted, has_more, left_complete } => {
             to.tag(6);
             put_answer(to, left);
-            pairs.put(to);
-            omitted.put(to);
-            has_more.put(to);
-            left_complete.put(to);
+            put_pairs(to, pairs, omitted, has_more, left_complete);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let tail = (*pairs, (*omitted, (*has_more, *left_complete))).code();
+                assert(to@ =~= (old(to)@ + seq![6u8]) + (answer_bytes(**left) + tail));
+            }
         }
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(to@ =~= old(to)@ + answer_bytes(*answer)); }
+    proof! {
+        assert(to@ == (old(to)@ + seq![kind(*answer)]) + body(*answer));
+        a_tag_leads(old(to)@, kind(*answer), body(*answer));
+    }
 }
 
 /// The digest of a snapshot, under the domain of its hash.

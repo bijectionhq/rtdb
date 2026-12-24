@@ -7,11 +7,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 mod canonical;
+mod kept_arm;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod placed;
 mod recorded;
 pub use canonical::CanonicalRequest;
-pub(crate) use recorded::Answered;
+pub(crate) use kept_arm::Answered;
+pub use kept_arm::SubmissionKind;
 pub use recorded::{Recorded, RecordedRequest, RecordedSubmission};
 
 use {
@@ -95,7 +97,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 staged_unchanged: Default::default(),
                 staged_absent: Default::default(),
                 visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
-                witnesses: Default::default(), answers: Default::default(),
+                witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
                 turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, held_copies: None,
             })
         }).transpose()?,

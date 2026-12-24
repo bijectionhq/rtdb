@@ -4,9 +4,13 @@
 //! listens it plans: it reads what is due and when, and whether the flush cut and the unpublished bytes leave room for a
 //! submission ([`Gates`]). What an earlier turn left queued goes before every source.
 //!
+//! A waiting control goes before a ready submission. A submission can end without a look at the controls, so behind an endless
+//! queue of them a shutdown or a handover would never be heard (`verification/tla/Handover`).
+//!
 //! A cut that blocks intake is itself a source, so the writer that hears no submission always hears the cut's end.
 //!
-//! `verification/verus/writer_turns` proves the step, and `verification/tla/Turns` checks its liveness.
+//! `verification/verus/writer_turns` proves the step, `verification/tla/Turns` checks its liveness, and `verification/tla/Handover`
+//! checks it together with the burst, the log and the next writer.
 
 #![allow(unexpected_cfgs)]
 
@@ -19,7 +23,7 @@ use vstd::prelude::*;
 /// How the flush cut in flight bears on fresh submissions.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum CutBar {
+pub enum CutBar {
     /// No cut is in flight.
     Idle,
     /// Submissions go on beside the cut, unless the unpublished bytes are at their limit.
@@ -27,20 +31,36 @@ pub(super) enum CutBar {
     Blocking,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CutBar {
+    /// `blocks` says whether the cut in flight, if there is one, keeps fresh submissions out.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Idle == (blocks is None),
+        out is Blocking == (blocks == Some(true)),
+    ))]
+    pub fn of(blocks: Option<bool>) -> Self {
+        match blocks {
+            None => Self::Idle,
+            Some(true) => Self::Blocking,
+            Some(false) => Self::Beside,
+        }
+    }
+}
+
 /// What the plan of a turn found.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) struct Gates {
-    pub(super) cut: CutBar,
+pub struct Gates {
+    pub cut: CutBar,
     /// The unpublished bytes are at their limit.
-    pub(super) pressure: bool,
+    pub pressure: bool,
     /// A page of a bound's seeding is due now.
-    pub(super) seed_due: bool,
+    pub seed_due: bool,
 }
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum Turns {
+pub enum Turns {
     Planning,
     Listening(Gates),
     /// Runs one submission.
@@ -52,7 +72,7 @@ pub(super) enum Turns {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum WriterSource {
+pub enum WriterSource {
     Revocations,
     Fences,
     /// The age limit of an idle writer's unpublished bytes.
@@ -60,8 +80,8 @@ pub(super) enum WriterSource {
     Relief,
     /// A due page of seeding, at most one in a while.
     SeedTurn,
-    Input,
     Controls,
+    Input,
     /// The end of a step of the cut in flight.
     Cut,
     Ship,
@@ -75,7 +95,7 @@ pub(super) enum WriterSource {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum WriterEvent {
+pub enum WriterEvent {
     /// A control or a submission waits from an earlier turn.
     Queued,
     Planned(Gates),
@@ -91,7 +111,7 @@ pub(super) enum WriterEvent {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum WriterAct {
+pub enum WriterAct {
     Plan,
     Dispatch,
     Keep,
@@ -100,12 +120,12 @@ pub(super) enum WriterAct {
 #[cfg(verus_keep_ghost)]
 verus! {
     impl Gates {
-        pub(super) open spec fn admits(self) -> bool {
+        pub open spec fn admits(self) -> bool {
             self.cut is Idle || self.cut is Beside && !self.pressure
         }
 
         /// Whether the writer listens to `source` behind these gates.
-        pub(super) open spec fn hears(self, source: WriterSource) -> bool {
+        pub open spec fn hears(self, source: WriterSource) -> bool {
             match source {
                 WriterSource::Input => self.admits(),
                 WriterSource::Cut => !(self.cut is Idle),
@@ -151,7 +171,7 @@ impl Turns {
             out is Ended ==> self is Ended || self is Listening && event is Closed || self is Dispatching && event is WriterEnded,
             self is Ended ==> out is Ended,
     ))]
-    pub(super) fn turn(self, event: WriterEvent) -> Self {
+    pub fn turn(self, event: WriterEvent) -> Self {
         match (self, event) {
             (Self::Planning, WriterEvent::Queued) => Self::Dispatching,
             (Self::Planning, WriterEvent::Planned(gates)) => Self::Listening(gates),
@@ -197,6 +217,8 @@ impl ExclusiveCore for Turns {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Some == (*self matches Turns::Listening(gates) && gates.hears(source)),
         out matches Some(place) ==> place <= 14,
+        source is Controls ==> (out matches Some(place) ==> place == 5),
+        source is Input ==> (out matches Some(place) ==> place == 6),
     ))]
     fn rank(&self, source: WriterSource) -> Option<u8> {
         let Self::Listening(gates) = self else { return None };
@@ -210,8 +232,8 @@ impl ExclusiveCore for Turns {
             WriterSource::Relief => (idle, 3),
             // One page per turn ahead of fresh writes, so a busy writer still finishes a bound's seeding.
             WriterSource::SeedTurn => (gates.seed_due && !gates.pressure, 4),
-            WriterSource::Input => (gates.admit(), 5),
-            WriterSource::Controls => (true, 6),
+            WriterSource::Controls => (true, 5),
+            WriterSource::Input => (gates.admit(), 6),
             WriterSource::Cut => (!idle, 7),
             WriterSource::Ship => (true, 8),
             WriterSource::Shipped => (true, 9),

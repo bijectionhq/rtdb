@@ -59,6 +59,8 @@ impl MembershipClient {
         GossipDialer::bind(GossipDial { cell, trust, within: EXCHANGE_WITHIN }, network, Arc::clone(wall)).map(Self)
     }
 
+    pub(super) fn monotonic(&self) -> &dyn Monotonic { self.0.monotonic() }
+
     pub(super) async fn follow(
         &self, pool: &Pool, target: &Candidate, current: Option<&PoolView>, wall: &dyn WallClock,
     ) -> Result<Followed> {
@@ -192,7 +194,7 @@ mod tests {
 
     async fn publish(node: &Membership, registers: &Registers, pool: &Pool, wall: &dyn WallClock) {
         let current = node.pool(pool);
-        node.publish(registers, pool, current.as_deref(), None, wall, Duration::from_secs(10)).await.unwrap();
+        node.publish(registers, pool, current.as_deref(), None, wall, rtdb_effects::system::monotonic().as_ref(), Duration::from_secs(10)).await.unwrap();
     }
 
     #[tokio::test]

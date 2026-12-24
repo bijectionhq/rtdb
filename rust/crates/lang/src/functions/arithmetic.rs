@@ -22,14 +22,11 @@ use rtdb_value::{
 use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primitive_column};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
+use crate::errors::overflow;
 use crate::kernel::{Kernel, Operand, RowFn};
 use crate::volatility::Volatility;
 
 use super::temporal::{TemporalArithOp, temporal_arithmetic_type};
-
-fn overflow() -> Anomaly {
-    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
-}
 
 fn div_zero() -> Anomaly {
     Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "data exception - division by zero")
@@ -516,6 +513,17 @@ fn round_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalCo
     float_math_column(args, len, ty, ctx, f64::round, eval_round)
 }
 
+fn sql_round_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    if let [value, scale] = args
+        && let (Some(value), Some(scale)) = (NumericInput::new(*value), SignedInput::new(*scale))
+    {
+        return primitive_column::<Float64Type>(len, ctx, |row| {
+            Ok(value.get(row).zip(scale.get(row)).map(|(value, scale)| round_places(value, i128::from(scale))))
+        });
+    }
+    float_math_column(args, len, ty, ctx, f64::round_ties_even, eval_sql_round)
+}
+
 fn unary_f64(args: &[Value], op: fn(f64) -> f64) -> Result<Value> {
     let [a] = args else {
         return Err(type_mismatch("Math function expects 1 argument"));
@@ -558,6 +566,27 @@ fn round_scaled(value: f64, scale: i128) -> f64 {
             .and_then(|whole| format!("{whole}e-{scale}").parse::<f64>().ok())
             .map_or(value, |rounded| rounded.copysign(value)),
         _ => value,
+    }
+}
+
+/// `value` rounded to `scale` places, a half away from zero. A NaN and an infinity stay as they are.
+fn round_places(value: f64, scale: i128) -> f64 {
+    if value.is_finite() { round_scaled(value, scale) } else { value }
+}
+
+/// `ROUND` of SQL: a whole number takes a half to the even one, and a null scale gives null for every value.
+fn eval_sql_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    match args {
+        [_] => unary_f64(args, f64::round_ties_even),
+        [value, scale] => {
+            if is_null(value) || is_null(scale) {
+                return Ok(Value::Null);
+            }
+            let value = number(value).ok_or_else(|| type_mismatch("ROUND requires numeric operand"))?;
+            let scale = integer(scale).ok_or_else(|| type_mismatch("ROUND scale must be integer"))?;
+            Ok(Value::F64(round_places(value, scale)))
+        }
+        _ => Err(type_mismatch("ROUND expects 1 or 2 arguments")),
     }
 }
 
@@ -645,6 +674,57 @@ fn eval_sinh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f6
 fn eval_cosh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::cosh) }
 fn eval_tanh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::tanh) }
 
+fn out_of_domain() -> Anomaly {
+    Anomaly::from_code(OVERFLOW_ERROR, "data exception - the argument is outside the domain of the function")
+}
+
+/// SQL's rule for a function of floating values: a NaN and an infinity come only from one in the arguments.
+/// Any other is an argument outside the domain or a result outside the range, and is refused.
+fn in_range(args: &[Value], answer: Result<Value>) -> Result<Value> {
+    let answer = answer?;
+    let Value::F64(value) = &answer else { return Ok(answer) };
+    let any = |test: fn(f64) -> bool| args.iter().filter_map(number).any(test);
+    if value.is_nan() && !any(f64::is_nan) {
+        return Err(out_of_domain());
+    }
+    if value.is_infinite() && !any(f64::is_infinite) {
+        return Err(overflow());
+    }
+    Ok(answer)
+}
+
+/// `in_range`, and a zero that stands for a smaller number than a double holds is refused too.
+fn in_range_nonzero(args: &[Value], answer: Result<Value>) -> Result<Value> {
+    let answer = in_range(args, answer)?;
+    let finite = args.iter().filter_map(number).all(f64::is_finite);
+    let zero_base = args.first().and_then(number) == Some(0.0);
+    if matches!(answer, Value::F64(value) if value == 0.0) && finite && !zero_base {
+        return Err(overflow());
+    }
+    Ok(answer)
+}
+
+fn eval_sql_power(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if let [base, exponent] = args
+        && number(base) == Some(0.0)
+        && number(exponent).is_some_and(|exponent| exponent < 0.0)
+    {
+        return Err(out_of_domain());
+    }
+    in_range_nonzero(args, eval_power(args, ctx))
+}
+
+fn eval_sql_log(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
+    for argument in args {
+        let argument = std::slice::from_ref(argument);
+        in_range(argument, eval_ln(argument, ctx))?;
+    }
+    in_range(args, eval_log(args, ctx))
+}
+
 /// `GREATEST` and `LEAST`, as MAX and MIN read their inputs: a NULL argument is skipped, and the present ones are
 /// folded by the verified rule (`extremum::replaces`). This loop is Lean `Aggregates.scalarExtremum`, equal to the
 /// aggregate's `extremum` over the arguments (`scalarExtremum_eq`): NULL exactly when every argument is NULL
@@ -708,6 +788,24 @@ fn unary_math_def(id: ScalarId, names: Nameable, kernel: Kernel) -> FunctionDef 
     }
 }
 
+/// A function under SQL's rule. Only the SQL binder calls it; XTQL keeps the function of the same name without `Sql`.
+fn sql_math_def(id: ScalarId, kernel: RowFn) -> FunctionDef {
+    unary_math_def(id, Nameable::SyntaxOnly, Kernel::Elementwise(kernel))
+}
+
+fn sql_math_pair_def(id: ScalarId, kernel: RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names: Nameable::SyntaxOnly,
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
+            result: f64_rule(),
+            kernel: Kernel::Elementwise(kernel),
+            volatility: Volatility::Immutable,
+        }]),
+    }
+}
+
 fn numeric_overload(kernel: Kernel) -> ComputeOverload {
     ComputeOverload {
         params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
@@ -719,6 +817,18 @@ fn numeric_overload(kernel: Kernel) -> ComputeOverload {
 
 fn arithmetic_def(id: ScalarId, overloads: Vec<ComputeOverload>) -> FunctionDef {
     FunctionDef { id, names: Nameable::SyntaxOnly, body: Body::Compute(overloads) }
+}
+
+fn round_def(id: ScalarId, names: Nameable, kernel: Kernel) -> FunctionDef {
+    let overload = |params| ComputeOverload { params, result: f64_rule(), kernel, volatility: Volatility::Immutable };
+    FunctionDef {
+        id,
+        names,
+        body: Body::Compute(vec![
+            overload(Params::fixed([TypePattern::Numeric])),
+            overload(Params::fixed([TypePattern::Numeric, TypePattern::Int])),
+        ]),
+    }
 }
 
 pub fn defs() -> Vec<FunctionDef> {
@@ -832,24 +942,8 @@ pub fn defs() -> Vec<FunctionDef> {
         },
         unary_math_def(ScalarId::Ceil, Nameable::with_aliases("ceil", &["ceiling"]), Kernel::column(ceil_column, eval_ceil)),
         unary_math_def(ScalarId::Floor, Nameable::named("floor"), Kernel::column(floor_column, eval_floor)),
-        FunctionDef {
-            id: ScalarId::Round,
-            names: Nameable::named("round"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Numeric]),
-                    result: f64_rule(),
-                    kernel: Kernel::column(round_column, eval_round),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Numeric, TypePattern::Int]),
-                    result: f64_rule(),
-                    kernel: Kernel::column(round_column, eval_round),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
+        round_def(ScalarId::Round, Nameable::named("round"), Kernel::column(round_column, eval_round)),
+        round_def(ScalarId::SqlRound, Nameable::SyntaxOnly, Kernel::column(sql_round_column, eval_sql_round)),
         FunctionDef {
             id: ScalarId::Power,
             names: Nameable::with_aliases("power", &["pow"]),
@@ -879,6 +973,17 @@ pub fn defs() -> Vec<FunctionDef> {
         unary_math_def(ScalarId::Tan, Nameable::named("tan"), Kernel::Elementwise(eval_tan)),
         unary_math_def(ScalarId::Asin, Nameable::named("asin"), Kernel::Elementwise(eval_asin)),
         unary_math_def(ScalarId::Acos, Nameable::named("acos"), Kernel::Elementwise(eval_acos)),
+        sql_math_def(ScalarId::SqlSqrt, |args, ctx| in_range(args, eval_sqrt(args, ctx))),
+        sql_math_def(ScalarId::SqlExp, |args, ctx| in_range_nonzero(args, eval_exp(args, ctx))),
+        sql_math_def(ScalarId::SqlLn, |args, ctx| in_range(args, eval_ln(args, ctx))),
+        sql_math_def(ScalarId::SqlLog10, |args, ctx| in_range(args, eval_log10(args, ctx))),
+        sql_math_def(ScalarId::SqlSin, |args, ctx| in_range(args, eval_sin(args, ctx))),
+        sql_math_def(ScalarId::SqlCos, |args, ctx| in_range(args, eval_cos(args, ctx))),
+        sql_math_def(ScalarId::SqlTan, |args, ctx| in_range(args, eval_tan(args, ctx))),
+        sql_math_def(ScalarId::SqlAsin, |args, ctx| in_range(args, eval_asin(args, ctx))),
+        sql_math_def(ScalarId::SqlAcos, |args, ctx| in_range(args, eval_acos(args, ctx))),
+        sql_math_pair_def(ScalarId::SqlPower, eval_sql_power),
+        sql_math_pair_def(ScalarId::SqlLog, eval_sql_log),
         unary_math_def(ScalarId::Atan, Nameable::named("atan"), Kernel::Elementwise(eval_atan)),
         unary_math_def(ScalarId::Sinh, Nameable::named("sinh"), Kernel::Elementwise(eval_sinh)),
         unary_math_def(ScalarId::Cosh, Nameable::named("cosh"), Kernel::Elementwise(eval_cosh)),
@@ -920,7 +1025,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("greatest"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::PromoteArgs,
+                result: ResultRule::PromotePresent,
                 kernel: Kernel::Elementwise(eval_greatest),
                 volatility: Volatility::Immutable,
             }]),
@@ -930,7 +1035,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("least"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::PromoteArgs,
+                result: ResultRule::PromotePresent,
                 kernel: Kernel::Elementwise(eval_least),
                 volatility: Volatility::Immutable,
             }]),

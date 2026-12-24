@@ -1,7 +1,9 @@
 {
-  "summary": "The cut of a page into ranges for parallel work: for any length the ranges hold every row once, in order, and each starts at a multiple of the length.",
+  "summary": "The cut of a page into ranges for parallel work: for any length the ranges hold every row once, in order, and each starts at a multiple of the length. The number of threads is at least one and at most the configured one, more than one only for a batch of more than one range that is large enough, and whatever length the configuration gives keeps every row once.",
   "caller_sources": [
-    "rust/crates/query-operators/src/morsel.rs"
+    "rust/crates/query-operators/src/morsel.rs",
+    "rust/crates/query-operators/src/vectorized_agg.rs",
+    "rust/crates/query-operators/src/vectorized_filter.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -9,7 +11,18 @@
   "required_functions": {
     "proof::row_tiles::a_row_has_one_tile": "rust/crates/query-operators/src/row_tiles.rs",
     "proof::row_tiles::starts_after": "rust/crates/query-operators/src/row_tiles.rs",
-    "proof::row_tiles::tiles": "rust/crates/query-operators/src/row_tiles.rs"
+    "proof::row_tiles::tiles": "rust/crates/query-operators/src/row_tiles.rs",
+    "proof::config::pieces": "rust/crates/query-operators/src/morsel/config.rs",
+    "proof::config::MorselConfig::serial": "rust/crates/query-operators/src/morsel/config.rs",
+    "proof::config::MorselConfig::with_threads": "rust/crates/query-operators/src/morsel/config.rs",
+    "proof::config::MorselConfig::with_morsel_rows": "rust/crates/query-operators/src/morsel/config.rs",
+    "proof::config::MorselConfig::with_min_parallel_rows": "rust/crates/query-operators/src/morsel/config.rs",
+    "proof::config::MorselConfig::step": "rust/crates/query-operators/src/morsel/config.rs",
+    "proof::config::MorselConfig::morsel_count": "rust/crates/query-operators/src/morsel/config.rs",
+    "proof::config::MorselConfig::effective_threads": "rust/crates/query-operators/src/morsel/config.rs",
+    "proof::config::MorselConfig::should_parallelize": "rust/crates/query-operators/src/morsel/config.rs",
+    "proof::config::MorselConfig::morsel_ranges": "rust/crates/query-operators/src/morsel/config.rs",
+    "proof::config::MorselConfig::balanced_morsel_ranges": "rust/crates/query-operators/src/morsel/config.rs"
   },
   "controls": {
     "the_last_rows_are_left_out": {
@@ -42,7 +55,216 @@
         {
           "file": "rust/crates/query-operators/src/row_tiles.rs",
           "function": "tiles",
+          "category": "decreases not satisfied at end of loop"
+        },
+        {
+          "file": "rust/crates/query-operators/src/row_tiles.rs",
+          "function": "tiles",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_small_batch_gets_many_threads": {
+      "defect": "A batch below the smallest parallel size is given to several threads.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "if self.max_threads <= 1 || total_rows < self.min_parallel_rows {",
+          "replace": "if self.max_threads <= 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "effective_threads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "more_threads_than_configured": {
+      "defect": "A batch gets a thread for each of its ranges, however few threads are allowed.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "if self.max_threads < morsels { self.max_threads } else { morsels }",
+          "replace": "morsels"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "effective_threads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_last_part_is_not_counted": {
+      "defect": "A batch one row longer than a range counts as one range.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "    others / step + 1\n",
+          "replace": "    rows / step\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "pieces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "morselconfig_step_inverts_morsel_rows_0": {
+      "defect": "`step` compares `self.morsel_rows == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "fn step(&self) -> usize { if self.morsel_rows == 0 { 1 } else { self.morsel_rows } }",
+          "replace": "fn step(&self) -> usize { if self.morsel_rows != 0 { 1 } else { self.morsel_rows } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "morselconfig_should_parallelize_moves_the_bound_of_effective_threads_total_rows_1": {
+      "defect": "`should_parallelize` compares `self.effective_threads(total_rows) > 1` with `>=` in place of `>`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "self.effective_threads(total_rows) > 1",
+          "replace": "self.effective_threads(total_rows) >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "should_parallelize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_thread_is_configured": {
+      "defect": "A configuration of no threads has no worker to run a query.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "max_threads: if max_threads == 0 { 1 } else { max_threads },",
+          "replace": "max_threads,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "with_threads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_morsel_of_no_rows_is_configured": {
+      "defect": "A morsel holds no row, so no count of morsels covers a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "morsel_rows: if morsel_rows == 0 { 1 } else { morsel_rows },",
+          "replace": "morsel_rows,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "with_morsel_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_page_is_one_morsel": {
+      "defect": "A long page counts as one morsel and never runs on several threads.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "-> usize { pieces(total_rows, self.step()) }",
+          "replace": "-> usize { if total_rows == 0 { 0 } else { 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "morsel_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_morsels_leave_out_the_rows": {
+      "defect": "No morsel reads the rows of a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "-> Vec<Range<usize>> { tiles(total_rows, self.step()) }",
+          "replace": "-> Vec<Range<usize>> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "morsel_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serial_runs_two_threads": {
+      "defect": "Serial execution starts a second thread.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "Self::with_threads(1)",
+          "replace": "Self::with_threads(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "serial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_parallel_threshold_is_ignored": {
+      "defect": "A short page runs on several threads although the threshold forbids it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "morsel_rows: self.morsel_rows, min_parallel_rows }",
+          "replace": "morsel_rows: self.morsel_rows, min_parallel_rows: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "with_min_parallel_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "balanced_morsels_leave_out_the_second_half": {
+      "defect": "No balanced morsel reads the second half of a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "let ranges = tiles(total_rows, step);",
+          "replace": "let ranges = tiles(total_rows / 2, step);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "balanced_morsel_ranges",
+          "category": "assertion failed"
         }
       ]
     }

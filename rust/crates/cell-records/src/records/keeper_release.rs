@@ -132,7 +132,10 @@ mod tests {
         records.hold_pool_segments(&pool, db).await.unwrap();
         let held = records.held_pool_segments(&pool).await.unwrap().pop().unwrap();
         assert_eq!(held.database(), db);
-        assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+        let refused = records.retire_route_pool(&cell, &pool).await.unwrap_err();
+        assert_eq!((refused.pool_need(), refused.code), (Some(rtdb_value::error::PoolNeed {
+            work: rtdb_value::error::PoolWork::Segments, database: Some(*db.0.as_bytes()), next_at_micros: None, draining: false,
+        }), crate::errors::POOL_NOT_EMPTY));
         assert!(records.route_pool_retired(&cell, &pool).await.unwrap().is_none());
         assert!(records.release_pool_segments(&pool, &held).await.unwrap());
         records.retire_route_pool(&cell, &pool).await.unwrap();

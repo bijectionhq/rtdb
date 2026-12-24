@@ -110,6 +110,7 @@ impl KeyBucket for FileBucket {
             versioning_never_enabled: true,
             replication: false,
             object_lock: false,
+            object_store: None,
         })
     }
 

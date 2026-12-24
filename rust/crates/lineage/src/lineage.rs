@@ -26,6 +26,7 @@ mod chain;
 mod custody;
 pub mod hold_fence;
 mod membership;
+mod stored;
 pub mod lost_mark;
 pub mod owed_erase;
 pub mod unread;
@@ -793,9 +794,7 @@ const BIRTH_ROOT_FORMAT: u8 = 2;
 pub async fn reference_birth_root(
     store: &UnitStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32],
 ) -> Result<()> {
-    let mut body = Vec::with_capacity(40);
-    body.extend_from_slice(&at.to_be_bytes());
-    body.extend_from_slice(&root);
+    let body = rtdb_value::codec::image(&stored::BirthRoot { position: at, root });
     child_entry(parent, BIRTH_ROOTS, child)?.write(store, framed(BIRTH_ROOT_FORMAT, &body)).await?;
     Ok(())
 }
@@ -838,8 +837,8 @@ pub async fn birth_root_reference(store: &UnitStore, parent: Uuid, child: Uuid) 
         Err(error) => return Err(error.into()),
     };
     let body = unframed(&bytes, BIRTH_ROOT_FORMAT, crate::errors::FORK_ROOT_REFERENCE_FORMAT, "A fork root reference")?;
-    let (at, root) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
-    Ok(Some((u64::from_be_bytes(*at), root.try_into().map_err(|_| malformed())?)))
+    let stored::BirthRoot { position, root } = rtdb_value::codec::read_image(body).map_err(|_| malformed())?;
+    Ok(Some((position, root)))
 }
 
 pub async fn birth_root_references(store: &UnitStore, parent: Uuid) -> Result<Listing<BTreeMap<Uuid, (u64, [u8; 32])>>> {
@@ -1039,13 +1038,16 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
 
 /// Whether a root object of `database` is stored: the one it was born with, or one it cut. The first is written only after
 /// the manifest records the birth, and collection takes it only once the database has published another. So where this
-/// answers no and the manifest, read later, records no birth, no attempt has borne the database yet.
-async fn has_root(store: &UnitStore, database: Uuid) -> Result<bool> {
+/// answers no and the manifest, read later, records no birth, no attempt has borne the database yet. An object whose name is
+/// closed does not count: a send that outlived the close may have stored it.
+pub async fn has_root(store: &UnitStore, database: Uuid) -> Result<bool> {
     let directory = Passthrough::roots(database)?;
     let mut next = None;
     loop {
         let page = store.list_page(&directory, next.as_ref(), 1).await?;
-        if !page.entries.is_empty() { return Ok(true); }
+        for entry in &page.entries {
+            if !store.name_is_closed(&entry.key).await? { return Ok(true); }
+        }
         next = page.next;
         if next.is_none() { return Ok(false); }
     }
@@ -1211,6 +1213,15 @@ pub async fn recorded_forks(store: &UnitStore, database: Uuid) -> Result<Recorde
         if !forks.contains_key(&child) && !lineage(store, child).await?.birth_refused() { forks.insert(child, None); }
     }
     Ok(RecordedForks { forks, closed: observed.opens_no_edge() })
+}
+
+/// Whether anything tells of a fork of `parent` as `child`: an attempt under way, a child that was linked, or a birth that was
+/// refused for good. The parent's edges are read first, because an edge goes only after its child is linked or refused.
+pub async fn names_fork(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<bool> {
+    let observed = lineage(store, parent).await?;
+    if observed.edges.contains_key(&edge_key(child)) || observed.child_edit.is_some_and(|edit| edit.child == child) { return Ok(true); }
+    let own = lineage(store, child).await?;
+    Ok(own.parent().is_some() || own.birth_refused())
 }
 
 /// Spends the id of a birth attempt that recorded its parent and stopped before its link, once the parent is closed and no
@@ -2145,10 +2156,13 @@ mod tests {
         assert_eq!(recorded.forks.keys().copied().collect::<Vec<_>>(), [born, attempted]);
         assert_eq!(recorded.forks[&born].map(|parent| parent.birth), Some(FORK));
         assert_eq!(recorded.forks[&attempted], None);
+        for child in [born, disposed, attempted] { assert!(names_fork(&store, parent, child).await.unwrap(), "{child}"); }
+        assert!(!names_fork(&store, parent, Uuid::from_u128(6)).await.unwrap());
 
         // The deadline of the edge refuses the birth for good.
         settle_expired_edges(&store, parent, Timestamp(2_000)).await.unwrap();
         assert_eq!(recorded_forks(&store, parent).await.unwrap().forks.into_keys().collect::<Vec<_>>(), [born]);
+        assert!(names_fork(&store, parent, attempted).await.unwrap(), "a birth that was refused for good is not one that never was");
     }
 
     #[tokio::test]
@@ -2492,6 +2506,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_birth_root_reference_has_one_form_and_every_other_is_refused() {
+        let store = rtdb_unit_store::memory::units();
+        let parent = Uuid::from_u128(1);
+        reference_birth_root(&store, parent, Uuid::from_u128(2), 7, [9; 32]).await.unwrap();
+        let entry = child_entry(parent, BIRTH_ROOTS, Uuid::from_u128(2)).unwrap();
+        let written = store.read_object(entry.key(), ObjectRead::Fresh).await.unwrap();
+        assert_eq!(written, [&[2_u8][..], &7_u64.to_be_bytes(), &[9; 32]].concat());
+        for (child, body) in [(3, &written[1..40]), (4, &[&written[1..], &[0]].concat()[..]), (5, &[][..])] {
+            let child = Uuid::from_u128(child);
+            child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(BIRTH_ROOT_FORMAT, body)).await.unwrap();
+            assert_eq!(birth_root_reference(&store, parent, child).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
+        }
+    }
+
+    #[tokio::test]
     async fn a_reverse_birth_reference_that_can_disappear_at_first_publish_is_refused() {
         let store = rtdb_unit_store::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
@@ -2684,7 +2713,7 @@ mod tests {
         assert!(exists(&store, successor).await.unwrap(), "a later child writes the register again, without the birth");
         refused(&store).await;
 
-        let region = ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17)).unwrap();
+        let region = ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17), Timestamp(17)).unwrap();
         let region = ReplacedRegions::default().followed_by(region).unwrap();
         inherit_birth(&store, replacement, abroad, &region).await.unwrap();
         let replacing = Descent::folded(Vec::new(), Some(Uuid::from_u128(6)));

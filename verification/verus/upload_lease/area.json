@@ -1,0 +1,140 @@
+{
+  "summary": "The claims of a running job's uploads. An upload is entered in the step that tells it the end of its claim, and a renewal moves the end only forward and leaves out no entered upload. So whatever the order of uploads, renewals and confirmations, each upload has a claim that ends no earlier than the end that the writer counts on. That a collector lists the claims after the keeper reading by which it finds an end passed is a premise.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "caller_sources": [
+    "rust/crates/unit-store/src/publication/lease.rs"
+  ],
+  "required_functions": {
+    "proof::lease_step::Lease::until": "rust/crates/unit-store/src/publication/lease_step.rs",
+    "proof::lease_step::Lease::expires": "rust/crates/unit-store/src/publication/lease_step.rs",
+    "proof::lease_step::Lease::begin": "rust/crates/unit-store/src/publication/lease_step.rs",
+    "proof::lease_step::Lease::renew": "rust/crates/unit-store/src/publication/lease_step.rs",
+    "proof::lease_step::Lease::begun": "rust/crates/unit-store/src/publication/lease_step.rs",
+    "proof::laws::one_event": "verification/verus/upload_lease/laws.rs",
+    "proof::laws::all_events": "verification/verus/upload_lease/laws.rs",
+    "proof::laws::every_upload_has_a_claim_to_the_end_that_the_writer_counts_on": "verification/verus/upload_lease/laws.rs"
+  },
+  "controls": {
+    "an_upload_is_not_entered": {
+      "defect": "An upload gets its end and no renewal knows of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "self.begun.push(object);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_renewal_forgets_the_uploads": {
+      "defect": "A renewal forgets the uploads that were begun.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "self.expires = to;",
+          "replace": "self.expires = to; self.begun = Vec::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "renew",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_moves_back": {
+      "defect": "A renewal can move the end of the claims back.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "if self.expires == 0 || to <= self.expires { return false; }",
+          "replace": "if self.expires == 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "renew",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_upload_without_an_end_gets_one": {
+      "defect": "A renewal ends a claim that has no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "if self.expires == 0 || to <= self.expires { return false; }",
+          "replace": "if to <= self.expires { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "renew",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lease_is_begun_at_zero": {
+      "defect": "`until` gives a lease with no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "Self { expires, begun: Vec::new() }",
+          "replace": "Self { expires: 0, begun: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_told_is_zero": {
+      "defect": "`expires` always answers zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "pub(super) fn expires(&self) -> u64 { self.expires }",
+          "replace": "pub(super) fn expires(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "expires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_upload_is_begun": {
+      "defect": "`begun` names no upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "pub(super) fn begun(&self) -> &[T] { self.begun.as_slice() }",
+          "replace": "pub(super) fn begun(&self) -> &[T] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

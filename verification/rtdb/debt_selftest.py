@@ -4,10 +4,14 @@
 This file is the same in Bijection, RTDB and Logkeeper. It runs no prover and asks S3 nothing.
 """
 
+import contextlib
+import http.server
+import io
 import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -177,6 +181,101 @@ class LeanRecords(unittest.TestCase):
         path.parent.mkdir(parents=True)
         path.write_text('{"status": "PASS"}\n')
         self.assertEqual(list(proof_cache.recorded("verus-v1", "read")), [{"status": "PASS"}])
+
+
+class SharedResults(unittest.TestCase):
+    """The S3 client against a server of this process."""
+
+    def setUp(self):
+        case = self
+        case.objects, case.refuse, case.asked, case.hang_up = {}, False, 0, False
+
+        class Bucket(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def answer(self, status, body=b""):
+                case.asked += 1
+                self.send_response(status)
+                self.send_header("content-length", str(len(body)))
+                if case.hang_up:
+                    self.send_header("connection", "close")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                body = case.objects.get(self.path)
+                self.answer(*((404,) if body is None else (200, body)))
+
+            def do_PUT(self):
+                body = self.rfile.read(int(self.headers["content-length"]))
+                if case.refuse or "Credential=id/" not in self.headers["authorization"]:
+                    return self.answer(403, b"<Error><Code>AccessDenied</Code></Error>")
+                case.objects[self.path] = body
+                self.answer(200)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Bucket)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.machine("one", {
+            "BIJECTION_PROOF_CACHE_ENDPOINT": f"http://127.0.0.1:{server.server_port}", "BIJECTION_PROOF_CACHE_BUCKET": "b",
+            "BIJECTION_PROOF_CACHE_LOCAL_ONLY": "0", "BIJECTION_PROOF_CACHE_DISABLE": "0", "BIJECTION_PROOF_CACHE_RW_MODE": "READ_WRITE",
+            "AWS_SHARED_CREDENTIALS_FILE": "/nonexistent", "AWS_CONFIG_FILE": "/nonexistent",
+            "AWS_ACCESS_KEY_ID": "id", "AWS_SECRET_ACCESS_KEY": "key", "AWS_SESSION_TOKEN": "",
+        })
+        for name, value in {"_CREDENTIALS": {}, "_CONNECTIONS": threading.local(), "_WARNED": set(), "_FAILURES": 0, "_ASK_AGAIN": 0.0}.items():
+            patch = mock.patch.object(proof_cache, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(lambda: (connection := getattr(proof_cache._CONNECTIONS, "open", None)) and connection.close())
+
+    def machine(self, name, more=()):
+        environment = mock.patch.dict(os.environ, {**dict(more), "BIJECTION_PROOF_CACHE_DIR": f"{self.scratch.name}/{name}"})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    PASS = {"status": "PASS", "exit_code": 0, "input_digests": {"a": "1"}}
+
+    def test_another_machine_gets_the_result(self):
+        self.assertTrue(proof_cache.put_cached_result("p-v1", "area", "key", self.PASS))
+        self.machine("two")
+        self.assertEqual(proof_cache.get_cached_result("p-v1", "area", "key", {"a": "1"}), self.PASS)
+        self.assertIsNone(proof_cache.get_cached_result("p-v1", "area", "other", {"a": "1"}))
+
+    def test_a_server_that_closes_each_connection_is_asked_again(self):
+        self.hang_up = True
+        self.assertTrue(proof_cache.put_cached_result("p-v1", "area", "key", self.PASS))
+        self.machine("two")
+        self.assertEqual(proof_cache.get_cached_result("p-v1", "area", "key", {"a": "1"}), self.PASS)
+        self.assertIsNone(proof_cache.get_cached_result("p-v1", "area", "other", {"a": "1"}))
+
+    def test_a_refused_upload_is_reported_and_made_up_for(self):
+        self.refuse = True
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertFalse(proof_cache.put_cached_result("p-v1", "area", "key", self.PASS))
+            record = proof_cache.CaseRecord("c-v1", "unit", "key").load({"x"})
+            record.pass_case("x", {"ok": 1})
+            self.assertFalse(record.publish())
+        self.assertEqual(errors.getvalue().count("WARNING"), 1)
+        self.assertIn("403 AccessDenied", errors.getvalue())
+        self.refuse = False
+        proof_cache.get_cached_result("p-v1", "area", "key", {"a": "1"})
+        self.assertTrue(proof_cache.CaseRecord("c-v1", "unit", "key").load({"x"}).publish())
+        self.assertEqual(len(self.objects), 2)
+        self.assertFalse(proof_cache.CaseRecord("c-v1", "unit", "key").load({"x"}).publish())
+
+    def test_a_bucket_that_refuses_is_not_asked_for_each_result(self):
+        self.refuse = True
+        with contextlib.redirect_stderr(io.StringIO()):
+            for number in range(20):
+                proof_cache.put_cached_result("p-v1", "area", str(number), self.PASS)
+        self.assertLess(self.asked, 10)
 
 
 if __name__ == "__main__":

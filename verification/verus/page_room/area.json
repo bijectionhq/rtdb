@@ -1,12 +1,18 @@
 {
-  "summary": "A walk of a primary page never leaves its ranges and holds at most one row past the page, and a history is resolved exactly where the rest of its allowance pays for it.",
+  "summary": "A walk of a primary page never leaves its ranges and holds at most one row past the page, and a history is resolved exactly where the rest of its allowance pays for it. A full ordered page resumes at the row that filled it, as that row was read.",
   "caller_sources": [
-    "rust/crates/typed/src/read/primary.rs"
+    "rust/crates/typed/src/read/primary.rs",
+    "rust/crates/database/src/feeds/adapter_read.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::row_page::RowPage::new": "rust/crates/typed/src/read/row_page.rs",
+    "proof::row_page::RowPage::is_full": "rust/crates/typed/src/read/row_page.rs",
+    "proof::row_page::RowPage::push": "rust/crates/typed/src/read/row_page.rs",
+    "proof::row_page::RowPage::rows": "rust/crates/typed/src/read/row_page.rs",
+    "proof::row_page::RowPage::into_parts": "rust/crates/typed/src/read/row_page.rs",
     "proof::page_room::WalkCount::new": "rust/crates/typed/src/read/page_room.rs",
     "proof::page_room::WalkCount::next": "rust/crates/typed/src/read/page_room.rs",
     "proof::page_room::WalkCount::candidates": "rust/crates/typed/src/read/page_room.rs",
@@ -17,6 +23,45 @@
     "proof::page_room::history_cost": "rust/crates/typed/src/read/page_room.rs"
   },
   "controls": {
+    "a_full_page_has_no_position": {
+      "defect": "A full page does not say where the next one goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "find": "self.last = last;",
+          "replace": "self.last = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_full_one_row_early": {
+      "defect": "A page is full before its last row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "find": "self.rows.len() >= self.limit",
+          "replace": "self.rows.len() + 1 >= self.limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "function": "is_full",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_walk_stops_at_the_page": {
       "defect": "The walk does not ask for the row that tells whether more follow.",
       "mutate": [
@@ -44,6 +89,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "advance",
+          "category": "possible arithmetic underflow/overflow"
+        },
         {
           "file": "rust/crates/typed/src/read/page_room.rs",
           "function": "advance",
@@ -81,6 +131,91 @@
         {
           "file": "rust/crates/typed/src/read/page_room.rs",
           "function": "most_edits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "walkcount_next_always_0": {
+      "defect": "`next` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "pub(super) fn next(&self) -> usize { self.next }",
+          "replace": "pub(super) fn next(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "walkcount_candidates_always_0": {
+      "defect": "`candidates` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "pub(super) fn candidates(&self) -> usize { self.candidates }",
+          "replace": "pub(super) fn candidates(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "candidates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_page_holds_another_row": {
+      "defect": "A page that wants no row holds another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "if self.wants() == 0 || self.candidates == usize::MAX { return false; }",
+          "replace": "if self.candidates == usize::MAX { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_edit_costs_one": {
+      "defect": "A history of two edits costs as one whose supersessions are free.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "if temporal && edits > 0 { Some(edits - 1 + edits) }",
+          "replace": "if temporal && edits > 2 { Some(edits - 1 + edits) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "history_cost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rowpage_rows_always_empty": {
+      "defect": "`rows` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "find": "pub fn rows(&self) -> &[R] { self.rows.as_slice() }",
+          "replace": "pub fn rows(&self) -> &[R] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "function": "rows",
           "category": "postcondition not satisfied"
         }
       ]

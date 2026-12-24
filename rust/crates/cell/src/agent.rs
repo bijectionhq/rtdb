@@ -111,7 +111,7 @@ pub(super) struct NodePresence {
 impl NodePresence {
     pub(super) fn new(
         entropy: &dyn logkeeper_contract::effects::Entropy,
-        wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>, wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
         registers: DueStore, opened: StorageBinding, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
         options: &AgentOptions, append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
@@ -133,6 +133,7 @@ impl NodePresence {
         let drain = Arc::new(NodeDisplacedDrain::new(Arc::clone(&due_claims)));
         let agent = Arc::new(MembershipAgent::new(
             entropy,
+            monotonic,
             Arc::clone(&wall),
             pool.clone(),
             node.clone(),
@@ -403,7 +404,7 @@ impl Agent {
         let log = logs.pools.of(&pool).await?;
         let presence = Arc::new(NodePresence::new(
             databases.opener().store().keys().entropy().as_ref(),
-            Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), opened, writer_key, identity.role(), addr, &options,
+            Arc::clone(&monotonic), Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), opened, writer_key, identity.role(), addr, &options,
             log.append_capacity().cloned(), read_placement, databases.opener().read_schemas()?.advertised(),
         )?);
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
@@ -654,7 +655,7 @@ mod tests {
         options.cache = Some("cache-life".into());
         let registers = DueStore::in_memory();
         let presence = NodePresence::new(
-            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
+            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), StorageBinding::in_memory("d"),
             [1; 32], rtdb_identity::PoolRole::Member, "localhost:1".into(), &options, None, None, Default::default(),
         ).unwrap();

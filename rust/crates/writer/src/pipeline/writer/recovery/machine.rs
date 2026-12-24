@@ -211,3 +211,6 @@ impl SeatRecoveryMachine {
         step
     }
 }
+
+#[cfg(test)]
+mod tests;

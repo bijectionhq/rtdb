@@ -20,7 +20,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-catalog`, `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure`, `rtdb-erase-ledger` |
-| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-pool-feed` |
+| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`, `rtdb-pool-feed` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-log-release` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-azure`, `rtdb-gcs` |
@@ -49,15 +49,21 @@ External connectors submit data through RTDB's transaction surface and own upstr
 ## Evidence types
 
 [Evidence types](evidence.md) states the one shape of a value that permits a step which cannot be undone, and lists each such type with its constructor, kind and consumer.
+[What 100% proof coverage would cost](coverage-cost.md) estimates what is open, and gives three meanings of 100%. It holds no decision.
 [Errors and answers](errors-and-answers.md) lists each place on the deletion, close and reply paths where an error becomes an answer, with its verdict.
+[What a cell stores, and what ends it](stored-growth.md) has a row for each stored kind: who deletes it, on what beat, and what grows without bound.
 [Version fence](version-fence.md) lists each stored format and each connection with the tag or version that is checked before anything behind it is decoded.
 [Who may write a new schema during an upgrade](schema-admission-proposal.md) is a proposal, and nothing in it is built.
 [What happens to a record that a suspension should not hold](suspension-evidence-proposal.md) is a proposal, and nothing in it is built.
 [How a writer opens from the root the log names](root-from-log-proposal.md) is a proposal, and nothing in it is built.
 [How a damaged object is repaired from its recovery copy](damaged-object-repair-proposal.md) is a proposal, and only the incident is built.
+[What a commit keeps of the reaction state](reaction-checkpoints-proposal.md) is a proposal, and nothing in it is built.
+[How stored objects are read again to find damage](object-scrub-proposal.md) is a proposal, and nothing in it is built.
+[How a large index is cut into objects](index-section-form-proposal.md) is a proposal, and nothing in it is built.
 [How to change the spatial cell recipe without refusing cold reads](spatial-recipe-proposal.md) is a proposal, and nothing in it is built.
 [How an operator lists and withdraws reaction enrollments](reaction-enrollment-proposal.md) is a proposal, and nothing in it is built.
 [Signed consent for Create and inherited Attach](placement-consent-proposal.md) is a proposal, and nothing in it is built.
+[Chains that need their account](account-bound-chains-proposal.md) is a proposal, and nothing in it is built.
 [What an audited read must prove](read-audit-proposal.md) is a proposal, and only its first step, the refusal, is built.
 [Native query pages that continue by key](native-page-by-key-proposal.md) is a proposal, and only the range in the ordered claim is built.
 [How long a read may run, and how much CPU it may use](read-bound-proposal.md) is a proposal, and only the time of a statement is built.
@@ -65,22 +71,28 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [How a keeper accepts evidence of a CA that may no longer connect](logkeeper-retired-ca-proposal.md) is a proposal to Logkeeper, and nothing in it is built.
 [Which evidence still needs a former CA](ca-census-proposal.md) is a proposal, and nothing in it is built.
 [Moving to Logkeeper's verifier of kept evidence](logkeeper-verifier-split.md) sorts each of our checks into fresh and kept for the next pin move, and nothing in it is built.
+[Opening the region fence without the restore](region-fence-proposal.md) is a proposal, and nothing in it is built.
+[When the recovery region is out of reach](second-region-outage-proposal.md) is a proposal, and only its metrics are built.
 [Binding a relayed call to its client](client-channel-binding-proposal.md) is a proposal, and nothing in it is built.
-[Who may ask for what](access-tables.md) lists the calls between nodes and Control, with what the receiver trusts and what proves it.
+[Who may ask for what](access-tables.md) lists the calls between nodes and Control, with what the receiver trusts and what proves it, and the calls of clients, with what a caller learns of a database that is not its own.
+[How long a recorded answer is held](held-answers-proposal.md) is a proposal, and its end after 24 hours is built.
 [How a write session waits for memory](memory-wait-proposal.md) is a proposal, and nothing in it is built.
 [How much memory one SQL transaction may take](transaction-memory-proposal.md) is a proposal, and nothing in it is built.
 [A signed statement of how a database ended](signed-end-proposal.md) is approved, and `Cell/DatabaseEnd` and `rtdb head-look` serve its two halves. Its parts on "disposal settled" and on the digests in heads are proposals.
 [SQL numbers and casts](sql-numbers-proposal.md) records twelve decided rules with their commits. The last three are open to a veto.
 [SQL takes the columns and backfills of a typed table from its definition](sql-backfill-proposal.md) says how SQL and XTQL show them. The `rtdb.v1` feed does not yet.
 [Which readers an erase tells](erase-labels-proposal.md) is a proposal, and nothing in it is built.
-[How maintenance counts the rows of a new text index](text-count-build-proposal.md) is a proposal, and only its refusals and the reading of due rows are built.
+[An erase that is done needs less memory](settled-erases-proposal.md) is a proposal, and nothing in it is built.
+[A text index that keeps no counts in the head](text-count-build-proposal.md) is a proposal, and only its refusals and the reading of due rows are built.
 [A raised history floor and the cold archive](archive-floor-proposal.md) is a proposal, and only its first rule is built.
+[Old row addresses leave the head](row-address-pages-proposal.md) is a proposal, and nothing in it is built. It lists every section of the head and what trims it.
+[Instant series leave the head](series-form-proposal.md) is a proposal, and nothing in it is built.
 [Which stored formats to change before the first data](format-changes-before-first-data.md) is a proposal, and nothing in it is built.
 [One moment at which old databases stop opening](format-break-plan.md) is the plan for that proposal, and nothing in it is built.
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
+**Crates.** `rtdb-budget`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
@@ -88,11 +100,13 @@ Its `claim` module owns the passive bounded claim footprint used by bound plans.
 Its `algebra` module owns the laws proved once for every type, and the functions that rest on them: `algebra::cut` is the one bisection that ordered lookups call, over a slice or over places that the owner reads itself.
 `algebra::heap` is the one heap of ordered runs that compaction and the ordered page merge call.
 `algebra::join` owns the laws of what only rises and the raise of an optional mark, and `algebra::fold` the laws of a total over a sequence.
+Its `codec` module owns the canonical bytes of a stored record: the trait `CanonicalCodec`, the forms of the fields, and the law that what was written reads back, that no value has two forms and that no two values share their bytes.
 Its `object` module owns the stable object references and storage key codec used by persisted formats.
 Its `id` module owns `TableIids` and `RowIids`, and delegates keyed derivation to the lineage's keying implementation.
 It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares bound to one kind in its `errors.rs`, and `Anomaly`, whose `code` is that typed `Code`; `Kind::code` names each kind's own `rtdb.error/<family>-<leaf>` code, which is the only code any carriage writes or decodes.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
-`rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission.
+`rtdb-codec-derive` is the derive of `rtdb_value::codec::CanonicalCodec`. A new stored record of fixed fields, lists and variants derives it, and its owner checks after the read what else it demands.
+`rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission, and the kinds of key home that the key service states and a purge receipt repeats.
 Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
@@ -113,6 +127,8 @@ It also owns the page and chunk descriptors consumed by the unit sealer.
 `rtdb-text` owns text analysis, the text query grammar and BM25 scoring primitives shared by indexing and querying.
 `rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and the signed-birth messages in `rtdb.history`.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
+A refusal that its caller can cure carries a typed `rtdb_value::error::Remedy`, which this codec and `InvalidRequest` of `rtdb.data.v1` both send.
+The table of codes, reasons and remedies is the module documentation of `rtdb-adapter-api::status`.
 
 `rtdb-index` owns projections, signed version-exact entries, incremental `HeadSection` and immutable `Section` runs, exact additive summaries, router generations, vector routing, place occupancy and the passive AES-SIV read-token envelope.
 `rtdb-text-epochs` owns cut-pinned text corpus deltas, drift-bounded per-label statistics epochs, multi-owner partials and source-backed erasure folds.
@@ -336,11 +352,13 @@ The hosted peer runs a seated writer over in-memory units and keepers.
 
 ## 7. Control plane
 
-**Crates.** `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-pool-feed`.
+**Crates.** `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`, `rtdb-pool-feed`.
 
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
 `rtdb-cell-records::standing` owns the head annex's seal-gating state machine, including its events, refusals and codec.
 `rtdb-cell-records` defines the class-based register families, their codecs, and lifecycle retry records.
+`rtdb-head-look` decides how a database ended and who is told, and reads the End on one head with the credentials of its caller.
+Of RTDB it uses only `rtdb-log` and `rtdb-value`, so a program can link it without the server.
 `rtdb-cell-membership` reads those records to publish and gossip membership, rank candidates, and resolve routes.
 `rtdb-cell-due` uses published membership to own timer shards and drives invitations through a `DueExecutor` supplied by `rtdb-cell`.
 Its directory continuations use the cell's bound on register-derived fields.
@@ -425,7 +443,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-acceptance`, `rtdb-conformance`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-cli` (the `rtdb` binary).
+**Crates.** `rtdb-acceptance`, `rtdb-conformance`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-sim`, `rtdb-cli` (the `rtdb` binary).
 
 **Owns.** Roots select concrete implementations, assemble processes and provide operator and compatibility tools.
 
@@ -444,6 +462,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   Memory media sit behind `rtdb-host`'s `memory` feature (over `rtdb-log/memory`, the in-process keeper set on Logkeeper's production `KeeperStore`), which only `rtdb-ffi` and tests enable; their virtual-clock keepers (`MemoryMedia::simulated`, over `rtdb-log/sim` and `logkeeper-keeper/sim`) sit behind its `sim` feature, which only deterministic simulation and tests enable.
   No production build (the `rtdb` binary, `rtdb-ffi`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit` or `rtdb-typed-memory`.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers and reads the create-only PoolDomain record from `rtdb-identity::issuer_records` for data-pool certificates.
+- `rtdb-sim` hosts the cluster simulation, a world of the engine `dst-engine` that `sim_tree` and `stack dst run rtdb-cluster` search, over `rtdb-host` without client-facing HTTP/gRPC/FlightSQL servers (`default-features = false, features = ["sim", "test-support"]`). No production build links it.
 - `rtdb-host::metrics` installs concrete observers and exposes their measurements to process exporters.
 - `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
 
@@ -451,7 +470,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 The only incoming edges to Roots are the exceptions below.
 
 **Allowed dependencies.** Process roots can assemble parts from every lower layer, including concrete providers.
-- `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
+- `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy`, `rtdb-sim` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
 - The `rtdb-acceptance` test harness may use other Roots through dev-dependencies to exercise real assembly.
 - A crate's dev-dependency on itself is not an edge: it only turns on the crate's own features (such as `test-support`) for its integration tests, which Cargo builds without `cfg(test)`, so the checker exempts exactly that self dev-dependency and nothing else.
 
@@ -525,6 +544,8 @@ The layer permissions alone would admit some of them, so each is its own rule in
 - `tools/crate-graph/third_party.json` puts each third-party crate under the premise it is trusted for and names the deciding crates that may use it.
   A deciding crate does without a new library, or the same change adds its entry.
 - `dev/lint-vocabulary.sh` runs `tools/crate-graph/check.py`, `tools/crate-graph/root_entrypoints.py`, schema/proto checks, `verification/rtdb/check_verus_bindings.py`, and `verification/rtdb/shell_gate.py`.
+- `verification/preflight.py` reads what a branch changed and reports stale controls, shell laws, Link markers and inventory rows before it lands.
+  It compiles nothing and gates nothing, and a clean result proves nothing.
 
 ## Known violations
 

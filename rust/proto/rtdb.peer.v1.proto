@@ -12,7 +12,10 @@ message MarkRequest {
 }
 
 message MarkReply {
+  // The position of the mark, or 0 where the writer made none.
   uint64 w = 1;
+  // No batch after the mark is timed before this moment. Absent without a mark and from an earlier build.
+  optional sint64 time_micros = 2;
   rtdb.error.v1.Error error = 15;
 }
 

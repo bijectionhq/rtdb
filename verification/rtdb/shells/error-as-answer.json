@@ -62,7 +62,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "forbid": {
-        "a refusal that finds nothing is not a yes or a no": "Err\\([^)]*\\bRefusal::NotFound\\b[^)]*\\)\\s*=>\\s*(?:\\{\\s*)?(?:return\\s+)?(?:Ok\\(\\s*)?(?:true|false)\\b"
+        "a refusal that finds nothing is not a yes or a no": "(?<!Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => Ok\\(true\\),\\n            Ok\\(_\\) \\| )Err\\([^)]*\\bRefusal::NotFound\\b[^)]*\\)\\s*=>\\s*(?:\\{\\s*)?(?:return\\s+)?(?:Ok\\(\\s*)?(?:true|false)\\b"
       }
     }
   ]

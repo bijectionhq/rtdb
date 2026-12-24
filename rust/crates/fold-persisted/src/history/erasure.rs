@@ -459,14 +459,17 @@ impl Erasure {
 
     /// The last version that reflected an erase of `issuer` at or below `through`. The reflections of one issuer rise.
     fn last_reflection_of(&self, issuer: [u8; 16], through: u64) -> Option<Version> {
-        self.reflected_erase_at(issuer, through)
-            .or_else(|| self.applied_lineage_erases.range((issuer, 0)..=(issuer, through)).next_back().map(|(_, at)| *at))
+        let below = self.applied_lineage_erases.range((issuer, 0)..=(issuer, through)).next_back().map(|(_, at)| at.0);
+        open::last_reflection(self.reflected_erase_at(issuer, through).map(|at| at.0), below).map(Version)
     }
 
-    /// The last version at which an erase of `issuer` at or below `through` can have taken effect, on a history that shares
-    /// the issuer's versions through `shared`.
-    pub(crate) fn last_effect_of(&self, issuer: [u8; 16], shared: Option<u64>, through: u64) -> Option<u64> {
-        open::last_effect(shared, through, self.last_reflection_of(issuer, through).map(|at| at.0))
+    /// The last version of a history at which an erase of `issuer` at or below `through` can have taken effect
+    /// ([`open::last_erase`]).
+    pub(crate) fn last_erase_through(
+        &self, issuer: [u8; 16], through: u64, own: bool, head: u64, ancestor: Option<u64>, undone: impl Fn(u64) -> Option<u64>,
+    ) -> Option<Version> {
+        let reflected = self.last_reflection_of(issuer, through).map(|at| at.0);
+        open::last_erase(own, head, ancestor, through, reflected, undone).map(Version)
     }
 }
 
@@ -721,7 +724,7 @@ mod tests {
         assert_eq!(reopened.erase_by(1024), reopened.erase_by(1025));
         assert_eq!(reopened.erases_above(held.basis.position()).unwrap_err().code,
             rtdb_fold_core::errors::ERASED_SINCE_BASIS);
-        assert_eq!(held.require_floor(next.basis).unwrap_err().code, crate::errors::BASIS_AHEAD);
+        assert!(rtdb_value::cut_selection::cut_ahead(held.basis.position(), next.basis.position()));
         assert!(reopened.erases_above(next.basis.position())?.is_empty());
         Ok(())
     }

@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_delta_at_the_cut_is_unseen",
+    "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "find": "i < seen ==> (#[trigger] stamps[i]) <= cut",
+    "replace": "i < seen ==> (#[trigger] stamps[i]) < cut",
+    "theorem": "link_seen_prefix"
+  },
+  {
+    "name": "a_mask_after_the_cut_hides",
+    "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "find": "names[i] && (#[trigger] stamps[i]) <= cut)",
+    "replace": "names[i])",
+    "theorem": "link_masked"
+  },
+  {
+    "name": "a_base_mask_is_forgotten",
+    "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "find": "base || (exists|i: int|",
+    "replace": "(exists|i: int|",
+    "theorem": "link_masked"
+  },
+  {
+    "name": "a_slot_made_after_the_cut_is_open",
+    "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
+    "find": "born <= cut && !hidden",
+    "replace": "!hidden",
+    "theorem": "link_open_slot"
+  }
+]

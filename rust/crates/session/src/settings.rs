@@ -12,36 +12,14 @@ use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::AccessMode;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
-use rtdb_value::instant_text::Instant;
 use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 
+mod clock;
+
+pub use clock::SessionClock;
+
 const INVALID_SETTING: Code = Code::new("rtdb.session/invalid-setting", Kind::Incorrect(IncorrectKind::Invalid));
-
-/// The connection's query clock: live, or fixed at an instant that restricts the session to read-only work (Pass A §2).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SessionClock {
-    #[default]
-    Live,
-    Fixed(Instant),
-}
-
-impl SessionClock {
-    pub fn from_option(instant: Option<Instant>) -> Self {
-        instant.map_or(Self::Live, Self::Fixed)
-    }
-
-    pub fn fixed(self) -> Option<Instant> {
-        match self {
-            Self::Live => None,
-            Self::Fixed(instant) => Some(instant),
-        }
-    }
-
-    pub fn is_fixed(self) -> bool {
-        matches!(self, Self::Fixed(_))
-    }
-}
 
 /// The names that `SET` binds to a typed setting, so none is ever a user GUC.
 const TYPED: [&str; 4] = ["timezone", "search_path", "application_name", "statement_timeout"];
@@ -291,6 +269,8 @@ fn render_statement_timeout(timeout: Option<Duration>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::instant_text::Instant;
+
     use super::*;
 
     fn initial() -> SessionSettings {

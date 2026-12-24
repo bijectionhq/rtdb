@@ -11,6 +11,7 @@ use rtdb_database::{
 };
 use rtdb_tx::transact::Receipt;
 use rtdb_value::{
+    cut_selection::FloorHeld,
     error::{Anomaly, Result},
     labels::ReaderScope, timestamp::Timestamp,
 };
@@ -136,9 +137,10 @@ impl Attachment {
                     return Ok(None);
                 };
                 if let Some(floor) = at.floor {
-                    let cut = admitted.cut().basis;
-                    if floor.order(cut).is_none_or(std::cmp::Ordering::is_gt) {
-                        return Ok(None);
+                    match admitted.floor_held(floor) {
+                        FloorHeld::Held => {}
+                        FloorHeld::Undone(undone) => return Err(undone),
+                        FloorHeld::HeadBehind | FloorHeld::AskedBefore => return Ok(None),
                     }
                 }
                 tracing::debug!(target: "rtdb::session::commit", local_prepare_cut = true,
@@ -169,17 +171,10 @@ impl QueryPort<'_> {
         }).await.ok_or_else(interrupted)?
     }
 
-    /// Admits a cut for a statement.
+    /// Admits a cut for a statement. The read carries no reader scope: who opens a statement over it names the scope that
+    /// its caller was admitted with.
     pub async fn admit(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken) -> Result<HeldRead> {
         self.0.admit_query(at, cancellation).await
-    }
-
-    /// Admits SQL statements at the selected cut.
-    pub async fn admit_sql(
-        &self, at: ReadSelector, _database: &str, _sql: &str, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<AdmittedQuery> {
-        let read = self.0.admit_query(at, cancellation).await?;
-        Ok(AdmittedQuery::unscoped(read, None))
     }
 
     /// The read a session write resolves against ([`Attachment::write_read`]).
@@ -302,7 +297,7 @@ impl QueryPort<'_> {
         let placed = &self.0.placed;
         placed.admit_statement_cut(cancellation, || async {
             let head = placed.handle().statement_head(at).await?;
-            let admission = placed.handle().admit_replica_read(None).await?;
+            let admission = placed.handle().admit_replica_read(&head, None).await?;
             let head = admission.mask(&head);
             let (mut query, raw) = scope.query(&head, placed.files(), placed.memory(), at, now).await?;
             admission.require_cut(raw.position())?;

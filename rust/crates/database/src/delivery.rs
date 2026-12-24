@@ -193,10 +193,6 @@ impl DeliveryGrant {
         self.0.check()
     }
 
-    pub fn observe_answer(&self) {
-        self.0.observe_answer();
-    }
-
     pub fn is_bounded(&self) -> bool {
         self.0.is_bounded()
     }
@@ -258,7 +254,7 @@ impl super::DatabaseHandle {
     pub(crate) fn protected_answer<T, F>(
         self: &Arc<Self>, memory: Arc<MemoryBudget>,
         admission: &ReadAdmission,
-        capture: impl Future<Output = Result<UnopenedHead>>,
+        head: UnopenedHead,
         speculative: Option<SpeculativeReadRelease>,
         report: Option<&rtdb_typed::read::ReadReport>,
         read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
@@ -273,7 +269,6 @@ impl super::DatabaseHandle {
         let cutoff = DeliveryDeadline::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
         let answer = Arc::new(AnswerRead::new(memory, monotonic, wall));
         async move {
-            let head = capture.await?;
             let head = Arc::new(admission.mask(&head));
             let release: Arc<dyn PlaintextReleaseCheck> = match speculative {
                 Some(release) => {
@@ -290,7 +285,7 @@ impl super::DatabaseHandle {
             let read_ctx = ReadContext::foreground()
                 .with_held_view(held)
                 .with_lease(Some(lease));
-            let value = read(head, read_ctx).await?;
+            let value = read(head, read_ctx).await.map_err(|error| rtdb_budget::memory::end_of_read(error, false))?;
             Ok((value, answer))
         }
     }

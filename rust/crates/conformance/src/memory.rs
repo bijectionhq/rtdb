@@ -355,6 +355,7 @@ impl Runner for Memory {
                     return Ok(observed);
                 }
                 WitnessChanges::Page(Changes::Restored { .. }) => return Err("unexpected restore in an interest feed".into()),
+                WitnessChanges::Page(Changes::Expired(_)) => return Err("an interest feed ended before its cursor".into()),
                 WitnessChanges::Page(Changes::Page { cursor: next, groups, range_completeness, .. }) => {
                     for group in groups {
                         for event in group.events {

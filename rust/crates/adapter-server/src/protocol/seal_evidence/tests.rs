@@ -56,6 +56,13 @@ pub fn sealed_frame(
     decided_frame(signer, genesis, previous_last, last, at, offset, None)
 }
 
+/// The frame of [`sealed_frame`] as a log answers it.
+pub fn frame_at(
+    signer: &Signer, genesis: &SegmentGenesis, previous_last: u64, last: u64, at: u64, offset: i64,
+) -> rtdb_log::sealed_frame::SealedFrame {
+    framed(signer, genesis, previous_last, last, at, offset, None)
+}
+
 /// A decision opening of the right shape. It opens no commitment.
 pub fn opening() -> proto::DecisionEvidence {
     proto::DecisionEvidence { salt: Bytes::from_static(&[4; 32]) }
@@ -65,6 +72,13 @@ pub fn opening() -> proto::DecisionEvidence {
 pub fn decided_frame(
     signer: &Signer, genesis: &SegmentGenesis, previous_last: u64, last: u64, at: u64, offset: i64, decision: Option<[u8; 32]>,
 ) -> (proto::SealEvidence, proto::FrameEvidence) {
+    let sealed = framed(signer, genesis, previous_last, last, at, offset, decision);
+    (exact_evidence(&sealed.witness).unwrap(), frame_evidence(&sealed.frame).unwrap())
+}
+
+fn framed(
+    signer: &Signer, genesis: &SegmentGenesis, previous_last: u64, last: u64, at: u64, offset: i64, decision: Option<[u8; 32]>,
+) -> rtdb_log::sealed_frame::SealedFrame {
     use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment};
     use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
@@ -81,9 +95,8 @@ pub fn decided_frame(
     let root = logkeeper_contract::plain_root(Lsn(previous_last + 1), commits.into_iter()).unwrap();
     let chain = chain_base(genesis.id());
     let batch = BatchSeal::sign_batch(signer, genesis.id(), Lsn(last), Lsn(previous_last), chain, chain, root, Lsn(last));
-    let sealed = SealedFrames::open(WriterSeal { genesis: genesis.clone(), seal: Some(batch) }, openings, logkeeper_contract::Replication::Standard).unwrap()
-        .take(Lsn(at)).unwrap();
-    (seal_evidence(genesis, Some(&batch), proto::SealKind::Exact), frame_evidence(&sealed.frame).unwrap())
+    SealedFrames::open(WriterSeal { genesis: genesis.clone(), seal: Some(batch) }, openings, logkeeper_contract::Replication::Standard).unwrap()
+        .take(Lsn(at)).unwrap()
 }
 
 /// What a client holds of a reply: the evidence decoded against the genesis it already has, then verified.
@@ -627,7 +640,10 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
     let held = verifier.signed_cut(&signed_cut(&WriterSeal { genesis: other, seal: None }), &cut(0), None).unwrap().segment;
     assert!(verifier.signed_cut(&short, &cut(7), Some(&held)).is_err(), "a genesis of another segment");
 
-    let opened = signed_cut(&WriterSeal { genesis: segment, seal: None });
+    let unsigned = WriterSeal { genesis: segment, seal: None };
+    assert_eq!(exact_evidence(&tip).unwrap().kind(), proto::SealKind::Exact);
+    assert!(exact_evidence(&unsigned).is_err(), "an unsigned segment proves no cut");
+    let opened = signed_cut(&unsigned);
     let shown = verifier.signed_cut(&opened, &cut(0), None).unwrap();
     assert_eq!((shown.standing, shown.committed), (CutStanding::Opened, None));
     assert!(shown.committed().is_err(), "an opened segment shows no commit");

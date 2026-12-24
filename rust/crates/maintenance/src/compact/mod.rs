@@ -1,7 +1,7 @@
 pub mod cold_tier;
 pub(crate) mod decision_step;
 pub(super) mod fate_step;
-pub(super) mod horizon_step;
+pub(crate) mod horizon_step;
 pub(super) mod kept_date;
 pub(super) mod key;
 pub(crate) mod offload_step;

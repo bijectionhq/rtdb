@@ -24,59 +24,22 @@ pub(super) struct BirthEvidence<'a> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn width(n: u32) -> Seq<u8> {
-    seq![(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]
-}
-
-pub(super) open spec fn length(raw: Seq<u8>) -> u32
-    recommends raw.len() >= 4,
-{
-    ((raw[0] as u32) << 24u32) | ((raw[1] as u32) << 16u32)
-        | ((raw[2] as u32) << 8u32) | (raw[3] as u32)
-}
-
-pub(super) proof fn length_width(n: u32)
-    ensures length(width(n)) == n,
-{
-    assert(((((n >> 24u32) as u8 as u32) << 24u32)
-        | (((n >> 16u32) as u8 as u32) << 16u32)
-        | (((n >> 8u32) as u8 as u32) << 8u32)
-        | (n as u8 as u32)) == n) by (bit_vector);
-}
-
-proof fn width_length(raw: Seq<u8>)
-    requires raw.len() >= 4,
-    ensures width(length(raw)) == raw.take(4),
-{
-    let n = length(raw);
-    let a = raw[0];
-    let b = raw[1];
-    let c = raw[2];
-    let d = raw[3];
-    assert((n >> 24u32) as u8 == a
-        && (n >> 16u32) as u8 == b
-        && (n >> 8u32) as u8 == c
-        && n as u8 == d) by (bit_vector)
-        requires n == (((a as u32) << 24u32) | ((b as u32) << 16u32) | ((c as u32) << 8u32) | d as u32);
-    assert(width(n) =~= raw.take(4));
-}
-
 
 #[verifier::opaque]
 pub(super) open spec fn field(data: Seq<u8>) -> Seq<u8> {
-    width(data.len() as u32) + data
+    big_endian::bytes32(data.len() as u32) + data
 }
 
 pub(super) open spec fn complete(raw: Seq<u8>) -> bool {
-    raw.len() >= 4 && length(raw) + 4 <= raw.len()
+    raw.len() >= 4 && big_endian::value32(raw) + 4 <= raw.len()
 }
 
 pub(super) open spec fn content(raw: Seq<u8>) -> Seq<u8> {
-    raw.skip(4).take(length(raw) as int)
+    raw.skip(4).take(big_endian::value32(raw) as int)
 }
 
 pub(super) open spec fn remaining(raw: Seq<u8>) -> Seq<u8> {
-    raw.skip(4).skip(length(raw) as int)
+    raw.skip(4).skip(big_endian::value32(raw) as int)
 }
 
 pub(super) proof fn field_inverse(data: Seq<u8>, tail: Seq<u8>)
@@ -91,9 +54,9 @@ pub(super) proof fn field_inverse(data: Seq<u8>, tail: Seq<u8>)
 {
     reveal(field);
     let raw = field(data) + tail;
-    length_width(data.len() as u32);
-    assert(raw.take(4) =~= width(data.len() as u32));
-    assert(length(raw) == data.len());
+    big_endian::value_bytes32(data.len() as u32);
+    assert(raw.take(4) =~= big_endian::bytes32(data.len() as u32));
+    assert(big_endian::value32(raw) == data.len());
     assert(content(raw) =~= data);
     assert(remaining(raw) =~= tail);
 }
@@ -102,32 +65,32 @@ pub(super) proof fn field_inverse(data: Seq<u8>, tail: Seq<u8>)
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some <==> bytes@.len() >= 4,
-        out matches Some((n, rest)) ==> n == length(bytes@) && rest@ == bytes@.skip(4)
-            && bytes@ == width(n) + rest@,
+        out matches Some((n, rest)) ==> n == big_endian::value32(bytes@) && rest@ == bytes@.skip(4)
+            && bytes@ == big_endian::bytes32(n) + rest@,
 ))]
 pub(super) fn split_length(bytes: &[u8]) -> Option<(u32, &[u8])> {
     if bytes.len() < 4 { return None; }
     let n = (bytes[0] as u32) << 24 | (bytes[1] as u32) << 16
         | (bytes[2] as u32) << 8 | bytes[3] as u32;
     #[cfg(verus_keep_ghost)]
-    proof! { width_length(bytes@); };
+    proof! { big_endian::bytes_value32(bytes@); };
     Some((n, &bytes[4..]))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    ensures final(bytes)@ == old(bytes)@ + width(n),
+    ensures final(bytes)@ == old(bytes)@ + big_endian::bytes32(n),
 ))]
 pub(super) fn append_length(bytes: &mut Vec<u8>, n: u32) {
     let length = [(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8];
     #[cfg(verus_keep_ghost)]
-    proof! { assert(length@ =~= width(n)); };
+    proof! { assert(length@ =~= big_endian::bytes32(n)); };
     bytes.extend_from_slice(&length);
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires data@.len() <= u32::MAX,
     ensures final(bytes)@ == old(bytes)@ + field(data@),
-        final(bytes)@ == old(bytes)@ + width(data@.len() as u32) + data@,
+        final(bytes)@ == old(bytes)@ + big_endian::bytes32(data@.len() as u32) + data@,
         final(bytes)@.len() == old(bytes)@.len() + 4 + data@.len(),
 ))]
 pub(super) fn append_field(bytes: &mut Vec<u8>, data: &[u8]) {
@@ -297,8 +260,8 @@ proof fn field_as_read(raw: Seq<u8>)
     ensures raw == field(content(raw)) + remaining(raw),
 {
     reveal(field);
-    width_length(raw);
-    assert(content(raw).len() == length(raw));
+    big_endian::bytes_value32(raw);
+    assert(content(raw).len() == big_endian::value32(raw));
     assert(raw =~= field(content(raw)) + remaining(raw));
 }
 

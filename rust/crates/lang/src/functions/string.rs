@@ -99,6 +99,18 @@ pub fn str_values(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Utf8(out))
 }
 
+/// The arguments with each infinity as the text that SQL gives it.
+fn sql_infinities(args: &[Value]) -> std::borrow::Cow<'_, [Value]> {
+    if args.iter().all(|value| crate::cast::sql_infinity_text(value).is_none()) {
+        return args.into();
+    }
+    args.iter().map(|value| crate::cast::sql_infinity_text(value).map_or_else(|| value.clone(), Value::Utf8)).collect()
+}
+
+fn eval_sql_str(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> { str_values(&sql_infinities(args), ctx) }
+
+fn eval_sql_format(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> { eval_format(&sql_infinities(args), ctx) }
+
 fn append_str_list(view: rtdb_value::list_value::ListView<'_>, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
     if let Some(text) = crate::value_ops::float_list_text(view, 0..view.len()) {
         ctx.reserve(text.len())?;
@@ -474,6 +486,36 @@ fn eval_replace(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Utf8(s.replace(from.as_str(), to.as_str())))
 }
 
+/// SQL REPLACE: an empty text to look for is found nowhere.
+fn eval_sql_replace(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    match args {
+        [Value::Utf8(text), Value::Utf8(from), Value::Utf8(_)] if from.is_empty() => Ok(Value::Utf8(text.clone())),
+        _ => eval_replace(args, ctx),
+    }
+}
+
+/// SQL OVERLAY: the text before `start`, the new text, and the old text from `start + length` on, also where the length
+/// is negative. No text comes before a start below one, so that is refused.
+fn eval_sql_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
+    let [Value::Utf8(target), Value::Utf8(placing), start, length] = args else {
+        return Err(str_err("OVERLAY requires (text, text, integer, integer)"));
+    };
+    let (Some(start), Some(length)) = (integer(start), integer(length)) else {
+        return Err(str_err("OVERLAY start and length must be integers"));
+    };
+    if start < 1 {
+        return Err(Anomaly::from_code(crate::errors::NEGATIVE_SUBSTRING_LENGTH, "Negative substring length"));
+    }
+    let before = |position: i128| usize::try_from(position.max(1) - 1).unwrap_or(usize::MAX);
+    let mut output: String = target.chars().take(before(start)).collect();
+    output.push_str(placing);
+    output.extend(target.chars().skip(before(start + length)));
+    Ok(Value::Utf8(output))
+}
+
 fn eval_reverse(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a] = args else { return Err(str_err("REVERSE expects 1 argument")); };
     if is_null(a) { return Ok(Value::Null); }
@@ -697,6 +739,24 @@ pub fn defs() -> Vec<FunctionDef> {
             ]),
         },
         FunctionDef {
+            id: ScalarId::SqlStr,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Oid]),
+                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                    kernel: Kernel::Elementwise(eval_sql_str),
+                    volatility: Volatility::Stable,
+                },
+                ComputeOverload {
+                    params: Params::Variadic { min: 0, pattern: TypePattern::Any },
+                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                    kernel: Kernel::Elementwise(eval_sql_str),
+                    volatility: Volatility::Stable,
+                },
+            ]),
+        },
+        FunctionDef {
             id: ScalarId::Length,
             names: Nameable::with_aliases("length", &["char_length", "character_length"]),
             body: Body::Compute(vec![ComputeOverload {
@@ -911,6 +971,26 @@ pub fn defs() -> Vec<FunctionDef> {
             }]),
         },
         FunctionDef {
+            id: ScalarId::SqlReplace,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_sql_replace),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::SqlOverlay,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int, TypePattern::Int]),
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_sql_overlay),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
             id: ScalarId::Reverse,
             names: Nameable::named("reverse"),
             body: Body::Compute(vec![ComputeOverload {
@@ -937,6 +1017,16 @@ pub fn defs() -> Vec<FunctionDef> {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
                 result: ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
                 kernel: Kernel::Elementwise(eval_format),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::SqlFormat,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
+                kernel: Kernel::Elementwise(eval_sql_format),
                 volatility: Volatility::Immutable,
             }]),
         },

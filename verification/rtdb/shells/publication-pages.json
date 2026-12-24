@@ -24,7 +24,7 @@
         "rust/crates/adapter-server/src/data/service/publication.rs"
       ],
       "require": {
-        "the publication stream rechecks the serving attachment before every page": "(?s)call\\.publish_reply_pages\\(target, body, tag, lease, admitted\\.memory\\(\\)\\).*?for page in pages \\{\\s*service\\.check\\(&admitted, &database, effect\\)\\?;\\s*yield page;"
+        "the publication stream rechecks the serving attachment before every page": "(?s)call\\.publish_reply_pages\\(target, body, tag, lease, admitted\\.memory\\(\\)\\).*?for page in pages \\{\\s*service\\.check\\(&admitted, &database, effect\\)\\?;\\s*service\\.check_account\\(&admitted, effect\\)\\.await\\?;\\s*yield page;"
       }
     }
   ]

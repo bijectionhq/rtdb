@@ -82,7 +82,11 @@ fn a_read_after_a_drop_shows_no_row_before_it(lines: &[Line], dropped: usize, po
     ensures !shown,
 {
     match newest(lines, Asked::Position(position), |line: &Line| -> (out: Line) ensures out == *line { *line }, Ghost(lines@)) {
-        Some(line) => line.rows_from() <= version,
+        Some(line) => {
+            let first = line.rows_from();
+            assert(line.shows_row(version) <==> !line.dropped && line.generation <= version);
+            first <= version
+        },
         None => false,
     }
 }

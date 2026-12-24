@@ -2,7 +2,7 @@ use rtdb_plan::EmissionMode;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, Relation, RelationNode, Schema, UnaryOp};
+use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, PhysicalNode, PhysicalOperator as Op, Relation, RelationNode, Schema, UnaryOp};
 use rtdb_value::{logical::{LogicalType as L, ScalarType}, error::Result};
 
 use crate::invalid;
@@ -213,13 +213,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         Op::Join { kind, condition, .. } => {
             let (left, right) = (child()?, child()?);
             if let Some(condition) = condition { type_of(condition, &left.concat(&right)?)?; }
-            match kind {
-                JoinKind::Semi | JoinKind::Anti => left,
-                JoinKind::Left | JoinKind::Single => left.concat(&right.nullable()?)?,
-                JoinKind::Right => left.nullable()?.concat(&right)?,
-                JoinKind::Full => left.nullable()?.concat(&right.nullable()?)?,
-                _ => left.concat(&right)?,
-            }
+            kind.result_schema(&left, &right)?
         }
         Op::Set { .. } => {
             let (left, right) = (child()?, child()?);
@@ -369,8 +363,8 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
                 rtdb_plan::validate_equality_types(left, right)?;
             }
             if args.iter().map(Expr::data_type).eq(types.iter().cloned()) { return Ok(return_type.clone()); }
-            let nullable_call = !matches!(id, Patch | Coalesce | Nullif | Period | Set | Str | StringToArray
-                | Format | FormatType | NilPred | IsNull | TruePred | FalsePred | IsTrue | IsFalse | DistinctFrom
+            let nullable_call = !matches!(id, Patch | Coalesce | Nullif | Period | Set | Str | SqlStr | StringToArray
+                | Format | SqlFormat | FormatType | NilPred | IsNull | TruePred | FalsePred | IsTrue | IsFalse | DistinctFrom
                 | CompareNullsFirst | CompareNullsLast | Boolean | NullEq | StrictEq | BooleanPred | NumberPred
                 | IntegerPred | FloatPred | StringPred | KeywordPred | UuidPred | ListPred | SetPred | MapPred);
             if nullable_call && types.contains(&L::Null) { L::Null }

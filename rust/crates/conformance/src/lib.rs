@@ -61,14 +61,17 @@ pub enum HostedCase {
     FamilyMemberRelay,
     /// Remote costed join-order planning, disclosure precedence, history staleness, and receive budget.
     PlanJoinOrder,
+    /// A read whose caller presents no witness; the embedded engine takes it as a read option.
+    UnwitnessedRead,
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::ErasedAddress,
         Self::RefusalQueryWork, Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
         Self::OrderedUnitBindingProposals, Self::UnitBindingLineage, Self::UnitBindingAdoption,
         Self::FamilySubjectHits, Self::FamilyMemberRelay, Self::PlanJoinOrder,
+        Self::UnwitnessedRead,
     ];
 
     pub const fn requires_family(&self) -> bool {
@@ -92,6 +95,7 @@ impl HostedCase {
             Self::FamilySubjectHits => &["typed.family-subject-hits"],
             Self::FamilyMemberRelay => &["typed.family-member-relay"],
             Self::PlanJoinOrder => &[rtdb_typed::planning::PLAN_JOIN_ORDER_FEATURE],
+            Self::UnwitnessedRead => &["typed.unwitnessed-read"],
         }
     }
 }

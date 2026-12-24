@@ -9,11 +9,13 @@
     "--rlimit",
     "60",
     "--verify-module",
+    "lex",
+    "--verify-module",
     "window"
   ],
   "required_functions": {
     "proof::window::beside": "rust/crates/typed/src/seek/window.rs",
-    "proof::window::shifted": "rust/crates/typed/src/seek/window.rs",
+    "proof::lex::shifted": "rust/crates/value/src/lex.rs",
     "proof::window::edge": "rust/crates/typed/src/seek/window.rs",
     "proof::window::narrowed": "rust/crates/typed/src/seek/window.rs",
     "proof::window::of": "rust/crates/typed/src/seek/window.rs",
@@ -34,7 +36,7 @@
         {
           "file": "rust/crates/typed/src/seek/window.rs",
           "function": "narrowed",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -85,6 +87,23 @@
         {
           "file": "rust/crates/typed/src/seek/window.rs",
           "function": "under",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "joined_always_vec_new": {
+      "defect": "`joined` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/window.rs",
+          "find": "key\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/window.rs",
+          "function": "joined",
           "category": "postcondition not satisfied"
         }
       ]

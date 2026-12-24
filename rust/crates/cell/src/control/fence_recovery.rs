@@ -258,7 +258,7 @@ impl ControlPlane {
     /// the head meanwhile does not matter, because a suspension freezes the head as it finds it. A repeat finds the suspension.
     async fn freeze_census_member(
         &self, rebuild: Uuid, database: DatabaseId, pool: Pool, writer_epoch: u64, now_millis: i64,
-    ) -> Result<(u64, u64)> {
+    ) -> Result<(u64, rtdb_value::coord::Version)> {
         let principal = format!("control.fence-rebuild.{}", rebuild.simple());
         let caller = CallerScope::Control { principal: principal.clone() };
         let key = ReceiptKey {
@@ -282,7 +282,7 @@ impl ControlPlane {
         let caller = CallerScope::Control { principal: principal.clone() };
         let key = ReceiptKey { issued_at_millis, principal, key: format!("dispose-{}", database.hex()) };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        match self.desk.admit_scoped_drop(&caller, &key, now, pool.clone(), db, writer_epoch, caller_label.to_vec(), holds.clone()).await {
+        match self.desk.admit_scoped_drop(&caller, &key, now, pool.clone(), db, writer_epoch, caller_label.to_vec(), holds.clone()).await.map_err(Anomaly::from) {
             Ok(LifecycleOutcome::Dropped { record, .. }) => Ok(MemberOutcome::Dropped { unreadable_by_micros: record.unreadable_by_micros }),
             Ok(other) => Err(unexpected_outcome(&other)),
             // The receipt is final, so the head itself must say that the member ended.

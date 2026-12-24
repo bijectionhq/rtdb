@@ -9,12 +9,13 @@ use bincode::Options;
 use rtdb_index::section::{IndexDelta, SectionKey, Sign, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::{DerivedFootprint, PlaceCensusRangePremise}};
 use serde::{Deserialize, Serialize};
-use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Digest, id::TableRef, index_key::{KeyRange, KeySpan, prefix_range}, timestamp::Timestamp};
+use rtdb_value::{codec::{CanonicalCodec, image}, error::{ReservationStock, ReservationStockExhaustion}, hash::Digest, id::TableRef, index_key::{KeyRange, KeySpan, prefix_range}, timestamp::Timestamp};
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod named;
+mod stored;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Limits {
@@ -141,39 +142,35 @@ impl DecidingConflict {
             return Err(Refusal::InvalidFootprint);
         }
         let guard = u32::try_from(self.guard).map_err(|_| Refusal::InvalidFootprint)?;
-        let mut bytes = Vec::with_capacity(Self::HEADER_BYTES + footprint.len());
-        bytes.extend(self.database);
-        bytes.extend(self.principal);
-        bytes.extend(self.scope);
-        bytes.extend(self.incarnation.to_be_bytes());
-        bytes.extend(self.position.to_be_bytes());
-        bytes.extend(self.attempt);
-        bytes.extend(guard.to_be_bytes());
+        let mut bytes = image(&stored::ConflictHeader {
+            database: self.database,
+            principal: self.principal,
+            scope: self.scope,
+            incarnation: self.incarnation,
+            position: self.position,
+            attempt: self.attempt,
+            guard,
+        });
         bytes.extend_from_slice(footprint);
         Ok(bytes)
     }
 
     /// Decodes a conflict payload after the caller has authenticated its seal and purpose.
-    pub fn decode(mut bytes: &[u8]) -> Result<(Self, &[u8]), Refusal> {
-        fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N], Refusal> {
-            let (field, remaining) = bytes.split_first_chunk().ok_or(Refusal::InvalidFootprint)?;
-            *bytes = remaining;
-            Ok(*field)
-        }
-
-        let evidence = Self {
-            database: take(&mut bytes)?,
-            principal: take(&mut bytes)?,
-            scope: take(&mut bytes)?,
-            incarnation: u64::from_be_bytes(take(&mut bytes)?),
-            position: u64::from_be_bytes(take(&mut bytes)?),
-            attempt: take(&mut bytes)?,
-            guard: u32::from_be_bytes(take(&mut bytes)?) as usize,
-        };
-        if bytes.is_empty() || bytes.len() as u64 > MAX_FOOTPRINT_BYTES {
+    pub fn decode(bytes: &[u8]) -> Result<(Self, &[u8]), Refusal> {
+        let (header, footprint) = stored::ConflictHeader::restore(bytes).map_err(|_| Refusal::InvalidFootprint)?;
+        if footprint.is_empty() || footprint.len() as u64 > MAX_FOOTPRINT_BYTES {
             return Err(Refusal::InvalidFootprint);
         }
-        Ok((evidence, bytes))
+        let evidence = Self {
+            database: header.database,
+            principal: header.principal,
+            scope: header.scope,
+            incarnation: header.incarnation,
+            position: header.position,
+            attempt: header.attempt,
+            guard: header.guard as usize,
+        };
+        Ok((evidence, footprint))
     }
 }
 
@@ -387,7 +384,7 @@ pub struct RestoreFence {
 
 /// A new database, a fork child or a home-loss successor `successor`, born from `predecessor`'s state at the cut `cut` (time
 /// `cut_time`) (SHARD-v2 R60 §3): a ticket or deciding conflict of `predecessor` presented to `successor`'s book is refused
-/// [`Refusal::Succeeded`]. The owner that opens the successor sets it ([`Book::succeed`]).
+/// [`Refusal::Succeeded`]. The writer reads it from the lineage of its head ([`Book::succeed`]).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Succession {
     pub predecessor: [u8; 16],
@@ -637,6 +634,25 @@ mod tests {
             table: TableName::new("app", "items").unwrap(), places: [place.to_vec()].into(), families: Default::default(),
             valid: ValidSelect::All, filter: None,
         })
+    }
+
+    #[test]
+    fn a_sealed_conflict_has_one_form_and_every_other_is_refused() {
+        let conflict = DecidingConflict {
+            database: [1; 16], principal: [2; 32], scope: [3; 32], incarnation: 4, position: 5, attempt: [6; 32], guard: 7,
+        };
+        let bytes = conflict.encode(b"held").unwrap();
+        assert_eq!(bytes, [
+            &[1; 16][..], &[2; 32], &[3; 32], &4_u64.to_be_bytes(), &5_u64.to_be_bytes(), &[6; 32], &7_u32.to_be_bytes(), b"held",
+        ].concat());
+        assert_eq!(DecidingConflict::decode(&bytes), Ok((conflict.clone(), &b"held"[..])));
+        for end in 0..=DecidingConflict::HEADER_BYTES {
+            assert_eq!(DecidingConflict::decode(&bytes[..end]), Err(Refusal::InvalidFootprint), "{end}");
+        }
+        let wide = vec![0; MAX_FOOTPRINT_BYTES as usize + 1];
+        assert_eq!(conflict.encode(&wide), Err(Refusal::InvalidFootprint));
+        let wide = [&bytes[..DecidingConflict::HEADER_BYTES], &wide].concat();
+        assert_eq!(DecidingConflict::decode(&wide), Err(Refusal::InvalidFootprint));
     }
 
     #[test]

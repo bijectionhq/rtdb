@@ -15,7 +15,7 @@ use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{Footpr
 use rtdb_log::{deadline::RowDeadlineHead, segment_log::SegmentLog};
 use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex};
 use rtdb_store::register::Db;
-use rtdb_catalog::Admission;
+use rtdb_catalog::{Admission, StagingRoom};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_keys::claims::ClaimVerifier;
@@ -299,16 +299,18 @@ pub struct SpeculativeHead {
 }
 
 impl SpeculativeHead {
-    /// `durable` is the folded state through the log's committed end. `max_in_flight` bounds
-    /// the speculative suffix.
-    pub fn new(durable: TransactState, max_in_flight: usize, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
+    /// `durable` is the folded state through the log's committed end, and `erasures` the lineage chain's erases as its
+    /// database last read them. `max_in_flight` bounds the speculative suffix.
+    pub fn new(
+        durable: TransactState, erasures: Arc<LineageErasures>, max_in_flight: usize, entropy: &dyn logkeeper_contract::effects::Entropy,
+    ) -> Result<Self> {
         let incarnation = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
         Ok(Self {
             durable,
             in_flight: order::Queue::new(),
             conflicts: ConflictWindow::new(incarnation),
             max_in_flight: max_in_flight.max(1),
-            erasures: LineageErasures::none(),
+            erasures,
             deadline_index: None,
             speculative_cache: std::sync::Mutex::new(Vec::new()),
         })
@@ -338,6 +340,9 @@ impl SpeculativeHead {
             self.next_generation();
         }
     }
+
+    /// The masks that the next decision reads under.
+    pub(crate) fn lineage_erasures(&self) -> &LineageErasures { &self.erasures }
 
     /// Ends every [`DecisionSnapshot`] taken so far: a read set prefetched at one is read again at the writer's head.
     pub(crate) fn next_generation(&mut self) {
@@ -665,7 +670,7 @@ impl SpeculativeHead {
         reads: &ReadSet,
         mut context: DecisionContext<'_>,
         resident: Option<&HeadState>,
-        staging_room: u64,
+        staging_room: StagingRoom,
     ) -> Result<SpeculationDecision> {
         if let Some(resident) = resident
             && (!matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.in_flight.entries().back().map_or_else(|| self.durable.cut(), InFlight::cut) != resident.cut())
@@ -726,9 +731,7 @@ impl SpeculativeHead {
             Dispatched::Decided(prepared) => prepared,
             Dispatched::Publication(_) => return Err(order_error("Transaction dispatch produced a publication")),
         };
-        if prepared.write().retained_batch_bytes() > staging_room {
-            return Err(rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly());
-        }
+        staging_room.require(prepared.write().retained_batch_bytes())?;
         let caller = match request { Request::Write(write) => Some(&**write), _ => None };
         self.unpublished(identity, frame, prepared, None, caller).map(SpeculationDecision::Append)
     }
@@ -937,7 +940,7 @@ mod tests {
             rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
-        SpeculativeHead::new(TransactState::new(head, MemoryBudget::new(1 << 24)), 8, rtdb_effects::system::entropy().as_ref()).unwrap()
+        SpeculativeHead::new(TransactState::new(head, MemoryBudget::new(1 << 24)), LineageErasures::none(), 8, rtdb_effects::system::entropy().as_ref()).unwrap()
     }
 
     #[test]
@@ -1048,7 +1051,7 @@ mod tests {
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
         let context = DecisionContext::for_write(frame, Timestamp(1_000), WriteContext::new(&[], &NoClaims, None));
         loop {
-            match head_state.decide_kernel(&kernel, &reads, context, None, admission.staging_room())? {
+            match head_state.decide_kernel(&kernel, &reads, context, None, admission.room_to_stage())? {
                 SpeculationDecision::NeedReads(more) => {
                     reads.merge(
                         rtdb_fold_persisted::persisted::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await?,
@@ -1132,7 +1135,7 @@ mod tests {
         let decide = |owner: &SpeculativeHead, set: &ReadSet, position, lower| {
             let frame = Frame::at(Version(position)).with_witnessed_lower(Timestamp(lower));
             let context = DecisionContext::for_write(frame, Timestamp(lower), WriteContext::new(&[], &NoClaims, None));
-            owner.decide_kernel(&kernel, set, context, None, u64::MAX)
+            owner.decide_kernel(&kernel, set, context, None, StagingRoom::UNBOUNDED)
         };
         let empty = ReadSet::empty(head.cut());
         assert!(matches!(decide(&pipeline, &empty, 5, 100)?, SpeculationDecision::NeedReads(_)));
@@ -1215,7 +1218,7 @@ mod tests {
         let kernel = Request::Write(Box::new(request));
         let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
         let fresh = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
-        let SpeculationDecision::Append(slow) = pipeline.decide_kernel(&kernel, &fresh, context, None, u64::MAX)?
+        let SpeculationDecision::Append(slow) = pipeline.decide_kernel(&kernel, &fresh, context, None, StagingRoom::UNBOUNDED)?
             else { panic!("fresh write must append") };
         let (fast, slow) = (materialized(fast)?, materialized(slow)?);
         assert_eq!(fast.cut(), slow.cut());
@@ -1380,10 +1383,10 @@ mod tests {
         let (head, _) = pipeline.read_keys_for(&kernel, None)?;
         let (written, staged) = pipeline.staged_since(mark).unwrap();
         let touched = reads.touched(mark.position, &written);
-        assert!(touched.iter().any(|key| matches!(key, ReadKey::Point { .. })));
+        assert!(touched.iter().any(|key| matches!(key, ReadKey::Believed { .. })));
         assert!(reads.bring_forward(touched, &staged, head.cut(), head.snapshot().lineage_erasures(), &mut admission)?.is_empty());
         let reads = reads.rebase(head.cut(), ReadSet::empty(head.cut()))?;
-        let SpeculationDecision::Append(candidate) = pipeline.decide_kernel(&kernel, &reads, context, None, u64::MAX)?
+        let SpeculationDecision::Append(candidate) = pipeline.decide_kernel(&kernel, &reads, context, None, StagingRoom::UNBOUNDED)?
             else { panic!("failed guard must record the otherwise arm") };
         assert_eq!(candidate.pending.batch.transaction().receipt().outcome,
             rtdb_tx::transaction_api::settlement::Outcome::Otherwise { failed: vec![0] });
@@ -1606,7 +1609,7 @@ mod tests {
         let frame = Frame::at(Version(1)).granted(rtdb_tx::transact::GrantedTime { predecessor: None, request: rtdb_tx::system_time::TimeReq::Observed(2_000), lead: None }).with_census_moment(Timestamp(5_000));
         let context = DecisionContext::for_write(frame, Timestamp(1_000), WriteContext::new(&[TIMED_TRANSACT], &NoClaims, None));
         loop {
-            match head_state.decide_kernel(&kernel, &reads, context, None, admission.staging_room()).unwrap() {
+            match head_state.decide_kernel(&kernel, &reads, context, None, admission.room_to_stage()).unwrap() {
                 SpeculationDecision::NeedReads(more) => {
                     reads.merge(rtdb_fold_persisted::persisted::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await.unwrap()).unwrap();
                 }
@@ -1668,7 +1671,7 @@ mod tests {
         let pub_req = Request::Publication(PublicationRequest::prepare(record, LedgerMark::empty()).unwrap());
         let pub_ctx = DecisionContext::for_kernel(Frame::at(Version(2)), Timestamp::MIN, Timestamp::MIN, &NoClaims);
         let pub_decision = head_state
-            .decide_kernel(&pub_req, &ReadSet::empty(head_state.durable().cut()), pub_ctx, None, u64::MAX)
+            .decide_kernel(&pub_req, &ReadSet::empty(head_state.durable().cut()), pub_ctx, None, StagingRoom::UNBOUNDED)
             .unwrap();
         assert!(matches!(pub_decision, SpeculationDecision::Publication(PublicationDecision::InputNotLive(name)) if name == input));
     }
@@ -1781,7 +1784,10 @@ mod tests {
         let snapshot = head.decision_snapshot()?;
         let request = Request::Write(Box::new(guarded_insert()));
         let (_, keys) = head.read_keys_for(&request, None)?;
-        let mut points: BTreeSet<_> = keys.into_iter().filter(|key| matches!(key, ReadKey::Point { .. })).collect();
+        let mut points: BTreeSet<_> = keys.into_iter().flat_map(|key| match key {
+            ReadKey::Believed { table, iid, from } => vec![ReadKey::Point { table: table.clone(), iid }, ReadKey::Believed { table, iid, from }],
+            _ => Vec::new(),
+        }).collect();
         assert!(!points.is_empty());
         for n in 1..=8 {
             let frame = Frame::at(Version(snapshot.mark.position + n));
@@ -1805,6 +1811,10 @@ mod tests {
                     assert_eq!(history, fresh.point(table, *iid).unwrap());
                     versions += history.len();
                 }
+                if let ReadKey::Believed { table, iid, from } = key {
+                    assert!(!residual.contains(key));
+                    assert_eq!(reads.believed(table, *iid, *from).unwrap(), fresh.believed(table, *iid, *from).unwrap());
+                }
             }
             assert_eq!(versions, 8);
         }
@@ -1822,8 +1832,18 @@ mod tests {
         let mark = head.decision_snapshot().unwrap().mark;
         let request = Request::Write(Box::new(delete(&[1; 16])));
         let (at_snapshot, keys) = head.read_keys_for(&request, None).unwrap();
-        let points: BTreeSet<ReadKey> = keys.into_iter().filter(|key| matches!(key, ReadKey::Point { .. })).collect();
+        // A guard of the same batch asks what changed in the entity since its basis.
+        let points: BTreeSet<ReadKey> = keys.into_iter().flat_map(|key| match key {
+            ReadKey::Believed { table, iid, from } =>
+                vec![ReadKey::Since { table: table.clone(), iid, since: mark.position }, ReadKey::Believed { table, iid, from }],
+            _ => Vec::new(),
+        }).collect();
         assert!(!points.is_empty(), "a delete by id reads its entity");
+        let history = |reads: &ReadSet, key: &ReadKey| match key {
+            ReadKey::Believed { table, iid, from } => reads.believed(table, *iid, *from).unwrap().to_vec(),
+            ReadKey::Since { table, iid, since } => reads.since(table, *iid, *since).unwrap().to_vec(),
+            _ => unreachable!("filtered to points"),
+        };
         let mut reads = prefetch(&at_snapshot, &storage, &points, at_snapshot.cut(), &mut admission).await.unwrap();
 
         decide_at(&mut head, &store, Frame::at(Version(mark.position + 1)), &delete(&[1; 16])).await.unwrap();
@@ -1836,8 +1856,8 @@ mod tests {
         assert!(residual.is_empty(), "a touched point is read nowhere but in memory: {residual:?}");
         let fresh = prefetch(&now, &storage, &points, now.cut(), &mut admission).await.unwrap();
         for key in &points {
-            let ReadKey::Point { table, iid } = key else { unreachable!("filtered to points") };
-            assert_eq!(reads.point(table, *iid).unwrap(), fresh.point(table, *iid).unwrap(), "as the head reads it");
+            assert_eq!(history(&reads, key), history(&fresh, key), "as the head reads it");
+            assert_eq!(history(&reads, key).len(), 1, "the delete");
         }
 
         head.acknowledge(mark.position + 1).unwrap();
@@ -1848,8 +1868,7 @@ mod tests {
         let touched = after_ack.touched(mark.position, &written);
         assert!(after_ack.bring_forward(touched, &staged, now.cut(), now.snapshot().lineage_erasures(), &mut admission).unwrap().is_empty());
         for key in &points {
-            let ReadKey::Point { table, iid } = key else { unreachable!("filtered to points") };
-            assert_eq!(after_ack.point(table, *iid).unwrap(), fresh.point(table, *iid).unwrap());
+            assert_eq!(history(&after_ack, key), history(&fresh, key));
         }
     }
 
@@ -2094,7 +2113,7 @@ mod tests {
         let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
         let mut fresh = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
         let slow = loop {
-            match pipeline.decide_kernel(&kernel, &fresh, context, None, u64::MAX)? {
+            match pipeline.decide_kernel(&kernel, &fresh, context, None, StagingRoom::UNBOUNDED)? {
                 SpeculationDecision::NeedReads(more) => {
                     fresh.merge(prefetch(&head, &buffers, &more, head.cut(), &mut admission).await?)?;
                 }

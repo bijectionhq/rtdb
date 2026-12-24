@@ -20,7 +20,7 @@ pub mod coord {
 }
 
 #[path = "../../../rust/crates/fold-persisted/src/sections/fields.rs"]
-mod fields;
+pub mod fields;
 #[path = "../../../rust/crates/fold-persisted/src/sections/plain.rs"]
 mod plain;
 mod sections {

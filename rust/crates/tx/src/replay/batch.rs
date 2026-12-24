@@ -21,6 +21,9 @@ verus! {
 
         pub closed spec fn staged(&self) -> Arc<StagedWrite> { self.judged.parts().1 }
 
+        /// The sections that the record emitted.
+        pub(super) closed spec fn bound(&self) -> Binding { self.binding }
+
         /// Whether the staged rows are still those of the record.
         pub closed spec fn current(&self) -> bool { self.judged.current() }
     }
@@ -29,7 +32,7 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl StagedBatch {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures (out.record(), out.staged()) == judged.parts(), out.current() == judged.current(),
+        ensures (out.record(), out.staged()) == judged.parts(), out.current() == judged.current(), out.bound() == binding,
     ))]
     pub(super) fn new(judged: Judged<Arc<ResolvedTransact>, Arc<StagedWrite>>, binding: Binding) -> Self {
         Self { judged, binding }
@@ -38,6 +41,7 @@ impl StagedBatch {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.record()))]
     pub(super) fn shared(&self) -> &Arc<ResolvedTransact> { self.judged.record() }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.bound()))]
     pub(super) fn binding(&self) -> &Binding { &self.binding }
 
     /// The staged rows, for a read of the speculative head.
@@ -58,6 +62,7 @@ impl StagedBatch {
         ensures
             final(self).record() == record, final(self).staged() == old(self).staged(),
             final(self).current() == (old(self).current() && kept),
+            final(self).bound() == binding,
     ))]
     pub(super) fn settle(&mut self, record: Arc<ResolvedTransact>, kept: bool, binding: Binding) {
         self.judged.settle(record, kept);

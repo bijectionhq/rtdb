@@ -11,7 +11,7 @@
 
 use rtdb_value::varint;
 #[cfg(verus_keep_ghost)]
-use super::bit_lanes::narrow;
+use rtdb_value::word_bits::narrow;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::bits::{axiom_u64_leading_zeros, u64_leading_zeros}};
 

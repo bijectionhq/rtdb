@@ -2,7 +2,7 @@
 
 use arrow_array::{Array, ArrayRef, BooleanArray, Datum, Scalar, UInt32Array};
 use arrow_schema::{DataType, Field};
-use rtdb_columnar::{FundedColumn, kernel};
+use rtdb_columnar::{ChargedColumn, FundedColumn, kernel};
 use rtdb_lang::{CastPlan, CastTarget, Kernel, Operand, kernel::EvaluationPolicy};
 
 use super::*;
@@ -284,6 +284,16 @@ impl ProgramRun<'_> {
         if mask.is_empty() {
             return Ok(BatchValue::Scalar(Value::Null));
         }
+        crate::nested(|| self.eval_vector_node(node, batch, mask, ctx))
+    }
+
+    fn eval_vector_node(
+        &mut self,
+        node: &ProgramNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
         match node {
             ProgramNode::Lowered(LoweredNode::Literal { value, .. }) => {
                 Ok(BatchValue::Scalar(value.clone()))
@@ -1037,6 +1047,7 @@ fn cast_widening(
     let target = match &plan.target {
         CastTarget::Logical(target) => target.clone(),
         CastTarget::SqlInteger(integer) => LogicalType::Scalar(integer.scalar_type()),
+        CastTarget::SqlText => LogicalType::Scalar(ScalarType::Utf8),
         _ => return Ok(None),
     };
     let safe = matches!(

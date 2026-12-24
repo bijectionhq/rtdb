@@ -24,7 +24,7 @@ use rtdb_typed::{
 };
 use rtdb_value::labels::ReaderScope;
 
-use super::{MemoryDatabase, Result, Shared};
+use super::{MemoryDatabase, Result, Shared, ended_rows::EndedRows};
 
 #[derive(Debug)]
 pub enum IndexedSealedChanges {
@@ -72,6 +72,9 @@ impl CursorPin {
 pub(super) struct Retention {
     pub(super) floor: u64,
     holds: Shared<BTreeMap<String, HistoryPinState>>,
+    /// The cursor pins whose holder is done with the commit it stands at. A pin does not state it, and a snapshot does not
+    /// hold it, so a pin that was read back counts as inside its commit until the holder enrolls again or moves on.
+    done: Shared<BTreeSet<String>>,
     /// Names of the holds armed on each submission, in register order.
     armed: Shared<BTreeMap<[u8; 32], BTreeSet<String>>>,
     witnessed_lo: Option<Timestamp>,
@@ -120,6 +123,7 @@ impl Retention {
         Self {
             floor: self.floor,
             holds: self.holds.clone(),
+            done: self.done.clone(),
             armed: self.armed.clone(),
             witnessed_lo: self.witnessed_lo,
             refused: self.refused.clone(),
@@ -129,7 +133,14 @@ impl Retention {
         }
     }
 
+    /// Notes where in its commit the holder of the cursor pin `name` stands.
+    fn stand(&mut self, name: &str, cursor: ChangeCursor) {
+        if cursor.ordinal().is_none() == self.done.contains(name) { return; }
+        if cursor.ordinal().is_none() { self.done.insert(name.to_owned()); } else { self.done.remove(name); }
+    }
+
     fn remove(&mut self, name: &str) {
+        if self.done.contains(name) { self.done.remove(name); }
         if let Some(arming) = self.holds.remove(name).and_then(|pin| pin.settling) {
             let names = self.armed.get_mut(&arming.request).expect("an arming is indexed");
             names.remove(name);
@@ -197,12 +208,25 @@ impl Retention {
         self.holds.values().filter(|pin| pin.time < at).count() as u64
     }
 
+    pub(super) fn tells_no_more(&self, floor: u64, reaction: Option<ChangeCursor>) -> bool {
+        tells_no_more(floor, &self.holds, &self.done, reaction)
+    }
+
     fn collection_floor(&mut self, requested: u64, reaction: Option<Version>) -> u64 {
         let forks = self.forks.get_mut().expect("memory fork pins");
         forks.retain(|(_, child)| child.strong_count() > 0);
         retained_floor(self.floor, requested, self.holds.values().filter_map(|pin| pin.after),
             forks.iter().map(|(at, _)| *at), reaction)
     }
+}
+
+/// Whether nobody still has to read the rest of the commit at `floor`. A feed hold that is no cursor pin reads from the end of
+/// its commit.
+fn tells_no_more(
+    floor: u64, holds: &BTreeMap<String, HistoryPinState>, done: &BTreeSet<String>, reaction: Option<ChangeCursor>,
+) -> bool {
+    !holds.iter().any(|(name, pin)| pin.cursor_started.is_some() && pin.after == Some(floor) && !done.contains(name))
+        && reaction.is_none_or(|after| after.version().0 != floor || after.ordinal().is_none())
 }
 
 /// Both collectors use the captured positions without taking a new expiry witness.
@@ -310,6 +334,7 @@ impl MemoryDatabase {
             rtdb_history::history_pin::require_same_account(&name, live, account)?;
             if let Some(grant) = rtdb_history::history_pin::CursorPinGrant::replay(&live, cursor.version(), started) {
                 self.cursor_pin_cut(cursor)?;
+                self.retention.stand(&name, cursor);
                 return Ok(CursorPin {
                     database: DatabaseId(self.id), name, opened_at: grant.enrollment.0, cursor, window: grant.window,
                 });
@@ -332,6 +357,7 @@ impl MemoryDatabase {
             &name, held, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, opened_at, self.retention.witnessed_lo,
         )?;
         self.retention.install(name.clone(), held);
+        self.retention.stand(&name, cursor);
         self.publish_control(opened_at, time);
         Ok(CursorPin { database: DatabaseId(self.id), name, opened_at, cursor, window })
     }
@@ -348,6 +374,7 @@ impl MemoryDatabase {
             // Within the retained commit still validate a new event ordinal.
             if held.after == Some(cursor.version().0) && cursor != pin.cursor {
                 self.cursor_pin_cut(cursor)?;
+                self.retention.stand(&pin.name, cursor);
                 pin.cursor = cursor;
             }
             return Ok(());
@@ -359,6 +386,7 @@ impl MemoryDatabase {
             &pin.name, next, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, at, self.retention.witnessed_lo,
         )?;
         self.retention.holds.insert(pin.name.clone(), next);
+        self.retention.stand(&pin.name, cursor);
         pin.cursor = cursor;
         self.publish_control(at, time);
         Ok(())
@@ -400,6 +428,9 @@ impl MemoryDatabase {
     fn cursor_pin_cut(&self, cursor: ChangeCursor) -> Result<Option<Timestamp>> {
         let version = cursor.version().0;
         let cut_time = self.retained(version)?.time;
+        if self.is_told_no_more(cursor) {
+            return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The commit of the cursor is told no more"));
+        }
         if cursor.ordinal().is_some_and(|ordinal| ordinal.get() > self.history[&version].feed.len() as u64) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The cursor names no event in its commit"));
@@ -482,7 +513,7 @@ impl MemoryDatabase {
             time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None, class: request.class,
             settling: terms.settling, account: terms.account,
         };
-        check_window(pin)?;
+        check_window(pin, self.retention.witnessed_lo)?;
         let pin = fold_pin(&name, pin, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
         self.retention.install(name, pin);
         self.publish_control(at, time);
@@ -537,7 +568,12 @@ impl MemoryDatabase {
     }
 
     /// Raise the retained floor and synchronously discard snapshots and change groups below it.
-    /// A live feed hold, keyed lane or linked child clamps the floor to its own cut.
+    /// A live feed hold, a keyed lane with a pending wake or a linked child clamps the floor to its own cut.
+    ///
+    /// The commit at the floor is still told to a cursor inside it, unless it erased rows: then its changes go too, such a
+    /// cursor has expired, and the keys of the rows go with them. A cursor pin or a reaction lane that stands inside the
+    /// commit keeps them until it moves on or ends. So after an erase the caller needs no further commit, only this call and the
+    /// checkpoint that [`Self::erase_status`] asks for.
     pub fn reclaim(&mut self, requested: Version) -> Result<TimedCut> {
         self.require_live()?;
         if rtdb_effects::buggify!("typed_memory.retention.eager_receipt_reclaim", 150_000) {
@@ -548,11 +584,16 @@ impl MemoryDatabase {
                 "A history floor is raised to a batch at or below the head"));
         }
         let family = Arc::clone(&self.erasures);
-        let _family = family.lock().expect("memory erase ledger");
+        let mut family = family.lock().expect("memory erase ledger");
         let next_floor = self.retention.collection_floor(requested.0, self.state.reaction_history_after());
-        if next_floor == self.retention.floor {
-            return Ok(self.timed_cut(next_floor, &self.history[&next_floor].state));
-        }
+        let mut ended = EndedRows::default();
+        if next_floor != self.retention.floor { self.raise_floor(next_floor, &mut ended); }
+        self.drop_erased_keys(&mut family, ended);
+        Ok(self.timed_cut(next_floor, &self.history[&next_floor].state))
+    }
+
+    /// Discards the cuts below `next_floor` and notes in `ended` the rows that they erased or deleted.
+    fn raise_floor(&mut self, next_floor: u64, ended: &mut EndedRows) {
         self.retention.floor = next_floor;
         let floor = Version(next_floor);
         self.named_global_history.retain(|_, history| {
@@ -562,6 +603,7 @@ impl MemoryDatabase {
         let expired: Vec<_> = self.history.range(..next_floor).map(|(&at, _)| at).collect();
         for version in expired {
             let entry = self.history.remove(&version).expect("a collected cut exists");
+            ended.note(&entry);
             self.keyed_history.forget(version, &entry.feed, &self.row_iids);
         }
         if let Some(member) = &self.member {
@@ -574,7 +616,6 @@ impl MemoryDatabase {
             let first = AnswerHandle { position: next_floor, digest: [0; 32] };
             **answers = answers.split_off(&first);
         }
-        Ok(self.timed_cut(next_floor, &self.history[&next_floor].state))
     }
 }
 
@@ -583,6 +624,7 @@ impl MemoryDatabase {
 pub(super) struct FrozenPins {
     floor: u64,
     holds: Shared<BTreeMap<String, HistoryPinState>>,
+    done: Shared<BTreeSet<String>>,
     witnessed_lo: Option<Timestamp>,
     refused: Shared<BTreeMap<Digest, Timestamp>>,
     closed: ClosedPins,
@@ -591,7 +633,7 @@ pub(super) struct FrozenPins {
 impl Retention {
     pub(super) fn freeze(&self) -> FrozenPins {
         FrozenPins {
-            floor: self.floor, holds: self.holds.clone(), witnessed_lo: self.witnessed_lo,
+            floor: self.floor, holds: self.holds.clone(), done: self.done.clone(), witnessed_lo: self.witnessed_lo,
             refused: self.refused.clone(), closed: self.closed.clone(),
         }
     }
@@ -618,6 +660,12 @@ impl FrozenPins {
         retained_floor(self.floor, head, self.holds.values().filter_map(|pin| pin.after),
             std::iter::empty(), state.reaction_history_after())
     }
+
+    pub(super) fn tells_no_more(&self, floor: u64, state: &super::State) -> bool {
+        tells_no_more(floor, &self.holds, &self.done, state.reaction_frontier())
+    }
+
+    pub(super) fn witnessed_lower(&self) -> Option<Timestamp> { self.witnessed_lo }
 
     pub(super) fn encode(&self, out: &mut Vec<u8>) -> Result<()> {
         let closed: BTreeMap<_, _> = self.closed.entries().collect();

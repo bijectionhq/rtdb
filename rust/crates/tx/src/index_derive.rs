@@ -13,8 +13,8 @@ use rtdb_fold_persisted::{
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}};
 use rtdb_log::segment_log::RecordRoom;
-use rtdb_text_epochs::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
+use rtdb_text_epochs::epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility, timestamp::Timestamp};
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
 use crate::record_effect::Effect;
@@ -28,6 +28,50 @@ pub(crate) type UncountedRows = BTreeMap<SectionKey, PlaceSourceDeltas>;
 
 /// The least that one term of one row takes in a record: its digest.
 pub(crate) const TERM_BYTES: usize = 32;
+
+/// The least that the identity of one row takes in a record.
+pub(crate) const ROW_BYTES: usize = 16;
+
+/// The bytes of a record that an author gives to waiting rows: those that a passed valid-time boundary left to count.
+const DUE_BYTES: usize = 1024 * 1024;
+
+/// How many waiting rows a decision reads first. Each further round reads twice as many.
+const DUE_ROWS: usize = 64;
+
+/// The bytes that one record still gives to waiting rows.
+pub(crate) struct DueRoom {
+    /// Without a bound every waiting row is counted: a replay follows its record, and a record without counts says nothing of it.
+    left: Option<usize>,
+    /// Whether the next row is counted however large it is, so that a large row does not wait for ever.
+    any: bool,
+    counted: bool,
+}
+
+impl DueRoom {
+    pub(crate) fn unbounded() -> Self { Self { left: None, any: false, counted: false } }
+
+    pub(crate) fn none() -> Self { Self { left: Some(0), any: false, counted: false } }
+
+    /// An erase leaves every waiting row to later writes. Nothing but its own rows can make it too large.
+    pub(crate) fn beside(effects: &[Effect]) -> Self {
+        if effects.iter().any(Effect::is_erase) { Self::none() } else { Self { left: Some(DUE_BYTES), any: true, counted: false } }
+    }
+
+    /// Whether a waiting row was counted.
+    pub(crate) fn counted(&self) -> bool { self.counted }
+
+    fn is_open(&self) -> bool { self.any || self.left.is_none_or(|left| left > 0) }
+
+    fn take(&mut self, bytes: usize) -> bool {
+        if let Some(left) = &mut self.left {
+            if bytes > *left && !self.any { return false; }
+            *left = left.saturating_sub(bytes);
+        }
+        self.any = false;
+        self.counted = true;
+        true
+    }
+}
 
 /// The stored rows from which a record counts one place of a table for its SQL text indexes, beside the rows that it writes.
 pub(crate) enum EpochRows {
@@ -124,8 +168,15 @@ pub(crate) fn derive_write<'a>(
         }
         let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
         let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
-        let iids: BTreeSet<_> = events.iter().map(|event| event.iid).collect();
-        let before = iids.iter().map(|&iid| histories.history(table, iid).map(<[_]>::to_vec)).collect::<Result<Vec<_>>>()?;
+        // A write changes what stood from its least valid time on, and the counts take in what stands at its commit.
+        let mut read_from = BTreeMap::new();
+        for event in &events {
+            let lower = if matches!(event.operation, StoredOperation::Erase) { Timestamp::MIN } else { event.valid_time.lower() };
+            let from = read_from.entry(event.iid).or_insert(write.tx_key().system_time);
+            *from = lower.min(*from);
+        }
+        let iids: BTreeSet<_> = read_from.keys().copied().collect();
+        let before = read_from.iter().map(|(&iid, &from)| histories.believed(table, iid, from).map(<[_]>::to_vec)).collect::<Result<Vec<_>>>()?;
         let table_delta = sql::write_entries(&targets, &events, &before, class)?;
         let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).peekable();
         if text.peek().is_none() {
@@ -173,8 +224,7 @@ pub(crate) fn derive_write<'a>(
             for (place, changes) in places {
                 if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
                 if carried.as_ref().is_some_and(|(_, places)| places.contains_key(&place)) { continue; }
-                let located = rtdb_fold_persisted::live::sql_place(snapshot.lineage_keys(), class, &place);
-                let shared = shared_text_place(meta, &target.key, &place, located);
+                let shared = meta.holds_text_partials(&target.key, &place);
                 let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
                 let held = sql_held(previous.as_ref());
                 // An erase corrects a place that this visibility does not count, but takes no changes there: the next write
@@ -220,10 +270,17 @@ pub(crate) fn derive_write<'a>(
             let due_iids: BTreeSet<_> = work.iter().filter_map(|(_, _, previous, ..)| previous.as_ref())
                 .filter(|previous| previous.has_live_source_history())
                 .flat_map(|previous| due_rows(previous, time)).filter(|iid| !iids.contains(iid)).collect();
-            // Each one is asked for before the first refusal, so that one more round of reads brings them all.
-            let due_histories: Vec<_> = due_iids.iter().map(|&iid| histories.history(table, iid).map(<[_]>::to_vec)).collect();
-            let due_histories = due_histories.into_iter().filter(|history| history.as_ref().map_or(true, |events| !events.is_empty()))
-                .collect::<Result<Vec<_>>>()?;
+            // A row that is left keeps the boundary that passed. So a read still counts from the rows, and the next write finds it.
+            let (due_iids, due_histories) = {
+                let held = work.iter().filter_map(|(place, _, previous, ..)| Some((place.as_slice(), previous.as_ref()?)))
+                    .filter(|(_, previous)| previous.has_live_source_history()).collect();
+                let mut unbounded = DueRoom::unbounded();
+                let room = match &mut *publication { TextPublication::Author { due, .. } => &mut **due, _ => &mut unbounded };
+                due_rows_with_room(due_iids, &held, room,
+                    |iid| histories.believed(table, iid, Timestamp(time)).map(<[_]>::to_vec),
+                    |history| rebuild_partitions(target, class, [history], snapshot, visibility.as_ref(), at, time, &written_places),
+                )?
+            };
             let counted: BTreeSet<_> = iids.union(&due_iids).copied().collect();
             let mut written = if written_places.is_empty() { PlaceSourceDeltas::new() } else {
                 rebuild_partitions(target, class, written_rows.values().chain(&due_histories), snapshot, visibility.as_ref(), at, time, &written_places)?
@@ -278,17 +335,70 @@ pub(crate) fn derive_write<'a>(
     Ok(delta)
 }
 
-/// Whether this owner keeps the text statistics of the logical place `name`, located at `place`, under `key` as partials
-/// (SHARD-v2 R57 §3.1): several shards own cells of the place at the head's placement, or this owner holds a partial or the
-/// published history of it already, which it keeps so once it owns the whole place again. Never at N = 1, where no place is
-/// split and no owner holds a partial: every place keeps its one set, as it always did.
-pub(crate) fn shared_text_place(meta: &DbHead, key: &SectionKey, name: &[u8], place: rtdb_value::id::Place) -> bool {
-    meta.holds_text_partials(key, name)
+/// The rows of `due` for which `room` has room, in order, and the histories of those that have one. `held` are the counts that
+/// the new counts of a row, from `count`, replace.
+fn due_rows_with_room(
+    due: BTreeSet<Iid>, held: &BTreeMap<&[u8], &PlaceEpochs>, room: &mut DueRoom,
+    read: impl Fn(Iid) -> Result<Vec<StoredEvent>>, count: impl Fn(&Vec<StoredEvent>) -> Result<PlaceSourceDeltas>,
+) -> Result<(BTreeSet<Iid>, Vec<Vec<StoredEvent>>)> {
+    let (mut taken, mut histories) = (BTreeSet::new(), Vec::new());
+    let mut due = due.into_iter();
+    let mut wanted = DUE_ROWS;
+    while room.is_open() {
+        let page: Vec<_> = due.by_ref().take(wanted).collect();
+        if page.is_empty() { break; }
+        // Each one is asked for before the first refusal, so that one more round of reads brings the whole page.
+        let read: Vec<_> = page.iter().map(|&iid| read(iid)).collect();
+        for (iid, history) in page.into_iter().zip(read.into_iter().collect::<Result<Vec<_>>>()?) {
+            let mut counted = count(&history)?;
+            let mut bytes = 0_usize;
+            for (place, previous) in held {
+                let changes = previous.replace_written_sources(&BTreeSet::from([iid]), counted.remove(*place).unwrap_or_default())?;
+                bytes = changes.values().map(count_bytes).fold(bytes, usize::saturating_add);
+            }
+            if !room.take(bytes) { return Ok((taken, histories)); }
+            taken.insert(iid);
+            if !history.is_empty() { histories.push(history); }
+        }
+        wanted = wanted.saturating_mul(2);
+    }
+    Ok((taken, histories))
 }
 
-/// [`shared_text_place`] under any projection of `table`.
-pub(crate) fn shared_text_table_place(meta: &DbHead, table: &TableRef, name: &[u8], place: rtdb_value::id::Place) -> bool {
-    meta.holds_text_place_partials(table, name)
+/// The least that the counts of one row version take in a record.
+fn count_bytes((_, delta): &(TextLabel, PartitionDelta)) -> usize {
+    ROW_BYTES.saturating_add(delta.corpus.frequencies.len().saturating_mul(TERM_BYTES))
+}
+
+/// The row of `write` that begins at a later valid time and whose counts under one text index are the largest then, with their
+/// bytes. A later write counts it.
+pub(crate) fn largest_later_counts(
+    write: &StagedWrite, snapshot: &Snapshot, meta: &DbHead, at: u64,
+) -> Result<Option<(SectionKey, usize)>> {
+    let time = write.tx_key().system_time.0;
+    let mut largest: Option<(SectionKey, usize)> = None;
+    for (table, written) in write.tables() {
+        let (Some(definition), Some(batch)) = (meta.table(table).filter(|definition| !definition.dropped), written.batch()) else { continue };
+        let targets: Vec<_> = sql::maintained_targets(table, definition, time)?.into_iter()
+            .filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).collect();
+        if targets.is_empty() { continue; }
+        let class = if written.placement().is_home() { snapshot.placement(table) } else { written.placement() };
+        let visibility = meta.visibility(table).cloned();
+        for row in 0..batch.len() {
+            let begins = batch.view().header(row)?.valid_time.lower().0;
+            if begins <= time { continue; }
+            let event = batch.view().read_event(row)?;
+            if !matches!(event.operation, StoredOperation::Put(_)) { continue; }
+            let labels = statistics_label(&event, visibility.as_ref(), snapshot).into_iter().collect();
+            for target in &targets {
+                let entries = sql::current_text_entries(target, class, std::slice::from_ref(&event), at, begins)?;
+                let bytes = sql_source_deltas(at, begins, &entries, &labels, snapshot, &target.key)?.values()
+                    .flat_map(BTreeMap::values).map(count_bytes).fold(0, usize::saturating_add);
+                if largest.as_ref().is_none_or(|(_, most)| bytes > *most) { largest = Some((target.key.clone(), bytes)); }
+            }
+        }
+    }
+    Ok(largest)
 }
 
 /// Gives the changes of a place to the erase of the same decision that corrects it.
@@ -341,12 +451,15 @@ fn rows_after_write(
     Ok(rows)
 }
 
-/// The counts that later writes record of the rows that `table` has now, for each place and SQL text index without counts.
+/// The counts that later writes record of the rows that `table` has now, for each place and SQL text index without counts,
+/// and for every place of an index in `begun`. The record that begins an index can count the rows itself, but a row that begins
+/// later is not in these counts.
 ///
 /// A row that begins at a later valid time is counted as it is then, because the write can come then. `room` ends the count
 /// early where it is too large for any record.
 pub(crate) fn uncounted_rows(
-    table: &TableRef, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &DbHead, at: u64, time: i64, room: &mut RecordRoom,
+    table: &TableRef, begun: &BTreeSet<SectionKey>, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &DbHead, at: u64, time: i64,
+    room: &mut RecordRoom,
 ) -> Result<UncountedRows> {
     let mut uncounted = UncountedRows::new();
     let Some(definition) = meta.table(table).filter(|definition| !definition.dropped && snapshot.contains_table(table)) else {
@@ -363,19 +476,23 @@ pub(crate) fn uncounted_rows(
         for (target, &time) in targets.iter().flat_map(|target| times.iter().map(move |time| (target, time))) {
             let entries = sql::current_text_entries(target, class, history, at, time)?;
             for (place, sources) in sql_source_deltas(at, time, &entries, &labels, snapshot, &target.key)? {
-                add_uncounted(&mut uncounted, meta, &target.key, place, column, sources, room)?;
+                if !begun.contains(&target.key) && counts_held(meta, &target.key, &place, column) { continue; }
+                add_uncounted(&mut uncounted, &target.key, place, sources, room)?;
             }
         }
     }
     Ok(uncounted)
 }
 
-/// Adds the counts `sources` of one row, unless counts of the place are held. Of two counts of one version it keeps the larger.
+/// Whether `meta` holds counts of `place`, so that no later write counts all its rows.
+pub(crate) fn counts_held(meta: &DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>) -> bool {
+    meta.current_text_checkpoint(key, place, visibility).is_some() || meta.holds_text_partials(key, place)
+}
+
+/// Adds the counts `sources` of one row. Of two counts of one version it keeps the larger.
 pub(crate) fn add_uncounted(
-    uncounted: &mut UncountedRows, meta: &DbHead, key: &SectionKey, place: Vec<u8>, visibility: Option<&str>,
-    sources: SourceDeltas, room: &mut RecordRoom,
+    uncounted: &mut UncountedRows, key: &SectionKey, place: Vec<u8>, sources: SourceDeltas, room: &mut RecordRoom,
 ) -> Result<()> {
-    if meta.current_text_checkpoint(key, &place, visibility).is_some() || meta.holds_text_partials(key, &place) { return Ok(()); }
     let held = uncounted.entry(key.clone()).or_default().entry(place).or_default();
     for (version, counted) in sources {
         let terms = counted.1.corpus.frequencies.len();
@@ -413,9 +530,7 @@ pub(crate) fn clear_erased_epochs(
     let class = snapshot.placement(table);
     // An erase never clears a shared place's partials or its published history, and nothing recounts it here: the erased
     // rows' contributions leave the partial of the owner of their cells (SHARD-v2 R57 §3.1, R51).
-    let shared = |meta: &DbHead, place: &[u8]| {
-        shared_text_table_place(meta, table, place, rtdb_fold_persisted::live::sql_place(snapshot.lineage_keys(), class, place))
-    };
+    let shared = |meta: &DbHead, place: &[u8]| meta.holds_text_place_partials(table, place);
     if class.is_home() {
         if !corrected.is_some_and(|evidence| evidence.covers_place(table, HOME)) {
             meta.clear_text_place_epochs(table, HOME);
@@ -556,6 +671,8 @@ mod tests {
                 ("_id".into(), Value::I64(i64::from(id))),
                 ("region".into(), Value::Utf8(region.into())),
                 ("body".into(), Value::Utf8(body.into())),
+                (rtdb_format::SystemColumn::WrittenBasis.name().into(),
+                    Value::Binary(rtdb_value::coord::Cut::new([1; 16], 1).to_bytes().to_vec())),
             ])),
         }
     }
@@ -575,7 +692,7 @@ mod tests {
             side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]), generation: 1, ..BranchTable::default()
         };
         let mut meta = DbHead::genesis([1; 16]).advance(cut(10, 10))?.define(table.clone(), definition.clone(), Timestamp::MIN)?;
-        let store: std::sync::Arc<rtdb_unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+        let store: std::sync::Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
         let head = rtdb_fold_persisted::head::HeadState::empty(
             SpaceId([3; 32]), meta.clone(), &store,
             rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),

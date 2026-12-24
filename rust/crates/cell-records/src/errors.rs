@@ -22,11 +22,12 @@ pub const CLASS_UNRECORDED: Code = Code::new("rtdb.multi/class-unrecorded", Kind
 pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CONTROL_CERTIFICATE: Code = Code::new("rtdb.multi/control-certificate", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const CONTROL_POOL: Code = Code::new("rtdb.multi/control-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub const DATABASE_ID: Code = Code::new("rtdb.multi/database_id", Kind::Incorrect(IncorrectKind::Invalid));
 /// A drop order whose hold decision allows the drop of another database.
 pub const DROP_STATEMENT: Code = Code::new("rtdb.cell/drop-statement", Kind::Incorrect(IncorrectKind::Invalid));
 /// A drop order that names no writer epoch.
 pub const DROP_WRITER: Code = Code::new("rtdb.cell/drop-writer", Kind::Incorrect(IncorrectKind::Invalid));
+/// An operator's drop that does not name the quarantine over which its holds were read, or that names one where none stands.
+pub const DROP_QUARANTINE: Code = Code::new("rtdb.cell/drop-quarantine", Kind::Incorrect(IncorrectKind::Invalid));
 /// The birth or the disposal of a database is under way, so it is not told as gone. The caller asks again.
 pub const DATABASE_UNDER_WAY: Code = Code::new("rtdb.multi/database-under-way", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const DUE_CONFIG: Code = Code::new("rtdb.multi/due-config", Kind::Incorrect(IncorrectKind::Invalid));
@@ -35,12 +36,10 @@ pub const DUE_KEY: Code = Code::new("rtdb.directory/due-key", Kind::Incorrect(In
 pub const EXTENSION_UNSUPPORTED: Code =
     Code::new("rtdb.cell/extension-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FEED_KEY: Code = Code::new("rtdb.multi/feed-key", Kind::Incorrect(IncorrectKind::Invalid));
-pub const FOOTPRINT_ROOT: Code = Code::new("rtdb.multi/footprint-root", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK: Code = Code::new("rtdb.multi/fork", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_AT: Code = Code::new("rtdb.cell-logs/fork-at", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_ATTACH_SELECTED: Code = Code::new("rtdb.multi/fork-attach-selected", Kind::Conflict(ConflictKind::ForkAttachSelected));
 pub const FORK_BIRTH_PENDING: Code = Code::new("rtdb.multi/fork-birth-pending", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const FORK_DISCARD_RECEIPT: Code = Code::new("rtdb.multi/fork-discard-receipt", Kind::Fault(FaultKind::Internal));
 pub const FORK_DISCARD_SELECTED: Code = Code::new("rtdb.multi/fork-discard-selected", Kind::Conflict(ConflictKind::ForkDiscardSelected));
 pub const FORK_DISPOSITION_MOVED: Code = Code::new("rtdb.multi/fork-disposition-moved", Kind::Busy(BusyKind::Busy));
 pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Incorrect(IncorrectKind::Invalid));
@@ -81,8 +80,8 @@ pub const LOSS_NOT_HOT: Code = Code::new("rtdb.multi/loss-not-hot", Kind::Incorr
 /// The code of a declared loss whose segment a quorum still answers: nothing was lost, the name still binds the
 /// database, and it failed over as a takeover does.
 pub const LOSS_REFUTED: Code = rtdb_log::errors::LOSS_REFUTED;
-/// The code of a loss whose prepared successor was ended before the seal: nothing was decided.
-pub const LOSS_SUCCESSOR_ENDED: Code = Code::new("rtdb.multi/loss-successor-ended", Kind::Unavailable(UnavailableKind::Unavailable));
+/// The code of a declared loss of a database whose loss is recorded with another successor or statement. It is final.
+pub const LOSS_DECIDED: Code = Code::new("rtdb.multi/loss-decided", Kind::Conflict(ConflictKind::Conflict));
 /// The code of a loss whose newest durable point ends below the end of a segment a quorum sealed (Logkeeper
 /// `DurablePoint::covers`): its live keepers still hold those records, so nothing was declared or born.
 pub const LOSS_UNCOVERED: Code = Code::new("rtdb.multi/loss-uncovered", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -128,7 +127,8 @@ pub const PLANNED_ENDED: Code = Code::new("rtdb.multi/planned-ended", Kind::Forb
 pub const POOL: Code = Code::new("rtdb.multi/pool", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_DOMAIN: Code = Code::new("rtdb.directory/pool-domain", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_DOMAIN_UNKNOWN: Code = Code::new("rtdb.multi/pool-domain-unknown", Kind::Unavailable(UnavailableKind::Unavailable));
-/// A rotation named a KEK generation that is not the pool's newest one, or that no other can follow. It changed nothing.
+/// A rotation named a KEK generation that is not the pool's newest one, or that no other can follow. It changed nothing,
+/// unless the error says that the outcome is unknown: a later rotation then came after its order was recorded.
 pub const POOL_KEK_GENERATION: Code = Code::new("rtdb.cell/pool-kek-generation", Kind::Conflict(ConflictKind::Conflict));
 /// An operator's statement that a keeper's store is destroyed is empty or too long.
 pub const DESTROYED_STORE_STATEMENT: Code = Code::new("rtdb.cell/destroyed-store-statement", Kind::Incorrect(IncorrectKind::Invalid));
@@ -151,6 +151,11 @@ pub fn receipt_expired() -> Anomaly {
 }
 
 pub const RECEIPT_SKEW: Code = Code::new("rtdb.multi/receipt-skew", Kind::Incorrect(IncorrectKind::Invalid));
+
+pub fn receipt_skew() -> Anomaly {
+    Anomaly::from_code(RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew").with_remedy(rtdb_value::error::Remedy::KeyFromFuture)
+}
+
 pub const REGISTER_DISPOSAL: Code = Code::new("rtdb.directory/register-disposal", Kind::Incorrect(IncorrectKind::Invalid));
 pub const REGISTER_DISPOSAL_NOT_OWNER: Code = Code::new("rtdb.directory/register-disposal-not-owner", Kind::Forbidden(ForbiddenKind::NotOwner));
 pub const REGISTER_DISPOSAL_PENDING: Code = Code::new("rtdb.directory/register-disposal-pending", Kind::Busy(BusyKind::Busy));
@@ -212,7 +217,6 @@ pub const TERMINAL_SEAL: Code = Code::new("rtdb/terminal-seal", Kind::Fault(Faul
 /// The code of a `seal_terminal` whose successor this domain's lineage manifests list as a fork child of the sealed
 /// database but whose own manifest, the record of its cut, is not here.
 pub const TERMINAL_SUCCESSOR_UNRECORDED: Code = Code::new("rtdb.multi/terminal-successor-unrecorded", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const TERMINAL_UNDECIDED: Code = Code::new("rtdb/terminal-undecided", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const UNEXPECTED_ANSWER: Code = Code::new("rtdb.peer/unexpected-answer", Kind::Fault(FaultKind::Internal));
 pub const UNKNOWN_DATABASE: Code = Code::new("rtdb.multi/unknown-database", Kind::NotFound(NotFoundKind::NoHead));
 pub const UNKNOWN_NAME: Code = Code::new("rtdb.multi/unknown-name", Kind::NotFound(NotFoundKind::Database));
@@ -243,8 +247,6 @@ pub const ANALYTICAL_VIEWS_FULL: Code = Code::new("rtdb.analytical/views-full", 
 /// A page of row deadlines lists more fork databases than one page may open. A smaller limit lists fewer, and a retry
 /// finds the forks this one opened still followed.
 pub const DEADLINE_PAGE_FORKS: Code = Code::new("rtdb.cell/deadline-page-forks", Kind::Busy(BusyKind::Busy));
-/// A shard peer asked a node that holds no home of a database of more than one shard.
-pub const SHARD_PORT: Code = Code::new("rtdb.edge/shard-port", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 
 pub const WORKER_UNREACHABLE: Code =
@@ -252,3 +254,9 @@ pub const WORKER_UNREACHABLE: Code =
 /// No live entry of the pool's membership admits the process that sends a job, or the entry cannot be read. Nothing was built.
 pub const WRITER_UNSEEN: Code = Code::new("rtdb.jobs/writer-unseen", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FENCE_ENROLLED_CELL_MOVE: Code = Code::new("rtdb/fence-enrolled-cell-move", Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove));
+
+/// Whether a scan met one row that does not decode. It says nothing of the other rows of its page.
+pub(crate) fn is_of_one_row(error: &rtdb_value::error::Anomaly) -> bool {
+    use rtdb_store::errors::{CODEC, FORMAT_UNSUPPORTED, KEY};
+    error.code.is_one_of(&[FORMAT_UNSUPPORTED, CODEC, KEY])
+}

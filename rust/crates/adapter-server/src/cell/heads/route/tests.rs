@@ -71,10 +71,12 @@ async fn a_watch_page_waiting_past_its_signed_expiry_cannot_enter_the_session() 
     let principal = issue(Coverage::KeyRanges { ranges: ranges.clone() }, RightSet::only(Right::Read).with(Right::ReadProtected));
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     let capability = principal.capability().unwrap();
-    let deadline = |births| watch.release_directory(&fixture.heads, capability, DirectoryRead::Deadlines { pool: "pool", births });
-    assert!(deadline(&[]).is_ok());
-    assert!(deadline(&[([1; 16], vec![1]), ([2; 16], vec![3])]).is_err());
-    let release = watch.release_directory(&fixture.heads, capability, DirectoryRead::Feed { pool: "pool", ranges: &ranges }).unwrap();
+    let renewed = || fixture.heads.renewed(&principal);
+    for (births, admitted) in [(vec![], true), (vec![([1; 16], vec![1]), ([2; 16], vec![3])], false)] {
+        let page = DirectoryRead::Deadlines { pool: "pool", births: &births };
+        assert_eq!(watch.release_directory(&fixture.heads, renewed().await.unwrap(), page).is_ok(), admitted);
+    }
+    let release = watch.release_directory(&fixture.heads, renewed().await.unwrap(), DirectoryRead::Feed { pool: "pool", ranges: &ranges }).unwrap();
     let expired = rtdb_effects::manual::FixedWall::at_micros(capability.expires_at().as_micros());
     let frame = WatchFrame::Page(Cleared::fixture(proto::PoolWatchPage::default()), release);
     assert!(watch_reply(1, frame, Arc::clone(&watch.monotonic), Arc::clone(&expired)).is_err());
@@ -122,7 +124,21 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
         let bound = fixture.heads.clone().bind(configured_reader(&["orders"], grant).await, None);
         assert_eq!(bound.database_route(database).await.map(|(page, _)| page).unwrap_err(),
             Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
-        assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().1, rtdb_value::labels::ReaderScope::Unrestricted);
+        assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().2, rtdb_value::labels::ReaderScope::Unrestricted);
+    }
+}
+
+#[tokio::test]
+async fn an_account_without_a_grant_hears_of_a_database_as_of_an_unknown_id() {
+    let fixture = Fixture::new();
+    let foreign = DatabaseId::from(fixture.create("orders", 1).await.0);
+    let unknown = DatabaseId::from(Uuid::from_u128(2));
+    let bound = fixture.heads.clone().bind(reader(&["other"]).await, None);
+    let hidden = gone(GoneCause::Unspecified);
+    for asked in [foreign, unknown] {
+        assert_eq!(bound.serving_scope(asked).await.unwrap_err(), hidden);
+        assert_eq!(bound.database_route(asked).await.map(|(page, _)| page).unwrap_err(), hidden);
+        assert_eq!(directory_refusals(&bound, asked).await, [(); 3].map(|()| hidden.clone()));
     }
 }
 
@@ -133,7 +149,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
     let child = fixture.bind("child", 2).await;
     let backend = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["parent"]).await, writer_epoch: None };
     let child = DatabaseId(child.0.into_bytes());
-    assert_eq!(backend.fork_filter_opening(child).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(backend.fork_filter_opening(child).await.map(|(page, _)| page), Err(gone(GoneCause::Unspecified)));
 }
 
 #[tokio::test]
@@ -195,6 +211,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let parked = database.park_cold().await.unwrap();
     database.seal_parked(parked).await.unwrap();
     let parent_reader = storage.reader_database(parent).await.unwrap();
+    parent_reader.load_newest_root().await.unwrap();
     let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![
         rtdb_history::fork_filter::ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Family(b"private account".to_vec()), None).unwrap(),
@@ -648,7 +665,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         writer_epoch: None,
     };
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
-    assert_eq!(denied.seals_after(request.clone().try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(denied.seals_after(request.clone().try_into().unwrap()).await.map(|(page, _)| page), Err(gone(GoneCause::Unspecified)));
     let reader = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let reply = reader.seals_after(request.clone().try_into().unwrap()).await.unwrap().0;
     assert_eq!(reply.entries.len(), 3);
@@ -702,6 +719,13 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 
 /// A reader the pool's signer admits on `db` alone.
 async fn database_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db) -> Arc<Principal> {
+    database_reader_as(fixture, store, db, rtdb_auth::ChainBearer::KeyOnly).await
+}
+
+/// [`database_reader`] with `bearer` behind its chain.
+async fn database_reader_as(
+    fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db, bearer: rtdb_auth::ChainBearer,
+) -> Arc<Principal> {
     use rtdb_domain::names::{CellName, PoolName};
 
     let signer = rtdb_trust::capability::PoolSigner::new(1, &[1; 32]);
@@ -723,10 +747,19 @@ async fn database_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db:
     auth.admit_capability_chain(
         &chain.encode_cbor(),
         rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-        rtdb_auth::ChainBearer::KeyOnly,
+        bearer,
         &watch.roots,
         watch.wall.now(),
     ).unwrap()
+}
+
+/// What a cursor that fits nothing here answers.
+fn start_again() -> Reason {
+    use proto::refusal::{InvalidRequest, Remedy, remedy::{Cause, Repeat}};
+
+    Reason::InvalidRequest(InvalidRequest { remedy: Some(Remedy {
+        repeat: Repeat::WithOtherValues.into(), cause: Cause::CursorUnusable.into(), ..Default::default()
+    }) })
 }
 
 fn subscribe_after(db: Db, position: u64, resume_cursor: Bytes) -> proto::SubscribeRequest {
@@ -754,10 +787,47 @@ async fn a_subscription_reports_a_commit_made_between_its_starting_cut_and_its_f
     assert_eq!(changed.through.unwrap().position, 1);
     assert!(!event.resume_cursor.is_empty());
 
+    for (cut, cursor) in [(0, event.resume_cursor.clone()), (1, Bytes::from_static(&[0xff]))] {
+        let Err(refused) = backend.subscribe(subscribe_after(db, cut, cursor), MemoryBudget::new(32 << 20)).await else {
+            panic!("the cursor does not fit the cut")
+        };
+        assert_eq!(crate::protocol::watch_subscription_refusal(&refused), start_again());
+    }
     let mut resumed = backend.subscribe(subscribe_after(db, 1, event.resume_cursor), MemoryBudget::new(32 << 20)).await.unwrap();
     let mut caught_up = backend.subscribe(subscribe_after(db, 1, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
     for quiet in [&mut subscription, &mut resumed, &mut caught_up] {
         assert!(tokio::time::timeout(std::time::Duration::from_millis(200), quiet.next()).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn an_account_withdrawn_during_a_subscription_gets_no_further_page() {
+    use rtdb_auth::test_issuer::{IssuerAnswer, TestIssuer};
+
+    for (then, released) in [(IssuerAnswer::Vouches, true), (IssuerAnswer::Refuses, false)] {
+        let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+        let source = Arc::new(EmptyAdvanceSource::default());
+        let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source);
+        let db = fixture.create("orders", 29).await;
+        let writer = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address(db), logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
+            .await.unwrap().into_parts().1.unwrap();
+        writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
+        let age = Duration::from_secs(1);
+        let (issuer, account) = TestIssuer::login(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), age).await;
+        let bearer = rtdb_auth::ChainBearer::Account(account.proved_account().unwrap());
+        let backend = Arc::clone(&fixture.heads).bind(database_reader_as(&fixture, store, db, bearer).await, None);
+        let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
+
+        issuer.answers(IssuerAnswer::Silent);
+        tokio::time::sleep(age + Duration::from_millis(100)).await;
+        assert!(tokio::time::timeout(Duration::from_millis(500), subscription.next()).await.is_err(), "the ready page stays here");
+        issuer.answers(then);
+        let told = tokio::time::timeout(Duration::from_secs(10), subscription.next()).await.unwrap().unwrap();
+        if released {
+            assert!(matches!(told.unwrap().0.event, Some(proto::subscription_event::Event::Changed(_))));
+        } else {
+            assert_eq!(told.err(), Some(Reason::Forbidden(Empty {})));
+        }
     }
 }
 
@@ -928,7 +998,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
         owner_counters: false,
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
-        writer_epoch: None,
+        writer_epoch: None, follow: Vec::new(),
     }.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
     let next = subscription.next();
     tokio::pin!(next);
@@ -1142,10 +1212,10 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
 /// A caller told `Unauthorized` gives the database up. A read that failed must not tell it that.
 #[test]
 fn only_a_refusal_says_that_a_pool_does_not_admit_the_caller() {
-    assert!(admits_here(Ok(())).unwrap());
-    assert!(!admits_here::<()>(Err(Anomaly::from_code(rtdb_trust::errors::WORKLOAD_GRANT, "denied"))).unwrap());
+    assert_eq!(admitted_here(Ok(7)).unwrap(), Some(7));
+    assert_eq!(admitted_here::<()>(Err(Anomaly::from_code(rtdb_trust::errors::WORKLOAD_GRANT, "denied"))).unwrap(), None);
     for code in [rtdb_log::errors::REFUSED_UNAVAILABLE, rtdb_log::errors::REFUSED_BUSY, rtdb_store::errors::CODEC] {
-        assert_eq!(admits_here::<()>(Err(Anomaly::from_code(code, "unread"))).unwrap_err().code, code);
+        assert_eq!(admitted_here::<()>(Err(Anomaly::from_code(code.clone(), "unread"))).unwrap_err().code, code);
     }
 }
 
@@ -1159,7 +1229,7 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
 
     let route = Arc::clone(&fixture.heads);
     let denied = route.bind(reader(&["other"]).await, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await;
-    assert_eq!(denied, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(denied, Err(gone(GoneCause::Unspecified)));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 
     let scope = route.bind(reader(&["parked"]).await, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
@@ -1236,7 +1306,7 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
 
     assert_eq!(
         route.bind(reader(&["other"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.map(|(page, _)| page),
-        Err(Reason::Unauthorized(Default::default())),
+        Err(gone(GoneCause::Unspecified)),
     );
     let before = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap().0;
     assert_eq!(before, proto::DatabaseRoute { pool: "pool".into(), route_generation: 1 });
@@ -1471,18 +1541,19 @@ async fn a_fork_filter_opens_only_for_the_audience_of_the_child_or_of_its_parent
     let open = fixture.bind_with_birth_access("open", 91, Some(TenantAccess::Open)).await;
     let closed = fixture.bind_with_birth_access("closed", 92, Some(TenantAccess::Hidden)).await;
     let cell = Cell::new(fixture.heads.access.cell());
-    let prepared = async |n: u128, parent: Db| {
+    let forked = async |n: u128, parent: Db, reserved: bool| {
         let child = Db(Uuid::from_u128(n));
         let cut = rtdb_value::coord::TerminalCut { position: 0, time_micros: None };
         let birth = NamedRecord {
-            fork_source: Some(ForkSource { parent, cut }), fork_reservation_pool: Some(Pool::new("pool")),
+            fork_source: Some(ForkSource { parent, cut }), fork_reservation_pool: reserved.then(|| Pool::new("pool")),
             ..NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))
         };
         fixture.registers.control_records().create_named(&cell, child, &birth).await.unwrap();
         child
     };
     // This node opens no filter, so an admitted caller gets past the check and hears that.
-    for (db, admitted) in [(open, true), (closed, false), (prepared(93, open).await, true), (prepared(94, closed).await, false)] {
+    let (waits, of_closed, closed_fork) = (forked(93, open, true).await, forked(94, closed, true).await, forked(95, open, false).await);
+    for (db, admitted) in [(open, true), (closed, false), (waits, true), (of_closed, false), (closed_fork, false)] {
         let named = Coverage::Database { id: db.0.into_bytes(), birth_key: db.0.as_bytes().to_vec(), labels: LabelCoverage::All };
         for coverage in [named, Coverage::Cell] {
             let bound = Arc::clone(&fixture.heads).bind(issue(coverage, RightSet::only(Right::Read)), None);
@@ -1501,11 +1572,11 @@ fn verified_end(signed: &[u8], db: Uuid, birth_key: &[u8]) -> EndStatedByPool {
     use rtdb_adapter_api::evidence::{database_end::{AskedDatabase, verify_end_stated_by_pool}, observation::Asked};
     use rtdb_trust::capability::PoolSigner;
 
-    let (signer, control) = (PoolSigner::new(1, &[1; 32]).slot(), PoolSigner::new(1, &[9; 32]).slot());
+    let signer = PoolSigner::new(1, &[1; 32]).slot();
     let asked = Asked {
         challenge: [5; 32], now: Timestamp(rtdb_effects::system::wall().now().as_micros()), max_age_micros: 60_000_000, max_ahead_micros: 60_000_000,
     };
-    verify_end_stated_by_pool(signed, "cell", "pool", &signer, control.key(), AskedDatabase { database: db, birth_key }, &asked).unwrap()
+    verify_end_stated_by_pool(signed, "cell", "pool", &signer, AskedDatabase { database: db, birth_key }, &asked).unwrap()
 }
 
 #[tokio::test]
@@ -1549,10 +1620,10 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     };
     assert_eq!(told(Coverage::Cell).await, expected);
     // The asker's own look finds the End where the statement puts it, and asks no node.
-    let head = rtdb_cell::head_look::AskedHead::new("cell", pool_id().domain.as_str(), DatabaseId::from(db.0)).unwrap();
+    let head = rtdb_head_look::AskedHead::new("cell", pool_id().domain.as_str(), DatabaseId::from(db.0)).unwrap();
     let look = async |head_version: u64| {
-        let named = rtdb_cell_records::told_end::NamedPlace { head_version: Some(head_version), position: Some(expected.position) };
-        rtdb_cell::head_look::look(fixture.changing.as_ref(), &head, named).await.exit_code
+        let named = rtdb_head_look::told_end::NamedPlace { head_version: Some(head_version), position: Some(expected.position) };
+        rtdb_head_look::look(fixture.changing.as_ref(), &head, named).await.exit_code
     };
     assert_eq!((look(expected.head_version).await, look(expected.head_version + 1).await), (0, 12));
     assert_eq!(told(own(db.0.as_bytes())).await, expected);
@@ -1658,7 +1729,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     };
     let lost_to = Reason::Gone(proto::refusal::Gone {
         cause: GoneCause::Lost.into(), current_scope: None,
-        rescope: Some(proto::Rescope { database_id: Some(Bytes::copy_from_slice(successor.as_bytes())), surviving_prefix: None, certificate: None }),
+        rescope: Some(proto::refusal::Rescope { database_id: Some(Bytes::copy_from_slice(successor.as_bytes())), surviving_prefix: None, certificate: None }),
     });
     let unknown = Reason::Unauthorized(Default::default());
     let names = fixture.registers.control_records();
@@ -1794,7 +1865,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     assert_eq!(snapshot.routes.len(), 2);
     assert_eq!(snapshot.remainder, Some(proto::route_snapshot_page::Remainder::Complete(Empty {})));
 
-    assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0, pool: pool.clone() })).await.map(|(page, _)| page), Err(Reason::InvalidRequest(Empty {})));
+    assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0, pool: pool.clone() })).await.map(|(page, _)| page), Err(start_again()));
     let partial = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), limit: 1, continuation: None,
     })).await.unwrap().0;
@@ -1803,7 +1874,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     };
     assert_eq!(backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: Some("other".into()), limit: 1, continuation: Some(continuation.clone()),
-    })).await.map(|(page, _)| page), Err(Reason::InvalidRequest(Empty {})));
+    })).await.map(|(page, _)| page), Err(Reason::InvalidRequest(Default::default())));
     let resumed = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), limit: 1, continuation: Some(continuation),
     })).await.unwrap().0;
@@ -1937,7 +2008,7 @@ async fn a_later_writer_continues_an_earlier_one_from_one_read_of_the_head() {
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
     assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold(..)), "still parked");
     let other = reader(&["other"]).await;
-    assert_eq!(ask(&other, first, None).await, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(ask(&other, first, None).await, Err(gone(GoneCause::Unspecified)));
 
     let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address(db), parked.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let _writer = writer.expect("the wake installed a writer");
@@ -2002,7 +2073,7 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     assert_eq!(heads[2].head, Some(refused(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: queries[2].database_id.clone(), position: 0, time_micros: None }),
     }))));
-    assert!(matches!(&heads[3].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Unauthorized(_)))), "one database the principal may not read");
+    assert!(matches!(&heads[3].head, Some(Kind::Refusal(refusal)) if refusal.reason == Some(gone(GoneCause::Unspecified))), "one database the principal may not read");
     assert!(matches!(&heads[4].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Gone(_)))), "an id no name binds");
     assert!(heads[..2].iter().all(|head| head.version > 0));
 }
@@ -2195,10 +2266,10 @@ async fn a_capability_caller_gets_the_sealed_head_of_an_imported_database_with_i
         assert!(matches!(head.head, Some(Kind::Awake(_))), "{:?}", head.head);
         head
     };
-    let (signer, control) = (PoolSigner::new(1, &[1; 32]).slot(), PoolSigner::new(1, &[9; 32]).slot());
+    let signer = PoolSigner::new(1, &[1; 32]).slot();
     let verify = |head: &proto::HeadEvidence, challenge| {
         let asked = Asked { challenge, now: Timestamp(watch.wall.now().as_micros()), max_age_micros: 60_000_000, max_ahead_micros: 60_000_000 };
-        verify_regional_head(head, "cell", "pool", &signer, control.key(), &asked)
+        verify_regional_head(head, "cell", "pool", &signer, &asked)
     };
 
     let before = watch.wall.now().as_micros();
@@ -2666,7 +2737,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{
-        capability::{Chain, Coverage, DUE_TICKET_MICROS, LabelCoverage, Leaf, RootCeiling, RootRef, RootRule, RootTransition},
+        capability::{Chain, Coverage, DUE_TICKET_MICROS, LabelCoverage, Leaf, PoolCeiling, RootCeiling, RootRef, RootRule, RootTransition},
         rights::{Right, RightSet},
     };
     use rtdb_value::{key_range::KeyRange};
@@ -2737,7 +2808,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
     let root_id = RootId::try_from("billing".to_owned()).unwrap();
-    let rights = RightSet::only(Right::ReadFootprint);
+    let rights = RightSet::only(Right::ReadFootprint).with(Right::Read);
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
         ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
@@ -2751,9 +2822,9 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
     ).await.unwrap();
     let cell_name = CellName::try_from("cell".to_owned()).unwrap();
-    let issue = |coverage: Coverage| {
+    let issue_within = |pool_ceiling: PoolCeiling, coverage: Coverage| {
         let leaf = Leaf {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
+            pool_ceiling,
             cell: cell_name.clone(),
             root: RootRef::Operator(root_id.clone()),
             root_version: 1,
@@ -2774,6 +2845,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
             wall_now,
         ).unwrap()
     };
+    let issue = |coverage: Coverage| issue_within(PoolCeiling::CellWide, coverage);
 
     let moved_key = rtdb_log::feed_key::at_birth(&[], moved.0);
     let mut moved_key_end = moved_key.clone();
@@ -2786,7 +2858,8 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
 
     let census_query = |db| CensusQuery {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
-        expected_head_version: std::num::NonZeroU64::new(expected_version).unwrap(),
+        expected_head_version: std::num::NonZeroU64::new(expected_version),
+        final_at: None,
     };
     let footprint = configured.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
     assert_eq!(footprint[0].outcome, Some(proto::retained_footprint_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
@@ -2814,6 +2887,16 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         let census = backend.logical_census(vec![census_query(moved)]).await.into_parts().0;
         assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(outside_audience.clone())));
     }
+    // A chain of one pool that may read the database learns that a wider ceiling helps, and not where the database is.
+    let outside_ceiling = Reason::Unauthorized(proto::refusal::Unauthorized { outside_pool_ceiling: true, ..Default::default() });
+    let here = PoolCeiling::only(rtdb_domain::names::PoolName::try_from("pool".to_owned()).unwrap());
+    let one_pool = route.bind(issue_within(here, Coverage::Cell), None);
+    assert_eq!(one_pool.database_route(moved_id).await.err(), Some(outside_ceiling.clone()));
+    let outside_ceiling = proto::Refusal::new(outside_ceiling, crate::protocol::RefusalEffect::NotApplied);
+    let fp = one_pool.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
+    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_ceiling.clone())));
+    let census = one_pool.logical_census(vec![census_query(moved)]).await.into_parts().0;
+    assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(outside_ceiling)));
     // A credential covering a database born in another pool is sent to the route's pool and generation; one that does
     // not cover it learns nothing.
     let born_moved_refusal = proto::Refusal::new(
@@ -2866,7 +2949,7 @@ async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_r
         let database = |db: Db| Coverage::Database {
             id: *db.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0), labels: LabelCoverage::All,
         };
-        let expected_head_version = std::num::NonZeroU64::new(fixture.log.head(&address(own)).await.unwrap().unwrap().version.0).unwrap();
+        let expected_head_version = std::num::NonZeroU64::new(fixture.log.head(&address(own)).await.unwrap().unwrap().version.0);
         for (asked, coverage, answers) in [
             (own, Coverage::Cell, true),
             (own, database(own), true),
@@ -2879,7 +2962,7 @@ async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_r
             let bound = fixture.heads.clone().bind(issue(coverage, RightSet::only(Right::Read).with(Right::ReadFootprint)), None);
             let id = DatabaseId(asked.0.into_bytes());
             let footprints = bound.retained_footprint(vec![footprint_query(asked), footprint_query(own)]).await.into_parts().0;
-            let censuses = bound.logical_census(vec![CensusQuery { database: id, expected_head_version }]).await.into_parts().0;
+            let censuses = bound.logical_census(vec![CensusQuery { database: id, expected_head_version, final_at: None }]).await.into_parts().0;
             assert_eq!(footprints.len(), 2, "a refused database has its own entry");
             assert_eq!(matches!(footprints[0].outcome, Some(FootprintOutcome::Footprint(_))), answers, "{asked:?}");
             assert_eq!(matches!(censuses[0].outcome, Some(CensusOutcome::Census(_))), answers, "{asked:?}");
@@ -3223,7 +3306,7 @@ async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_r
     let request = proto::PoolWatchRequest {
         pool: "pool".into(), intervals, follow: [idle, outside, hidden, late].map(|db| query(db).database_id).into(), ..Default::default()
     };
-    assert_eq!(backend.pool_watch(request.clone().try_into().unwrap()).await.err(), Some(Reason::InvalidRequest(Empty {})),
+    assert_eq!(backend.pool_watch(request.clone().try_into().unwrap()).await.err(), Some(Reason::InvalidRequest(Default::default())),
         "a poll reads no head");
     let mut subscription = backend.subscribe_feed(request.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
     let started = tokio::time::Instant::now();
@@ -3500,7 +3583,7 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
     let inverted = backend.pool_head_replay(proto::PoolHeadReplayRequest {
         after: Some(through), through: Some(after.clone()), ..request.clone()
     }.try_into().unwrap()).await.map(|(page, _)| page);
-    assert_eq!(inverted, Err(Reason::InvalidRequest(Empty {})));
+    assert_eq!(inverted, Err(Reason::InvalidRequest(Default::default())));
     assert!(source.replays.lock().unwrap().is_empty());
 
     let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap().0;

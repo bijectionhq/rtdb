@@ -31,10 +31,11 @@ import "rtdb.admission.v1.proto";
 // once the key expired. Forbidden for a caller that still has its right and
 // coverage means that the order did nothing under this key in this pool. A
 // caller that lost either is refused Forbidden before any receipt is read,
-// which says nothing about an earlier attempt. Create and Attach say so with
-// EFFECT_MAY_HAVE_APPLIED on every Unauthorized, Forbidden and PoolClosed, whether
-// an earlier attempt took effect or not. Send the same request again with a
-// chain that admits it.
+// which says nothing about an earlier attempt. Every refusal of an order says
+// so with EFFECT_MAY_HAVE_APPLIED, unless RTDB knows that no attempt at the order
+// was ever recorded or that it was decided to do nothing. appended_nothing then
+// says that this exchange itself ordered nothing. Send the same request again
+// with a chain that admits it.
 // Ordered actions use a 16- to 64-byte retry key scoped to the grant subject.
 // Its first 8 bytes are the time the caller made it, in Unix milliseconds and
 // big-endian. A key without a time after 1970, such as a digest, or with one
@@ -70,7 +71,7 @@ message CreateRequest {
   // Under a grant over one database it has the form of AttachRequest.name.
   string name = 1;
   bytes retry_key = 2;
-  // The history window fixed at birth. Absent selects the default window.
+  // The history window fixed at birth, at least one hour. Absent selects the default window.
   optional uint64 window_micros = 3;
   reserved 4;
   reserved "source";
@@ -278,9 +279,12 @@ message DropReply {
 enum LifecycleMode {
   // Decide the request, or answer the decision its retry key already holds.
   LIFECYCLE_MODE_ORDER = 0;
-  // Replay an existing decision. A fork may complete an earlier attempt under
-  // this key. NoDecision means the key holds no decision or attempt.
-  // KeyConflict means it belongs to another request.
+  // Answer an existing decision and order nothing. NoDecision is said only
+  // where RTDB knows that there is none. The order can still arrive while its
+  // key lives, so only a repeat in LIFECYCLE_MODE_ORDER decides it. Whatever
+  // RTDB cannot tell is Unavailable, or KeyExpired once the receipt may be
+  // gone. Each request says what its NoDecision rules out.
+  // KeyConflict means that the key belongs to another request.
   LIFECYCLE_MODE_REPLAY_ONLY = 1;
 }
 
@@ -288,6 +292,11 @@ enum LifecycleMode {
 // Replay returns the original receipt until the Store expires the retry key.
 // Replay requires the original request, including feed_key, and can recover a receipt from an already sealed birth.
 // An admitted request still awaiting a birth seal returns Unavailable on replay. Replay never orders or wakes the child.
+// A replay answers NoDecision only if no fork of the parent under this child id stands or ever stood, in any pool, and no
+// unfinished order holds the key in the pool that was asked. A child that another pool holds, a birth that could not be
+// read and an end that nothing ties to the caller are Unavailable.
+// Once the key has expired, a NoDecision is final for the caller: an attempt that was admitted before the expiry can still
+// bear the child, but RTDB refuses its Attach and ends it with its reservation. Before that the order can still arrive.
 // An expired key returns KeyExpired with MAY_HAVE_APPLIED, including in ORDER mode: an earlier attempt under it may have
 // forked the child. Settle it by asking for the child. A new key does not settle it.
 // ForkIdSpent is final for the child id itself: the child was fenced before birth or ended, so no fork exists under
@@ -478,7 +487,8 @@ message KeepUndone {
 // A caller that presents a capability restores under the suspension of any such caller, and not only under its own. The
 // freeze of the operator or of Control is refused Suspended and stands, and so is one on which an ordered Drop or a fence
 // rebuild relies. The configured operator restores under any.
-// A restore that a declared loss of keepers gave up is refused RestoreGivenUp on every repeat. It undid nothing and never
+// A restore that was refused for good, or that a declared loss of keepers gave up, is refused RestoreGivenUp with NOT_APPLIED
+// on every repeat. It undid nothing and never
 // will, so the caller orders again under a new key.
 // A restore that undoes commits ends the suspension in the write that shows the restored head, and retires every epoch
 // through the one it replaces. A restore to the head undoes nothing and leaves the suspension for a Resume.
@@ -491,7 +501,8 @@ message KeepUndone {
 // database has moved on or its pool has changed. It counts a stored receipt only when the head shows that restore.
 
 message RestoreRequest {
-  reserved 1, 3;
+  // 10 held a cut with a log position.
+  reserved 1, 3, 10;
   reserved "database_id", "to_micros";
   rtdb.data.v1.ScopeRef scope = 5;
   bytes retry_key = 2;
@@ -504,11 +515,12 @@ message RestoreRequest {
   optional uint64 custody_edep = 8;
   // Required: the retry key and the fence of the suspension of scope, as its receipt answers them.
   bytes suspension_retry_key = 9;
-  rtdb.data.v1.Cut fence_cut = 10;
+  rtdb.data.v1.Cut fence_cut = 13;
   // Required. RTDB cannot check it, and refuses an order without one.
   RestoreHolds holds = 11;
-  // LIFECYCLE_MODE_REPLAY_ONLY answers what became of this order and starts no restore. NoDecision means that no receipt
-  // and no head knows it. The order can still arrive, so only a repeat in LIFECYCLE_MODE_ORDER decides it.
+  // LIFECYCLE_MODE_REPLAY_ONLY answers what became of this order and starts no restore. NoDecision means that the order did
+  // nothing under this key. It can still arrive, so only a repeat in LIFECYCLE_MODE_ORDER decides it. An order that began
+  // and has no outcome, or that another pool can have taken, is Unavailable. An expired key is KeyExpired.
   LifecycleMode mode = 12;
 }
 
@@ -589,22 +601,32 @@ message RestoreReply {
 // History remains readable within its window, and erasure obligations reach the descendants.
 // A matching ordered retry returns the identical receipt while the database remains bound.
 // REPLAY_ONLY reads the decision by database_id under its original authorization scope and returns the identical receipt after a later drop.
-// REPLAY_ONLY returns NoDecision for an unsettled decision, or Gone for a dropped database once its terminal register is absent.
+// REPLAY_ONLY returns NoDecision while the head shows that the database lives, so no order has ended it. An order that is
+// under way can still end it, and only a repeat in LIFECYCLE_MODE_ORDER decides.
+// REPLAY_ONLY returns Gone for a dropped database once its terminal register is absent.
 // Before checking an awake writer's head, RTDB parks it at a confirmed cut.
 // Refusing a mismatched cut or successor leaves the log open, possibly parked.
+// A database that no writer has opened yet, such as a fresh fork, holds no signed record of its inherited cut. An order
+// seats it once, which records its birth above that cut, and is refused HeadMoved with the new head. Fork that head and
+// order the seal there.
+// A split at an inherited cut is refused CutUnsealable with inherited_through, also when it is repeated. Fork the children
+// at the head and order the split there. A Drop needs no such record.
 // An order on a plain-dropped database without a terminal register returns Gone and leaves the register absent.
 
 message SealTerminalRequest {
+  // The log position that field 3 held for a successor.
+  reserved 3;
   bytes database_id = 1;
   oneof cause {
     // A direct fork in the same storage domain.
     bytes successor_database_id = 2;
     TerminalSplit split = 7;
   }
-  // The position and cut time of the observed head, using the same time as Heads.
+  // The version of the final cut and its time, using the same time as Heads.
   // At a restore marker the expected time is the restore cap, omitted if absent.
-  // An order receives HeadMoved unless the parked head matches both fields.
-  rtdb.data.v1.Cut expected_head = 3;
+  // With a successor it is the head: an order receives HeadMoved unless the parked head has this version and time.
+  // With a split it is the version that the children fork, and the head can be past it if nothing was decided there.
+  rtdb.data.v1.Cut expected_head = 9;
   // A 32-byte caller digest echoed in the receipt.
   bytes capture_digest = 4;
   bytes retry_key = 5;
@@ -629,25 +651,24 @@ message SplitChild {
 }
 
 message TerminalSealed {
+  // The log position that field 3 held for a successor, and evidence of a fenced end, which no server ever sent.
+  reserved 3, 6, 7, 8;
+  reserved "exact", "fence_backed", "writer_epoch", "fenced_chain";
   bytes database_id = 1;
   oneof cause {
     bytes successor_database_id = 2;
     TerminalSplit split = 9;
   }
-  // The database's final cut, equal to expected_head: a log position.
-  rtdb.data.v1.Cut final = 3;
+  // The database's final cut, equal to expected_head: a version.
+  rtdb.data.v1.Cut final = 11;
   bytes capture_digest = 4;
-  // Evidence is kept beside the terminal decision before publication and returned on replay, including after a drop.
-  // At cut zero the log is empty and evidence is absent.
-  oneof evidence {
-    // The writer's Exact seal of the batch holding final, with its inline segment genesis.
-    rtdb.data.v1.SealEvidence exact = 5;
-    // The empty continuation's exact fenced end, proved by a keeper quorum.
-    FenceBacked fence_backed = 6;
-  }
-  // The epoch and chain of the parked cut settled by the terminal decision, present for FenceBacked evidence.
-  optional uint64 writer_epoch = 7;
-  bytes fenced_chain = 8;
+  // The writer's Exact seal of the batch holding final, with its inline segment genesis, and the frame at final under it.
+  // The seal names log positions, and the frame states the version. Open the frame under the seal and compare its database and
+  // version with final. Do not compare final with the span of the seal.
+  // Both are kept beside the terminal decision before publication and returned on replay, including after a drop.
+  // Both are absent at version zero alone. Refuse a receipt above zero that lacks either.
+  rtdb.data.v1.SealEvidence sealed = 5;
+  rtdb.data.v1.FrameEvidence frame = 12;
   // The accepted retention duration in seconds, including zero.
   optional uint64 retain_for = 10;
 }
@@ -666,14 +687,21 @@ message SealTerminalReply {
 // commit from any route is refused Suspended, but an erase that names no
 // writer epoch, which is admitted, carries its own exact seal and moves the
 // head past fence_cut. Reads, changes and holds that name no writer epoch
-// are served: they commit nothing.
+// are served: they commit nothing. A Read of the head then answers from the
+// parked head, which holds every commit up to the fence. The cut of its page
+// is a version. A read that needs the writer's own view, such as one that
+// describes a table, is still refused Suspended.
 // A retry with the same scope and retry key returns the original receipt as
 // long as the key is kept, also after a resume or a drop: it says that this
 // order applied, and ReadSuspension says whether the suspension still stands.
 // After that the retry is refused KeyExpired.
 // Another key under a scope that a resume retired is refused Gone.
 // A suspend of a database already suspended under another retry key or scope
-// is refused Suspended.
+// is refused Suspended. The suspension that stands can be lifted by a Resume
+// that names it, also by one that is still on its way.
+// A Resume that began and cannot be finished is withdrawn by a Suspend under
+// another key, which answers its own receipt and holds from then on. A late
+// copy of that Resume is refused Gone.
 // The scope names the current writer epoch, the parked head's epoch, or an epoch the database ran under before it parked.
 // A newer epoch is refused Fenced, and one that a resume retired is Gone.
 // Whatever epoch is named, the suspension freezes the database as it is now, serving or parked.
@@ -686,12 +714,17 @@ message SuspendRequest {
 }
 
 message SuspensionReceipt {
+  // 3 held a cut with a log position.
+  reserved 3;
   rtdb.data.v1.ServingScope scope = 1;
   bytes retry_key = 2;
-  // The parked head the suspension fixed, a log position, with its recorded time. The header in cut_evidence states its version.
-  rtdb.data.v1.Cut fence_cut = 3;
-  // The frame digest at fence_cut, or the genesis anchor at position zero,
-  // with the exact seal in sealed.
+  // The parked head the suspension fixed: its version, with its recorded time. A Resume, a Restore and the hold decision of a
+  // Drop name it by this version.
+  rtdb.data.v1.Cut fence_cut = 7;
+  // The frame at fence_cut with its digest, or the genesis anchor at position zero, with the exact seal in sealed. The seal
+  // names log positions, and the frame states the version that its record has. On a database that was imported from another
+  // region, or on a fork of one, the two differ. So a verifier opens the frame under the seal and compares its version with
+  // fence_cut. It never compares fence_cut with the seal.
   rtdb.data.v1.ReadCutEvidence cut_evidence = 4;
   // The exact seal of the batch holding fence_cut, its segment genesis
   // inlined (SEALREC-v1), taken before the head parks and kept with the
@@ -838,26 +871,33 @@ message ForkListing {
 // epoch; a mismatch is refused HeadMoved.
 
 message ResumeRequest {
+  // 3 held a cut with a log position.
+  reserved 3;
   rtdb.data.v1.ScopeRef scope = 1;
   bytes retry_key = 2;
-  rtdb.data.v1.Cut expected_head = 3;
+  // The version of the head with its recorded time, as the receipt of the suspension answers it, or HeadMoved after an erase.
+  rtdb.data.v1.Cut expected_head = 5;
   // The retry_key of the suspension, as Suspend sent it and ReadSuspension
   // answers it.
   bytes suspension_retry_key = 4;
 }
 
 message ResumptionReceipt {
+  // 4 held a cut with a log position.
+  reserved 4;
   SuspensionReceipt suspension = 1;
   // The database under the epoch the resume admitted.
   rtdb.data.v1.ServingScope successor = 2;
   bytes retry_key = 3;
-  // The head the successor epoch starts from, a log position: fence_cut, or the head the
+  // The version of the head the successor epoch starts from: fence_cut, or the head the
   // erases admitted while suspended moved it to.
-  rtdb.data.v1.Cut resumed_cut = 4;
+  rtdb.data.v1.Cut resumed_cut = 6;
   // The exact seal of the batch holding resumed_cut, genesis inlined, so a
   // verifier holding both seals checks that everything between them is an
   // erase. Absent only at position zero.
   rtdb.data.v1.SealEvidence sealed = 5;
+  // The frame at resumed_cut under sealed, which states its version. Absent only at position zero.
+  rtdb.data.v1.FrameEvidence resumed_frame = 7;
 }
 
 message ResumeReply {
@@ -871,20 +911,24 @@ message ResumeReply {
 // ReadLossHolds and DecideLossHolds. What is left of a lost database waits for a decision about legal holds. The first
 // answers how that stands. The second records what the owner of the holds decided about exactly one loss, and what is left
 // can be destroyed at any moment after that. An exact repeat answers the same, any other second decision is refused.
-// Each needs an access bit of its own in a grant that covers exactly the lost database, by its id and its birth key, and a
-// caller in that database's audience. The right to read decides nothing. Coverage of the whole cell is refused. A database that this cell does not know is refused
-// Forbidden, as one without the right is.
+// Each needs an access bit of its own, 8192 (ReadLossHolds) or 2048 (DecideLossHolds), which no other bit implies, in a grant
+// that covers exactly the lost database, by its id and its birth key, and a caller in that database's audience. The right to
+// read decides nothing. The request names only the id: the birth key comes from the birth record. Coverage of the whole cell
+// and the configured operator are refused. A database that this cell does not know is refused Forbidden, as one without the
+// right is.
 
 // One loss. A database is lost at most once.
 message LossNamed {
+  // 4 held a log position.
+  reserved 4;
   // The Cell's name. Another one is refused OTHER_LOSS.
   string cell = 1;
   bytes lost_database_id = 2;
   // The successor that the End of the lost log names. It stays this one when the successor is lost too.
   bytes successor_database_id = 3;
-  // Required: the position up to which the successor continues the lost history. The End of the lost log can name a higher
-  // one, where two segments were lost.
-  optional uint64 end = 4;
+  // Required: the version up to which the successor continues the lost history. The successor shares every version up to it with
+  // the lost database, and its own first commit lies above it.
+  optional uint64 end_version = 5;
 }
 
 message ReadLossHoldsRequest {
@@ -904,17 +948,20 @@ message LossHoldDecision {
   enum Basis {
     // Refused as an invalid request.
     BASIS_UNSPECIFIED = 0;
-    // It had read every commit up to `end`, and there was none above it. Refused while `above_end` is unknown.
+    // It had read every commit up to `end_version`, and there was none above it. Refused while `above_end` is unknown.
     READ_TO_END = 1;
     // Nobody was ever told of a hold that the owner's own record lacks. RTDB cannot check it.
     CONFIRMED_BY_CUSTODY = 2;
   }
-  // No hold stood at `position` of `database_id`, the commit in which the owner read its holds and wrote that this loss is
-  // decided. No hold that covers the remains can be committed after it. RTDB records it, and checks only that a position
-  // in the successor lies above `end`.
+  // No hold stood at `version` of `database_id`, the commit in which the owner read its holds and wrote that this loss is
+  // decided. No hold that covers the remains can be committed after it. RTDB records it, and checks only that a version
+  // of the successor lies above `end_version`.
   message NoneStands {
+    // 2 held a number that no one said how to count.
+    reserved 2;
     bytes database_id = 1;
-    optional uint64 position = 2;
+    // Required: the version of that commit.
+    optional uint64 version = 4;
     Basis basis = 3;
   }
   // The holds that stand were released for this loss by a signed statement, named by its 32-byte digest. RTDB checks no
@@ -947,9 +994,9 @@ message LossHoldState {
 message LossHolds {
   enum AboveEnd {
     ABOVE_END_UNSPECIFIED = 0;
-    // The lost segment was sealed at `end`.
+    // The lost segment was sealed at `end_version`.
     NOTHING_ACKNOWLEDGED = 1;
-    // A quorum can have acknowledged commits above `end` before it was lost.
+    // A quorum can have acknowledged commits above `end_version` before it was lost.
     UNKNOWN = 2;
   }
   LossNamed loss = 1;

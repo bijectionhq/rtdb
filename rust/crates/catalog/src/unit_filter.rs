@@ -225,13 +225,21 @@ impl RecordedUnits {
     pub async fn read(table: &TableRef, trie: &CatalogTrie, store: &UnitStore, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let stored = trie.unit_filter();
         if require_held_unit_evidence(table, stored).is_err() { return Ok(Self::default()); }
-        let filter = stored.and_then(|filter| BloomFilter::from_bytes(filter.strip_prefix(HELD_EVIDENCE).unwrap_or(filter)).ok());
+        let filter = stored.and_then(decoded_filter);
         let set = match trie.unit_set() {
             Some(set) => read_unit_set(store, set, memory).await?,
             None => None,
         };
         let bytes = stored.map_or(0, <[u8]>::len).saturating_add(set.as_ref().map_or(0, UnitSet::len).saturating_mul(size_of::<u64>()));
         Ok(Self { filter, set, _charge: Some(memory.reserve(bytes)?) })
+    }
+
+    /// The filter of `trie` alone. The catalog entry holds it, so this reads no object.
+    pub fn filter_of(table: &TableRef, trie: &CatalogTrie, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let stored = trie.unit_filter();
+        if require_held_unit_evidence(table, stored).is_err() { return Ok(Self::default()); }
+        let charge = memory.reserve(stored.map_or(0, <[u8]>::len))?;
+        Ok(Self { filter: stored.and_then(decoded_filter), set: None, _charge: Some(charge) })
     }
 
     pub fn is_empty(&self) -> bool { self.filter.is_none() && self.set.is_none() }
@@ -242,6 +250,11 @@ impl RecordedUnits {
         self.filter.as_ref().is_some_and(|filter| !filter.contains_hashes(first, step))
             || self.set.as_ref().is_some_and(|set| !set.contains(fingerprint(&unit.0)))
     }
+}
+
+/// A stored filter, `None` if it does not decode.
+fn decoded_filter(stored: &[u8]) -> Option<BloomFilter> {
+    BloomFilter::from_bytes(stored.strip_prefix(HELD_EVIDENCE).unwrap_or(stored)).ok()
 }
 
 impl publication::File {

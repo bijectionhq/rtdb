@@ -1,5 +1,5 @@
 {
-  "summary": "Which versions of a range a line cannot name, and why. The stated loss ends at the last version that the line does not name: it names every later one and none before it. The firing gate gives up exactly this loss and the keyed feed states it.",
+  "summary": "Which versions of a range a line cannot name, and why. The stated loss ends at the last version that the line does not name: it names every later one and none before it. The firing gate gives up exactly this loss and the keyed feed states it. A lane that owes nothing goes on from a later version only over versions without an event that wakes nobody, and a definition is such an event unless it owes the lane the same rows.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/named_line.rs"
   ],
@@ -8,7 +8,11 @@
   ],
   "required_functions": {
     "proof::named_step::Line::lost": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
-    "proof::laws::a_stated_loss_is_given_up_once": "verification/verus/named_step/laws.rs"
+    "proof::unwoken_step::Unwoken::lets_on": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+    "proof::unwoken_step::Defined::owes_alike": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+    "proof::laws::a_stated_loss_is_given_up_once": "verification/verus/named_step/laws.rs",
+    "proof::laws::a_lane_that_was_let_on_twice_passed_nothing": "verification/verus/named_step/laws.rs",
+    "proof::laws::definitions_that_owe_alike_owe_alike_together": "verification/verus/named_step/laws.rs"
   },
   "controls": {
     "a_version_below_the_floor_counts_as_named": {
@@ -23,7 +27,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
-          "function": "Line::lost",
+          "function": "lost",
           "category": "postcondition not satisfied"
         }
       ]
@@ -40,7 +44,58 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
-          "function": "Line::lost",
+          "function": "lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_at_the_version_a_lane_goes_on_from_is_passed": {
+      "defect": "A lane goes on from the very version of a drop or an erase and never hears of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+          "find": "at <= through { return false; }",
+          "replace": "at < through { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+          "function": "lets_on",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_lane_passes_a_drop": {
+      "defect": "The table is dropped, and an idle lane goes on without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+          "find": "self.dropped == next.dropped && same_labels",
+          "replace": "same_labels"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+          "function": "owes_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lane_passes_a_change_of_the_label_column": {
+      "defect": "Rows appear or vanish without a write, and an idle lane goes on without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+          "find": "self.dropped == next.dropped && same_labels",
+          "replace": "self.dropped == next.dropped"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
+          "function": "owes_alike",
           "category": "postcondition not satisfied"
         }
       ]

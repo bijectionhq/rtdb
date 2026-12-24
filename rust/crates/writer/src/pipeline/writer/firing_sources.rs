@@ -25,16 +25,14 @@ use std::{collections::BTreeMap, ops::Bound};
 
 use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, ReactionRetirements}};
+use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, NamedLine, ReactionRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_keys::lineage::LineageKeys;
-use rtdb_row_deadlines::RowDeadlineIndex;
-use rtdb_store::register::Db;
 use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
 use rtdb_typed::{
     changes::{ChangeLimits, KeySelector, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}, series_label},
     instant::{Edit, Op},
-    submit::{Mutation, SWEEP_PRINCIPAL, Submit, reaction::{OwedWork, ReactionMutation, SourceConsume, gated_consumes}},
+    submit::{Mutation, Submit, reaction::{OwedWork, ReactionMutation, SourceConsume, gated_consumes}},
 };
 use rtdb_value::{
     coord::Version,
@@ -48,8 +46,9 @@ use sha2::{Digest, Sha256};
 
 use super::{
     WriterCore,
+    member_start::woken,
     firing_gate::{self, FiringTarget, GateVerdict, GatedSource, OwnerOrder, SourceEvidence},
-    row_deadlines::reactions::ReactionInterests,
+    row_deadlines::{ReactionHead, reactions::ReactionInterests},
 };
 
 /// The gate's answer for one fresh attempt of a typed Submit.
@@ -97,9 +96,7 @@ impl WriterCore {
     async fn refuse_owed_withdrawals(&self, principal: [u8; 32], submit: &Submit) -> Result<()> {
         let withdrawn = withdrawals(submit);
         if withdrawn.is_empty() { return Ok(()); }
-        let (log, roots, _) = self.gate_read_head().await?;
-        let objects = self.options.row_deadline_store.as_ref().ok_or_else(authority_unavailable)?;
-        let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()));
+        let ReactionHead { index, roots, .. } = self.gate_read_head().await?;
         for id in withdrawn {
             let Some(enrollment) = index.reaction_enrollment(roots, id).await? else { continue };
             enrollment.require_principal(principal)?;
@@ -116,14 +113,11 @@ impl WriterCore {
         self.refuse_owed_withdrawals(*principal, submit).await?;
         let edits = gated_edits(submit)?;
         if edits.is_empty() { return Ok(Gated::Judge); }
-        let (log, roots, at) = self.gate_read_head().await?;
-        let objects = self.options.row_deadline_store.as_ref().ok_or_else(authority_unavailable)?;
+        let ReactionHead { index, roots, at, .. } = self.gate_read_head().await?;
         let head = self.applied_head()?;
-        let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()))
-            .with_lineage(head.snapshot().lineage_keys());
         if super::row_deadlines::last_record(&head) != at {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-                "The firing gate's predecessor moved during its structural check"));
+                "The firing gate's predecessor moved during its structural check").with_remedy(rtdb_value::error::Remedy::PredecessorMoved));
         }
         let keys = head.snapshot().lineage_keys();
         let receipts = std::sync::Arc::clone(head.meta.index());
@@ -183,7 +177,8 @@ impl WriterCore {
                     let (after, through) = progress.sealed(*through).map_err(|_| unbound())?;
                     if through > at {
                         return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-                            "A reaction cursor must consume history committed before its edit"));
+                            "A reaction cursor must consume history committed before its edit")
+                            .with_remedy(rtdb_value::error::Remedy::CutPastHead { greatest: None }));
                     }
                     head.meta.check_not_undone(through.0)?;
                     let matcher = ReactionInterests::from_durable(std::slice::from_ref(&entry))?;
@@ -191,6 +186,11 @@ impl WriterCore {
                     let series = head.meta.instant_series();
                     let of_series = series.is_instant_series_table(&table);
                     let line = if of_series { head.meta.series_line() } else { head.meta.named_line() };
+                    // Before the commit that armed the wake nothing was owed, so nothing is lost there.
+                    let quiet = if lost.is_none() && line.lost(WriterChangeCursor::commit(after), through).is_some() {
+                        woken(&index, roots, &head.meta, keys, &address, &entry, progress, *event).await?
+                    } else { None };
+                    let after = quiet.map_or(after, |woken| woken.quiet_through.clamp(after, through));
                     let after = judged_after(&head.meta, line, WriterChangeCursor::commit(after), through, *lost)?.version();
                     if after == through { continue; }
                     // Every commit that the matcher selects changed a row of the place and signed its address, or edited a
@@ -353,52 +353,67 @@ impl WriterCore {
 #[allow(clippy::expect_used, reason = "`KeyHashRange::new` admits each range that is not empty and ends at `PLACE_CELLS` or before.")]
 fn every_key() -> KeyHashRange { KeyHashRange::new(0, PLACE_CELLS).expect("the whole key hash domain") }
 
-/// The commits in `(after, through]` that signed a change of `place` in `range`, in order, at most `limit` of them. Each
-/// takes one seek into the postings of the place, so neither the versions between them nor the rows of one commit cost
-/// anything.
+/// The first `limit` of `commits`, refused where there are more.
+fn within<T>(mut commits: impl Iterator<Item = T>, limit: usize) -> Result<Vec<T>> {
+    let taken = commits.by_ref().take(limit).collect();
+    if commits.next().is_some() { return Err(over_budget()); }
+    Ok(taken)
+}
+
+/// As [`place_commits`], at most `limit` of them.
 fn changed_commits(
     receipts: &IndexHead, table: &TableRef, place: Iid, range: Option<KeyHashRange>, after: Version, through: Version, limit: usize,
 ) -> Result<Vec<Version>> {
+    within(place_commits(receipts, table, place, range, after, through), limit)
+}
+
+/// The commits in `(after, through]` that signed a change of `place` in `range`, in order. Each takes one seek into the
+/// postings of the place, so neither the versions between them nor the rows of one commit cost anything.
+pub(super) fn place_commits<'a>(
+    receipts: &'a IndexHead, table: &'a TableRef, place: Iid, range: Option<KeyHashRange>, after: Version, through: Version,
+) -> impl Iterator<Item = Version> + 'a {
     let range = range.unwrap_or_else(every_key);
-    let mut commits = Vec::new();
     let mut last = after;
-    while let Some((version, _)) = receipts.keyed_row_addresses(
-        table, place, range, &KeySelector::RowId, Bound::Excluded((last, [u8::MAX; 32])), through,
-    ).next() {
-        if commits.len() == limit { return Err(over_budget()); }
-        commits.push(version);
-        last = version;
-    }
-    Ok(commits)
+    std::iter::from_fn(move || {
+        last = receipts.keyed_row_addresses(
+            table, place, range, &KeySelector::RowId, Bound::Excluded((last, [u8::MAX; 32])), through,
+        ).next()?.0;
+        Some(last)
+    })
 }
 
 /// What a retained commit still says of the place that a reaction follows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Names {
+pub(super) enum Names {
     Place,
     /// An erase took the place from an edit of the commit, so it can be one of this place.
     Table,
 }
 
-/// The commits in `(after, through]` that edited a series of `place` in `range`, or can have done so, in order, at most `limit`
-/// of them. An erased edit stays in its commit and names its table alone, so it counts for every place. The caller reads the
-/// committed entry of each, which is why those count against the limit too. This reads every edit that the head retains in the
-/// range, as the feed of the table does.
+/// As [`series_commits`], at most `limit` of them. The caller reads the committed entry of each, also of one that names its
+/// table alone, so those count against the limit too.
 fn changed_series(
     series: &InstantSeriesManifest, keys: &LineageKeys, table: &TableRef, place: &[u8], range: Option<KeyHashRange>,
     after: Version, through: Version, limit: usize,
 ) -> Result<Vec<(Version, Names)>> {
-    if after >= through { return Ok(Vec::new()); }
-    let names = |edit: &Edit| edit.place == place && edit.table.table_ref() == *table
+    within(series_commits(series, keys, table, place, range, after, through), limit)
+}
+
+/// The commits in `(after, through]` that edited a series of `place` in `range`, or can have done so, in order. An erased edit
+/// stays in its commit and names its table alone, so it counts for every place. This reads every edit that the head retains
+/// in the range, as the feed of the table does.
+pub(super) fn series_commits<'a>(
+    series: &'a InstantSeriesManifest, keys: &'a LineageKeys, table: &'a TableRef, place: &'a [u8], range: Option<KeyHashRange>,
+    after: Version, through: Version,
+) -> impl Iterator<Item = (Version, Names)> + 'a {
+    let names = move |edit: &Edit| edit.place == place && edit.table.table_ref() == *table
         && range.is_none_or(|range| range.contains(keys.row_coordinate(table, &edit.row_key())));
-    let erased = |edit: &Edit| edit.names_no_series() && edit.table.table_ref() == *table;
-    let mut commits = series.events.range((Bound::Excluded(after), Bound::Included(through))).filter_map(|(&version, edits)| {
+    let erased = move |edit: &Edit| edit.names_no_series() && edit.table.table_ref() == *table;
+    let retained = (after < through).then(|| series.events.range((Bound::Excluded(after), Bound::Included(through))));
+    retained.into_iter().flatten().filter_map(move |(&version, edits)| {
         if edits.iter().any(|(_, edit)| names(edit)) { return Some((version, Names::Place)); }
         edits.iter().any(|(_, edit)| erased(edit)).then_some((version, Names::Table))
-    });
-    let taken = commits.by_ref().take(limit).collect();
-    if commits.next().is_some() { return Err(over_budget()); }
-    Ok(taken)
+    })
 }
 
 /// Where the judged part of the range `(after, through]` starts. Only a caller that states exactly what the range lost gets
@@ -477,9 +492,7 @@ fn owner_order(tx: &ResolvedTransact) -> Result<Option<OwnerOrder>> {
     if tx.is_held_copies_record() { return Ok(Some(OwnerOrder::HeldCopies)); }
     let Some(request) = tx.recorded_request() else { return Ok(None) };
     let Ok(request) = request.decode() else { return Ok(None) };
-    let Some(submission) = request.submission().filter(|submission| *submission.principal() == SWEEP_PRINCIPAL) else { return Ok(None) };
-    // An order of the writer has no guard and no second arm, so the record of an applied one keeps it whole.
-    let Some(submit) = submission.sole() else { return Ok(None) };
+    let Some(submit) = request.submission().and_then(|submission| submission.maintenance()) else { return Ok(None) };
     Ok(if submit.names_sweep().is_some() {
         Some(OwnerOrder::ExpirySweep)
     } else if submit.names_bound_reclaim().is_some() {
@@ -509,7 +522,7 @@ fn unadmitted() -> Anomaly {
         "A reaction firing with effects requires its own recorded write admission")
 }
 
-fn unbound() -> Anomaly {
+pub(super) fn unbound() -> Anomaly {
     Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "The firing cursor does not bind an unconsumed reaction prefix")
 }
 
@@ -587,12 +600,12 @@ mod tests {
         let owed = lost(4, LossReason::Unsigned);
         for stated in [None, lost(3, LossReason::Unsigned), lost(5, LossReason::Unsigned), lost(4, LossReason::BelowFloor), lost(4, LossReason::Inherited)] {
             let refused = judged(1, stated).unwrap_err();
-            assert_eq!((refused.code, LostHistory::of_anomaly(&refused)), (crate::errors::CHANGES_UNSIGNED, owed), "{stated:?}");
+            assert_eq!((refused.code.clone(), LostHistory::of_anomaly(&refused)), (crate::errors::CHANGES_UNSIGNED, owed), "{stated:?}");
         }
         assert_eq!(judged(1, owed).unwrap(), at(4), "a change after the loss is judged");
         assert_eq!(judged(4, None).unwrap(), at(4));
         let refused = judged(4, owed).unwrap_err();
-        assert_eq!((refused.code, LostHistory::of_anomaly(&refused)), (crate::errors::ROW_DEADLINE_EDIT, None),
+        assert_eq!((refused.code.clone(), LostHistory::of_anomaly(&refused)), (crate::errors::ROW_DEADLINE_EDIT, None),
             "history that can be judged is never given up");
     }
 

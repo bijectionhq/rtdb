@@ -10,6 +10,7 @@ use bytes::Bytes;
 use rtdb_adapter_api::evidence::edep;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_typed::interest::{IndexedSelection, WitnessInterest};
+use rtdb_typed::read::AnswerWitness;
 use rtdb_adapter_api::typed as typed_wire;
 use futures::StreamExt;
 use std::fmt::Debug;
@@ -30,11 +31,12 @@ pub use super::writer_step::WriterPurpose;
 use crate::verbs;
 use crate::protocol::{
     ChangeFeedPort, DataSubmitError, database::to_wire, EraseAnswer, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
-    RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
+    RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriteOutcome, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
     interests::{Admission, InterestId, InterestIndex, KeyedInterest},
     change_feed::WitnessAdvances,
+    status::WriteRefused,
 };
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
@@ -89,6 +91,12 @@ pub trait AdapterIngress: Debug + Send + Sync {
     ) -> rtdb_value::error::Result<ReaderTarget>;
 
     async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin, purpose: WriterPurpose) -> rtdb_value::error::Result<WriterTarget>;
+
+    /// A replica here of a suspended database, and the read of its confirmed head. The caller is admitted as for
+    /// [`Self::reader`]. `None` on a process that is no pool node.
+    async fn suspended_reader(&self, _name: &str, _principal: &Principal) -> rtdb_value::error::Result<Option<SuspendedReader>> {
+        Ok(None)
+    }
 
     fn read_indexes(&self) -> Option<&dyn ReadIndexRouting> { None }
     fn family_member_routing(&self) -> Option<&dyn FamilyMemberRouting> { None }
@@ -168,6 +176,13 @@ pub enum ReaderTarget {
     Replica { attachment: Arc<HostedDatabase>, hold: Option<Box<dyn Send + Sync>> },
     /// On the follower the pool placed the database's reads on, over the peer relay.
     Peer(rtdb_identity::network_caps::CellChannel),
+}
+
+/// The parked head of a suspended database, which no writer certifies.
+pub struct SuspendedReader {
+    pub attachment: Arc<HostedDatabase>,
+    pub read: ReplicaRead,
+    pub hold: Box<dyn Send + Sync>,
 }
 
 pub enum WriterTarget {
@@ -570,6 +585,14 @@ impl ReadCall {
         self.attachment().reaction_lane_for_firing(firing, submit_principal(&self.principal)).await
     }
 
+    pub(crate) async fn member_start(
+        &self, wake: rtdb_typed::submit::reaction::MemberWake,
+    ) -> Result<rtdb_typed::submit::reaction::MemberStart, Anomaly> {
+        let scope = self.reader_scope();
+        rtdb_typed::submit::reaction::require_read_scope(Some(&scope))?;
+        self.attachment().member_start(wake, submit_principal(&self.principal)).await
+    }
+
     pub(crate) async fn named_global_changes(
         &self, keys: &std::collections::BTreeSet<Vec<u8>>, after: Option<rtdb_typed::submit::global_changes::Cursor>,
     ) -> Result<(rtdb_typed::submit::global_changes::Page, rtdb_database::read_progress::AppliedProgress), Anomaly> {
@@ -592,7 +615,7 @@ impl ReadCall {
             let evidence = proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) };
             let held = read.global_generations.ok_or_else(|| Reason::Unavailable(proto::Empty {}))?;
             let entries = held.entries.iter().map(|(record, generation)| {
-                let record = typed_wire::global_ref_to_wire(record).map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+                let record = typed_wire::global_ref_to_wire(record).map_err(|_| Reason::InvalidRequest(Default::default()))?;
                 Ok(proto::read_global_generations_reply::Entry { record: Some(record), generation: generation.map(|at| at.0) })
             }).collect::<Outcome<_>>()?;
             let mut reply = proto::ReadGlobalGenerationsReply {
@@ -600,7 +623,7 @@ impl ReadCall {
                 entries, evidence: Some(evidence), seal: Default::default(),
             };
             let asked = records.iter().map(typed_wire::global_ref_to_wire).collect::<Result<Vec<_>, _>>()
-                .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+                .map_err(|_| Reason::InvalidRequest(Default::default()))?;
             pool_statement(&self.principal, |origin, signer| {
                 rtdb_adapter_api::evidence::answer::seal_generations(&mut reply, &database.0, at, &asked, origin, signer)
             })?;
@@ -673,7 +696,7 @@ impl ReadCall {
             if redeems_count && (error.is(&Kind::NotFound(NotFoundKind::CutRetired))
                 || error.is(&Kind::Conflict(rtdb_value::error::ConflictKind::CutUndone)))
             {
-                Reason::InvalidReadWitness(proto::Empty {})
+                Reason::InvalidReadWitness(Default::default())
             } else {
                 read_cut_refusal(database, at.exact(), &error)
             }
@@ -692,7 +715,8 @@ impl ReadCall {
         let read_evidence = if request.cut_evidence { AdapterReadEvidence::Exact } else { AdapterReadEvidence::None };
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
-        let record_answers = request.record_answers;
+        let record_answers = request.witness == AnswerWitness::Recorded;
+        let unwitnessed = request.witness == AnswerWitness::Unasked;
         let (read, view, observed_epochs, speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
@@ -818,7 +842,7 @@ impl ReadCall {
                 *predecessor = Some(rtdb_adapter_api::evidence::certificate::scan_predecessor(certificate, opening));
             }
             let mut witnesses = Vec::new();
-            if !redeems_count && (read.local_sections || speculative.is_none()) {
+            if !unwitnessed && !redeems_count && (read.local_sections || speculative.is_none()) {
                 let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
                 let expected = selections.into_iter().zip(counts).zip(complete_aggregates);
                 for (number, (((selection, counted), complete), answer)) in expected.zip(&read.answers).enumerate() {
@@ -833,7 +857,7 @@ impl ReadCall {
                         && (counted || aggregate)
                         && selection.as_ref().is_some_and(|(selection, _)| !selection.every_place());
                     if complete && !(read.local_sections || indexed_members || selection.as_ref().is_some_and(|(_, exact)| *exact) || placed_summary) {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                     let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                         (Some((selection, exact_destinations)), Some(footprint))
@@ -848,10 +872,10 @@ impl ReadCall {
                     // A footprint above the inline token's cap is held, never dropped: the placed answer's held handle retains it
                     // across the owners, and a requested summary witness requires one of those two forms.
                     if (indexed_members || placed_summary || complete) && witness.is_none() && !recordable {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                     if matches!(answer.answer, rtdb_typed::query::Answer::EmptyRange { first_occupied: None }) && witness.is_none() {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                     witnesses.push(witness);
                 }
@@ -868,12 +892,12 @@ impl ReadCall {
             }) {
                 return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
             }
-            let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
-            if speculative.is_none() {
+            let mut page = typed_read_page(cut, &read, evidence, (!unwitnessed).then_some(witnesses.as_slice()), &tokens).await?;
+            if speculative.is_none() && !unwitnessed {
                 let mut fuse_records = std::mem::take(&mut read.fuse_records);
                 let records = std::mem::take(&mut read.recorded_answers);
                 if !records.is_empty() && records.len() != page.answers.len() {
-                    return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                    return Err(Reason::InvalidReadWitness(Default::default()));
                 }
                 for (index, wire) in page.answers.iter_mut().enumerate() {
                     let Some(queries) = fuse_queries.get(&index) else { continue };
@@ -884,11 +908,11 @@ impl ReadCall {
                     // It already binds every rank input and the combined membership.
                     let shared = records.get(index).is_some_and(Option::is_some);
                     if fused.components.len() != queries.len() {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                     if let Some(records) = fuse_records.remove(&index) {
                         if shared || records.len() != queries.len() {
-                            return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                            return Err(Reason::InvalidReadWitness(Default::default()));
                         }
                         for ((component, record), query) in fused.components.iter_mut().zip(&records).zip(queries) {
                             if let Some(record) = record {
@@ -896,14 +920,14 @@ impl ReadCall {
                                 component.recorded_answer = observation.sealed.into();
                                 component.answer_recipe = observation.recipe.into();
                             } else if query.predicate.has_membership() {
-                                return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                                return Err(Reason::InvalidReadWitness(Default::default()));
                             }
                         }
                     } else if !shared && queries.iter().any(|query| query.predicate.has_membership()) {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                 }
-                if !fuse_records.is_empty() { return Err(Reason::InvalidReadWitness(proto::Empty {})); }
+                if !fuse_records.is_empty() { return Err(Reason::InvalidReadWitness(Default::default())); }
                 for (recorded, wire) in records.iter().zip(&mut page.answers) {
                     if let Some(recorded) = recorded {
                         let observation = read.hold_answer(&tokens, recorded).await.map_err(|error| refusal_of(&error))?;
@@ -917,7 +941,7 @@ impl ReadCall {
                         && answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                             .is_some_and(|footprint| footprint.memberships().next().is_some())
                     {
-                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                 }
             }
@@ -1114,7 +1138,7 @@ impl ReadCall {
         } else {
             let read = TypedChangesRead {
                 interests: request.interests, after: request.after, through: cap, limit_groups: request.open.limit_groups,
-                after_event: request.after_event, event_pages: request.open.event_limits,
+                after_event: request.after_event, event_pages: request.open.event_limits, holds_nothing_at: request.holds_nothing_at,
             };
             project_typed_changes(&source, database, read).await?
         };
@@ -1186,7 +1210,7 @@ impl WriteCall {
     }
 
     /// A submission's answer, with its definite error refusals settled in the pin register. This is where the adapter
-    /// fixes an error refusal of a Submit as definitely not applied ([`crate::protocol::status::effect_for`]), so it is
+    /// fixes an error refusal of a Submit as definitely not applied ([`WriteRefused::effect`]), so it is
     /// where the pins armed on the submission settle as its refusal settles them, and its key is fenced
     /// ([`Self::settled_effect`]). An ambiguous error (`MayHaveApplied`) settles nothing: the pins wait for a definite
     /// answer to a retry under the same key, or for their fence. A refusal raised before the writer compares the key's
@@ -1195,7 +1219,7 @@ impl WriteCall {
         &self, change: Change, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
-    ) -> Outcome<SubmitResult> {
+    ) -> WriteOutcome<SubmitResult> {
         // A submit over the inline envelope has no transaction and settles nothing: Publish may still order its key.
         let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
         let append = rtdb_tx::adapter::AppendMark::default();
@@ -1204,13 +1228,13 @@ impl WriteCall {
         let nothing_appended = !self.cancellation.is_cancelled() && !append.is_decided();
         let unsettled = crate::protocol::status::RefusalEffect::MayHaveApplied;
         match (outcome, retry_key) {
-            (Err(reason), Some(retry_key)) => {
+            (Err(refused), Some(retry_key)) => {
                 let key = rtdb_typed::submit::receipt_key(&self.receipt_principal(), &retry_key);
-                let effect = crate::protocol::status::effect_for(crate::protocol::Verb::Submit, &reason, true);
+                let effect = refused.effect(crate::protocol::Verb::Submit);
                 match self.settled_effect(&change, &key, effect).await {
-                    settled if settled == effect && settled != unsettled => Err(reason),
+                    settled if settled == effect && settled != unsettled => Err(refused),
                     effect => Ok(SubmitResult::Refused {
-                        recorded_at: None, reason, site: None, effect, evidence: None,
+                        recorded_at: None, reason: refused.into_reason(), site: None, effect, evidence: None,
                         appended_nothing: nothing_appended && effect == unsettled,
                     }),
                 }
@@ -1247,7 +1271,7 @@ impl WriteCall {
         &self, _change: &Change, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>, append: rtdb_tx::adapter::AppendMark,
-    ) -> Outcome<SubmitResult> {
+    ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::indeterminate_submit;
 
         let basis_generation = order.basis;
@@ -1317,9 +1341,9 @@ impl WriteCall {
                 if let Some((expected, mismatch)) = expected_epochs.as_ref()
                     .zip(rtdb_tx::adapter::EpochMismatch::of_anomaly(&error))
                 {
-                    return Err(crate::protocol::epochs::mismatch_reason(expected, &mismatch, None, false));
+                    return Err(WriteRefused::of(crate::protocol::epochs::mismatch_reason(expected, &mismatch, None, false), &error));
                 }
-                return Err(refusal_of(&error));
+                return Err(write_refused(&error));
             }
         };
         // Failure to disclose an ordered receipt cannot justify refusing a pin
@@ -1328,7 +1352,9 @@ impl WriteCall {
             Ok(reply) => reply,
             Err(reason) => return Ok(indeterminate_submit(reason)),
         };
-        self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await?;
+        // It asks for a turn only after an assertion refused the submit unrecorded.
+        self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await
+            .map_err(WriteRefused::settled)?;
         Ok(reply)
     }
 
@@ -1457,8 +1483,8 @@ impl WriteCall {
     /// The erasure id names the batch that recorded the erase, and the lifecycle port reads whether its erase job
     /// covered it.
     async fn erase_status_bound(&self, request: DecodedEraseStatus) -> Outcome<EraseAnswer> {
-        let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;
-        let rtdb_database::serving::EraseStatusRead { state, held_losses, read_at } = self.lifecycle()
+        let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(Default::default()))?;
+        let rtdb_database::serving::EraseStatusRead { state, held_losses, holds, read_at } = self.lifecycle()
             .erase_status(position.0, ordinal, &self.cancellation).await
             .map_err(|error| {
                 // Only this code says that no erase is recorded. A missing object or a retired cut says nothing of it.
@@ -1470,6 +1496,9 @@ impl WriteCall {
             time_micros: Some(erased.system_time.0),
         };
         let held_losses = held_losses.map(held_losses_to_wire);
+        // The names belong to whoever may read the reactions and the census of the whole database.
+        let named = held(&self.principal, self.database.database_name()).reads && self.reader_scope() == ReaderScope::Unrestricted;
+        let holds = holds.map(|holds| standing_holds_to_wire(holds, named));
         let status = match state {
             rtdb_typed::purge::ErasureState::Pending { erased, requested_at, target, erase_by, family_masked, replica_unavailable_regions } => {
                 let replica_unavailable = (!replica_unavailable_regions.is_empty()).then(|| proto::erase_pending::ReplicaUnavailable {
@@ -1501,7 +1530,7 @@ impl WriteCall {
                 }
             }
         };
-        Ok(EraseAnswer { status, held_losses })
+        Ok(EraseAnswer { status, held_losses, holds })
     }
 
     /// The evidence of an answer read at `cut`, before its pool statement. The writer signed a tip at or past the cut after
@@ -1514,11 +1543,11 @@ impl WriteCall {
 
     /// Raises the database's history floor to the batch at `request.floor` and answers the raise sealed: where it went,
     /// the restorable floor in force after it, and what clamped it.
-    async fn raise_floor_bound(&self, change: Change, requested: Version) -> Outcome<proto::RaisedFloor> {
+    async fn raise_floor_bound(&self, change: Change, requested: Version) -> WriteOutcome<proto::RaisedFloor> {
         use rtdb_tx::floor::FloorHolder;
         let raise = self.lifecycle().change(&change)
             .raise_floor(requested.0, &self.cancellation).await
-            .map_err(|error| refusal_of(&error))?;
+            .map_err(|error| write_refused(&error))?;
         let holder = |holder: FloorHolder| match holder {
             FloorHolder::Hold => proto::FloorHolder::Hold,
             FloorHolder::ScopedHold => proto::FloorHolder::ScopedHold,
@@ -1562,10 +1591,10 @@ impl WriteCall {
     /// head version the claim's seal installs. With `successor`, the deployment places that claim before the reply:
     /// the adapter client never chooses placement. The handoff stands whatever the claim's fate: a database whose
     /// successor never claims is woken again by the deployment's own timers.
-    async fn handoff_bound(&self, _change: Change, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
+    async fn handoff_bound(&self, _change: Change, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> WriteOutcome<(WriterEpoch, proto::Handoff)> {
         let handed = self.attachment()
             .adapter_handoff(predecessor.map(|epoch| epoch.0), &self.cancellation).await
-            .map_err(|error| refusal_of(&error))?;
+            .map_err(|error| write_refused(&error))?;
         let next = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
         if let Some(successor) = successor {
             successor.handed_off(self.database_id().0, handed.version, handed.last_writer, &handed.schemas).await;
@@ -1596,6 +1625,14 @@ impl WriteCall {
         authority_step::change(self.changes).ok_or(Reason::Internal(proto::Empty {}))
     }
 
+    /// Admits the change of an unkeyed verb: [`Self::permit_change`], then the call's scope. Nothing is ordered before it, so its
+    /// refusal is settled.
+    async fn admit_change(&self) -> WriteOutcome<Change> {
+        let change = self.permit_change().map_err(WriteRefused::settled)?;
+        self.bound_scope().await.map_err(WriteRefused::settled)?;
+        Ok(change)
+    }
+
     /// Refuses a swap of a fence lineage whose next ledger is this database, unless the caller writes every label of it.
     pub(super) fn permit_lineage_swap(&self, change: Change) -> Outcome<LineageSwap> {
         let every_label = self.principal.decision_visibility(self.database.name()).writes_every_label();
@@ -1603,9 +1640,8 @@ impl WriteCall {
     }
 
     /// A raise of the database's history floor (spec/history.allium `RaiseFloor`).
-    pub(crate) async fn raise_floor(&self, requested: Version) -> Outcome<proto::RaisedFloor> {
-        let change = self.permit_change()?;
-        self.bound_scope().await?;
+    pub(crate) async fn raise_floor(&self, requested: Version) -> WriteOutcome<proto::RaisedFloor> {
+        let change = self.admit_change().await?;
         self.raise_floor_bound(change, requested).await
     }
 
@@ -1643,7 +1679,8 @@ impl WriteCall {
         let work = basis.as_ref().map(|_| SubmitWork::default());
         let outcome = self.submit_bound(change, writer, order, decided, work.clone(), fence_actor).await;
         let refusal = match &outcome {
-            Err(reason) | Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
+            Err(refused) => Some(refused.reason()),
+            Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
             _ => None,
         };
         let work = match basis.zip(work).zip(refusal) {
@@ -1696,9 +1733,8 @@ impl WriteCall {
     }
 
     /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
-    pub(crate) async fn handoff(&self, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
-        let change = self.permit_change()?;
-        self.bound_scope().await?;
+    pub(crate) async fn handoff(&self, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> WriteOutcome<(WriterEpoch, proto::Handoff)> {
+        let change = self.admit_change().await?;
         self.handoff_bound(change, predecessor, successor).await
     }
 
@@ -1708,9 +1744,8 @@ impl WriteCall {
     /// pin from that receipt. An account is scoped to the principal the same way, so holders never share a quota.
     pub(crate) async fn pin_feed(
         &self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms,
-    ) -> Outcome<proto::Cut> {
-        let change = self.permit_change()?;
-        self.bound_scope().await?;
+    ) -> WriteOutcome<proto::Cut> {
+        let change = self.admit_change().await?;
         let name = principal_pin_name(&self.principal, request.client_id);
         let principal = crate::protocol::principal::submit_principal(&self.principal);
         let terms = rtdb_history::history_pin::PinTerms {
@@ -1724,7 +1759,7 @@ impl WriteCall {
         };
         let recorded = self.lifecycle().change(&change)
             .pin_feed(name, request.after.0, request.until, request.class, terms, &self.cancellation).await
-            .map_err(|error| refusal_of(&error))?;
+            .map_err(|error| write_refused(&error))?;
         Ok(proto::Cut {
             database_id: to_wire(request.database),
             position: recorded.basis.position(),
@@ -1755,11 +1790,10 @@ impl WriteCall {
     }
 
     /// Releases the caller's feed pin. An absent pin succeeds.
-    pub(crate) async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
-        let change = self.permit_change()?;
-        self.bound_scope().await?;
+    pub(crate) async fn release_feed_pin(&self, pin_id: u64) -> WriteOutcome<()> {
+        let change = self.admit_change().await?;
         let name = principal_pin_name(&self.principal, pin_id);
-        self.lifecycle().change(&change).release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))
+        self.lifecycle().change(&change).release_pin(name, &self.cancellation).await.map_err(|error| write_refused(&error))
     }
 }
 
@@ -1775,7 +1809,28 @@ fn refusal_of(error: &Anomaly) -> Reason {
     anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
 }
 
-/// A capability's expiry and independently granted erasure authority for writer order.
+/// The refusal of a write that the writer answered with `error`.
+fn write_refused(error: &Anomaly) -> WriteRefused { WriteRefused::of(refusal_of(error), error) }
+
+/// The holds as one caller may see them. Without `named` each kind stands once and says neither an enrollment nor a name.
+fn standing_holds_to_wire(standing: rtdb_database::standing_holds::StandingHolds, named: bool) -> proto::EraseHolds {
+    use proto::erase_holds::{CensusName, Hold, Wake, census_name::Name, hold::Held};
+    use rtdb_database::standing_holds::{CensusEntry, StandingHold};
+    let mut holds: Vec<_> = standing.holds.into_iter().map(|hold| Hold { held: Some(match hold {
+        StandingHold::Wake { enrollment } => Held::Wake(Wake {
+            enrollment: named.then(|| bytes::Bytes::copy_from_slice(enrollment.as_bytes())),
+        }),
+        StandingHold::Census(entry) => Held::Census(CensusName {
+            name: named.then(|| match entry {
+                CensusEntry::Counter(counter) => Name::Counter(counter),
+                CensusEntry::Group(group) => Name::Group(group),
+            }),
+        }),
+    }) }).collect();
+    holds.dedup();
+    proto::EraseHolds { holds, more: standing.more }
+}
+
 fn held_losses_to_wire(losses: rtdb_typed::held_losses::HeldLosses) -> proto::HeldLosses {
     use rtdb_typed::held_losses::LossKind;
     let kind = |kind: LossKind| match kind {
@@ -1791,6 +1846,7 @@ fn held_losses_to_wire(losses: rtdb_typed::held_losses::HeldLosses) -> proto::He
     }
 }
 
+/// A capability's expiry and independently granted erasure authority for writer order.
 fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant> {
     principal.capability().map(|cap| rtdb_typed::submit::SubmitGrant {
         expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),
@@ -1919,6 +1975,30 @@ mod tests {
 
     use super::*;
 
+
+    #[test]
+    fn a_caller_who_may_not_read_learns_the_kind_of_each_hold_and_no_name() {
+        use proto::erase_holds::{CensusName, Hold, Wake, hold::Held};
+        use rtdb_database::standing_holds::{CensusEntry, StandingHold, StandingHolds};
+
+        let standing = StandingHolds {
+            holds: [
+                StandingHold::Wake { enrollment: uuid::Uuid::from_u128(1) }, StandingHold::Wake { enrollment: uuid::Uuid::from_u128(2) },
+                StandingHold::Census(CensusEntry::Counter("rows".into())), StandingHold::Census(CensusEntry::Group("rows".into())),
+            ].into(),
+            more: true,
+        };
+        let kinds = vec![
+            Hold { held: Some(Held::Wake(Wake { enrollment: None })) }, Hold { held: Some(Held::Census(CensusName { name: None })) },
+        ];
+        assert_eq!(standing_holds_to_wire(standing.clone(), false), proto::EraseHolds { holds: kinds, more: true });
+        let named = standing_holds_to_wire(standing, true);
+        assert_eq!(named.holds.len(), 4);
+        assert!(named.holds.iter().all(|hold| match hold.held.as_ref().unwrap() {
+            Held::Wake(wake) => wake.enrollment.is_some(),
+            Held::Census(census) => census.name.is_some(),
+        }));
+    }
 
     #[test]
     fn a_submit_decodes_a_dedicated_turn_ticket() {
@@ -2424,6 +2504,27 @@ mod tests {
             let Some(proto::answer::Answer::Fused(inputs)) = &shared.answer else { unreachable!() };
             assert_eq!(inputs.components.len(), 2);
             assert!(inputs.components.iter().all(|leg| leg.recorded_answer.is_empty() && leg.answer_recipe.is_empty()));
+            let without_handles = ReadRequest { record_answers: false, queries: vec![request.queries[2].clone()], ..request.clone() };
+            assert!(matches!(Arc::clone(&read).checked_read(DecodedRead::try_from(&without_handles).unwrap()).await.err(),
+                Some(Reason::InvalidReadWitness(_))), "the fused window has no witness but its record");
+            let unwitnessed = ReadRequest { record_answers: false, unwitnessed: true, ..request.clone() };
+            let mut replies = Arc::clone(&read).checked_read(DecodedRead::try_from(&unwitnessed).unwrap()).await.unwrap().chunks;
+            let bare = replies.next().await.unwrap().unwrap();
+            assert_eq!(bare.answers.len(), page.answers.len());
+            assert_eq!(bare.answers[0].answer, page.answers[0].answer);
+            for answer in &bare.answers {
+                assert!(answer.recorded_answer.is_empty() && answer.answer_recipe.is_empty());
+                let footprints: Vec<_> = match &answer.answer {
+                    Some(proto::answer::Answer::Rows(rows)) => rows.footprint.iter().collect(),
+                    Some(proto::answer::Answer::Fused(fused)) => {
+                        assert!(fused.components.iter().all(|leg| leg.recorded_answer.is_empty() && leg.answer_recipe.is_empty()));
+                        fused.footprint.iter().chain(fused.components.iter().filter_map(|leg| leg.footprint.as_ref())).collect()
+                    }
+                    _ => answer.summary_footprint.iter().collect(),
+                };
+                assert!(!footprints.is_empty() && footprints.iter().all(|footprint|
+                    matches!(footprint.dependency, Some(proto::read_footprint::Dependency::Unwitnessed(_)))));
+            }
             let seal = |number: usize| {
                 let Some(proto::read_footprint::Dependency::Derived(sealed)) =
                     page.answers[number].summary_footprint.as_ref().or_else(|| {
@@ -2493,15 +2594,15 @@ mod tests {
                 ..Default::default()
             }).unwrap();
             port.advanced(
-                FeedRead { interests: &interests, after: before, after_event: None, open: &open, witness_after: None, drain_through: None },
+                FeedRead { interests: &interests, after: before, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None },
                 Some(before),
             ).await.unwrap();
             assert!(matches!(port.change_page(FeedRead {
                 interests: &interests, after: before, after_event: open.starting.event.as_ref(),
-                open: &open, witness_after: Some(u64::MAX), drain_through: None,
+                open: &open, witness_after: Some(u64::MAX), holds_nothing_at: None, drain_through: None,
             }).await, Err(Reason::IncompleteHistory(_))));
             let FeedPage::Read(answer, advances, _) = port.change_page(
-                FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open, witness_after: None, drain_through: None },
+                FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open, witness_after: None, holds_nothing_at: None, drain_through: None },
             ).await.unwrap() else { panic!("expected witnessed progress"); };
             let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
             assert!(progress.groups.is_empty());
@@ -2528,7 +2629,7 @@ mod tests {
             let (rows, _) = send(4, vec![put(1, b"direct\0compound"), put(2, b"team\0empty")], Vec::new()).await.unwrap();
             let after = grant.basis.position();
             let FeedPage::Read(answer, _, _) = port.change_page(
-                FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None },
+                FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the first witnessed event"); };
             let RowChangeResponse::Page(first) = answer.split().0 else { panic!("expected a page of rows") };
             assert_eq!(first.through.as_ref().unwrap().position, rows.basis.position());
@@ -2537,7 +2638,7 @@ mod tests {
             assert_eq!(first.groups[0].events[0].id.as_ref(), &[1]);
             assert!(first.through_event.is_some());
             let FeedPage::Read(answer, _, _) = port.change_page(
-                FeedRead { interests: &interests, after: rows.basis.position(), after_event: first.through_event.as_ref(), open: &open, witness_after: None, drain_through: None },
+                FeedRead { interests: &interests, after: rows.basis.position(), after_event: first.through_event.as_ref(), open: &open, witness_after: None, holds_nothing_at: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the resumed witnessed event"); };
             let RowChangeResponse::Page(second) = answer.split().0 else { panic!("expected a page of rows") };
             assert_eq!(second.groups[0].events.len(), 1);
@@ -2554,6 +2655,7 @@ mod tests {
                 units: [unit_id(unit)].into(), permit: [7; 32], hold: None,
                 requested_at: None,
             });
+            cell.pass_writes();
             let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();
             assert!(matches!(outside.adapter, Some(typed::Evidence::Applied { .. })));
             let (admitted, _) = send(7, Vec::new(), vec![guard()]).await.unwrap();
@@ -2563,10 +2665,11 @@ mod tests {
                 interests.admission(1).unwrap(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
             ).await.unwrap();
 
+            cell.pass_writes();
             let (inside, _) = send(8, vec![erase(1)], Vec::new()).await.unwrap();
             assert!(matches!(inside.adapter, Some(typed::Evidence::Applied { .. })));
             let (lapsed, _) = send(9, Vec::new(), vec![guard()]).await.unwrap();
-            assert!(matches!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness))));
+            assert!(matches!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness { guard: 0, .. }))));
             assert!(matches!(port.admit_held_witness(
                 interests.admission(1).unwrap(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
             ).await, Err(Reason::InvalidReadWitness(_))));
@@ -2647,7 +2750,7 @@ mod tests {
             let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
             interests.register_target(10, Target::Witnessed(witness), 1, None).unwrap();
             let open = typed_changes();
-            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position, after_event: None, open: &open, witness_after: None, drain_through: None };
+            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None };
 
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
@@ -2682,7 +2785,7 @@ mod tests {
             *tampered.last_mut().unwrap() ^= 1;
             assert!(matches!(port.admit_witness(interests.admission(1).unwrap(), &tampered, true, &Default::default()).await, Err(Reason::InvalidReadWitness(_))));
             let invalid = decide(6, None, Some(typed::Guard::Witnessed { sealed: tampered })).await;
-            assert_eq!(invalid.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness)));
+            assert_eq!(invalid.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness { guard: 0, answer_floor: None })));
             let family_guard = || Some(typed::Guard::Witnessed { sealed: family_seal.to_vec() });
             let untouched = decide(7, None, family_guard()).await;
             assert!(matches!(untouched.adapter, Some(typed::Evidence::Validated { .. })));
@@ -2773,11 +2876,11 @@ mod tests {
             let cause = decide(2, put("chosen")).await.basis.position();
             let head = decide(3, put("other")).await.basis.position();
             assert!(head > cause);
-            let invalidated = async |interests: &InterestIndex, after: u64, through: Option<u64>, head: u64| {
+            let invalidated = async |interests: &InterestIndex<crate::data::adapter::ReadCall>, after: u64, through: Option<u64>, head: u64| {
                 let open = crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
                     database_id: to_wire(TENANT), through, ..Default::default()
                 }).unwrap();
-                let read_feed = FeedRead { interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
+                let read_feed = FeedRead { interests, after, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None };
                 let FeedPage::Read(answer, advances, _) = port.change_page(read_feed).await.unwrap()
                     else { panic!("expected a live witness invalidation"); };
                 let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
@@ -2809,6 +2912,7 @@ mod tests {
             let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
             interests.register_target(12, Target::Witnessed(witness), 1, None).unwrap();
             decide(8, put("other")).await;
+            cell.pass_writes();
             let erased = decide(9, typed::Mutation::Erase(typed::EraseUnits {
                 units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
             })).await;
@@ -2998,11 +3102,11 @@ mod tests {
             let cancellation = CancellationToken::new();
             let above = writer.handle().applied_head().await.unwrap().cut().basis.position() + 1;
             let status = || writer.adapter_lifecycle();
-            assert_eq!(status().erase_status(above, 0, &cancellation).await.unwrap_err().code, rtdb_database::errors::UNKNOWN_ERASURE);
+            assert_eq!(status().erase_status(above, 0, &cancellation).await.err().unwrap().code, rtdb_database::errors::UNKNOWN_ERASURE);
 
             let successor = Seat::new(cell.logs().writer(DATABASE, 2).await.unwrap());
             successor.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            assert_eq!(status().erase_status(above, 0, &cancellation).await.unwrap_err().code, rtdb_database::errors::DATABASE_NOT_HELD);
+            assert_eq!(status().erase_status(above, 0, &cancellation).await.err().unwrap().code, rtdb_database::errors::DATABASE_NOT_HELD);
         }
 
         /// What a deposed writer replayed answers for its own cut. It says nothing about the present.
@@ -3013,7 +3117,7 @@ mod tests {
             let (writer, _, _seat) = writer(&cell, &registers).await;
             define(&writer).await;
             let cancellation = CancellationToken::new();
-            let table = rtdb_typed::model::TableName::new("public", "undefined").unwrap();
+            let table = rtdb_typed::model::TableName::new("app", "undefined").unwrap();
             let undefined = writer.adapter_definition(&table, &cancellation).await.unwrap_err();
             assert_eq!(undefined.code, rtdb_typed::errors::UNKNOWN_TABLE);
             let held = writer.handle().applied_head().await.unwrap().cut();
@@ -3084,7 +3188,7 @@ mod tests {
                 assert!(interests.register_authority(1, Admission { authority: interest, scope: ReaderScope::Unrestricted, lapses_at: None }, None));
                 interests.register(1, every_row(), 1, None).unwrap();
                 let open = typed_changes();
-                port.change_page(FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None }).await
+                port.change_page(FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None }).await
             });
             tokio::select! {
                 () = pause.ready.notified() => pending,
@@ -3134,7 +3238,7 @@ mod tests {
             let selection = rtdb_typed::interest::Selection { places: [b"home".to_vec()].into(), ..every_row() };
             interests.register(1, selection, 1, None).unwrap();
             let open = typed_changes();
-            let read = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
+            let read = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None };
             assert!(matches!(port.page(read).await.unwrap(), FeedPage::Read(answer, _, _) if matches!(answer.value(), RowChangeResponse::Page(_))));
 
             let put = |table, place: &[u8]| typed::Mutation::Put {
@@ -3210,7 +3314,7 @@ mod tests {
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (_, epoch, seat) = writer(&cell, &registers).await;
             let orders: Arc<dyn ServingAttachment> = Arc::new(Orders {
-                generation: Arc::new(AttachmentGeneration { database: DATABASE, writer_epoch: epoch }),
+                generation: Arc::new(AttachmentGeneration { database: DATABASE.into(), writer_epoch: epoch }),
                 placed: HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
                     .with_attachment_access(AttachmentAccess::Open),
             });
@@ -3379,7 +3483,7 @@ mod tests {
             let bound = make_call(read.with(Right::ReadProtected)).await.bind_read(replica(writer, &request)).unwrap();
             let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
             let page = port.change_page(FeedRead {
-                interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, drain_through: None,
+                interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, holds_nothing_at: None, drain_through: None,
             }).await.unwrap();
             let FeedPage::Read(answer, _, _) = page else { panic!("expected Changes page") };
             let RowChangeResponse::Page(page) = answer.split().0 else { panic!("expected a page of rows") };

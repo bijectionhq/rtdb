@@ -4,7 +4,7 @@ use super::*;
 /// cut. Charge the receipt slots and every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses before any effect: `Overloaded{UnpublishedBytes}` under a batch's admission, and as its budget does under a read's.
 /// Without an explicit valid-time bound, `Point`, `Range` and `Seek` keys read complete history (including aged
-/// historical runs), while `Count` and `Receipt` keys use their own valid time; use [`prefetch_from`] when the caller
+/// historical runs), as do `Carriers`, `Shown` and `Keys` without holding it, a `Believed` or `Since` key reads back to the version that settles its row, while `Count` and `Receipt` keys use their own valid time; use [`prefetch_from`] when the caller
 /// knows a tighter valid-time lower bound that soundly excludes aged runs.
 /// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
 /// installed from a root reads only the tables its reads name.
@@ -12,7 +12,8 @@ pub async fn prefetch(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, basis: impl Into<ReadSet>, admission: &mut Admission,
 ) -> Result<ReadSet> {
     let set: ReadSet = basis.into();
-    let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. })) {
+    let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Since { .. } | ReadKey::Carriers(_)
+        | ReadKey::Shown(_) | ReadKey::Keys { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. })) {
         Timestamp::MIN
     } else {
         set.cut.system_time
@@ -32,17 +33,7 @@ pub async fn prefetch_from(
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
     }
-    let owner_cut = head.cut();
-    let summary_at_cut = at.basis.position() >= owner_cut.basis.position() && at.system_time >= owner_cut.system_time;
-    let materialized = |table: &TableRef, identity, generation| {
-        summary_at_cut
-            && head.snapshot().holds_total_clearance(&SectionKey { table: table.clone(), identity, generation })
-    };
-    let named: BTreeSet<TableRef> = keys.iter().filter_map(|key| match key {
-        ReadKey::Count { range: CountRange::TotalClearance { .. }, .. } => None,
-        ReadKey::Coverage { table, identity, generation } if materialized(table, *identity, *generation) => None,
-        _ => Some(key.table()),
-    }).collect();
+    let named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
     let missing = head.unresident(&named);
     let resident;
     let head = if missing.is_empty() { head } else {
@@ -73,6 +64,57 @@ pub async fn prefetch_from(
                     set.points.insert((table.clone(), iid), events);
                 }
             }
+            ReadKey::Believed { table, iid, from } => {
+                // The keys of one row lie together, and the first of them reaches furthest back.
+                let mut rows = vec![(*iid, *from)];
+                while let Some(ReadKey::Believed { table: next, iid, from }) = keys.peek().copied() {
+                    if next != table { break; }
+                    if rows.last().is_none_or(|(last, _)| last != iid) { rows.push((*iid, *from)); }
+                    keys.next();
+                }
+                let histories = reader.believed_histories(table, &rows, &mut |event| charge.event(event)).await?;
+                for ((iid, from), events) in rows.into_iter().zip(histories) {
+                    set.hold_standing((table.clone(), iid), Standing { from, events });
+                }
+            }
+            ReadKey::Since { table, iid, since } => {
+                // The keys of one row lie together, and what the first of them reads holds what the later ones ask for.
+                let mut rows = vec![(*iid, *since)];
+                let mut later = Vec::new();
+                while let Some(ReadKey::Since { table: next, iid, since }) = keys.peek().copied() {
+                    if next != table { break; }
+                    if rows.last().is_none_or(|(last, _)| last != iid) { rows.push((*iid, *since)); } else { later.push((rows.len() - 1, *since)); }
+                    keys.next();
+                }
+                let histories = reader.histories_since(table, &rows, &mut |event| charge.event(event)).await?;
+                for (row, since) in later {
+                    let ((iid, _), events) = (numbered(&rows, row, miss)?, numbered(&histories, row, miss)?);
+                    let events = visible::changed_since(events, since);
+                    for event in events { charge.event(event)?; }
+                    set.since.insert((table.clone(), *iid, since), events.to_vec());
+                }
+                for ((iid, since), events) in rows.into_iter().zip(histories) {
+                    set.since.insert((table.clone(), iid, since), events);
+                }
+            }
+            ReadKey::Carriers(read) => {
+                set.carriers.insert(read.clone(), reader.carriers(read, &mut charge).await?);
+            }
+            ReadKey::Shown(read) => {
+                set.shown.insert(read.clone(), reader.shown(read, &mut charge).await?);
+            }
+            ReadKey::Keys { table, lo, hi } => {
+                let mut bounds = vec![(lo.as_slice(), hi.as_slice())];
+                while let Some(ReadKey::Keys { table: next, lo, hi }) = keys.peek().copied() {
+                    if next != table { break; }
+                    bounds.push((lo.as_slice(), hi.as_slice()));
+                    keys.next();
+                }
+                let found = reader.keys(table, &bounds, &mut charge).await?;
+                for ((lo, hi), found) in bounds.into_iter().zip(found) {
+                    set.keys.insert((table.clone(), lo.to_vec(), hi.to_vec()), found);
+                }
+            }
             ReadKey::Range { table, lo, hi } => {
                 // Range keys are ordered by table, so one identity scan can
                 // nominate each range at this cut.
@@ -96,25 +138,12 @@ pub async fn prefetch_from(
                 }
                 let ranges = bounds.iter().map(|(lo, hi)| byte_range(lo, hi)).collect::<Result<Vec<_>>>()?;
                 let seeks: Vec<_> = ranges.iter().map(|range| KeySeek { range, reverse: false, wanted: None }).collect();
-                let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, SeekVersions::Retained, None, &mut |event| charge.event(event)).await?;
+                let versions = SeekVersions::decided_on(table, at.system_time);
+                let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, versions, None, &mut |event| charge.event(event)).await?;
                 for ((lo, hi), entries) in bounds.into_iter().zip(sought.entries) {
                     let entries = entries.into_iter().map(|(id, events)| (id_bytes(id), events)).collect();
                     set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
                 }
-            }
-            ReadKey::Count { table, range: range @ CountRange::TotalClearance { identity, generation, scope, token, at } } => {
-                let index = reader.snapshot.total_clearance()?;
-                let section = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
-                let entry = if summary_at_cut && reader.at_head { index.section(&section) } else { None }
-                    .ok_or_else(|| crate::index::section_missing(table))?;
-                let support = entry.support(scope, rtdb_value::labels::ReaderScopeToken(*token), *at);
-                charge.hold(std::mem::size_of::<GroupSupport>().saturating_add(scope.len()))?;
-                set.clearance.insert((table.clone(), range.clone()), support);
-            }
-            ReadKey::Count { table, range: range @ CountRange::TotalClearanceSeed { identity, generation } } => {
-                let key = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
-                let section = crate::index::materialize_total_clearance(&reader.snapshot, storage, &key, at.basis.position(), &reader.memory).await?;
-                set.clearance_seeds.insert((table.clone(), range.clone()), section);
             }
             ReadKey::Count { table, range } => {
                 // A count gives no history that a caller could judge, so it is of the table that the cut defines alone.
@@ -141,14 +170,10 @@ pub async fn prefetch_from(
                 let bytes = (std::mem::size_of::<((TableRef, [u8; 32], u64), crate::index::SectionCoverage)>() * 2)
                     .saturating_add(table.schema.len()).saturating_add(table.table.len());
                 charge.hold(bytes)?;
-                let coverage = if summary_at_cut && reader.at_head && reader.snapshot.holds_total_clearance(&section) {
-                    crate::index::SectionCoverage { held: 1, missing: 0, owners: 1, stalled: None }
-                } else {
-                    if !head.unresident([table]).is_empty() {
-                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
-                    }
-                    crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())
-                };
+                if !head.unresident([table]).is_empty() {
+                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
+                }
+                let coverage = crate::index::section_coverage(&reader.snapshot, &section, at.basis.position());
                 set.coverages.insert((table.clone(), *identity, *generation), coverage);
             }
         }

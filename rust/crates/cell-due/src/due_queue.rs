@@ -7,6 +7,7 @@ use parking_lot::Mutex;
 
 use crate::arm_step::{brings_forward, fires_again_now};
 use crate::database_dues::DatabaseDue;
+pub use crate::due_kind::DueKind;
 use crate::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
 use crate::due_runner::LocalTimerNotices;
 use crate::selected_move::SelectedMove;
@@ -84,57 +85,6 @@ impl DueBucket {
     }
 }
 
-/// Why a timer fires (SPEC r4 §5.5, and the storage lane's kinds).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DueKind {
-    /// `awake/<db>`: armed when the writer that holds an erase back stays silent, and by nothing else. A live writer brings its
-    /// hold lease up to date, seated again where its process holds no seat. A writer that is gone is failed over.
-    Awake,
-    /// `unbound/<db>`: armed before a create. No name binds the head: end it.
-    Unbound,
-    /// `fork/<C>`: armed before a fork. Edge still pending, or no name binds `C`: end it.
-    Fork,
-    /// A unique storage admission. The marker stays until the preparer's writes are settled.
-    ForkStaging,
-    /// `fork_edge/<C>`: armed before a fork opens its edge, naming the parent. Close the edge and release its hold:
-    /// by then `C` never bound, ended, or bound and only the edge's own close failed.
-    ForkEdge,
-    /// `late_birth/<db>`: armed before an attempt writes a birth record or birth root that no fork edge and no unbound
-    /// timer covers. Take both back if the database was disposed meanwhile. Unlike `Unbound` it ends no database.
-    LateBirth,
-    /// `dispose/<db>`: armed before a drop; drives disposal by reachability.
-    Dispose,
-    /// An erasure's puncture deadline, `erase_by − L_key`. Armed before the erase is acknowledged.
-    Erasure,
-    /// Collection of retired files (GC by reachability).
-    Collect,
-    /// Compaction, missing sections, artefacts and router work for a writer.
-    Maintenance,
-    IndexExpiry,
-    /// `pin_expiry/<db>`: a history pin's folded expiry. Reach the database's writer, waking it if parked, so that a
-    /// fold past the expiry drops the pin and the next root and collection let its history go.
-    PinExpiry,
-    RegisterDisposal,
-    RowDeadline,
-    ReactionConversion,
-    /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep, and seats a writer over one that died.
-    RowExpiry,
-    /// `held_copies/<db>`: armed before an erase writes the first held copy ahead of its record. Reach the database's writer,
-    /// waking it if parked or suspended: it removes every copy whose erase never closed. A database that serves asks for it
-    /// too while an erase owes the names of its rows there, and its writer then names them.
-    HeldCopies,
-    /// `after_erase/<issuer>.<follow-up>`: a follow-up an erase of the issuer owes, router retirement or kept-total
-    /// confirmation, targeted at the owner that owes it, its payload in the body (SHARD-v2 R52, R53). Reach the owner's
-    /// writer, waking a cold database, unless the owner's witness is recorded already.
-    AfterErase,
-    /// `scope_job/<issuer>.<job>`: a hold close owed by the issuer, or a scoped-erase job owed by an anchor owner.
-    /// The payload is in the body; reach the writer no sooner than the instant it was armed for.
-    ScopeJob,
-    /// `restore/<db>`: armed before a restore hides the head. Finish the restore or take it back, whoever began it.
-    Restore,
-}
-
 #[allow(clippy::indexing_slicing, reason = "The compiler evaluates it, so an index out of bounds fails the build.")]
 const _: () = {
     let mut index = 0;
@@ -178,76 +128,6 @@ impl DueKind {
     }
 
     fn parse(text: &str) -> Option<Self> { Self::ALL.into_iter().find(|kind| kind.as_str() == text) }
-
-    /// Database obligations follow the database. Pool-local admission, seat and cleanup work
-    /// still refers to the source objects that its invitation was armed to check.
-    pub(crate) fn follows_database(self) -> bool {
-        match self {
-            Self::Awake | Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry
-            | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::HeldCopies | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
-            Self::Unbound | Self::Fork | Self::ForkStaging
-            | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
-        }
-    }
-
-    /// Whether a due of this kind stays when its database is disposed. It takes away what other records still say of the
-    /// database, or what a late writer of it still stores.
-    pub fn outlives_disposal(self) -> bool {
-        match self {
-            Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,
-            Self::Awake | Self::Unbound | Self::Fork | Self::Dispose | Self::Erasure | Self::Collect | Self::Maintenance | Self::IndexExpiry
-            | Self::PinExpiry | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::HeldCopies | Self::AfterErase
-            | Self::ScopeJob | Self::Restore => false,
-        }
-    }
-
-    /// When an operator is told that a due of this kind keeps failing. `None` for a kind that has alerts of its own.
-    pub(crate) fn told(self) -> Option<Told> {
-        use crate::due_runner::FAILING_AFTER;
-        const DAY: Millis = 24 * FAILING_AFTER;
-        match self {
-            // An erase waits lawfully for days, for a reader, a hold, a fork or a recovery copy, and answers an error each
-            // time. Its own incidents tell from one margin before its deadline on.
-            Self::Erasure | Self::AfterErase => None,
-            // Its alert also says that the database does not open.
-            Self::Restore => None,
-            // The successor of a refused loss waits until the head of the lost database moves on. That can be lawful, has no
-            // bound, and can need a person.
-            Self::Unbound => Some(Told { after: DAY, every: Some(7 * DAY) }),
-            Self::Awake | Self::Fork | Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::Collect
-            | Self::Maintenance | Self::IndexExpiry | Self::PinExpiry | Self::RegisterDisposal
-            | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::HeldCopies | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
-        }
-    }
-
-    /// Whether one act of this kind does all that its database owes by then, whatever time the due was armed for. So one item
-    /// answers every arm for now, and an act that names a later time leaves nothing owed before it.
-    fn pays_all_owed(self) -> bool { matches!(self, Self::Collect | Self::Maintenance) }
-
-    /// For these invitations the subject's token is part of the obligation's identity.
-    fn keeps_id_when_retimed(self) -> bool {
-        matches!(self, Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal | Self::RowDeadline | Self::ReactionConversion
-            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry | Self::HeldCopies)
-    }
-}
-
-/// How long a due fails before an operator is told, and how much later again. Without `every`, each later failure tells.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Told {
-    after: Millis,
-    every: Option<Millis>,
-}
-
-impl Told {
-    /// For a due that its database's pool does not take. No alert of its kind can tell then, since those come from its runs.
-    pub(crate) const NOT_HANDED_OVER: Self = Self { after: crate::due_runner::FAILING_AFTER, every: None };
-
-    /// Whether a failure tells that is settled `failing` after the first one. The attempt before it was settled `before`
-    /// after the first one, and told what was to tell by then.
-    pub(crate) fn tells(self, before: Millis, failing: Millis) -> bool {
-        failing >= self.after
-            && self.every.is_none_or(|every| before < self.after || (before - self.after) / every < (failing - self.after) / every)
-    }
 }
 
 /// One timer's logical identity. The id names a database, with an item's own token after it where its kind has one.
@@ -1966,6 +1846,7 @@ mod tests {
         async fn complete(&self, token: &UploadToken) -> StoreResult<CreateOutcome> { self.0.complete(token).await }
         async fn abort(&self, token: &UploadToken) -> StoreResult<rtdb_blob::AbortOutcome> { self.0.abort(token).await }
         async fn completed(&self, token: &UploadToken) -> StoreResult<Option<BlobMeta>> { self.0.completed(token).await }
+        fn certifies_tagged_absence(&self) -> bool { true }
     }
 
     #[tokio::test]

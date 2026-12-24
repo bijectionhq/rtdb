@@ -193,7 +193,7 @@ pub(crate) fn merged(ranges: Vec<Range>) -> Vec<Range> {
         #[cfg(verus_keep_ghost)]
         proof! {
             if descending(all) {
-                let now = match last { Some(range) => range, None => next };
+                let ghost now = if last is Some { last->0 } else { next };
                 assert forall|i: int| 0 <= i < rest@.len() implies !lex::before((#[trigger] rest@[i]).0@, next.0@) by {
                     assert(rest@[i] == all[i]);
                 }

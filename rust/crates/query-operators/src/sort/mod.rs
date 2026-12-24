@@ -1,3 +1,4 @@
+use crate::invalid;
 use std::{cmp::Ordering, sync::Arc};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Schema, SortExpr};
@@ -121,10 +122,6 @@ fn orders_consistently(types: &[LogicalType]) -> bool {
 fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {
     let base = types.capacity().checked_mul(std::mem::size_of::<LogicalType>()).and_then(|n| n.checked_add(256)).ok_or_else(sort_size_error)?;
     types.iter().try_fold(base, |sum, ty| sum.checked_add(ty.retained_bytes()?).ok_or_else(sort_size_error))
-}
-
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
 
 pub fn sort_size_error() -> rtdb_value::error::Anomaly {

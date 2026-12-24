@@ -8,13 +8,16 @@ use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, segment_log::Seate
 use rtdb_store::register::Db;
 use rtdb_typed::{model::TableName, seek, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, WindowSide}};
 use rtdb_tx::request::RequestKind;
-use rtdb_value::{coord::TimedCut, error::Result};
+use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}};
 
 use super::{CLOCK_RETRY_MICROS, WriterCore, expiry_indexes, expiry_keys, sweep_error};
-use crate::pipeline::Role;
+use crate::pipeline::{Role, writer::fewer_rows};
 
 #[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]
 const PAGE: NonZeroUsize = NonZeroUsize::new(SWEEP_PAGE_SIZE).unwrap();
+
+/// How long the sweep waits before it tries an entry again that alone fits no record or no memory.
+const STUCK_RETRY_MICROS: i64 = 60_000_000;
 
 /// Passive timer state owned by the unsharded writer.
 /// A retired arm may leave an earlier wake, which the time index resolves at that wake.
@@ -22,6 +25,8 @@ const PAGE: NonZeroUsize = NonZeroUsize::new(SWEEP_PAGE_SIZE).unwrap();
 pub(in crate::pipeline) struct OwnerExpiry {
     next: Option<i64>,
     retry_at: Option<i64>,
+    /// The last due entry that alone fits no record or no memory. The sweep goes on behind it, and starts over once nothing due is left there.
+    stuck: Option<ExpiryDeadline>,
     invitation: super::ExpiryInvitation,
 }
 
@@ -61,8 +66,25 @@ impl WriterCore {
         Some(Duration::from_micros(at.saturating_sub(self.options.wall.now().as_micros()).max(0) as u64))
     }
 
-    pub(in crate::pipeline) fn defer_row_expiry(&mut self) {
-        self.row_expiry.retry_at = Some(self.options.wall.now().as_micros().saturating_add(CLOCK_RETRY_MICROS));
+    pub(in crate::pipeline) fn defer_row_expiry(&mut self) { self.defer_row_expiry_by(CLOCK_RETRY_MICROS); }
+
+    fn defer_row_expiry_by(&mut self, micros: i64) {
+        self.row_expiry.retry_at = Some(self.options.wall.now().as_micros().saturating_add(micros));
+    }
+
+    /// Goes on behind an entry that alone fits no record, after a pause, because its neighbours can be as large. Its row stays
+    /// stored, and every read has hidden it since its expiry.
+    fn pass_stuck_expiry(&mut self, entry: ExpiryDeadline, refused: &Anomaly) {
+        let (database, table) = (self.options.database, &entry.row.table);
+        self.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::ROW_EXPIRY_STUCK_TOTAL, refused.code.name,
+            format!("The removal of one expired row of {table} fits no record or no memory, so the row stays stored. No read \
+                shows it. The sweep goes on with the other rows and tries this one again: {refused}"),
+        ).with_database(database.to_string()));
+        tracing::warn!(metric = crate::incidents::ROW_EXPIRY_STUCK_TOTAL, %database, %table, code = %refused.code.name,
+            "An expired row can not be removed");
+        self.row_expiry.stuck = Some(entry);
+        self.defer_row_expiry();
     }
 
     pub(in crate::pipeline) async fn open_automatic_expiry(&mut self) -> Result<()> {
@@ -137,21 +159,32 @@ impl WriterCore {
 
         let through = self.keeper_time().await?.lower().0;
         let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
-        let deadlines = {
+        let mut deadlines = {
             let index = self.automatic_expiry_index(&seat)?;
             let (_, roots) = open_roots(&seat).await?;
-            index.fired_automatic_expiries(roots, through, PAGE).await?
+            index.automatic_expiry_page(roots, through, PAGE, self.row_expiry.stuck.as_ref()).await?
         };
+        if deadlines.is_empty() && self.row_expiry.stuck.take().is_some() {
+            self.defer_row_expiry_by(STUCK_RETRY_MICROS);
+            return Ok(false);
+        }
         let wrote = if deadlines.is_empty() {
             false
         } else {
             let basis = self.applied_head()?.cut().basis.position();
-            let entries = deadlines.iter().map(|deadline| {
-                let table = TableName::new(&deadline.row.table.schema, &deadline.row.table.table)
-                    .ok_or_else(|| sweep_error("Invalid automatic expiry table"))?;
-                Ok(ExpiryEntry { table, key: deadline.row.row_key.clone(), expires: deadline.at_micros })
-            }).collect::<Result<Vec<_>>>()?;
-            let receipt = self.order_expiry_sweep(entries).await?;
+            // The size of a page is known only once it is decided. What a smaller one leaves stays due.
+            let receipt = loop {
+                let refused = match self.order_expiry_sweep(nominated(&deadlines)?).await {
+                    Ok(receipt) => break receipt,
+                    Err(refused) => never_fits(refused)?,
+                };
+                if let Some(kept) = fewer_rows(deadlines.len()) {
+                    deadlines.truncate(kept);
+                } else if let Some(entry) = deadlines.pop() {
+                    self.pass_stuck_expiry(entry, &refused);
+                    return Ok(false);
+                }
+            };
             match receipt.adapter {
                 Some(Evidence::Applied { .. }) => true,
                 Some(Evidence::Validated { .. }) => {
@@ -194,6 +227,22 @@ impl WriterCore {
         }
         Err(rtdb_log::log_error(LogRefusal::Busy))
     }
+}
+
+fn nominated(deadlines: &[ExpiryDeadline]) -> Result<Vec<ExpiryEntry>> {
+    deadlines.iter().map(|deadline| {
+        let table = TableName::new(&deadline.row.table.schema, &deadline.row.table.table)
+            .ok_or_else(|| sweep_error("Invalid automatic expiry table"))?;
+        Ok(ExpiryEntry { table, key: deadline.row.row_key.clone(), expires: deadline.at_micros })
+    }).collect()
+}
+
+/// The refusal that the same page gets at each try: its record is too large, or what it reads needs more memory than there is.
+/// Every other refusal is an error of this try.
+fn never_fits(refused: Anomaly) -> Result<Anomaly> {
+    let refused = rtdb_budget::memory::end_of_read(refused, true);
+    let lasts = [rtdb_log::errors::RECORD_TOO_LARGE, rtdb_budget::errors::READ_OVER_MEMORY].iter().any(|code| refused.code == *code);
+    if lasts { Ok(refused) } else { Err(refused) }
 }
 
 fn retire(deadlines: Vec<ExpiryDeadline>) -> BTreeMap<ExpiryDeadline, bool> {

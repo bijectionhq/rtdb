@@ -33,7 +33,7 @@ use async_trait::async_trait;
 use keyhome::L_KEY;
 use parking_lot::Mutex;
 use rtdb_seal::{Binding, KeySource};
-use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
+use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, ordered_hex::hex_bytes};
 use zeroize::Zeroizing;
 
 use crate::{key_state::{self, CreateKey, KeyState, MirrorKey, RegionalKey}, keyrings::leases::Leases};
@@ -115,12 +115,31 @@ pub struct BucketPosture {
     pub versioning_never_enabled: bool,
     pub replication: bool,
     pub object_lock: bool,
+    /// The name under which an object store outside this process answers for the bucket. `None` for a directory or
+    /// memory, whose settings nobody else can confirm.
+    pub object_store: Option<String>,
 }
 
 impl BucketPosture {
     fn clean(&self) -> bool {
         self.versioning_never_enabled && !self.replication && !self.object_lock
     }
+}
+
+/// What keeps two buckets from forgetting a destroyed key in two regions. Empty when nothing does.
+pub(crate) fn pair_drift(primary: &BucketPosture, replica: &BucketPosture) -> Vec<String> {
+    let mut drift = Vec::new();
+    for (role, posture) in [("primary", primary), ("replica", replica)] {
+        if !posture.clean() {
+            drift.push(format!(
+                "{role} key bucket is versioned, replicated or locked"
+            ));
+        }
+    }
+    if primary.region == replica.region {
+        drift.push("the replica key bucket is in the primary region".to_owned());
+    }
+    drift
 }
 
 /// What a provider reports about one domain key in one region.
@@ -276,17 +295,7 @@ impl BucketKeyService {
             self.primary.key.posture().await?,
             self.replica.key.posture().await?,
         );
-        let mut drift = Vec::new();
-        for (role, posture) in [("primary", &primary), ("replica", &replica)] {
-            if !posture.clean() {
-                drift.push(format!(
-                    "{role} key bucket is versioned, replicated or locked"
-                ));
-            }
-        }
-        if primary.region == replica.region {
-            drift.push("the replica key bucket is in the primary region".to_owned());
-        }
+        let mut drift = pair_drift(&primary, &replica);
         for (role, key, bucket) in [
             ("primary", &primary_key, &primary),
             ("replica", &replica_key, &replica),
@@ -377,13 +386,13 @@ impl BucketKeyService {
 }
 
 fn object_name(domain: &StorageDomain, generation: ServiceGeneration) -> String {
-    format!("keys/{}/{}/{:020}", domain, hex(&generation.space.0), generation.generation)
+    format!("keys/{}/{}/{:020}", domain, hex_bytes(&generation.space.0), generation.generation)
 }
 
 fn encryption_context(domain: &StorageDomain, generation: ServiceGeneration) -> EncryptionContext {
     BTreeMap::from([
         ("domain", domain.to_string()),
-        ("database_id", hex(&generation.space.0)),
+        ("database_id", hex_bytes(&generation.space.0)),
         ("generation", generation.generation.to_string()),
     ])
 }
@@ -574,14 +583,6 @@ impl RetirementBackend for BucketKeyService {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use rtdb_value::{coord::SpaceId, error::UnavailableKind};
@@ -616,6 +617,7 @@ mod tests {
         let (serving, recovery) = ("eu-north-1", "eu-west-1");
         let clean = BucketPosture {
             region: recovery.into(), versioning_never_enabled: true, replication: false, object_lock: false,
+            object_store: None,
         };
         let key = KeyPosture {
             key_id: "k".into(), region: recovery.into(), multi_region: true, enabled: true, symmetric: true,

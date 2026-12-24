@@ -1381,7 +1381,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
     pub fn finish<T>(
         &mut self,
         global: Option<K>,
-        tell: impl Fn(&K, &[Cell<V>], i64) -> T,
+        tell: impl FnMut(&K, &[Cell<V>], i64) -> T,
     ) -> Result<Published<Vec<T>>, Refusal> {
         self.finish_checked(
             global,
@@ -1401,7 +1401,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         max_bytes: u64,
         key_bytes: FK,
         value_bytes: FV,
-        tell: impl Fn(&K, &[Cell<V>], i64) -> T,
+        tell: impl FnMut(&K, &[Cell<V>], i64) -> T,
     ) -> Result<Published<Vec<T>>, Refusal>
     where
         FK: Fn(&K) -> Result<u64, Refusal>,
@@ -1414,7 +1414,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         &mut self,
         global: Option<K>,
         mut budget: Option<(&mut u64, u64, FK, FV)>,
-        tell: impl Fn(&K, &[Cell<V>], i64) -> T,
+        mut tell: impl FnMut(&K, &[Cell<V>], i64) -> T,
     ) -> Result<Published<Vec<T>>, Refusal>
     where
         FK: Fn(&K) -> Result<u64, Refusal>,

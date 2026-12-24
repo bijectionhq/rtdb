@@ -189,7 +189,7 @@ async fn a_process_whose_member_record_is_anothers_stops_serving() {
 
     let records = ControlRecords::on(RegisterStore::in_memory());
     let member = || Arc::new(MembershipAgent::new(
-        rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Pool::new("app"), NodeId::new("follower-1"),
+        rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), Pool::new("app"), NodeId::new("follower-1"),
         "z1".into(),
         MemberRole::Follower { addr: "[fd00::7]:3001".into(), cache: None, schemas: Default::default(), draining: false },
         rtdb_identity::PoolRole::Follower,

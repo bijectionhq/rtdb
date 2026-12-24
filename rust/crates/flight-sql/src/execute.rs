@@ -7,9 +7,9 @@ use arrow_schema::Schema;
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, SessionControl}, session::Session, PreparedSql};
-use rtdb_session::{ResultCursor, StatementAdmission, StatementRead};
+use rtdb_session::{HeldWatch, ResultCursor, StatementAdmission, StatementRead};
 use rtdb_session::UploadedSqlArguments;
-use rtdb_session::restart::{ReadRestarts, after_guarded_delivery};
+use rtdb_session::restart::{ReadRestarts, Snapshot, after_guarded_delivery};
 use rtdb_columnar::FundedBatch;
 use rtdb_value::{coord::{Cut as LogCut, DatabaseId}, error::Anomaly, instant_text::Instant, logical::LogicalType, time::Interval, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -23,7 +23,7 @@ use crate::{service::{Call, Output, Service, query_ticket}, state::{ConnectionRe
 pub(crate) struct Shape { pub schema: Option<wire::OwnedSchema>, pub parameters: usize, pub plan: Option<PreparedSql> }
 
 enum RedemptionAuth {
-    Catalog(#[allow(dead_code)] Arc<ConnectionResource>),
+    Catalog(Arc<ConnectionResource>),
     Stateless {
         database: String,
         database_id: DatabaseId,
@@ -50,10 +50,26 @@ fn slice_count(confinable: bool, parallelism: u32) -> u32 {
     if confinable { parallelism } else { 1 }
 }
 
-fn columns_digest<'a>(columns: impl Iterator<Item = (&'a str, &'a LogicalType)>) -> [u8; 32] {
+/// The names and types of an answer's columns, nullability included, as its schema message tells them.
+fn announced_digest(schema: &Schema) -> Result<[u8; 32], Status> {
     let mut digest = Sha256::new();
-    for column in columns { digest.update(format!("{column:?};")); }
-    digest.finalize().into()
+    for field in schema.fields() {
+        let ty = rtdb_columnar::from_field(field).map_err(status)?;
+        digest.update(format!("{:?}: {ty:?};", field.name()));
+    }
+    Ok(digest.finalize().into())
+}
+
+/// The schema of an answer that is about to start, which is the one its ticket was announced with. A ticket's cut fixes the
+/// rows, and not every column: a table without a definition shows those of every write that the node has applied.
+fn announced_schema(ticket: &Ticket, cursor: &ResultCursor, memory: &Arc<MemoryBudget>) -> Result<wire::OwnedSchema, Status> {
+    let columns = cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type));
+    let schema = wire::OwnedSchema::of_fields(columns, memory)?;
+    match ticket.announced() {
+        Some(announced) if announced != announced_digest(&schema)? => Err(status(Anomaly::from_code(crate::errors::COLUMNS_CHANGED,
+            "A write changed a column of this answer after its ticket was issued; ask for the query again"))),
+        _ => Ok(schema),
+    }
 }
 
 /// The identities that the scan of `slice` reads. `None` is every row, for a slice that is the whole answer.
@@ -65,7 +81,18 @@ fn slice_range(confinable: bool, slice: &PartitionSlice) -> Result<Option<IidRan
     }
 }
 
+/// An answer that is ready to be sent. No restart comes after the client has its schema.
+struct FirstBatch { cursor: ResultCursor, read: Redemption, schema: wire::OwnedSchema, first: Option<FundedBatch> }
+
 impl Redemption {
+    /// `error` of the answer as its client is told it.
+    fn told(&self, error: Anomaly) -> Status {
+        status(match &self.auth {
+            RedemptionAuth::Catalog(connection) => connection.watch().of_transaction(error),
+            RedemptionAuth::Stateless { .. } => error,
+        })
+    }
+
     /// Re-admits the retained statement for the caller, into the release of one page of its answer.
     async fn admit(&self, service: &Service, call: &Call) -> Result<AnswerRelease, Status> {
         if self.deadline.is_some_and(|deadline| service.0.node.runtime_now() >= deadline) {
@@ -126,7 +153,8 @@ async fn within<T>(deadline: Option<tokio::time::Instant>, work: impl std::futur
 }
 
 /// Runs `read` again, on the newest root, while a file it needs has gone. The caller has none of the answer yet.
-async fn on_newest_root<T, Attempt>(mut read: impl FnMut() -> Attempt) -> Result<T, Status>
+/// `watch` tells whether the session of the read keeps a snapshot, and no attempt starts again on that one.
+async fn on_newest_root<T, Attempt>(watch: Option<&HeldWatch>, mut read: impl FnMut() -> Attempt) -> Result<T, Status>
 where
     Attempt: std::future::Future<Output = Result<T, Status>>,
 {
@@ -134,7 +162,13 @@ where
     loop {
         match read().await {
             Err(failed) => match rtdb_wire::grpc::decode_status_anomaly(&failed) {
-                Some(lost) => restarts.retry(lost).map_err(status)?,
+                Some(lost) => {
+                    let snapshot = watch.map_or(Snapshot::Renewed, HeldWatch::snapshot);
+                    restarts.retry(lost, snapshot).map_err(|error| status(match watch {
+                        Some(watch) => watch.of_transaction(error),
+                        None => error,
+                    }))?;
+                }
                 None => return Err(failed),
             },
             answered => return answered,
@@ -154,7 +188,7 @@ async fn open_query(prepared: &PreparedSql, context: StatementAdmission, params:
 impl Service {
     pub async fn prepare_shape(&self, connection: Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
         let connection = &connection;
-        on_newest_root(|| Box::pin(async move { self.prepare_shape_once(connection, source, hints).await })).await
+        on_newest_root(Some(connection.watch()), || Box::pin(async move { self.prepare_shape_once(connection, source, hints).await })).await
     }
 
     async fn prepare_shape_once(&self, connection: &Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
@@ -191,27 +225,15 @@ impl Service {
         self.announced_columns(prepared, binding, types).map(|(schema, _)| schema)
     }
 
-    /// The schema of the answer, and the digest of its columns that every slice of the query carries.
+    /// The schema of the answer, and the digest of its columns that every ticket of the query carries.
     fn announced_columns(
         &self, prepared: &PreparedSql, binding: rtdb_session::StatementBinding<'_>, types: &[LogicalType],
     ) -> Result<(wire::OwnedSchema, [u8; 32]), Status> {
         let result = binding.result_schema(prepared, types).map_err(status)?;
         let columns = result.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type));
-        let schema = wire::OwnedSchema::of_fields(columns.clone(), self.memory())?;
-        Ok((schema, columns_digest(columns)))
-    }
-
-    /// Refuses one of several slices whose columns are no longer those of the query's other tickets. An exact cut fixes the
-    /// rows, and a table shows the columns and types of every write that the node has applied, so a later write can change
-    /// both.
-    fn require_columns(
-        &self, prepared: &PreparedSql, binding: rtdb_session::StatementBinding<'_>, types: &[LogicalType], slice: &PartitionSlice,
-    ) -> Result<(), Status> {
-        if slice.count == 1 { return Ok(()); }
-        let (_, columns) = self.announced_columns(prepared, binding, types)?;
-        if columns == slice.columns_digest { return Ok(()); }
-        Err(status(Anomaly::from_code(crate::errors::COLUMNS_CHANGED,
-            "A write changed a column of this answer after its tickets were issued; ask for the query again")))
+        let schema = wire::OwnedSchema::of_fields(columns, self.memory())?;
+        let digest = announced_digest(&schema)?;
+        Ok((schema, digest))
     }
 
     pub async fn describe(&self, connection: Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<(wire::OwnedSchema, usize), Status> {
@@ -227,7 +249,7 @@ impl Service {
     }
 
     pub async fn prepare_stateless_shape(&self, call: &Call, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
-        on_newest_root(|| Box::pin(async move { self.prepare_stateless_shape_once(call, source, hints).await })).await
+        on_newest_root(None, || Box::pin(async move { self.prepare_stateless_shape_once(call, source, hints).await })).await
     }
 
     async fn prepare_stateless_shape_once(&self, call: &Call, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
@@ -417,14 +439,14 @@ impl Service {
         erase_mask_digest: [u8; 32],
         reader_scope_digest: [u8; 32],
         params: Option<Bytes>,
-        (schema, columns_digest): (wire::OwnedSchema, [u8; 32]),
+        (schema, columns): (wire::OwnedSchema, [u8; 32]),
     ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
         if requested.is_some_and(|cut| cut != exact_cut || resume_token.is_some()) { return Err(invalid_ticket()); }
         let slice_count = slice_count(prepared.supports_iid_scan_confinement(), self.parallel_slice_count());
         // An explicit cut must retain the erasure and principal bindings
         // even on a single reader, including schema-only results.
         if (requested.is_some() || slice_count > 1) && resume_token.is_none() {
-            let slices = PartitionSlice::disjoint_slices(slice_count, erase_mask_digest, columns_digest)?;
+            let slices = PartitionSlice::disjoint_slices(slice_count, erase_mask_digest)?;
             let slice_uris = self.assign_slice_uris(DatabaseId(exact_cut.database_id()), slice_count);
             let mut endpoints = Vec::with_capacity(slices.len());
             for slice in slices {
@@ -448,6 +470,7 @@ impl Service {
                         reader_scope_digest: Some(reader_scope_digest),
                     },
                     params: params.clone(),
+                    columns,
                 };
                 endpoints.push(self.encode_endpoint(call, Ticket::PartitionRun(run), location)?);
             }
@@ -470,7 +493,7 @@ impl Service {
             member_scope,
             reader_scope_digest: committed_scope_digest,
         };
-        let ticket = Ticket::Run(QueryRun { database, sql, search_path, basis, params });
+        let ticket = Ticket::Run(QueryRun { database, sql, search_path, basis, params, columns });
         Ok((schema, vec![self.encode_endpoint(call, ticket, Vec::new())?]))
     }
 
@@ -483,7 +506,7 @@ impl Service {
         hints: &FlightReadHints,
     ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
         let params = &params;
-        on_newest_root(|| Box::pin(async move { self.stateless_query_endpoints_once(call, source, previous, params.clone(), hints).await })).await
+        on_newest_root(None, || Box::pin(async move { self.stateless_query_endpoints_once(call, source, previous, params.clone(), hints).await })).await
     }
 
     async fn stateless_query_endpoints_once(
@@ -622,7 +645,7 @@ impl Service {
                     Ok::<_, Anomaly>((prepared, basis, context))
                 }.await;
                 match planned {
-                    Err(error) => restarts.retry(error).map_err(status)?,
+                    Err(error) => restarts.retry(error, native.state().snapshot()).map_err(|error| status(native.state().of_transaction(error)))?,
                     Ok(planned) => break planned,
                 }
             };
@@ -643,7 +666,7 @@ impl Service {
                     })
                 }.await;
                 match planned {
-                    Err(error) => restarts.retry(error).map_err(status)?,
+                    Err(error) => restarts.retry(error, native.state().snapshot()).map_err(|error| status(native.state().of_transaction(error)))?,
                     Ok(prepared) => break prepared,
                 }
             };
@@ -678,6 +701,7 @@ impl Service {
                 sql,
                 search_path,
                 params,
+                columns: schema.1,
                 valid_at: hints.valid_at,
                 member_scope: hints.member_scope.clone(),
             });
@@ -775,13 +799,6 @@ impl Service {
             .as_ref()
             .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated))
             .transpose()?;
-        if let Some(slice) = &partition {
-            let types = match &params {
-                Some(params) => params.query_types(&isolated).await?,
-                None => prepared.parameter_types(),
-            };
-            self.require_columns(&prepared, admission.binding(), types, slice)?;
-        }
         let deadline = admission.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
         let cursor = within(deadline, Box::pin(open_query(&prepared, admission, params.as_deref(), &isolated))).await?;
         let context = cursor.statement_read();
@@ -899,11 +916,6 @@ impl Service {
                 let isolated = self.analytical_memory();
                 let params = run.params.as_ref()
                     .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated)).transpose()?;
-                let types = match &params {
-                    Some(params) => params.query_types(&isolated).await?,
-                    None => prepared.parameter_types(),
-                };
-                self.require_columns(&prepared, context.binding(), types, &slice)?;
                 let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
                 let cursor = within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), &isolated))).await?;
                 let read_ctx = cursor.statement_read();
@@ -969,12 +981,17 @@ impl Service {
 
     /// Redeems `ticket` and pulls its first batch. The caller gets the answer's schema only after that, so a restart
     /// never shows it part of an answer.
-    async fn redeem_first_batch(&self, call: &Call, ticket: &Ticket) -> Result<Option<(ResultCursor, Redemption, Option<FundedBatch>)>, Status> {
-        on_newest_root(|| Box::pin(async move {
+    async fn redeem_first_batch(&self, call: &Call, ticket: &Ticket) -> Result<Option<FirstBatch>, Status> {
+        let transaction = match ticket {
+            Ticket::Transaction(query) => Some(Arc::clone(&self.transaction(call, &query.transaction)?.connection)),
+            _ => None,
+        };
+        on_newest_root(transaction.as_ref().map(|connection| connection.watch()), || Box::pin(async move {
             let Some((mut cursor, read)) = Box::pin(self.redeem(call, ticket)).await? else { return Ok(None) };
             drop(read.admit(self, call).await?);
+            let schema = announced_schema(ticket, &cursor, read.analytical_memory.as_ref().unwrap_or_else(|| self.memory()))?;
             let first = within(read.deadline, async { cursor.next_batch().await.map_err(status) }).await?;
-            Ok(Some((cursor, read, first)))
+            Ok(Some(FirstBatch { cursor, read, schema, first }))
         })).await
     }
 
@@ -987,21 +1004,22 @@ impl Service {
                 rtdb_effects::yield_now().await;
             }
             let redeemed = self.redeem_first_batch(&call, &ticket).await?;
-            let release = match &redeemed { Some((_, read, _)) => Some(read.admit(self, &call).await?), None => None };
-            Ok::<_, Status>((redeemed, release))
+            if let Some(FirstBatch { read, .. }) = &redeemed { drop(read.admit(self, &call).await?); }
+            Ok::<_, Status>(redeemed)
         };
-        let (redeemed, release) = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
-        let (Some((mut cursor, read, first)), Some(release)) = (redeemed, release) else {
+        let redeemed = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
+        let Some(FirstBatch { mut cursor, read, schema, first }) = redeemed else {
             return crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)]);
         };
         let stream_memory = read.analytical_memory.clone().unwrap_or_else(|| Arc::clone(self.memory()));
-        let schema = wire::OwnedSchema::of_fields(cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), &stream_memory).map_err(|error| call.error(error))?;
-        let initial = cursor.delivery_grant().await.map_err(status)?;
+        let initial = cursor.delivery_grant().await.map_err(|error| read.told(error))?;
         let (headers, cutoff) = call.delivery_headers(&initial, true).await?;
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let _call = call;
             let schema_data = wire::schema_data(&schema, &stream_memory)?;
+            // The client may poll the stream long after the call was answered, so the caller is admitted here.
+            let release = read.admit(&service, &_call).await?;
             _call.handoff(initial, release, cutoff.clone())?;
             yield schema_data;
             let mut encoder = wire::Encoder::new(&schema, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?;
@@ -1018,13 +1036,13 @@ impl Service {
                 let encoded = match first.take() {
                     Some(batch) => {
                         let encoded = batch.as_ref().map(encode);
-                        drop(cursor.delivery_grant().await.map_err(status)?);
+                        drop(cursor.delivery_grant().await.map_err(|error| read.told(error))?);
                         encoded
                     }
                     None => _call.cancellation.run_until_cancelled(within(read.deadline, async {
                         match cursor.encode_next_batch(encode).await {
                             Ok(encoded) => Ok(encoded),
-                            Err(lost) => Err(status(after_guarded_delivery(lost, &cursor.statement_read()).await)),
+                            Err(lost) => Err(read.told(after_guarded_delivery(lost, &cursor.statement_read()).await)),
                         }
                     })).await.ok_or_else(cancelled)??,
                 };
@@ -1034,8 +1052,9 @@ impl Service {
                         if rtdb_effects::buggify!("flight_sql::frame_backpressure") {
                             rtdb_effects::yield_now().await;
                         }
+                        let grant = cursor.delivery_grant().await.map_err(|error| read.told(error))?;
+                        // Asked for last, so that no wait lies between the rights of the caller and the frame.
                         let release = read.admit(&service, &_call).await?;
-                        let grant = cursor.delivery_grant().await.map_err(status)?;
                         _call.handoff(grant, release, cutoff.clone())?;
                     }
                     yield data;
@@ -1046,7 +1065,7 @@ impl Service {
                 rtdb_effects::yield_now().await;
             }
             drop(read.admit(&service, &_call).await?);
-            drop(read.context.delivery_grant().await.map_err(status)?);
+            drop(read.context.delivery_grant().await.map_err(|error| read.told(error))?);
         });
         let mut response = Response::new(stream); *response.metadata_mut() = headers; Ok(response)
     }
@@ -1075,7 +1094,8 @@ async fn execute_control_update(native: &mut Session, control: SessionControl<'_
 async fn execute_prepared_update(native: &mut Session, prepared: &PreparedSql, arguments: Option<UploadedSqlArguments>, reuse_plan: bool) -> Result<(), Status> {
     if !prepared.is_dml() { return Err(not_an_update()); }
     let write = native.state_mut().schedule_uploaded_dml(prepared, arguments, reuse_plan).map_err(status)?;
-    if let Some(result) = Box::pin(write).await.map_err(status)? {
+    let written = Box::pin(write).await;
+    if let Some(result) = written.map_err(|error| status(native.state().of_transaction(error)))? {
         if let Some(error) = result.error() { return Err(status(error.clone())); }
     }
     Ok(())
@@ -1102,26 +1122,30 @@ mod tests {
         let missing = || Anomaly::from_code(Code::new("test/missing", Kind::NotFound(NotFoundKind::MissingObject)), "gone");
         let attempts = std::sync::atomic::AtomicU32::new(0);
         let attempt = || attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let answer = on_newest_root(|| async { if attempt() == 0 { Err(status(missing())) } else { Ok("whole") } }).await.unwrap();
+        let answer = on_newest_root(None, || async { if attempt() == 0 { Err(status(missing())) } else { Ok("whole") } }).await.unwrap();
         assert_eq!((answer, attempt()), ("whole", 2));
-        let refused = on_newest_root(|| async {
+        let erased = on_newest_root(None, || async {
+            if attempt() == 3 { Err(status(Anomaly::from_code(rtdb_database::read_progress::ERASED_SINCE_BASIS, "erased"))) } else { Ok("whole") }
+        }).await.unwrap();
+        assert_eq!((erased, attempt()), ("whole", 5), "the error of a status keeps its code");
+        let refused = on_newest_root(None, || async {
             attempt();
             Err::<(), _>(status(Anomaly::from_code(Code::new("test/other", Kind::Incorrect(IncorrectKind::Invalid)), "other")))
         }).await.unwrap_err();
-        assert_eq!((refused.code(), attempt()), (tonic::Code::InvalidArgument, 4));
+        assert_eq!((refused.code(), attempt()), (tonic::Code::InvalidArgument, 7));
     }
 
     #[test]
     fn only_a_confined_plan_is_read_in_several_slices() {
         let digest = [7; 32];
-        let partitions = PartitionSlice::disjoint_slices(slice_count(false, 8), digest, [0xcc; 32]).unwrap();
+        let partitions = PartitionSlice::disjoint_slices(slice_count(false, 8), digest).unwrap();
         assert_eq!(partitions.len(), 1);
         assert_eq!(partitions[0].erase_mask_digest, digest);
         assert_eq!(partitions[0].count, 1);
         assert_eq!(slice_range(false, &partitions[0]).unwrap(), None);
         assert_eq!(slice_count(true, 8), 8);
         assert_eq!(slice_count(true, 1), 1);
-        for slice in PartitionSlice::disjoint_slices(8, digest, [0xcc; 32]).unwrap() {
+        for slice in PartitionSlice::disjoint_slices(8, digest).unwrap() {
             assert_eq!(slice_range(true, &slice).unwrap(), slice.iid_range);
             assert_eq!(slice_range(false, &slice).unwrap_err().code(), invalid_ticket().code());
             assert!(slice_range(true, &PartitionSlice { iid_range: None, ..slice }).is_err());
@@ -1155,7 +1179,7 @@ mod tests {
             "grpc+tls://reader-c.pool.internal:50051".to_owned(),
         ];
 
-        let slices = PartitionSlice::disjoint_slices(3, erase_digest, [0xcc; 32]).unwrap();
+        let slices = PartitionSlice::disjoint_slices(3, erase_digest).unwrap();
         let mut endpoints = Vec::with_capacity(slices.len());
         for slice in slices {
             let run = QueryRun {
@@ -1174,6 +1198,7 @@ mod tests {
                     reader_scope_digest: Some(scope_digest),
                 },
                 params: None,
+                columns: [0xcc; 32],
             };
             let encoded = Ticket::PartitionRun(run).encode(&binding, &memory).unwrap();
             let ticket = query_ticket(encoded, &memory).unwrap();
@@ -1229,7 +1254,7 @@ mod tests {
         let unrestricted_digest = rtdb_value::labels::ReaderScope::Unrestricted.read_fingerprint();
         assert_ne!(scoped_digest, unrestricted_digest);
 
-        let slices = PartitionSlice::disjoint_slices(2, [0x22; 32], [0xcc; 32]).unwrap();
+        let slices = PartitionSlice::disjoint_slices(2, [0x22; 32]).unwrap();
         for slice in slices {
             let run = QueryRun {
                 database: "analytics".into(),
@@ -1247,6 +1272,7 @@ mod tests {
                     reader_scope_digest: Some(scoped_digest),
                 },
                 params: None,
+                columns: [0xcc; 32],
             };
             let encoded = Ticket::PartitionRun(run).encode(&binding, &memory).unwrap();
             let Ok(Ticket::PartitionRun(decoded)) = Ticket::decode(&encoded, &binding) else {
@@ -1311,7 +1337,7 @@ mod tests {
         let valid_to = crate::parse_valid_to_header("1700000000000000").unwrap();
         let valid_range = Interval::new(valid_from, valid_to).unwrap();
         let effective_digest = effective_from_broader.read_fingerprint();
-        let slice = PartitionSlice::disjoint_slices(2, [0x44; 32], [0xcc; 32]).unwrap()[0];
+        let slice = PartitionSlice::disjoint_slices(2, [0x44; 32]).unwrap()[0];
 
         let run = QueryRun {
             database: "analytics".into(),
@@ -1329,6 +1355,7 @@ mod tests {
                 reader_scope_digest: Some(effective_digest),
             },
             params: None,
+            columns: [0xcc; 32],
         };
         let encoded = Ticket::PartitionRun(run).encode(&binding, &memory).unwrap();
         let Ok(Ticket::PartitionRun(decoded)) = Ticket::decode(&encoded, &binding) else {

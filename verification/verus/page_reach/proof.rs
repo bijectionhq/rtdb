@@ -10,6 +10,8 @@ mod catalog { pub(crate) use crate::readback; }
 #[path = "../../../rust/crates/value/src/ordered_hex/fixed.rs"]
 pub mod fixed;
 extern crate self as rtdb_value;
+#[path = "../../../rust/crates/value/src/comparison.rs"]
+pub mod comparison;
 pub mod ordered_hex { pub use crate::fixed; }
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/address.rs"]
 mod address;
@@ -42,7 +44,8 @@ mod schedule;
 mod visits;
 
 use std::collections::BTreeSet;
-use catalog_candidates::{member, same};
+use catalog_candidates::member;
+use comparison::same;
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::btree::btree_set_inv};
 verus! {
 // The page source can contain any number of roots and repeated keys.

@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{head::{HeadState, MaskedEvidence}, history::{MaskedTex
 use rtdb_row_deadlines::{RowDeadlineIndex, RowRemovals};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_store::register::Db;
-use rtdb_value::error::Result;
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{WriterCore, writer::row_deadlines::reactions::MaskedPlaces};
 
@@ -20,16 +20,22 @@ const EVIDENCE_BYTES: u64 = 1 << 20;
 const ENTRY_EVIDENCE_BYTES: u64 = 32 << 20;
 
 impl WriterCore {
-    fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Result<Vec<([u8; 16], u64)>> {
+    /// The erases of the ancestors in `ledgers` that no record of this database names yet, the newest of each.
+    pub(super) fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Result<Vec<([u8; 16], u64)>> {
         let own = *self.options.database.as_bytes();
         let head = self.require_prefix()?.transactions.head();
         let mut databases = BTreeSet::new();
+        let ancestors = head.meta.ancestors();
         for (database, _) in &ledgers.0 {
             if *database != own { databases.insert(*database); }
         }
-        for ancestor in head.meta.ancestors() {
+        for ancestor in ancestors {
             if ancestor.database_id != own { databases.insert(ancestor.database_id); }
         }
+        // The nearest first. A fork between the issuer and this database answers an erase of the issuer with one of its own, and
+        // no record of this database names the first and leaves out the second (`rtdb_erasure` `frame_bound::takes_before`).
+        let mut databases: Vec<_> = databases.into_iter().collect();
+        databases.sort_by_key(|database| ancestors.iter().position(|ancestor| ancestor.database_id == *database).unwrap_or(usize::MAX));
         let mut erases = Vec::new();
         for database in databases {
             let applied_erase = head.reflected_erase_prefix(database);
@@ -45,24 +51,25 @@ impl WriterCore {
     /// Confirms that the masks used by a recorded-cut census still belong to that cut, and that no unapplied
     /// ancestor erase mask has changed the database's logical census without advancing its head.
     pub async fn confirm_recorded_masks(&mut self, recorded: u64) -> Result<bool> {
-        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
+        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };
+        let ledgers = read.mark();
         let own = self.options.database;
         if ledgers.newest(*own.as_bytes()).is_some_and(|position| position > recorded) {
             return Ok(false);
         }
-        if !self.unapplied_lineage_masks(&ledgers)?.is_empty() {
+        if !self.unapplied_lineage_masks(ledgers)?.is_empty() {
             return Ok(false);
         }
         self.erasure_work().refresh_ledgers_now().await?;
-        Ok(self.erasure_reader.read_mark().as_ref() == Some(&ledgers))
+        Ok(self.erasure_reader.reading().is_some_and(|now| now.mark() == ledgers))
     }
 
     /// Refreshes ancestor masking state afresh and reports whether any inherited erase mask
     /// needs to advance this database's head register.
     pub async fn pending_lineage_masks(&mut self) -> Result<bool> {
         self.erasure_work().refresh_ledgers_now().await?;
-        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
-        Ok(!self.unapplied_lineage_masks(&ledgers)?.is_empty())
+        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };
+        Ok(!self.unapplied_lineage_masks(read.mark())?.is_empty())
     }
 
     /// The single mask-advance path: records new ancestor erase masks as an ordered erase effect
@@ -73,6 +80,10 @@ impl WriterCore {
     /// later root holds none of their rows. So the family erases are resolved first, and the record covers exactly the
     /// ledger prefix that one capture shows resolved. An erase that lands during the resolution waits for the next pass.
     ///
+    /// It also takes the learned models that this database trained before it knew of the erases, and writes the entries of those
+    /// erases of its own first, also the entry that a stopped writer left unwritten. The next part then reads the ledgers again. So where a root is past the mask, this ledger names every model that can hold an erased row, and
+    /// a database that names none has none. The review of the ancestor's erase waits for the ones it names.
+    ///
     /// Erases that end many counted rows take several records. Each one reflects a prefix of the ledgers and settles exactly
     /// the rows of that prefix, so a writer that opens between two of them goes on behind the last.
     pub async fn apply_lineage_masks(&mut self) -> Result<bool> {
@@ -81,12 +92,38 @@ impl WriterCore {
         Ok(applied)
     }
 
-    async fn apply_lineage_mask_part(&mut self) -> Result<bool> {
+    /// Erases models that this database trained before it knew of `erases` and that can hold a row they take, and answers
+    /// whether there was one. Each of its records keeps the earliest deadline of the erases that wait for it.
+    async fn erase_models_under(&mut self, erases: &[([u8; 16], u64)]) -> Result<bool> {
+        use rtdb_tx::typed::routers::{RouterChange, RouterCommit};
+
+        let head = self.applied_head()?;
+        let masks = head.open_lineage_masks(&self.erasure_reader, erases).await?;
+        let ids = rtdb_tx::typed::router_maintenance::models_under(&head, &self.buffers, &self.options.memory, &masks).await?;
+        if ids.is_empty() { return Ok(false); }
+        let mut erase_by = None;
+        for &(database, through) in erases {
+            let issuer = uuid::Uuid::from_bytes(database);
+            for position in self.erasure_reader.inherited_positions(issuer, head.reflected_erase_prefix(database), through)? {
+                let entry = rtdb_erase_ledger::erase_ledger::entry(self.store.as_ref(), &self.options.domain, issuer, position).await?;
+                erase_by = Some(erase_by.map_or(entry.erase_by, |first: Timestamp| first.min(entry.erase_by)));
+            }
+        }
+        let (epoch, planned) = (self.authority()?.epoch.0, self.erasure_reader.require_reading()?.mark().clone());
+        let change = RouterCommit { basis: head.cut().basis, change: RouterChange::Taint { ids, erase_by } };
+        Box::pin(self.writes().apply_router(epoch, &planned, rtdb_tx::request::Request::Router(change))).await?;
+        Ok(true)
+    }
+
+    /// Makes the next record of [`Self::apply_lineage_masks`], and answers whether there was one to make.
+    pub(super) async fn apply_lineage_mask_part(&mut self) -> Result<bool> {
+        self.erasure_work().finish_owed_erasure().await?;
         self.erasure_work().hold_family_closure().await?;
-        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };
-        if masks.has_unresolved() { return Ok(false); }
-        let erases = self.unapplied_lineage_masks(&ledgers)?;
+        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };
+        if read.erasures().has_unresolved() { return Ok(false); }
+        let erases = self.unapplied_lineage_masks(read.mark())?;
         if !erases.is_empty() {
+            if self.erase_models_under(&erases).await? { return Ok(true); }
             use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::{CensusSnapshot, TextEraseCorrections}};
             use rtdb_value::schema::{Framed, Schema};
             use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};

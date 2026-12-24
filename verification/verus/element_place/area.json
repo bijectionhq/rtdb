@@ -1,7 +1,8 @@
 {
-  "summary": "The element summary of a list or set column is taken from its stored place only where the column's last child stands directly before the column, so a file whose places are moved never answers with another column's summary.",
+  "summary": "The element summary of a list or set column is taken from its stored place only where the column's last child stands directly before the column, so a file whose places are moved never answers with another column's summary. The place of a new summary counts from the start of its leaf, and a leaf that moves to another file keeps each child at its place in the leaf.",
   "caller_sources": [
-    "rust/crates/format/src/metadata.rs"
+    "rust/crates/format/src/metadata.rs",
+    "rust/crates/format/src/statistics.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -11,7 +12,11 @@
     "proof::element_place::element_place": "rust/crates/format/src/metadata/element_place.rs",
     "proof::laws::a_right_place_is_found": "verification/verus/element_place/laws.rs",
     "proof::laws::a_moved_place_answers_nothing": "verification/verus/element_place/laws.rs",
-    "proof::laws::two_kinds_answer_nothing": "verification/verus/element_place/laws.rs"
+    "proof::laws::two_kinds_answer_nothing": "verification/verus/element_place/laws.rs",
+    "proof::element_place::file_place": "rust/crates/format/src/metadata/element_place.rs",
+    "proof::element_place::leaf_distance": "rust/crates/format/src/metadata/element_place.rs",
+    "proof::element_place::moved_child": "rust/crates/format/src/metadata/element_place.rs",
+    "proof::laws::a_moved_leaf_answers_the_same": "verification/verus/element_place/laws.rs"
   },
   "controls": {
     "a_moved_place_is_followed": {
@@ -61,6 +66,57 @@
         {
           "file": "rust/crates/format/src/metadata/element_place.rs",
           "function": "element_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_summary_counts_from_the_file_start": {
+      "defect": "A leaf behind another one names its summaries as if it were the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "Ok(index) => index.checked_add(base),",
+          "replace": "Ok(index) => Some(index),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "function": "file_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_moves_by_its_new_start": {
+      "defect": "A leaf that did not start its old file is moved as if it had.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "(to as i64).checked_sub(base)",
+          "replace": "(to as i64).checked_sub(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "function": "leaf_distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_place_wraps": {
+      "defect": "A child that moves past the index width is kept where it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "{ child.checked_add(distance) }",
+          "replace": "{ if child.checked_add(distance).is_some() { child.checked_add(distance) } else { Some(child) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "function": "moved_child",
           "category": "postcondition not satisfied"
         }
       ]

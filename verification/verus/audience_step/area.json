@@ -1,0 +1,83 @@
+{
+  "summary": "Whether a database's audience admits the caller: anyone where it is open, no one where it is closed, and otherwise only an identity that is proved and that the birth lists.",
+  "caller_sources": [
+    "rust/crates/database/src/serving/access.rs",
+    "rust/crates/cell-records/src/records/ended.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::admits": "rust/crates/domain/src/audience_step.rs"
+  },
+  "controls": {
+    "a_hidden_database_admits": {
+      "defect": "A hidden or missing birth admits every caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/audience_step.rs",
+          "find": "        Admission::NoOne => false,\n        Admission::Listed => matches!",
+          "replace": "        Admission::NoOne => true,\n        Admission::Listed => matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/audience_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_caller_without_identity_is_admitted": {
+      "defect": "A restricted database admits a caller that proved no identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/audience_step.rs",
+          "find": "matches!(listed, Some(true))",
+          "replace": "!matches!(listed, Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/audience_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unlisted_identity_is_admitted": {
+      "defect": "A restricted database admits every proved identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/audience_step.rs",
+          "find": "matches!(listed, Some(true))",
+          "replace": "listed.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/audience_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_listed_identity_is_refused": {
+      "defect": "A restricted database refuses the identities that its birth lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/audience_step.rs",
+          "find": "matches!(listed, Some(true))",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/audience_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

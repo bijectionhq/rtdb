@@ -30,6 +30,8 @@ message Hold {
 // history and in every database forked from this one. A reached row whose
 // versions do not all carry an erased unit keeps its visible versions that
 // carry none, put back at the batch.
+// A version from before the row carried the unit is not reached: it stays in
+// the history, readable at its own time.
 message EraseUnits {
   // The names of the units. A name must not be guessable: no e-mail address and
   // no phone number, nor a plain digest of one (see _units of a typed row).
@@ -168,9 +170,26 @@ message SurfacePurge {
   optional sint64 settled_micros = 10;
 }
 
+// Where the keys lay whose punctures a purge receipt rests on. The key home
+// states it of itself as it was opened. It says nothing about a bucket whose
+// settings were changed later.
+enum KeyHomeKind {
+  // Not stated.
+  KEY_HOME_KIND_UNSPECIFIED = 0;
+  // Two object-store buckets in two regions, each read at open: never
+  // versioned, not replicated, not locked.
+  KEY_HOME_KIND_ATTESTED_BUCKETS = 1;
+  // Directories on one disk. Nothing shows that a deleted key left no readable
+  // copy, so such a purge proves nothing.
+  KEY_HOME_KIND_LOCAL_FILES = 2;
+}
+
 // The writer's attestation that an erase left every physical copy it
 // operates, surface by surface. Comparable with the store's manifests; not a
 // cryptographic proof.
+// It covers a vector model that a fork trained from an inherited row before
+// the fork knew of an erase of that row by its id. The fork erases the model
+// by an erase of its own, and this receipt waits until the model is gone.
 message PurgeReceipt {
   message KeptTotal {
     // The database or shard database that confirmed the carry.
@@ -265,7 +284,7 @@ message PurgeReceipt {
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
   // the receipt's canonical content: every field but this one, in field order
   // (rtdb_adapter_api::evidence::purge::receipt_digest). An empty kept_totals, log_holds or
-  // lost_regions list and absent durable_settlement, family_mask_digest, retired or requested_micros contribute no bytes to that content. Empty when the call was not
+  // lost_regions list and absent durable_settlement, family_mask_digest, retired, requested_micros or an unspecified key_home contribute no bytes to that content. Empty when the call was not
   // admitted under a capability, whose deployment has no pool signer.
   bytes seal = 13;
   // Distinct totals that kept erased contributions, in owner and projection order.
@@ -286,6 +305,9 @@ message PurgeReceipt {
   repeated LostRegion lost_regions = 19;
   // When the erasure was asked for, as the submit said. Absent where it did not.
   optional sint64 requested_micros = 20;
+  // The key home of the store that settled the erase, stored with the receipt.
+  // It does not speak for the key home of a region in lost_regions.
+  KeyHomeKind key_home = 21;
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros
@@ -328,6 +350,41 @@ message EraseStatusReply {
   // erase's own decision fixed it. Absent beside a refusal, and where the erase counted nothing.
   // It is no part of the pending statement nor of the receipt's seal.
   HeldLosses held_losses = 5;
+  // What can hold the erase. Beside pending alone. It is no part of the pending statement, so no signature covers it.
+  EraseHolds holds = 6;
+}
+
+// What stands in the database of a pending erase NOW and can hold its purge, as far as a bounded look at its head finds it.
+// Each names something that only a person or a handler ends. It is not what the erase job has established: that job judges
+// the holds later, once every kept root reflects the erase. So an empty list never says that nothing holds the erase.
+// Not looked for: a wake that only an older checkpoint keeps, a kept root, an upload, a key lease, a log frame, and
+// whatever another database of the fork family holds. No row key and no place is told, since those are erased content.
+message EraseHolds {
+  // A reaction's wake names the place of an erased row. An Advance consumes it, whether or not its handler did
+  // the work, or the enrollment is withdrawn and gives up what it owes.
+  message Wake {
+    // 16 bytes. Absent where the caller may not read the reactions of the whole database.
+    optional bytes enrollment = 1;
+  }
+  // A census declaration names the key or the place of an erased row that no live row has. Replace the register without it.
+  message CensusName {
+    // Absent where the caller may not read the whole database.
+    oneof name {
+      string counter = 1;
+      string group = 2;
+    }
+  }
+  message Hold {
+    // Unset where this client does not know the kind: something stands that it cannot name, never nothing.
+    oneof held {
+      Wake wake = 1;
+      CensusName census = 2;
+    }
+  }
+  // At most 32. A caller who may not see the names gets each kind once.
+  repeated Hold holds = 1;
+  // More can stand than the list names: a bound ended the look, or a part of it could not be read.
+  bool more = 2;
 }
 
 // What one erase took from the legal holds. For the service that erases. A hold's id in it must never reach the caller of
@@ -697,7 +754,8 @@ message RetainedFloorReply {
 }
 
 // LogicalCensus. A batched footprint read with no rows or
-// database route. An expected version addresses that head's recorded cut.
+// database route. A parked or suspended database is read at its recorded
+// cut, and an awake one at the durable end of its log.
 
 message LogicalCensusRequest {
   reserved 1, 2;
@@ -708,7 +766,13 @@ message LogicalCensusRequest {
 
 message LogicalCensusQuery {
   bytes database_id = 1;
-  uint64 expected_head_version = 2;
+  // The head that the totals must belong to, for a caller that holds a park or a suspension of it. The entry is
+  // HeadChanged if the database is at another one: a wake, a resume or an erase came in between.
+  // Leave it out for an awake database. Its totals name their own cut, and its head may move on.
+  optional uint64 expected_head_version = 2;
+  // The moment up to which the totals must be final, such as the end of a billing period.
+  // The entry is NotFinal, without totals, while a batch timed before it can still follow.
+  optional sint64 final_at_micros = 3;
 }
 
 enum CensusUnknown {
@@ -731,7 +795,7 @@ message CensusTotals {
 }
 
 message LogicalCensus {
-  reserved 3;
+  reserved 2, 3;
   reserved "tables";
   message Group {
     string name = 1;
@@ -749,10 +813,14 @@ message LogicalCensus {
     bytes moment = 3;
   }
   uint64 head_version = 1;
-  Cut cut = 2;
+  // The version that the totals hold at. An awake database is read at the durable end of its log.
+  Cut cut = 9;
+  // The place of cut in the log. Set only for a parked or suspended database.
+  LogCut log_cut = 10;
   uint32 register_version = 5;
   bytes register_digest = 6;
-  // Keeper-witnessed time at the read; every later batch of this database is timed at or after this value.
+  // Every batch after cut is timed at or after this moment, by its census moment and by its commit time.
+  // With unknown contents it is only the time of the read.
   sint64 as_of_micros = 8;
   oneof contents {
     CensusUnknown unknown = 4;
@@ -762,16 +830,27 @@ message LogicalCensus {
 
 message LogicalCensusEntry {
   message HeadChanged {
+    reserved 2;
     uint64 current_head_version = 1;
-    Cut current_cut = 2;
+    // The version of the recorded cut of the head, and its place in the log.
+    Cut current_cut = 6;
+    LogCut current_log_cut = 7;
     SuspensionIdentity held = 3;
     uint32 register_version = 4;
     bytes register_digest = 5;
+  }
+  // A batch timed before final_at_micros can still follow cut. Ask again.
+  message NotFinal {
+    uint64 head_version = 1;
+    Cut cut = 2;
+    // Every batch after cut is timed at or after this moment.
+    sint64 as_of_micros = 3;
   }
   oneof outcome {
     LogicalCensus census = 1;
     HeadChanged head_changed = 2;
     Refusal refusal = 3;
+    NotFinal not_final = 5;
   }
   bytes database_id = 4;
 }

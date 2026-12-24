@@ -137,7 +137,7 @@ impl BatchCursor for BatchDistinct {
                     let selection = if forced { None } else {
                         match self.select(&mut seen, &batch) {
                             Ok(selection) => Some(selection),
-                            Err(error) if memory_exhausted(&error) => None,
+                            Err(error) if error.is_memory_exhausted() => None,
                             Err(error) => return Err(error),
                         }
                     };
@@ -178,11 +178,6 @@ impl BatchCursor for BatchDistinct {
             }
         }
     }
-}
-
-fn memory_exhausted(error: &rtdb_value::error::Anomaly) -> bool {
-    use rtdb_value::error::{BusyKind, Kind};
-    error.is(&Kind::Busy(BusyKind::ResourceExhausted))
 }
 
 fn validate_set_types(runtime: &EmittedRelation) -> Result<()> {

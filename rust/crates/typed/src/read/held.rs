@@ -11,10 +11,10 @@ use std::collections::BTreeSet;
 use rtdb_index::{ranked_sections::RankedSectionsAtPlace, section::{IndexRead, SectionKey}};
 use rtdb_value::{
     error::{Anomaly, Result},
-    index_key::{KeyRange, KeySpan, ordered_place, prefix_range, split_ordered_place},
+    index_key::{KeyRange, KeyRanges, KeySpan, split_ordered_place},
 };
 
-use super::{OwnerSectionSource, RankedPageSource, ReadSections, SectionSource};
+use super::{OwnerSectionSource, RankedPageSource, ReadSections};
 
 /// How far a held window may reach beyond the read's sought ranges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,21 +57,6 @@ fn contains((lo, hi): &KeyRange, range: &KeyRange) -> bool {
     lo <= &range.0 && (hi.is_empty() || (!range.1.is_empty() && range.1 <= *hi))
 }
 
-/// The part of `range` holding `place`'s entries.
-fn place_window(place: &[u8], range: &KeyRange) -> Result<KeyRange> {
-    let (lo, hi) = prefix_range(ordered_place(place));
-    let lo = lo.max(range.0.clone());
-    let hi = match (hi.is_empty(), range.1.is_empty()) {
-        (true, _) => range.1.clone(),
-        (false, true) => hi,
-        (false, false) => hi.min(range.1.clone()),
-    };
-    if !hi.is_empty() && lo >= hi {
-        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A selected place lies outside its ranked window"));
-    }
-    Ok((lo, hi))
-}
-
 /// Sections held over disjoint windows of one index.
 pub(crate) struct Held<T> {
     windows: Vec<(KeyRange, T)>,
@@ -79,12 +64,12 @@ pub(crate) struct Held<T> {
 
 impl<T: ReadSections> Held<T> {
     /// Opens one window per [`windows`] of `ranges`.
-    pub(crate) async fn open<S: SectionSource<Sections = T>>(
+    pub(crate) async fn open<S: RankedPageSource<Sections = T>>(
         captured: &S, key: &SectionKey, ranges: &[KeyRange], reach: Reach, budget: &mut S::Budget,
     ) -> Result<Self> {
         let mut held = Vec::new();
         for window in windows(ranges, reach) {
-            let sections = captured.sections(key, &window, &[], budget).await?;
+            let sections = captured.sections(key, &KeyRanges::from(&window), &[], budget).await?;
             held.push((window, sections));
         }
         Ok(Self { windows: held })
@@ -137,45 +122,36 @@ impl<'s> Reads<'s> {
     }
 }
 
-/// The place domain comes from the operation, including places without a hit.
-pub(super) enum HeldRanked<'p, T> {
-    Enclosing(&'p BTreeSet<Vec<u8>>, T),
-    Restricted(Vec<(&'p [u8], T)>),
+/// Sections that hold the ranges a read sought, opened together. No reader holds an entry between two of them.
+pub(crate) struct Sought<T> {
+    ranges: KeyRanges,
+    held: T,
 }
 
-impl<'p, T: ReadSections> HeldRanked<'p, T> {
-    pub(super) async fn open<S: RankedPageSource<Sections = T>>(
-        captured: &S, key: &SectionKey, range: &KeyRange, places: &'p BTreeSet<Vec<u8>>, enclosing: bool,
-        budget: &mut S::Budget,
-    ) -> Result<Self> {
-        if enclosing {
-            return Ok(Self::Enclosing(places, captured.sections(key, range, places, &[], budget).await?));
+impl<T: ReadSections> Sought<T> {
+    /// `held` are the sections of `ranges`. Refuses an entry that names no valid time, which a scan would pass over.
+    pub(crate) fn new(ranges: KeyRanges, held: T) -> Result<Self> {
+        let read = held.read();
+        if !ranges.iter().all(|range| read.is_sliced(range)) {
+            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A ranked entry names no valid time"));
         }
-        let mut windows = Vec::with_capacity(places.len());
-        for place in places {
-            let window = place_window(place, range)?;
-            let at = BTreeSet::from([place.clone()]);
-            let sections = captured.sections(key, &window, &at, &[], budget).await?;
-            windows.push((place.as_slice(), sections));
-        }
-        Ok(Self::Restricted(windows))
+        Ok(Self { ranges, held })
     }
 
-    pub(super) fn sources(&self) -> Vec<RankedSectionsAtPlace<'_>> {
-        match self {
-            Self::Enclosing(places, held) => {
-                let sections = held.read();
-                places.iter().map(|place| RankedSectionsAtPlace { place, sections }).collect()
-            }
-            Self::Restricted(windows) => windows.iter().map(|(place, held)| {
-                RankedSectionsAtPlace { place, sections: held.read() }
-            }).collect(),
-        }
+    pub(crate) fn reads(&self) -> Reads<'_> {
+        Reads { windows: self.ranges.iter().map(|range| (range, self.held.read())).collect() }
+    }
+
+    /// Every place the operation selected, also one without an entry.
+    pub(crate) fn at<'s>(&'s self, places: &'s BTreeSet<Vec<u8>>) -> Vec<RankedSectionsAtPlace<'s>> {
+        places.iter().map(|place| RankedSectionsAtPlace { place, sections: self.held.read() }).collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::index_key::ordered_place;
+
     use super::*;
 
     #[test]
@@ -185,11 +161,82 @@ mod tests {
             fn read(&self) -> IndexRead<'_> { IndexRead::new(&[], 0, &self.0) }
         }
         let places = BTreeSet::from([b"b".to_vec(), b"a".to_vec(), b"c".to_vec()]);
-        let shared = HeldRanked::Enclosing(&places, Empty(Default::default()));
-        let restricted = HeldRanked::Restricted(places.iter().map(|p| (p.as_slice(), Empty(Default::default()))).collect());
-        for held in [shared, restricted] {
-            let views: Vec<_> = held.sources().into_iter().map(|view| view.place).collect();
-            assert_eq!(views, [b"a".as_slice(), b"b".as_slice(), b"c".as_slice()]);
+        let held = Sought::new(KeyRanges::default(), Empty(Default::default())).unwrap();
+        let views: Vec<_> = held.at(&places).into_iter().map(|view| view.place).collect();
+        assert_eq!(views, [b"a".as_slice(), b"b".as_slice(), b"c".as_slice()]);
+    }
+
+    #[test]
+    fn sought_sections_refuse_an_entry_without_a_valid_time_only_where_they_hold_it() {
+        use rtdb_index::{projection::VersionId, section::{EraseMask, Section, Sign, SignedEntry, Summary, ValidSlice}};
+        struct One([Section; 1], EraseMask);
+        impl ReadSections for One {
+            fn read(&self) -> IndexRead<'_> { IndexRead::new(&self.0, 1, &self.1) }
+        }
+        let version = VersionId { iid: [1; 16], system_from: 1, version: 1, ordinal: 0 };
+        let entry = |name: &[u8], payload: Vec<u8>| {
+            let mut key = name.to_vec();
+            version.encode(&mut key);
+            ValidSlice { from: 0, to: i64::MAX }.append(&mut key);
+            SignedEntry { key, version, at: 1, time: 1, sign: Sign::Plus, payload, summary: Summary { rows: 1, length: 1, sums: Vec::new() } }
+        };
+        let section = Section::new(vec![entry(b"a", i64::MAX.to_be_bytes().to_vec()), entry(b"b", vec![0; 7])]);
+        let open = |lo: &[u8], hi: &[u8]| {
+            Sought::new(KeyRanges::from(&(lo.to_vec(), hi.to_vec())), One([section.clone()], EraseMask::default()))
+        };
+        assert!(open(b"a", b"b").is_ok());
+        assert_eq!(open(b"a", b"c").err().unwrap().code, rtdb_index::errors::CORRUPT_SECTION);
+        assert_eq!(open(b"b", b"").err().unwrap().code, rtdb_index::errors::CORRUPT_SECTION);
+    }
+
+    /// Text, exact vector and spatial searches read their sections only through ranges that they sought.
+    #[test]
+    fn sought_sections_scan_as_the_whole_index_does_and_hold_only_what_was_sought() {
+        use rtdb_index::{projection::VersionId, section::{EraseMask, Section, Sign, SignedEntry, Summary, ValidSlice}};
+        struct Held([Section; 2], EraseMask);
+        impl ReadSections for Held {
+            fn read(&self) -> IndexRead<'_> { IndexRead::new(&self.0, 8, &self.1) }
+        }
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut draw = |below: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % below
+        };
+        for _ in 0..200 {
+            let mut runs = [Vec::new(), Vec::new()];
+            for ordinal in 0..40_u64 {
+                let version = VersionId { iid: [draw(200) as u8; 16], system_from: 1, version: 1, ordinal };
+                let mut key = [ordered_place(&[b'a' + draw(4) as u8]).as_slice(), &[draw(5) as u8, draw(3) as u8]].concat();
+                version.encode(&mut key);
+                ValidSlice { from: draw(3) as i64, to: i64::MAX }.append(&mut key);
+                let entry = |sign, at| SignedEntry {
+                    key: key.clone(), version, at, time: 1, sign, payload: i64::MAX.to_be_bytes().to_vec(),
+                    summary: Summary { rows: 1, length: 1, sums: Vec::new() },
+                };
+                runs[0].push(entry(Sign::Plus, 1));
+                if draw(4) == 0 { runs[1].push(entry(Sign::Minus, 2)); }
+            }
+            let whole = runs.map(Section::new);
+            let asked: Vec<_> = (0..1 + draw(5)).map(|_| at(&[b'a' + draw(4) as u8], &[draw(5) as u8])).collect();
+            let ranges = KeyRanges::of(&asked);
+            let selected = whole.each_ref().map(|section| section.selecting(&ranges));
+            for (section, all) in selected.iter().zip(&whole) {
+                assert_eq!(section.entries().len(), all.entries().iter()
+                    .filter(|entry| asked.iter().any(|range| KeySpan::of(range).holds(&entry.key))).count());
+            }
+            let held = Sought::new(ranges, Held(selected, EraseMask::default())).unwrap();
+            let (reads, mask) = (held.reads(), EraseMask::default());
+            let all = IndexRead::new(&whole, 8, &mask);
+            for range in &asked {
+                for now in 0..3 {
+                    let window = ValidSlice { from: now, to: now + 1 };
+                    let found = reads.at(range).unwrap().scan_valid_slices(range, window, now).collect::<Vec<_>>();
+                    assert_eq!(found, all.scan_valid_slices(range, window, now).collect::<Vec<_>>());
+                }
+            }
+            assert!(reads.at(&(Vec::new(), Vec::new())).is_err());
         }
     }
 
@@ -218,15 +265,6 @@ mod tests {
         let open = (ordered_place(b"a"), Vec::new());
         assert_eq!(windows(&[at(b"a", b"1"), open.clone()], Reach::Ranges), vec![open.clone()]);
         assert_eq!(windows(&[open.clone(), at(b"b", b"1")], Reach::Places), vec![open]);
-    }
-
-    #[test]
-    fn a_place_window_is_the_part_of_the_range_holding_that_place() {
-        let range = (ordered_place(b"a"), Vec::new());
-        assert_eq!(place_window(b"b", &range).unwrap(), prefix_range(ordered_place(b"b")));
-        let bounded = at(b"b", b"1");
-        assert_eq!(place_window(b"b", &bounded).unwrap(), bounded);
-        assert!(place_window(b"c", &bounded).is_err());
     }
 
     #[test]

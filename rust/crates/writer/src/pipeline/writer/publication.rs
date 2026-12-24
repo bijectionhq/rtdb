@@ -275,7 +275,7 @@ impl WriterCore {
         let mut prepared = if staged_units.is_empty() {
             crate::publication::PreparedStagePart::new(body, salt)
         } else {
-            let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
+            let lineage = self.erasure_reader.reading().ok_or_else(no_writer)?.mark().clone();
             let mark = lineage.newest(*self.options.database.as_bytes());
             let closures = std::iter::empty();
             crate::publication::PreparedStagePart::at_attach_grant(body, salt, closures, mark, lineage)?
@@ -348,7 +348,7 @@ impl WriterCore {
             return Err(release_refusal(prior));
         }
         let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
-        let at = self.publication_decision_time(witnessed.upper()).await?;
+        let at = self.publication_decision_time(witnessed.upper())?;
         let position = self.require_prefix()?.stream.version(pages.next)?.0;
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, position, at).await?;
         pages.finish().await?;
@@ -401,9 +401,9 @@ impl WriterCore {
     pub(super) async fn require_staging_units_open(&mut self, units: &rtdb_tx::publication::StageUnits) -> Result<()> {
         if units.is_empty() { return Ok(()); }
         self.erasure_work().refresh_ledgers_now().await?;
-        let family = self.erasure_reader.current();
+        let read = self.erasure_reader.require_reading()?;
         let reads = self.durable_transactions()?.staging_unit_reads(units);
-        self.write_view().durable_lookup(reads, |state, reads| state.require_staging_units_open(reads, units, &family)).await?;
+        self.write_view().durable_lookup(reads, |state, reads| state.require_staging_units_open(reads, units, read.erasures())).await?;
         Ok(())
     }
 
@@ -472,7 +472,8 @@ impl WriterCore {
         let pages = self.publication_pages().await?;
         self.erasure_work().refresh_ledgers_now().await.map_err(Anomaly::with_prior_use_unknown)?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
-        let current = self.require_prefix()?.transactions.head().with_lineage_erasures(self.erasure_reader.current());
+        let read = self.erasure_reader.require_reading().map_err(Anomaly::with_prior_use_unknown)?;
+        let current = self.require_prefix()?.transactions.head().with_lineage_erasures(Arc::clone(read.erasures()));
         // A successor of a declared loss starts with no staged part. A publication it holds neither a receipt nor a part of
         // may have been published in the history that was lost, so its absence does not say that nothing applied.
         if current.meta.succeeds_loss().is_some()
@@ -493,7 +494,7 @@ impl WriterCore {
             .with_decision(crate::pipeline::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), admission.request)?)
             .with_binding_adoption(adoption)
             // Publish always binds the writer epoch, including a terminal-only publication.
-            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, true).await
+            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, &self.answer_floor, true).await
             .with_turn(turn);
         pages.finish().await?;
         let resolved = self.apply_serial_transaction(&request, order, rtdb_tx::adapter::FreshPremises::NONE).await.map_err(publish_order_failure)?;
@@ -579,7 +580,7 @@ impl WriterCore {
                         "A leased Stage must bind its ordered cutoff"));
                 }
                 let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
-                let at = self.publication_decision_time(witnessed.upper()).await?;
+                let at = self.publication_decision_time(witnessed.upper())?;
                 if let Some(cutoff) = lease_cutoff {
                     self.require_live_publication_time(at, cutoff).await?;
                 }
@@ -595,8 +596,8 @@ impl WriterCore {
         self.writes().append_sections(epoch, rtdb_history::Entry::single(&edit)?).await
     }
 
-    pub(super) async fn publication_decision_time(&self, witness_upper: Timestamp) -> Result<Timestamp> {
-        let assigned = self.census_moment_at(witness_upper).await?;
+    pub(super) fn publication_decision_time(&self, witness_upper: Timestamp) -> Result<Timestamp> {
+        let assigned = self.census_moment_at(witness_upper)?;
         Ok(assigned.max(self.durable_transactions()?.head().meta.publication_order_time()))
     }
 

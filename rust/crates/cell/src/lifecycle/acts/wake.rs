@@ -70,7 +70,7 @@ impl LifecycleActs {
     /// Seats this node's writer of `db` for `kind`, or answers where the request goes instead.
     pub async fn wake(&self, db: Db, basis: WakeBasis, kind: SeatKind) -> Result<Outcome> {
         let tenancy = self.residency.tenancy(db);
-        let _permit = self.residency.admit_wake(db)?;
+        let _permit = self.residency.admit_wake(db).inspect_err(|refused| self.heads.woken(db, Some(refused)))?;
         let _turn = tenancy.lock_turn().await;
         self.wake_locked(db, &tenancy, &basis, kind, None).await
     }
@@ -89,7 +89,7 @@ impl LifecycleActs {
         }
         standing.require_not_resuming()?;
         let kind = seat_kind(&standing);
-        seat_grant(&standing, kind)?;
+        seat_grant(&standing, kind, &self.pool, &self.cell)?;
         let op = SealOp::Seat {
             expected_version, permit: Permit::Own, writer_epoch: standing_floor(&standing), next_standing: standing,
         };
@@ -106,7 +106,7 @@ impl LifecycleActs {
     /// Seats this successor over the exact fenced predecessor the old writer handed off.
     pub async fn handoff(&self, db: Db, handed: Handed) -> Result<Outcome> {
         let tenancy = self.residency.tenancy(db);
-        let _permit = self.residency.admit_wake(db)?;
+        let _permit = self.residency.admit_wake(db).inspect_err(|refused| self.heads.woken(db, Some(refused)))?;
         let _turn = tenancy.lock_turn().await;
         self.wake_locked(db, &tenancy, &WakeBasis::Ordinary, SeatKind::Serving, Some(handed)).await
     }
@@ -210,7 +210,21 @@ impl LifecycleActs {
         self.heads.locate(db).await
     }
 
+    /// The wake, under the turn. A refusal is noted, also one before the seal. Only a wake that ends with a writer here
+    /// ends a series of refusals: a seated writer can still be released, and a redirect opens nothing.
     pub(super) async fn wake_locked(
+        &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
+    ) -> Result<Outcome> {
+        let woken = self.wake_from_head(db, tenancy, basis, kind, handed).await;
+        match &woken {
+            Ok(Outcome::Writing { .. }) => self.heads.woken(db, None),
+            Ok(_) => {}
+            Err(refused) => self.heads.woken(db, Some(refused)),
+        }
+        woken
+    }
+
+    async fn wake_from_head(
         &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
     ) -> Result<Outcome> {
         self.settle_incident(db, tenancy).await?;
@@ -256,7 +270,7 @@ impl LifecycleActs {
                     Err(error) => return Err(error),
                 }
             }
-            seat_grant(&standing, kind)?;
+            seat_grant(&standing, kind, &self.pool, &self.cell)?;
             // The seat opens what the standing admits: an erasure wake of a serving database seats a serving writer.
             let seated = seat_kind(&standing);
             let seat = SealOp::Seat {

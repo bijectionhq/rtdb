@@ -190,7 +190,8 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
                 unclaimed.push_back((waiters, batch));
                 *self = Self::Ready { authority, gate };
             }
-            Ok((_, Err(error))) | Err(error) => *self = Self::Stopped { waiters, error },
+            Ok((_, Err(error))) => *self = Self::Stopped { waiters, error },
+            Err(error) => *self = Self::Stopped { waiters, error },
         }
     }
 
@@ -240,7 +241,8 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
     ))]
     pub(super) fn on_landing(&mut self, remaining: usize) {
         let gate = match self {
-            Self::Ready { gate, .. } | Self::Preparing { gate, .. } => gate.after_landing(remaining),
+            Self::Ready { gate, .. } => gate.after_landing(remaining),
+            Self::Preparing { gate, .. } => gate.after_landing(remaining),
             Self::Idle | Self::Stopped { .. } => return,
         };
         self.set_gate(gate);

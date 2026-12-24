@@ -133,7 +133,8 @@ impl<'a> Handle<'a> {
         let payload = &handle[1..];
         #[cfg(verus_keep_ghost)]
         proof! { assert(handle@ =~= seq![handle@[0]] + payload@); }
-        match handle[0] {
+        let tag = handle[0];
+        match tag {
             0 => Some(Self::String(payload)),
             1 => Some(Self::Keyword(payload)),
             2 => match split_instant(payload) {

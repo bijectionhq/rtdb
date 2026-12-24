@@ -20,8 +20,7 @@ theorem link_located (c : FrameCoordinates) (v : Nat) (word : v < UInt64.size)
     obtain ⟨small, _, _, same⟩ := FrameAddress.version_iff.mp (FrameAddress.inverse.mpr found)
     unfold located
     rw [ite_eq_left (by omega)]
-    simp only [Option.map_some, Option.some.injEq]
-    omega
+    exact congrArg some (by dsimp only; omega)
   | none =>
     unfold located
     by_cases range : 0 ≤ (v : Int) - c.offset ∧ (v : Int) - c.offset ≤ 18446744073709551615
@@ -44,7 +43,9 @@ theorem link_names_earlier (c : FrameCoordinates) (publication through frontier 
     | some v =>
       obtain ⟨_, _, small, same⟩ := FrameAddress.version_iff.mp found
       rw [ite_eq_left (by omega)]
-      simp only [Option.map_some, Option.some.injEq, Bool.eq_iff_iff, decide_eq_true_eq, beq_iff_eq]
+      simp only [Option.map_some, Option.some.injEq]
+      rw [Bool.eq_iff_iff]
+      simp only [decide_eq_true_eq, beq_iff_eq]
       omega
     | none =>
       by_cases range : 0 ≤ (through : Int) + c.offset ∧ (through : Int) + c.offset ≤ 18446744073709551615

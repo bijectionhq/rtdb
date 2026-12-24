@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use rtdb_fold_core::{erasure::{EraseMark, Slot}, temporal::time_map::UNKNOWN_LABEL};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_typed::{changes::prior_images, model::ValidTime};
-use rtdb_value::{error::Result, id::{Iid, TableRef}, labels::Visibility, time::Interval, timestamp::Timestamp};
+use rtdb_value::{error::Result, id::{Iid, TableRef}, labels::Visibility, time::Interval};
 
 use super::db_writer::{DbHead, HeadState};
 use crate::ended_label_step::{Declared, Left, Part, Taking, Version, part, takes_unnamed};
@@ -34,6 +34,8 @@ pub(super) fn ended_labels(
     labels: &mut BTreeSet<Vec<u8>>,
 ) -> Result<()> {
     if !base.snapshot().contains_table(table) { return Ok(()); }
+    // The unknown label already counts for every scope, so a part of an erase reads no history to name the others.
+    if matches!(ended, Ended::Versions(_)) && labels.contains(UNKNOWN_LABEL) { return Ok(()); }
     let columns: BTreeSet<&str> = base.meta.visibility_columns(table)
         .chain(after.visibility(table).map(|visibility| visibility.column.as_str())).collect();
     if columns.is_empty() { return Ok(()); }
@@ -61,8 +63,18 @@ pub(super) fn ended_labels(
             if versions.contains(&EraseMark { time: event.system_from, version, ordinal }));
         part(taking, Version { put, left, earlier, named })
     };
+    // A put or a delete takes only what stands, and an erase every version. One version of each label tells those of a row.
+    let held = match ended {
+        Ended::Slice(valid) => histories.believed(table, iid, valid.lower())?,
+        Ended::Row => {
+            let mut read = super::db_writer::shown_read(after, base.snapshot(), table, iid);
+            read.columns.extend(columns.iter().map(|column| (*column).to_owned()));
+            &histories.shown(&read)?.versions
+        }
+        Ended::Versions(_) => histories.history(table, iid)?,
+    };
     // Newest first: nothing below an erase of the row stands.
-    let standing = histories.history(table, iid)?.iter()
+    let standing = held.iter()
         .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
         .map(|event| (event, taken(event)));
     let mut name = |event: &StoredEvent| {
@@ -81,7 +93,7 @@ pub(super) fn ended_labels(
 }
 
 pub(super) fn slice(valid: Interval) -> ValidTime {
-    ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }
+    ValidTime::stored(valid.lower().0, valid.upper().0)
 }
 
 /// What a decision's own declarations and family resolutions take from readers without naming a row. The labels are then

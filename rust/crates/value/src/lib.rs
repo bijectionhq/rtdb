@@ -1,7 +1,10 @@
 //! Passive values, time, numeric text, and errors.
-#![forbid(unsafe_code)]
+#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
+// Derived codecs inside this crate name it by its public path.
+extern crate self as rtdb_value;
 
 pub mod algebra;
 pub mod aligned;
@@ -10,6 +13,7 @@ pub mod big_endian;
 pub mod budget;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod byte_difference;
+pub mod bin_start;
 pub mod byte_sum;
 pub mod cell;
 pub mod admission;
@@ -20,8 +24,11 @@ pub mod canonical;
 pub mod calendar_value;
 #[cfg(feature = "arrow")]
 pub mod canonical_size;
+pub mod comparison;
 pub mod compat;
 pub mod claim;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod codec;
 pub mod coord;
 pub mod counter;
 pub mod cut_selection;
@@ -67,6 +74,7 @@ pub mod labels;
 pub mod lapse;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod lex;
+pub mod limbs;
 pub mod lex_native;
 pub mod relay;
 #[cfg(feature = "arrow")]
@@ -99,6 +107,7 @@ pub mod retry_identity;
 pub mod scalar_order;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
+pub mod sequence;
 pub mod settle;
 pub mod slice_bound;
 pub mod spatial_geometry;
@@ -107,6 +116,7 @@ pub mod sql_time;
 pub mod submessage;
 pub mod sum_total;
 pub mod temporal_text;
+pub mod tens;
 pub mod tighter_limit;
 pub mod time;
 pub mod timestamp;
@@ -119,6 +129,7 @@ pub mod value;
 pub mod whole_part;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod varint;
+pub mod word_bits;
 pub mod zone;
 pub mod unit_digest;
 

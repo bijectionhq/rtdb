@@ -11,13 +11,13 @@ mod admission;
 mod codec;
 mod permanent;
 pub(crate) use permanent::FLOOR;
-use admission::{Admission, Change, Closing, Payment, RecoveryTarget, Request};
+use admission::{Admission, Change, Closing, LateSend, Payment, RecoveryTarget, Request};
 
 use crate::unit_store::UnitStore;
 use std::sync::Arc;
 
-use rtdb_blob::{EraseOutcome, RetirementHandle, key::ObjectKey};
-use rtdb_reclaim::Unneeded;
+use rtdb_blob::{Dated, EraseOutcome, RetirementHandle, key::ObjectKey};
+use rtdb_reclaim::{Abandoned, Unneeded, decide_abandoned};
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
 use crate::{ephemeral::EphemeralCustody, unit_name::{Custody, KeyFamily}};
@@ -55,10 +55,6 @@ impl ObjectRetirement {
     /// so the collector never counts it as deleted and retries on the next pass.
     pub async fn retire(&self, store: &UnitStore, key: &ObjectKey) -> Result<Retired> {
         let family = mutation_family(key)?;
-        if family.custody() == Custody::Ephemeral {
-            self.retire_lease(&store.ephemeral_custody(), key).await?;
-            return Ok(Retired(key.clone()));
-        }
         if !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
         }
@@ -69,15 +65,17 @@ impl ObjectRetirement {
         Ok(Retired(key.clone()))
     }
 
-    /// Physically deletes an object whose family closes no name, such as a register. Nothing fences a creation that
-    /// comes after the readings behind `unneeded`, and nothing compares their place.
-    pub async fn retire_ungated(&self, store: &UnitStore, unneeded: Unneeded) -> Result<Retired> {
-        let key = unneeded.object();
+    /// Physically deletes an object whose family closes no name, such as a register or a lease. Nothing fences a creation
+    /// that comes after the readings, so the evidence is that of an ended database, where such a creation serves nobody.
+    pub async fn retire_ungated(&self, store: &UnitStore, abandoned: Abandoned) -> Result<Retired> {
+        let key = abandoned.object();
         let family = mutation_family(key)?;
-        if family.requires_close() || family.custody() == Custody::Ephemeral
-            || !self.0.covers_registers(store.admission_mount())
-        {
+        if family.requires_close() || !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
+        }
+        if family.custody() == Custody::Ephemeral {
+            self.retire_lease(&store.ephemeral_custody(), key).await?;
+            return Ok(Retired(key.clone()));
         }
         store.forget(key).await?;
         self.erase(key, family).await?;
@@ -102,6 +100,9 @@ impl ObjectRetirement {
             Payment::Erase(target, tag) => (target, tag),
             Payment::Verify => {
                 store.forget(key).await?;
+                // A send that outlived the close can store its bytes at a free name. No reader takes them.
+                if matches!(store.head_fresh(key).await, Err(Error::MissingObject(_))) { return Ok(()); }
+                self.erase(key, family).await?;
                 return require_absence(store, key).await;
             }
             Payment::Skip => return Ok(()),
@@ -186,7 +187,17 @@ fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
     }
 }
 
+/// A pass tells a settled register by its listed size, which includes this tag, and does not read it. A later version whose
+/// tag has the same length must give no other state a body of one byte.
 const ADMISSION_REGISTER: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-admission/v1\0");
+
+/// How many registers a pass reads at once.
+const ADMISSION_READS: usize = 16;
+
+/// Whether the listing shows a settled register. No edit leaves that state, so an older listing is right about it too.
+fn listed_settled(row: &rtdb_blob::BlobMeta) -> bool {
+    row.size.checked_sub(ADMISSION_REGISTER.len() as u64).is_some_and(Admission::settled_length)
+}
 
 /// The register that holds the admission encoded as `record`.
 fn stored(record: Vec<u8>) -> Bytes { [ADMISSION_REGISTER, &record].concat().into() }
@@ -209,6 +220,20 @@ impl Admission {
         let state = Self::restore(bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned))
             .ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
         Ok(Some((state, tag)))
+    }
+}
+
+/// What an unanswered send to a name of `family` can still do after the close. A writer claims each upload of the four
+/// sealed families under the keyring that seals it before it sends, and collection gives up a claim only once that keyring
+/// opens the object no more. A root opens without a key, but no reader of a listed root takes one whose name is closed
+/// ([`UnitStore::name_is_closed`]), and the writer publishes a root only after its answer. The bytes of every other family
+/// open, or have no claim that names their keyring.
+fn late_send(family: KeyFamily) -> LateSend {
+    match family {
+        KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence
+            | KeyFamily::RootOfPositions => LateSend::Unreadable,
+        KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::WrappedTokenKey | KeyFamily::HeldAnswer
+            | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames => LateSend::Readable,
     }
 }
 
@@ -247,21 +272,33 @@ impl RetirementProbe {
     pub async fn close_after(self, store: &UnitStore, unneeded: Unneeded) -> StorageResult<bool> {
         if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }
         if !unneeded.follows(self.at) { return Ok(false); }
-        self.close_name(store).await
+        let late = late_send(KeyFamily::of(&self.object)?);
+        self.close_name(store, late).await
+    }
+
+    /// [`Self::close_after`] for a name of a database that `ended` shows to be disposed. Nothing reads what an unanswered
+    /// send stores there later, so it holds no name.
+    pub async fn close_ended(self, store: &UnitStore, unneeded: Unneeded, ended: &Dated<bool>) -> StorageResult<bool> {
+        if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }
+        if !unneeded.follows(self.at) || decide_abandoned(unneeded, ended).is_none() { return Ok(false); }
+        self.close_name(store, LateSend::Unreadable).await
     }
 
     /// Closes the name with no evidence, for a test that needs a closed name and decides nothing. Production has no such
     /// call.
     #[cfg(any(test, feature = "test-support"))]
-    pub async fn close(self, store: &UnitStore) -> StorageResult<bool> { self.close_name(store).await }
+    pub async fn close(self, store: &UnitStore) -> StorageResult<bool> {
+        let late = late_send(KeyFamily::of(&self.object)?);
+        self.close_name(store, late).await
+    }
 
-    async fn close_name(self, store: &UnitStore) -> StorageResult<bool> {
+    async fn close_name(self, store: &UnitStore, late: LateSend) -> StorageResult<bool> {
         let mount = store.admission_mount();
         if !store.shares_admission_mount(&self.mount) {
             return Err(Error::InvalidKey(self.object.to_string()));
         }
         let (state, tag) = self.observed;
-        match state.closing(tag).ok_or_else(|| Error::ConflictingObject(self.register.to_string()))? {
+        match state.closing(tag, late).ok_or_else(|| Error::ConflictingObject(self.register.to_string()))? {
             Closing::AlreadyClosed => Ok(true),
             Closing::Pending => Ok(false),
             Closing::Compare(tag, bytes) =>
@@ -308,10 +345,24 @@ impl UnitStore {
         })
     }
 
+    /// Whether `object` was given up for good. What lies under such a name is on its way out, or a send that outlived the
+    /// close stored it. A reader that found the object in a list asks after it read the bytes, and then a late object is
+    /// always seen as one. A name without a register was never closed.
+    pub async fn name_is_closed(&self, object: &ObjectKey) -> StorageResult<bool> {
+        Ok(Admission::retired(&Admission::read(self, &admission_key(object)?).await?))
+    }
+
     /// Return the fold only after explicit exhaustion of the inventory.
     /// Keep the accumulator in this future so a failed listing drops it.
     pub async fn fold_admission_names<T>(
-        &self, directory: &ObjectKey, mut state: T, step: impl Fn(T, ObjectKey) -> T,
+        &self, directory: &ObjectKey, state: T, step: impl Fn(T, ObjectKey) -> T,
+    ) -> StorageResult<T> {
+        self.fold_admissions(directory, state, |state, name, _| step(state, name)).await
+    }
+
+    /// `step` also takes whether the name is settled.
+    async fn fold_admissions<T>(
+        &self, directory: &ObjectKey, mut state: T, step: impl Fn(T, ObjectKey, bool) -> T,
     ) -> StorageResult<T> {
         let root = ObjectKey::new(permanent::ADMISSION)?;
         let prefix = root.join(directory)?;
@@ -324,18 +375,18 @@ impl UnitStore {
                 let object = permanent::project(&row.key, &root, directory)
                     .map_err(|key| Error::UnsealedKeyFamily { key: key.to_string() })?
                     .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
-                state = step(state, object);
+                state = step(state, object, listed_settled(&row));
             }
             after = page.next;
             if after.is_none() { return Ok(state); }
         }
     }
 
-    /// Keep discovery separate from observation so one unavailable register
-    /// need not prevent independent closed names from being revisited.
-    pub async fn admission_names(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
-        self.fold_admission_names(directory, Vec::new(), |mut names, object| {
-            names.push(object);
+    /// The names under `directory` that the listing does not show as settled. No register is read, so one that is
+    /// unavailable does not keep the other closed names from being revisited.
+    pub async fn unsettled_names(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
+        self.fold_admissions(directory, Vec::new(), |mut names, object, settled| {
+            if !settled { names.push(object); }
             names
         }).await
     }
@@ -343,9 +394,10 @@ impl UnitStore {
     /// A failed read cannot be treated as removal because these rows are never deleted.
     pub async fn unsettled_admissions(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
         let mut owed = Vec::new();
-        for object in self.admission_names(directory).await? {
-            if self.retirement_state(&object).await? != RetirementState::Settled {
-                owed.push(object);
+        for names in self.unsettled_names(directory).await?.chunks(ADMISSION_READS) {
+            let states = futures::future::join_all(names.iter().map(|object| self.retirement_state(object))).await;
+            for (object, state) in names.iter().zip(states) {
+                if state? != RetirementState::Settled { owed.push(object.clone()); }
             }
         }
         Ok(owed)
@@ -395,7 +447,8 @@ impl UnitStore {
         loop {
             backoff.wait().await;
             let sample = Admission::read(self, &key).await?;
-            if matches!(change, Change::Admit | Change::Send) {
+            // An answer to a closed name refuses the upload, so nothing publishes it.
+            if matches!(change, Change::Admit | Change::Send | Change::Answer) {
                 Admission::require_open(object, &sample)?;
             }
             let (tag, bytes) = Admission::edit(sample, change).ok_or_else(conflict)?;
@@ -489,7 +542,7 @@ mod tests {
     async fn the_last_revision_stays_available_for_the_pending_reply() {
         let leaf = MemoryBlobStore::content_tagged("last-reply");
         let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
-        let object = ObjectKey::new("catalog/last").unwrap();
+        let object = ObjectKey::new("data/d/erase-ledger/a/9").unwrap();
         let key = admission_key(&object).unwrap();
         let before = Admission::Open { revision: u64::MAX - 2, sends: 0, target: RecoveryTarget::Local };
         let bytes = before.encode(&key).unwrap();
@@ -568,6 +621,12 @@ mod tests {
             let bytes = state.payload().unwrap();
             assert_eq!(bytes, expected);
             assert_eq!(decode(&bytes).unwrap().payload().unwrap(), expected);
+            // A new state has to say here whether a pass may skip it by its size, and then belongs in the table above.
+            let skipped = match &state {
+                Admission::Settled => true,
+                Admission::Open { .. } | Admission::Closed { .. } => false,
+            };
+            assert_eq!(Admission::settled_length(bytes.len() as u64), skipped);
             for end in 0..bytes.len() { assert!(decode(&bytes[..end]).is_none()); }
             for tag in [0, 10, 18, 255] {
                 if tag == bytes[0] { continue; }
@@ -609,6 +668,34 @@ mod tests {
             assert!(matches!(RetirementProbe::begin(&store, &object).await, Err(Error::ConflictingObject(_))));
             assert!(matches!(store.admit_object(&object).await, Err(Error::ConflictingObject(_))));
         }
+    }
+
+    #[tokio::test]
+    async fn a_pass_reads_every_name_that_is_not_settled_and_no_settled_one() {
+        let leaf = MemoryBlobStore::content_tagged("settled-names");
+        let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let directory = ObjectKey::new("catalog").unwrap();
+        let name = |at: u32| ObjectKey::new(format!("catalog/{at}")).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        for at in 1..=40 {
+            store.admit_object(&name(at)).await.unwrap();
+            assert!(RetirementProbe::begin(&store, &name(at)).await.unwrap().close(&store).await.unwrap());
+        }
+        // A pass that stops after the close leaves the name closed, at any place of the order.
+        for at in (1..=40).filter(|at| *at != 7) { retirement.retire(&store, &name(at)).await.unwrap(); }
+        assert_eq!(store.unsettled_names(&directory).await.unwrap(), [name(7)]);
+        // A name that is opened late sorts below every settled one.
+        store.admit_object(&name(0)).await.unwrap();
+        let reopened = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        assert_eq!(reopened.unsettled_admissions(&directory).await.unwrap(), [name(0), name(7)]);
+        // A register that no pass can read stops only a pass that reads it.
+        let damaged = |body: &[u8]| Bytes::from([ADMISSION_REGISTER, body].concat());
+        let mount = store.admission_mount();
+        mount.create(&admission_key(&name(41)).unwrap(), damaged(&[99])).await.unwrap();
+        assert_eq!(store.unsettled_admissions(&directory).await.unwrap(), [name(0), name(7)], "a settled size is not read");
+        mount.create(&admission_key(&name(42)).unwrap(), damaged(&[99, 99])).await.unwrap();
+        assert!(store.unsettled_admissions(&directory).await.is_err());
     }
 
     #[tokio::test]

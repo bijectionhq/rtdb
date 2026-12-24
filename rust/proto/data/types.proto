@@ -21,9 +21,16 @@ package rtdb.data.v1;
 // and, in a ranked answer, _score: Float64.
 //
 // _units names the erasure units of the row. The name of a unit must not be
-// guessable: give it at least 16 random bytes, never an e-mail address or a
-// phone number, nor a plain digest of one. RTDB stores a plain digest of the
-// name in a few records that no key protects, where a guess can be tested.
+// guessable: never an e-mail address or a phone number, nor a plain digest of
+// one. A dated unit name as BoundUnit::new_dated makes it has 10 random bytes
+// and is enough. A name of your own holds at least 10 random bytes. RTDB stores
+// a plain digest of the name in a few records that no key protects, where a
+// guess can be tested.
+//
+// A unit covers the row versions that carry it, and no other version of the
+// row. A version written before the row had its unit stays readable in the
+// history after an erase of the unit, index entries included. A later write
+// cannot add a unit to it. Give a row its units with its first write.
 
 message Empty {}
 
@@ -48,7 +55,9 @@ message BoundedRetryKey {
 // Typed retry identity carrying its lifetime class explicitly on the wire.
 message RetryKey {
   oneof kind {
-    // Perpetual payload, 16 to 63 non-zero bytes. Never expires.
+    // Perpetual payload, 16 to 63 non-zero bytes. The key has no horizon, and RTDB decides it at most once, for good.
+    // Its answer lapses: later than the shorter of 24 hours and the history window after the decision, a retry is
+    // refused KeyExpired with MAY_HAVE_APPLIED. That does not say whether the original was applied.
     bytes perpetual = 1;
     BoundedRetryKey bounded = 2;
   }
@@ -81,6 +90,13 @@ message Cut {
   // Judge expiry at the order_time_micros of the answer instead, where it has one.
   // Absent if no Batch has assigned history time at or below position.
   optional sint64 time_micros = 3;
+}
+
+// A place in the log of a database. On a database that was imported from another region it differs from the version there.
+message LogCut {
+  bytes database_id = 1;
+  uint64 log_position = 2;
+  optional int64 time_micros = 3;
 }
 
 message Key {
@@ -285,6 +301,10 @@ message TableDef {
   repeated ColumnDef columns = 2;
   repeated IndexDef indexes = 3;
   ValidMode valid_mode = 4;
+  // The rows carry _expires. Expiry is not an erase: a row past its time is no
+  // longer shown and is then deleted, but its versions and index entries stay
+  // in the history until the history floor passes them, and there is no purge
+  // receipt. To have a value gone, erase its unit.
   bool expires = 5;
   // The Binary label column, including intrinsic _place.
   // A label must not hold personal data. The labels of erased rows stay stored

@@ -4,7 +4,8 @@
     "rust/crates/typed/src/count_contributors.rs",
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/filter.rs",
-    "rust/crates/typed/src/model.rs"
+    "rust/crates/typed/src/model.rs",
+    "rust/crates/query-scan/src/visibility.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -44,7 +45,8 @@
     "proof::primary_order::primary_cmp": "rust/crates/typed/src/primary_order.rs",
     "proof::same_charge": "verification/verus/contributor_page/proof.rs",
     "proof::strict_page": "verification/verus/contributor_page/proof.rs",
-    "proof::transitive": "verification/verus/contributor_page/proof.rs"
+    "proof::transitive": "verification/verus/contributor_page/proof.rs",
+    "proof::liveness::judged_at": "rust/crates/typed/src/liveness.rs"
   },
   "controls": {
     "expiry_closed": {
@@ -830,6 +832,125 @@
         {
           "file": "rust/crates/typed/src/liveness.rs",
           "function": "ends_by_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "precedes_always_true": {
+      "defect": "`precedes` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "matches!(primary_cmp(false, previous, prior_start, (key, Some(start))), std::cmp::Ordering::Less)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_charge_always_0": {
+      "defect": "`charge` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "self.charge\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_counting_answers_true": {
+      "defect": "`counting` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "Self { charge: 0, bytes: Vec::new(), keep: false }",
+          "replace": "Self { charge: 0, bytes: Vec::new(), keep: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "counting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_keeping_answers_false": {
+      "defect": "`keeping` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "let out = Self { charge: 0, bytes: Vec::new(), keep: true };",
+          "replace": "let out = Self { charge: 0, bytes: Vec::new(), keep: false };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "keeping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_into_bytes_always_vec_new": {
+      "defect": "`into_bytes` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "self.bytes\n    }",
+          "replace": "Vec::new()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_judges_before_its_transaction": {
+      "defect": "A scan of an open transaction judges lifetimes at the cut, although the transaction is later.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/liveness.rs",
+          "find": "Some(time) if time > last => Some(time),",
+          "replace": "Some(time) if time > last => Some(last),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/liveness.rs",
+          "function": "judged_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_of_a_table_with_lifetimes_judges_none": {
+      "defect": "A scan judges no lifetime although rows of the table can expire.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/liveness.rs",
+          "find": "if asks_expired || !may_expire { return None; }",
+          "replace": "if asks_expired || may_expire { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/liveness.rs",
+          "function": "judged_at",
           "category": "postcondition not satisfied"
         }
       ]

@@ -13,7 +13,7 @@ use arrow_buffer::{
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::StatsSeed, timestamp::Timestamp, value::Value};
 
-use crate::bloom::BloomFilter;
+use crate::{bloom::BloomFilter, list_ends::ListEnds, metadata::element_place::{file_place, moved_child}};
 
 enum Mask {
     All,
@@ -150,8 +150,9 @@ pub(crate) fn has_child_offsets(columns: &StructArray) -> bool {
     columns.fields().iter().any(|field| names_children(field.name()))
 }
 
-pub(crate) fn offset_page_children(columns: &StructArray, base: i32) -> Result<StructArray> {
-    let shift = |index: i32| index.checked_add(base).ok_or_else(|| invalid("Statistics child offset overflow"));
+/// `columns` with every child place moved by `distance`.
+pub(crate) fn offset_page_children(columns: &StructArray, distance: i32) -> Result<StructArray> {
+    let shift = |index: i32| moved_child(index, distance).ok_or_else(|| invalid("Statistics child offset overflow"));
     let arrays = columns.fields().iter().zip(columns.columns()).map(|(field, array)| -> Result<ArrayRef> {
         if !names_children(field.name()) { return Ok(Arc::clone(array)); }
         if let Some(children) = array.as_any().downcast_ref::<Int32Array>() {
@@ -258,10 +259,15 @@ fn write_column(field: &Field, array: &dyn Array, root: bool, blooms: Blooms, ma
     if statistics.bytes_seen {
         statistics.flavours.insert("bytes".into(), Flavour::Bytes(statistics.bloom, statistics.byte_bounds));
     }
-    let index = i32::try_from(output.len()).map_err(invalid)?;
-    let index = index.checked_add(base).ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_METADATA, "Metadata child index overflow"))?;
+    let index = summary_place(output, base)?;
     output.push(ColumnSummary { name: field.name().clone(), root, count, flavours: statistics.flavours });
     Ok(index)
+}
+
+/// The place in the file that the next summary of `output` takes.
+fn summary_place(output: &[ColumnSummary], base: i32) -> Result<i32> {
+    file_place(output.len(), base)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_METADATA, "Metadata child index overflow"))
 }
 
 fn column_value(column: ColumnSummary) -> Result<Value> {
@@ -322,13 +328,14 @@ fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
             ))),
             Flavour::Children(_) => {
                 let item = Arc::new(Field::new("$data$", DataType::Int32, false));
-                let mut offsets = vec![0i32];
+                let mut ends = ListEnds::none();
                 let mut children = Vec::new();
                 for cell in cells() {
-                    if let Some(Flavour::Children(indices)) = cell { children.extend_from_slice(indices); }
-                    offsets.push(i32::try_from(children.len()).map_err(invalid)?);
+                    let indices = match cell { Some(Flavour::Children(indices)) => indices.as_slice(), _ => &[] };
+                    children.extend_from_slice(indices);
+                    if !ends.push(indices.len()) { return Err(invalid("Statistics list offset overflow")); }
                 }
-                (true, Arc::new(ListArray::try_new(item, OffsetBuffer::new(ScalarBuffer::from(offsets)),
+                (true, Arc::new(ListArray::try_new(item, OffsetBuffer::new(ScalarBuffer::from(ends.into_offsets())),
                     Arc::new(Int32Array::from(children)), nulls()).map_err(invalid)?))
             }
             Flavour::Bounds(..) => {
@@ -370,23 +377,17 @@ fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
 fn build_blooms<'a>(
     blooms: impl ExactSizeIterator<Item = Option<&'a BloomFilter>> + Clone,
 ) -> Result<BinaryArray> {
-    let mut offsets = Vec::with_capacity(blooms.len() + 1);
+    let mut ends = ListEnds::none();
     let mut validity = NullBufferBuilder::new(blooms.len());
-    let mut end = 0i32;
-    offsets.push(end);
     for bloom in blooms.clone() {
         validity.append(bloom.is_some());
-        if let Some(bloom) = bloom {
-            let size = i32::try_from(bloom.serialized_size()).map_err(|_| bloom_allocation_overflow())?;
-            end = end.checked_add(size).ok_or_else(bloom_allocation_overflow)?;
-        }
-        offsets.push(end);
+        if !ends.push(bloom.map_or(0, BloomFilter::serialized_size)) { return Err(invalid("Bloom metadata allocation overflow")); }
     }
 
-    let mut values = vec![0u8; end as usize];
-    for (bloom, (start, end)) in blooms.zip(offsets.iter().zip(offsets.iter().skip(1))) {
+    let mut values = vec![0u8; ends.total()];
+    for (at, bloom) in blooms.enumerate() {
         if let Some(bloom) = bloom {
-            let mut target = values.get_mut(*start as usize..*end as usize)
+            let mut target = ends.place(at).and_then(|place| values.get_mut(place))
                 .ok_or_else(|| invalid("Bloom metadata offsets pass its bytes"))?;
             bloom.write_bytes(&mut target)?;
             if !target.is_empty() {
@@ -394,12 +395,8 @@ fn build_blooms<'a>(
             }
         }
     }
-    BinaryArray::try_new(OffsetBuffer::new(offsets.into()), Buffer::from_vec(values), validity.finish())
+    BinaryArray::try_new(OffsetBuffer::new(ends.into_offsets().into()), Buffer::from_vec(values), validity.finish())
         .map_err(invalid)
-}
-
-fn bloom_allocation_overflow() -> Anomaly {
-    invalid("Bloom metadata allocation overflow")
 }
 
 fn visible_run_spans<R: RunEndIndexType>(
@@ -505,8 +502,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
                     let elements = |index: i32| output.get((index - base) as usize).map(|column| column.count)
                         .ok_or_else(|| invalid("Statistics lost a list element column"));
                     let count = elements(*first)?.saturating_add(elements(child)?);
-                    let merged = i32::try_from(output.len()).ok().and_then(|index| index.checked_add(base))
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_METADATA, "Metadata child index overflow"))?;
+                    let merged = summary_place(output, base)?;
                     output.push(ColumnSummary { name: element.name().clone(), root: false, count, flavours: StructFields::default() });
                     merged
                 }

@@ -2146,15 +2146,15 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
     let seeds_per_sec = seeds.len() as f64 / elapsed_secs.max(1e-6);
     let sometimes_map = sometimes_counts.into_inner().unwrap();
     let disk_stats = disk_totals.into_inner().unwrap();
-    let buggify_snap = buggify_sweep.snapshot();
-    let buggify_total_fires = buggify_sweep.total_fires();
+    let buggify_snap = buggify_sweep.stats().sites;
+    let buggify_total_fires = buggify_sweep.stats().total_fires();
     eprintln!(
         "sim: swept {} seeds across {workers} workers in {elapsed_secs:.2}s ({seeds_per_sec:.2} seeds/s), buggify_compiled={} fires={buggify_total_fires}, simdisk={disk_stats:?}, sometimes={sometimes_map:?}",
         seeds.len(),
         rtdb_effects::buggify::is_compiled(),
     );
     if rtdb_effects::buggify::is_compiled() && !buggify_snap.is_empty() {
-        eprintln!("sim BUGGIFY stats:\n{}", buggify_sweep.format_summary());
+        eprintln!("sim BUGGIFY stats:\n{}", buggify_sweep.stats().summary());
     }
 
     const REQUIRED: &[&str] = &[

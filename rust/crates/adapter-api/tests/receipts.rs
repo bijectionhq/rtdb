@@ -86,7 +86,8 @@ fn floor_and_purge_receipts_match_the_published_vectors() {
         let (mut purge_receipt, seal, digest) = receipt::<PurgeReceipt>(&vectors[name]);
         purge::seal(&mut purge_receipt, cell, pool, &signer).unwrap();
         assert_eq!(purge_receipt.seal, seal, "{name}");
-        let verified = purge::verify(&purge_receipt, &slot).unwrap();
+        assert!(purge::verify(&purge_receipt, &slot).is_err(), "{name} states no key home");
+        let verified = purge::verify_accepting(&purge_receipt, &slot, purge::AcceptedKeyHomes::Any).unwrap();
         assert_eq!(verified.receipt, digest, "{name}");
         assert_eq!(
             (

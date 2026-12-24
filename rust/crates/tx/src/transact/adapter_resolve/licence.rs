@@ -23,6 +23,8 @@ pub(super) enum By {
     Sweep,
     /// A page that reclaims ended bounds.
     Reclaim,
+    /// The refusal of a submission, whose arm had no room in a bound or was refused before that.
+    Refusal,
 }
 
 /// What a write does to stored rows.
@@ -86,6 +88,42 @@ pub(super) fn ruling(occasion: Occasion, licence: Licence) -> Ruling {
     }
 }
 
+/// What the operations of an arm say about one row, in what they ask for by its key, its table and its units.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+pub(super) struct Asks {
+    /// An operation names the row by its key and asks for this change.
+    pub(super) row: bool,
+    /// An operation drops the table.
+    pub(super) table: bool,
+    /// An erase names the units under which the row is erased.
+    pub(super) units: bool,
+    /// An erase under a hold keeps copies in this table.
+    pub(super) copies: bool,
+}
+
+/// Whether an operation asks for `change` to a row of which the operations say `asks`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match change {
+        Change::Put => asks.row || asks.table || asks.copies,
+        Change::Erase => asks.units,
+        Change::Drop => asks.table,
+        Change::RemoveAlways | Change::RemoveFromCommit | Change::RemoveInterval | Change::Fold => asks.row,
+        Change::EndExpiries => false,
+        Change::Declare => true,
+    },
+))]
+pub(super) fn names(change: Change, asks: Asks) -> bool {
+    match change {
+        Change::Put => asks.row || asks.table || asks.copies,
+        Change::Erase => asks.units,
+        Change::Drop => asks.table,
+        Change::RemoveAlways | Change::RemoveFromCommit | Change::RemoveInterval | Change::Fold => asks.row,
+        Change::EndExpiries => false,
+        Change::Declare => true,
+    }
+}
+
 /// What explains `change` to a row of a table of `owner` in the frame of a decision `by`. `named` says that an operation of
 /// the batch asks for this change, and `bare` that the change depends on no erasure unit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -93,13 +131,16 @@ pub(super) fn ruling(occasion: Occasion, licence: Licence) -> Ruling {
         by is Sweep && !(change is Fold) ==> (out is Given) == (change is RemoveAlways || change is EndExpiries
             || (owner is Bounds && bare && (change is Put || change is RemoveFromCommit))),
         by is Reclaim ==> (out is Given) == (owner is Bounds && change is RemoveAlways && bare),
+        by is Refusal ==> (out is Given) == (owner is Bounds && bare
+            && (change is Put || change is RemoveFromCommit || change is RemoveAlways)),
         by is Batch && change is EndExpiries ==> !(out is Given),
-        change is Fold ==> (out is Given) == (named && !(by is Reclaim)),
+        change is Fold ==> (out is Given) == (named && !(by is Reclaim) && !(by is Refusal)),
         change is Declare ==> (out is Given) == (by is Batch),
         by is Batch && (change is Erase || change is Drop || change is RemoveInterval) ==> (out is Given) == named,
         by is Batch && change is Put ==> (out is Given) == (named || owner is Bounds || owner is Bindings),
         by is Batch && change is RemoveFromCommit ==> (out is Given) == (named || (owner is Bounds && bare)),
-        by is Batch && change is RemoveAlways ==> (out is Given) == (named && (owner is Bindings ==> bare)),
+        by is Batch && change is RemoveAlways ==> (out is Given)
+            == ((named && (owner is Bindings ==> bare)) || (owner is Bounds && bare)),
         !(out is Given) ==> (out is Unexplained) == (by is Batch
             && (change is Put || change is Erase || change is Drop || (change is RemoveFromCommit && bare))),
 ))]
@@ -115,11 +156,15 @@ pub(super) fn licensed(by: By, owner: Owner, change: Change, named: bool, bare: 
             _ => false,
         },
         By::Reclaim => bounds && bare && match change { Change::RemoveAlways => true, _ => false },
+        By::Refusal => bounds && bare && match change {
+            Change::Put | Change::RemoveFromCommit | Change::RemoveAlways => true,
+            _ => false,
+        },
         By::Batch => match change {
             Change::Put => named || bounds || bindings,
             Change::Erase | Change::Drop | Change::RemoveInterval | Change::Fold => named,
             Change::RemoveFromCommit => named || (bounds && bare),
-            Change::RemoveAlways => named && (bare || !bindings),
+            Change::RemoveAlways => (named && (bare || !bindings)) || (bounds && bare),
             Change::EndExpiries => false,
             Change::Declare => true,
         },

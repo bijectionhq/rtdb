@@ -152,8 +152,8 @@
     "proof::evidence::split_birth": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::evidence::recover": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::evidence_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::evidence::length_width": "rust/crates/log/src/scoped_head/evidence.rs",
-    "proof::evidence::width_length": "rust/crates/log/src/scoped_head/evidence.rs",
+    "proof::head_word::value_bytes32": "rust/crates/value/src/big_endian.rs",
+    "proof::head_word::bytes_value32": "rust/crates/value/src/big_endian.rs",
     "proof::evidence::split_length": "rust/crates/log/src/scoped_head/evidence.rs",
     "proof::restore::encode": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::decode": "rust/crates/log/src/scoped_head/restore.rs",
@@ -238,7 +238,6 @@
     "proof::cut::RecordedCut::parked": "rust/crates/log/src/scoped_head/cut.rs",
     "proof::basis_cut::DatabaseId::same": "rust/crates/value/src/coord/cut.rs",
     "proof::cut::size": "rust/crates/log/src/scoped_head/cut.rs",
-    "proof::cut::prefix": "rust/crates/log/src/scoped_head/cut.rs",
     "proof::cut::signed": "rust/crates/log/src/scoped_head/cut.rs",
     "proof::cut::injective": "rust/crates/log/src/scoped_head/cut.rs",
     "proof::cut::append": "rust/crates/log/src/scoped_head/cut.rs",
@@ -317,6 +316,7 @@
     "proof::coverage::position": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::past": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::newest": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "proof::coverage::newest_within": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::unique": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::find": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::contains": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -424,8 +424,8 @@
     "proof::writer_equivalence": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::winners::independent": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::independent_writers": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::codec::heads": "rust/crates/reclaim-ledger/src/collection/codec.rs",
-    "proof::codec::words": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+    "proof::head_word::heads": "rust/crates/value/src/big_endian.rs",
+    "proof::head_word::ends": "rust/crates/value/src/big_endian.rs",
     "proof::codec::root_ends": "rust/crates/reclaim-ledger/src/collection/codec.rs",
     "proof::codec::entry_ends": "rust/crates/reclaim-ledger/src/collection/codec.rs",
     "proof::codec::separated": "rust/crates/reclaim-ledger/src/collection/codec.rs",
@@ -479,6 +479,10 @@
     "proof::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::coverage::RootHistory::winners": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::edit::Edited::register": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+    "proof::edit::Edited::staged": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+    "proof::edit::StagedRoot::database": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+    "proof::edit::StagedRoot::epoch": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+    "proof::edit::StagedRoot::root": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::edit::ParkAdmission::belongs_to": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::edit::ParkAdmission::names": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::register::RootRegister::admit_park": "rust/crates/reclaim-ledger/src/collection/edit.rs",
@@ -702,6 +706,11 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
           "function": "judge",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
+          "function": "verdict",
           "category": "postcondition not satisfied"
         }
       ]
@@ -3387,11 +3396,6 @@
           "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
           "function": "claim_round",
           "category": "precondition not satisfied"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "function": "claim_round",
-          "category": "assertion failed"
         }
       ]
     },
@@ -4197,6 +4201,23 @@
         }
       ]
     },
+    "coverage_no_limit": {
+      "defect": "A reader without a limit finds only a root at the first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "None => u64::MAX };",
+          "replace": "None => 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "newest_within",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "coverage_miss": {
       "defect": "Return the insertion point instead of an exact hit.",
       "mutate": [
@@ -4573,6 +4594,11 @@
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "hold",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "hold",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -4777,6 +4803,11 @@
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
           "function": "valid_entries",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "function": "valid_entries",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -5036,7 +5067,7 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "keeps_newest",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -5812,11 +5843,6 @@
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "writer_roots",
           "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "writer_roots",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -5833,7 +5859,7 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "writer_roots",
-          "category": "precondition not satisfied"
+          "category": "assertion failed"
         },
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -5855,7 +5881,7 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "writer_roots",
-          "category": "precondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -6076,6 +6102,11 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
           "function": "for_writer",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "function": "for_writer",
           "category": "precondition not satisfied"
         }
       ]
@@ -6090,6 +6121,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "function": "for_writer",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
           "function": "for_writer",
@@ -6366,11 +6402,6 @@
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "independent_writers",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "independent_writers",
-          "category": "precondition not satisfied"
         }
       ]
     },
@@ -6385,8 +6416,38 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "keeps_newest",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "newest_decides",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "promotion_consistent",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "function": "valid_entries",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "function": "extend",
+          "category": "assertion failed"
+        },
+        {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
           "function": "included",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "function": "retain",
           "category": "precondition not satisfied"
         }
       ]
@@ -6402,8 +6463,28 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "hold",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "removed",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "function": "placed",
+          "category": "assertion failed"
+        },
+        {
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
           "function": "same_members",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "function": "valid_entries",
           "category": "assertion failed"
         }
       ]
@@ -6501,6 +6582,21 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "function": "from_bytes",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "function": "stored",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "canonical_register",
@@ -6672,7 +6768,7 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "rival_takeovers",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         },
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -6712,6 +6808,23 @@
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "publication_occupies",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "staged_without_hold": {
+      "defect": "A root that the register does not hold gives the evidence for its object.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "if self.next.holds(root) { Some(StagedRoot { database, epoch, root }) } else { None }",
+          "replace": "Some(StagedRoot { database, epoch, root })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "staged",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -6776,6 +6889,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "edited",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
           "function": "edited",
@@ -6844,6 +6962,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
           "function": "select",

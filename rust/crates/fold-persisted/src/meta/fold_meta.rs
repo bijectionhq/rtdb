@@ -278,7 +278,7 @@ impl From<Defined> for DefinedWire {
     }
 }
 
-/// One cap per DbHead map (G20). Anything that would grow with rows or batches is not held here at all.
+/// One cap per DbHead map (G20). Anything else that would grow with rows or batches is not held here at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeadLimits {
     pub tables: usize,
@@ -286,6 +286,8 @@ pub struct HeadLimits {
     pub scoped_holds: usize,
     /// The pin register's budget per class (R45).
     pub pins: rtdb_history::history_pin::PinLimits,
+    /// The most bytes of a root that the instant series may take when a decision puts samples. A fold never refuses by it.
+    pub instant_series_bytes: usize,
 }
 
 impl Default for HeadLimits {
@@ -293,6 +295,7 @@ impl Default for HeadLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, scoped_holds: 256,
             pins: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
+            instant_series_bytes: rtdb_typed::instant::MAX_INSTANT_SERIES_BYTES,
         }
     }
 }
@@ -332,6 +335,12 @@ impl DbHead {
     /// raw keeper readings ONCE under its X-7 `ClockBounds` before folding here, so callers
     /// consume this value directly and MUST NOT subtract `max_ahead_us` a second time.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.index.witness.0 }
+
+    /// The least census moment that a writer grants to the next batch: the one of the last batch, and the time that the log
+    /// has witnessed since.
+    pub fn census_floor(&self) -> Timestamp {
+        self.witnessed_lo().map_or(self.census_fold().moment_time(), |lo| lo.max(self.census_fold().moment_time()))
+    }
 
     /// Typed already-widened true-time lower bound (`WitnessedLower`) carried by this fold.
     pub fn witnessed_lower(&self) -> Option<rtdb_value::lapse::WitnessedLower> {
@@ -609,13 +618,31 @@ impl DbHead {
         self.index.erasure.reflected_erase_at(issuer, position)
     }
 
+    /// The version of each erase that `asked` takes, if it closed its units there and left its rows to later records, and can
+    /// have taken a row of `table`. Once every row is named, the names say whether it did.
+    pub fn closings_reaching(
+        &self, masks: &rtdb_fold_core::erasure::LineageErasures, table: &TableRef, asked: impl Fn(u64) -> bool,
+    ) -> impl Iterator<Item = u64> {
+        masks.closings().filter_map(move |(issuer, at, resolved)| {
+            // On another line the rows are named by the record that reflects the erase, and it has no version before that.
+            if !self.contains_origin(Basis::new(issuer, at)) || !asked(at) { return None; }
+            let names = resolved.is_some_and(|last| {
+                masks.boundaries(table).into_iter().flat_map(|entries| entries.values()).flat_map(|boundaries| boundaries.iter())
+                    .filter_map(|boundary| self.erase_on_history(boundary.issuer, boundary.version.0))
+                    .any(|named| at < named.0 && named <= last)
+            });
+            rtdb_typed::changes::reaches_table(resolved.is_some(), names).then_some(at)
+        })
+    }
+
     /// The last version of this history at which an erase of `issuer` at or below `through` can have taken effect, or none
     /// if no such erase reached it yet. For a version that a restore undid, it is the version of the restore.
     pub fn last_erase_through(&self, issuer: [u8; 16], through: u64) -> Option<Version> {
-        let own = self.head().basis.database_id() == issuer;
-        let shared = if own { Some(self.head().basis.position()) } else { self.shared_ancestor_through(issuer) };
-        let at = self.index.erasure.last_effect_of(issuer, shared, through)?;
-        Some(Version(self.index.lineage.undone_restore(at).map_or(at, |mark| mark.at)))
+        let head = self.head().basis;
+        let undone = |at| self.index.lineage.undone_restore(at).map(|mark| mark.at);
+        self.index.erasure.last_erase_through(
+            issuer, through, head.database_id() == issuer, head.position(), self.shared_ancestor_through(issuer), undone,
+        )
     }
 
     /// The replacement this ledger entry names for a source version on the receiving history.
@@ -842,8 +869,7 @@ impl DbHead {
     /// The first version whose rows a read of `table` at `version` shows: that of its newest drop, 0 without one, and no version
     /// while the name is dropped. A restore or a fork takes the definitions of its cut, so a drop after that cut hides nothing.
     pub fn shown_from(&self, table: &TableRef, version: rtdb_value::coord::Version) -> u64 {
-        self.index.definitions.defined(table, Basis::new(self.head().basis.database_id(), version.0))
-            .map_or(0, |defined| defined.line().rows_from())
+        self.index.definitions.shown_from(table, Basis::new(self.head().basis.database_id(), version.0))
     }
 
     /// [`DbHead::shown_from`] at the head: every stored row of `table` below it belongs to an earlier table of the name.

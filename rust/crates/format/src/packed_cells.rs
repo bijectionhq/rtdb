@@ -69,6 +69,8 @@ impl Cuts {
 impl PackedCells {
     pub closed spec fn cells(self) -> Seq<Seq<u8>> { cells_of(self.offsets@, self.data@) }
 
+    pub closed spec fn bytes(self) -> Seq<u8> { self.data@ }
+
     pub closed spec fn well(self) -> bool { cuts(self.offsets@) && self.offsets@.last() == self.data@.len() }
 }
 
@@ -198,9 +200,16 @@ impl PackedCells {
 
     /// Every cell's bytes, in order.
     #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.bytes()))]
     pub fn data(&self) -> &[u8] { self.data.as_slice() }
 
     /// The offsets and the bytes, for a reader that holds them in the same form.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            cells_of(out.0@, out.1@) == self.cells(),
+            out.1@ == self.bytes(),
+            self.well() ==> cuts(out.0@) && out.0@.last() == out.1@.len(),
+    ))]
     pub fn into_parts(self) -> (Vec<u32>, Vec<u8>) { (self.offsets, self.data) }
 }
 

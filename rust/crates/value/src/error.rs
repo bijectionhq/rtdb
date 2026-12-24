@@ -2,9 +2,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt, time::Duration};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod code;
+pub use code::Code;
 mod diagnostics;
 pub use diagnostics::Diagnostics;
 mod kind;
+mod facts;
+mod pool_need;
+pub use facts::{CurrentLineage, HeldScope, HeldSuspension, MovedHead, UndoneBy};
+pub use pool_need::{PoolNeed, PoolWork};
+mod remedy;
+pub use remedy::{Remedy, Repeat};
 pub use kind::{
     AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind,
     LimitKind, NotFoundKind, Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion,
@@ -136,6 +145,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)) => "rtdb.error/incorrect-limit-exceeded-row-count",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RecordSize)) => "rtdb.error/incorrect-limit-exceeded-record-size",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)) => "rtdb.error/incorrect-limit-exceeded-row-deadlines",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::SeriesBytes)) => "rtdb.error/incorrect-limit-exceeded-series-bytes",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinRead)) => "rtdb.error/incorrect-limit-exceeded-pin-read",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinDurable)) => "rtdb.error/incorrect-limit-exceeded-pin-durable",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinSystem)) => "rtdb.error/incorrect-limit-exceeded-pin-system",
@@ -212,7 +222,6 @@ impl Kind {
             Self::Conflict(ConflictKind::BirthEndedUnborn) => "rtdb.error/conflict-birth-ended-unborn",
             Self::Conflict(ConflictKind::BirthPoolUncovered) => "rtdb.error/conflict-birth-pool-uncovered",
             Self::Conflict(ConflictKind::RestoreGivenUp) => "rtdb.error/conflict-restore-given-up",
-            Self::Conflict(ConflictKind::ReadFenceAdvanced) => "rtdb.error/conflict-read-fence-advanced",
             Self::Conflict(ConflictKind::LedgerOvertaken) => "rtdb.error/conflict-ledger-overtaken",
             Self::Conflict(ConflictKind::ClockRefused) => "rtdb.error/conflict-clock-refused",
             Self::Conflict(ConflictKind::SuccessorMoved) => "rtdb.error/conflict-successor-moved",
@@ -287,20 +296,6 @@ impl Kind {
             Self::Route(route) => route.code(),
         }
     }
-
-    /// The code an anomaly decoded from its kind alone holds: the kind's own name, bound to the kind.
-    pub fn code(&self) -> Code {
-        Code::new(self.name(), self.clone())
-    }
-}
-
-/// An owner-declared error code bound to its `Kind` at declaration time.
-/// A decoded anomaly's `Code` is its kind's own, [`Kind::code`]. A Busy refusal may also carry
-/// the producer's name for display and forwarding through another protocol.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Code {
-    pub name: &'static str,
-    pub kind: Kind,
 }
 
 impl Code {
@@ -492,7 +487,7 @@ impl Anomaly {
 
     /// The write lands a row whose units include `unit`, which an erase at or before its position closed.
     pub fn erased(unit: Vec<u8>) -> Self {
-        let hex: String = unit.iter().map(|byte| format!("{byte:02x}")).collect();
+        let hex = crate::ordered_hex::hex_bytes(&unit);
         let message = format!("The unit {hex} was erased; no write may land a row carrying it");
         Self::from_code(Code::new(ERASED_UNIT, Kind::Conflict(ConflictKind::Erased { unit })), message)
     }
@@ -508,7 +503,7 @@ impl Anomaly {
     pub fn with_rejected_grant_root(mut self, root: RejectedGrantRoot<'_>) -> Self {
         self = self.with_context("root-id", root.id.into()).with_context("root-version", root.version.into());
         if let Some(version) = root.current_version {
-            self = self.with_context("current-root-version", version.into());
+            self = self.with_current_root_version(version);
         }
         if let Some(pool) = root.pool {
             self = self.with_context("root-pool", pool.into());
@@ -523,7 +518,7 @@ impl Anomaly {
         Some(RejectedGrantRoot {
             id: self.context.get("root-id")?.as_str()?,
             version: self.context.get("root-version")?.as_u64()?,
-            current_version: self.context.get("current-root-version").and_then(Value::as_u64),
+            current_version: self.current_root_version(),
             pool: self.context.get("root-pool").and_then(Value::as_str),
         })
     }
@@ -554,50 +549,6 @@ impl Anomaly {
         }
     }
 
-    /// The database `database` is suspended under `writer_epoch`, fenced at `fence` (position and recorded time) once
-    /// the suspension is decided.
-    pub fn suspended(database: [u8; 16], writer_epoch: u64, fence: Option<(u64, Option<i64>)>) -> Self {
-        let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
-        let suspended = Self::from_code(
-            Code::new(SUSPENDED, Kind::Conflict(ConflictKind::Suspended)),
-            "The database is suspended until a resume",
-        )
-        .with_context("database", hex.into())
-        .with_context("writer-epoch", writer_epoch.into());
-        match fence {
-            Some((position, time)) => suspended
-                .with_context("fence-position", position.into())
-                .with_context("fence-time", time.map_or(Value::Null, Value::from)),
-            None => suspended,
-        }
-    }
-
-    pub fn head_moved(
-        database: [u8; 16], position: u64, time: Option<i64>, head_version: u64,
-        held: Option<(u64, &[u8], &str, &str)>,
-    ) -> Self {
-        let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
-        let moved = Self::from_code(
-            Code::new(HEAD_MOVED, Kind::Conflict(ConflictKind::HeadMoved)),
-            "The database head moved past the expected cut",
-        )
-        .with_context("database", hex.into())
-        .with_context("head-position", position.into())
-        .with_context("head-time", time.map_or(Value::Null, Value::from))
-        .with_context("head-version", head_version.into());
-        match held {
-            Some((writer_epoch, retry_key, pool, cell)) => {
-                let key_hex: String = retry_key.iter().map(|byte| format!("{byte:02x}")).collect();
-                moved
-                    .with_context("writer-epoch", writer_epoch.into())
-                    .with_context("suspension-retry-key", key_hex.into())
-                    .with_context("pool", pool.into())
-                    .with_context("cell", cell.into())
-            }
-            None => moved,
-        }
-    }
-
     pub fn cut_undone(database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         Self::undone_by(
             Code::new(CUT_UNDONE, Kind::Conflict(ConflictKind::CutUndone)),
@@ -609,13 +560,7 @@ impl Anomaly {
     /// `marker`, at the cut `cap` (time `cap_time`) of `database`, undid, with the context the typed `Undone` refusal names.
     pub fn undone_by(code: Code, message: impl Wording, database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         debug_assert!(matches!(code.kind, Kind::Conflict(ConflictKind::CutUndone)), "an undone refusal is of the CutUndone kind");
-        let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
-        let cap_time = (cap > 0).then_some(cap_time).flatten();
-        Self::from_code(code, message)
-        .with_context("database", hex.into())
-        .with_context("restored-marker", marker.into())
-        .with_context("cap-position", cap.into())
-        .with_context("cap-time", cap_time.map_or(Value::Null, Value::from))
+        Self::from_code(code, message).with_undone(UndoneBy { database, marker, cap, cap_time_micros: cap_time })
     }
 
     pub fn is_gone(&self) -> bool {
@@ -646,7 +591,10 @@ impl Anomaly {
         self
     }
 
-    pub fn is(&self, kind: &Kind) -> bool { &self.kind == kind }
+    pub fn is(&self, kind: &Kind) -> bool { code::same_kind(&self.kind, kind) }
+
+    /// Whether a memory budget had no room ([`Kind::is_memory_exhausted`]).
+    pub fn is_memory_exhausted(&self) -> bool { self.kind.is_memory_exhausted() }
 
     pub fn category(&self) -> AnomalyCategory {
         self.kind.category()
@@ -937,7 +885,6 @@ mod tests {
             Kind::Conflict(ConflictKind::ForkDiscardSelected),
             Kind::Conflict(ConflictKind::ForkIdSpent),
             Kind::Conflict(ConflictKind::BirthEndedUnborn),
-            Kind::Conflict(ConflictKind::BirthPoolUncovered),
             Kind::Conflict(ConflictKind::RestoreGivenUp),
             Kind::Unsupported(UnsupportedKind::BehindSchema),
             Kind::Fault(FaultKind::UnrecordableDecision),
@@ -954,6 +901,8 @@ mod tests {
             let fault = Kind::Fault(leaf);
             assert_eq!((fault.category(), fault.retry(), fault.effect()), (AnomalyCategory::Fault, Retry::Never, OutcomeEffect::MayHaveApplied));
         }
+        let uncovered = Kind::Conflict(ConflictKind::BirthPoolUncovered);
+        assert_eq!((uncovered.retry(), uncovered.effect()), (Retry::Never, OutcomeEffect::MayHaveApplied), "the earlier birth may stand");
         let missing = Kind::Unavailable(UnavailableKind::KeyMissing);
         assert_eq!((missing.retry(), missing.effect()), (Retry::Never, OutcomeEffect::MayHaveApplied));
         for (leaf, was) in [
@@ -961,7 +910,6 @@ mod tests {
             (Kind::Incorrect(IncorrectKind::NotDisposed), Kind::Incorrect(IncorrectKind::Invalid)),
             (Kind::Incorrect(IncorrectKind::NotEnded), Kind::Incorrect(IncorrectKind::Invalid)),
             (Kind::NotFound(NotFoundKind::NoHead), Kind::NotFound(NotFoundKind::NotFound)),
-            (Kind::Conflict(ConflictKind::ReadFenceAdvanced), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::LedgerOvertaken), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ClockRefused), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::SuccessorMoved), Kind::Conflict(ConflictKind::Conflict)),
@@ -1071,7 +1019,7 @@ mod tests {
         ];
         for limit in [LimitKind::MemoryBudget, LimitKind::Configuration, LimitKind::Program, LimitKind::MessageSize,
             LimitKind::RequestSize, LimitKind::QuerySpill, LimitKind::BatchSize, LimitKind::KeySize, LimitKind::RowCount,
-            LimitKind::RecordSize, LimitKind::RowDeadlines, LimitKind::PinRead, LimitKind::PinDurable, LimitKind::PinSystem, LimitKind::PinAccount] {
+            LimitKind::RecordSize, LimitKind::RowDeadlines, LimitKind::SeriesBytes, LimitKind::PinRead, LimitKind::PinDurable, LimitKind::PinSystem, LimitKind::PinAccount] {
             kinds.push(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)));
         }
         for dimension in [Overload::AwakeState, Overload::WakesInFlight, Overload::Forks, Overload::Connections,

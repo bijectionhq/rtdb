@@ -48,6 +48,7 @@ pub enum ScalarId {
     Abs, Ceil, Floor, Round, Power, Sqrt, Exp, Ln, Log, Log10,
     Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh,
     Greatest, Least, Double, MetaDouble, RealAsDouble,
+    SqlSqrt, SqlExp, SqlLn, SqlLog10, SqlLog, SqlPower, SqlSin, SqlCos, SqlTan, SqlAsin, SqlAcos, SqlRound,
     // Comparison & predicates
     Eq, NotEq, Lt, LtEq, Gt, GtEq, StrictEq, NullEq, DistinctFrom,
     Compare, CompareNullsFirst, CompareNullsLast, SqlCompare, IdEqAny,
@@ -58,12 +59,12 @@ pub enum ScalarId {
     BitAnd, BitOr, BitXor, BitNot, BitShiftLeft, BitShiftRight,
     // String & regex
     Concat, Length, OctetLength, Lower, Upper, Trim, Ltrim, Rtrim,
-    Substring, Overlay, DefaultOverlayLength, Position, OctetPosition, Replace, Reverse, SplitPart, StringToArray,
-    Format, QuoteIdent, ParseIdent, Like, Ilike, LikeRegex, RegexpReplace, Str,
+    Substring, Overlay, DefaultOverlayLength, Position, OctetPosition, Replace, SqlReplace, SqlOverlay, Reverse, SplitPart, StringToArray,
+    Format, QuoteIdent, ParseIdent, Like, Ilike, LikeRegex, RegexpReplace, Str, SqlFormat, SqlStr,
     // Temporal
     CurrentTimestamp, CurrentDate, CurrentTime, CurrentTimezone,
     LocalDate, LocalTime, LocalTimestamp,
-    DateTrunc, DateBin, Extract, Age, RangeBins, EpochNanosBe, AtTimeZone,
+    DateTrunc, DateBin, SqlDateBin, Extract, SqlSecond, SqlEpoch, Age, RangeBins, EpochNanosBe, AtTimeZone,
     // Period
     Period, PeriodLower, PeriodUpper, LowerInf, UpperInf,
     PeriodContains, PeriodEquals, PeriodOverlaps,
@@ -73,7 +74,7 @@ pub enum ScalarId {
     PeriodLags, PeriodStrictlyLags, PeriodImmediatelyLags,
     PeriodLeads, PeriodStrictlyLeads, PeriodImmediatelyLeads,
     // Collection, URI, Keyword, Patch, Series, Row-numbering
-    Nth, GetField, Cardinality, ArrayLength, ArrayLower, ArrayUpper, TrimArray, Set,
+    Nth, GetField, Cardinality, ArrayLength, ArrayLower, ArrayUpper, SqlArrayLength, SqlArrayLower, SqlArrayUpper, TrimArray, SqlTrimArray, Set,
     Coalesce, Nullif,
     Keyword, LocalName, Namespace,
     UriScheme, UriUserInfo, UriHost, UriPort, UriPath, UriQuery, UriFragment,
@@ -122,6 +123,9 @@ impl ScalarId {
             S::Sinh => "sinh", S::Cosh => "cosh", S::Tanh => "tanh",
             S::Greatest => "greatest", S::Least => "least", S::Double => "double", S::MetaDouble => "_meta_double",
             S::RealAsDouble => "_real_as_double",
+            S::SqlSqrt => "_sql_sqrt", S::SqlExp => "_sql_exp", S::SqlLn => "_sql_ln", S::SqlLog10 => "_sql_log10",
+            S::SqlLog => "_sql_log", S::SqlPower => "_sql_power", S::SqlSin => "_sql_sin", S::SqlCos => "_sql_cos",
+            S::SqlTan => "_sql_tan", S::SqlAsin => "_sql_asin", S::SqlAcos => "_sql_acos", S::SqlRound => "_sql_round",
             S::Eq => "==", S::NotEq => "<>", S::Lt => "<", S::LtEq => "<=", S::Gt => ">", S::GtEq => ">=",
             S::StrictEq => "===", S::NullEq => "null_eq", S::DistinctFrom => "distinct_from",
             S::Compare => "compare", S::CompareNullsFirst => "compare_nulls_first", S::CompareNullsLast => "compare_nulls_last",
@@ -136,13 +140,15 @@ impl ScalarId {
             S::Concat => "concat", S::Length => "character_length", S::OctetLength => "octet_length",
             S::Lower => "lower", S::Upper => "upper", S::Trim => "trim", S::Ltrim => "trim_leading", S::Rtrim => "trim_trailing",
             S::Substring => "substring", S::Overlay => "overlay", S::DefaultOverlayLength => "default_overlay_length",
-            S::Position => "position", S::OctetPosition => "octet_position", S::Replace => "replace", S::Reverse => "reverse",
+            S::Position => "position", S::OctetPosition => "octet_position", S::Replace => "replace", S::SqlReplace => "_sql_replace", S::SqlOverlay => "_sql_overlay", S::Reverse => "reverse",
             S::SplitPart => "split_part", S::StringToArray => "string_to_array",
             S::Format => "format", S::QuoteIdent => "quote_ident", S::ParseIdent => "parse_ident",
             S::Like => "like", S::Ilike => "ilike", S::LikeRegex => "like_regex", S::RegexpReplace => "regexp_replace", S::Str => "str",
+            S::SqlFormat => "_sql_format", S::SqlStr => "_sql_str",
             S::CurrentTimestamp => "current_timestamp", S::CurrentDate => "current_date", S::CurrentTime => "current_time",
             S::CurrentTimezone => "current_timezone", S::LocalDate => "local_date", S::LocalTime => "local_time", S::LocalTimestamp => "local_timestamp",
-            S::DateTrunc => "date_trunc", S::DateBin => "date_bin", S::Extract => "extract", S::Age => "age",
+            S::DateTrunc => "date_trunc", S::DateBin => "date_bin", S::SqlDateBin => "_sql_date_bin",
+            S::Extract => "extract", S::SqlSecond => "_sql_second", S::SqlEpoch => "_sql_epoch", S::Age => "age",
             S::RangeBins => "range_bins", S::EpochNanosBe => "epoch_nanos_be",
             S::AtTimeZone => "at_time_zone",
             S::Period => "period", S::PeriodLower => "lower", S::PeriodUpper => "upper", S::LowerInf => "lower_inf", S::UpperInf => "upper_inf",
@@ -154,7 +160,8 @@ impl ScalarId {
             S::PeriodLeads => "leads", S::PeriodStrictlyLeads => "strictly_leads", S::PeriodImmediatelyLeads => "immediately_leads",
             S::Nth => "nth", S::GetField => "get_field", S::Cardinality => "cardinality",
             S::ArrayLength => "array_length", S::ArrayLower => "array_lower", S::ArrayUpper => "array_upper",
-            S::TrimArray => "trim_array", S::Set => "set", S::Coalesce => "coalesce", S::Nullif => "nullif",
+            S::SqlArrayLength => "_sql_array_length", S::SqlArrayLower => "_sql_array_lower", S::SqlArrayUpper => "_sql_array_upper",
+            S::TrimArray => "trim_array", S::SqlTrimArray => "_sql_trim_array", S::Set => "set", S::Coalesce => "coalesce", S::Nullif => "nullif",
             S::Keyword => "keyword", S::LocalName => "local_name", S::Namespace => "namespace",
             S::UriScheme => "uri_scheme", S::UriUserInfo => "uri_user_info", S::UriHost => "uri_host",
             S::UriPort => "uri_port", S::UriPath => "uri_path", S::UriQuery => "uri_query", S::UriFragment => "uri_fragment",
@@ -351,8 +358,8 @@ pub enum Params {
 }
 
 impl Params {
-    pub fn fixed(patterns: impl Into<Vec<TypePattern>>) -> Self {
-        Self::Fixed(patterns.into())
+    pub fn fixed(patterns: impl IntoIterator<Item = TypePattern>) -> Self {
+        Self::Fixed(patterns.into_iter().collect())
     }
 
     pub fn matches(&self, args: &[LogicalType]) -> bool {
@@ -378,6 +385,8 @@ pub enum ResultRule {
     FixedNullable(LogicalType),
     SameAsArg(usize),
     PromoteArgs,
+    /// The common type of the arguments that are not NULL alone, for a function that skips NULL.
+    PromotePresent,
     Derived(fn(&[LogicalType]) -> Result<LogicalType>),
 }
 
@@ -388,6 +397,7 @@ impl std::fmt::Debug for ResultRule {
             Self::FixedNullable(ty) => f.debug_tuple("FixedNullable").field(ty).finish(),
             Self::SameAsArg(idx) => f.debug_tuple("SameAsArg").field(idx).finish(),
             Self::PromoteArgs => f.write_str("PromoteArgs"),
+            Self::PromotePresent => f.write_str("PromotePresent"),
             Self::Derived(_) => f.write_str("Derived"),
         }
     }
@@ -425,6 +435,17 @@ impl ResultRule {
                 if args.contains(&LogicalType::Nothing) {
                     Ok(LogicalType::Nothing)
                 } else if args.contains(&LogicalType::Null) {
+                    Ok(LogicalType::Null)
+                } else {
+                    least_upper_bound(args).ok_or_else(|| {
+                        Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Incompatible argument types")
+                    })
+                }
+            }
+            Self::PromotePresent => {
+                if args.contains(&LogicalType::Nothing) {
+                    Ok(LogicalType::Nothing)
+                } else if args.iter().all(|ty| *ty == LogicalType::Null) {
                     Ok(LogicalType::Null)
                 } else {
                     least_upper_bound(args).ok_or_else(|| {
@@ -546,15 +567,16 @@ impl ComputeDispatch {
         let mut policy = EvaluationPolicy::default();
         policy.order = match scalar {
             S::Round => ArgumentOrder::FiniteFirst,
-            S::Log => ArgumentOrder::PresentSecond,
-            S::DateBin => ArgumentOrder::IntervalOriginSource,
+            S::Log | S::SqlLog => ArgumentOrder::PresentSecond,
+            S::DateBin | S::SqlDateBin => ArgumentOrder::IntervalOriginSource,
             S::Age => ArgumentOrder::DeferNonNullCast,
             _ => ArgumentOrder::Eager,
         };
         policy.literal_null = match scalar {
-            S::Compare | S::Power | S::Log | S::Substring | S::Replace | S::StringToArray
+            S::Compare | S::Power | S::SqlPower | S::Log | S::SqlLog | S::Substring | S::Replace | S::SqlReplace
             | S::Like | S::Ilike => LiteralNull::SelectBeforeFirst,
-            S::FormatType => LiteralNull::SelectBeforePrefix(1),
+            // A NULL delimiter splits into characters, and a NULL null string stands for none.
+            S::FormatType | S::StringToArray => LiteralNull::SelectBeforePrefix(1),
             S::Mod => LiteralNull::SelectAll,
             scalar if scalar.is_bitwise() => LiteralNull::SkipAll,
             _ => LiteralNull::Kernel,
@@ -570,10 +592,13 @@ impl ComputeDispatch {
             S::EntitySortKey => OperandAccess::ParameterEntityId,
             S::Patch => OperandAccess::PatchFields,
             S::TrimArray => OperandAccess::Array(ArrayAccess::Trim),
+            S::SqlTrimArray => OperandAccess::Array(ArrayAccess::SqlTrim),
             S::Cardinality => OperandAccess::Array(ArrayAccess::Cardinality),
             S::ArrayLength => OperandAccess::Array(ArrayAccess::Length),
             S::ArrayLower => OperandAccess::Array(ArrayAccess::Lower),
             S::ArrayUpper => OperandAccess::Array(ArrayAccess::Upper),
+            S::SqlArrayLength | S::SqlArrayUpper => OperandAccess::Array(ArrayAccess::SqlUpper),
+            S::SqlArrayLower => OperandAccess::Array(ArrayAccess::SqlLower),
             S::Nth => OperandAccess::Array(ArrayAccess::Element),
             _ => OperandAccess::Values,
         };
@@ -788,7 +813,7 @@ fn find_compute_overload<'a>(
                 code,
                 format!(
                     "No matching overload for {} with {} argument(s): {:?}",
-                    def.names.canonical().unwrap_or("<syntax-op>"),
+                    def.names.canonical().unwrap_or_else(|| def.id.canonical_name().trim_start_matches("_sql_")),
                     args.len(),
                     args
                 ),

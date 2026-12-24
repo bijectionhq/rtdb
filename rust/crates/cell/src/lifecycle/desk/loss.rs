@@ -123,7 +123,7 @@ impl LifecycleDesk {
                 self.plan_loss(caller, pool, database, declaration.holds, now_millis, budget).await?
             }
         };
-        self.with_receipt(&scope, receipt, now_millis, fingerprint, ReceiptClaim::Loss(plan), move |_, _| async move {
+        self.with_receipt(&scope, receipt, now_millis, fingerprint, ReceiptHome::Pool, ReceiptClaim::Loss(plan), move |_, _| async move {
             // Another call can have recorded its plan first. The recorded one is the only one that acts.
             let held = self.records.receipts().read(key).await?.map(|record| record.value);
             let LossPlan { database, pool, successor, expected_version, window, stated } =
@@ -132,7 +132,7 @@ impl LifecycleDesk {
             self.dispatch(&pool, LifecycleAct::DeclareLost {
                 custody_edep, successor: (name.clone(), successor), name, db: database, expected_version, window, evidence, stated,
             }, budget).await
-        }).await.map(Some)
+        }).await.map(Some).map_err(Anomaly::from)
     }
 
     /// Plans the loss of `database` over the head that stands now, to a successor with a fresh id. A pending restore hides

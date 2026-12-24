@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_domain;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
@@ -29,8 +30,15 @@ mod owner;
 #[path = "../../../rust/crates/history/src/frame_header/plain_commitment.rs"]
 mod plain_commitment;
 
+#[path = "../../../rust/crates/domain/src/tenant/layout.rs"]
+pub mod identity;
+mod tenant { pub use crate::identity as layout; }
+
 #[path = "../../../rust/crates/history/src/lineage/audience/layout.rs"]
 mod audience;
+
+#[path = "../../../rust/crates/trust/src/actor/layout.rs"]
+mod actor;
 
 use vstd::prelude::*;
 

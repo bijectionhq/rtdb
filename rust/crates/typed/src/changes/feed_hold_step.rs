@@ -10,6 +10,17 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A hold that ends at `expires` still stands for a judge that takes it to be `seen`.
+pub open spec fn stands(expires: int, seen: int) -> bool { seen < expires }
+
+/// The true time lies in the interval that the witness gives.
+pub open spec fn within(now: int, earliest: i64, latest: i64) -> bool { earliest <= now <= latest }
+
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Held {
@@ -45,4 +56,19 @@ pub fn held(after: u64, floor: u64, from: Option<u64>, same: bool) -> Held {
             }
         }
     }
+}
+
+/// The time at which a hold is judged, out of the interval that a keeper witness gives for now.
+///
+/// The earlier end is the safe one for the reader: its history stays until the expiry has truly passed. The other side pays
+/// for that. An erase that waits for the hold can wait longer than the expiry by the width of the interval, never more.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires earliest <= latest,
+    ensures
+        forall|now: int, expires: int| #[trigger] within(now, earliest, latest) && now < expires ==> #[trigger] stands(expires, out as int),
+        forall|now: int, expires: int| #[trigger] within(now, earliest, latest) && expires + (latest - earliest) <= now ==> !#[trigger] stands(expires, out as int),
+))]
+pub fn hold_judged_at(earliest: i64, latest: i64) -> i64 {
+    let _ = latest;
+    earliest
 }

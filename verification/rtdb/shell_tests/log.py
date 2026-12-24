@@ -241,23 +241,28 @@ class LogShellTests(ShellCase):
     def test_home_restore_records_and_chains_its_marker(self):
         shell = "restore-chain"
         home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
-        push = "self.restores.push(Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
+        push = "let next = Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker };"
         for law, original, replacement in (
-            (home, "        if self.restores.len() > MAX_RESTORES {", "        if false {"),
+            (home, "self.kept_names.remove(&unpinned);", ""),
             (home, push, "let _ = kept;"),
             (home, "if !restore.link().follows(self.restore_links().next(), restore.previous_marker)", "if false"),
-            (home, "previous_marker: evicted.previous_marker", "previous_marker: None"),
+            ("an evicted restore keeps its link and names its predecessor", "previous_marker: whole.previous_marker", "previous_marker: None"),
             (home, "        self.kept_names.insert(child, name);", ""),
             ("a version strictly inside a kept or evicted restore's undone interval is undone, newest first, and the last marker chains",
              "self.newest(Asked::Undone(position))",
              "self.newest(Asked::Undone(0))"),
+            ("a floor is judged against the restores of this history and of the one it was born from",
+             "floor_held(self.undone_floor(floor), head, resolved, floor)", "floor_held(None, head, resolved, floor)"),
             ("a birth inherits the newest restore that its cut reaches, else the one its parent inherited",
              ".or(self.inherited_restore)",
              ""),
             ("a fork reports the restores of its parent by its own cut",
              "inherited_restore: index.lineage.heritable_restore(selected.basis.position()), ..fresh",
              "inherited_restore: None, ..fresh"),
-            ("inherited masks add only to receipt occupancy",
+            ("check_not_undone refuses a version that a restore of this history or of the one it was born from undid",
+             "if let Some(span) = self.index.lineage.undone_before_birth(position) {",
+             "if let Some(span) = self.index.lineage.undone_before_birth(0) {"),
+            ("the receipts of an inherited history are judged by its restores too",
              "self.was_restored(Asked::Undone(position))",
              "self.undone_restore(position).is_some()"),
             ("restore evidence is indexed before the head names it",
@@ -471,29 +476,39 @@ class LogShellTests(ShellCase):
             ("a loss whose start nobody can read is told by each pass",
              "            Err(error) => Some(error.code.name.to_string()),\n        };", "            Err(_) => return read,\n        };"),
             ("the last segment of a lost log goes only once its loss is settled",
-             "            LostLog::Held if kept => {\n                records.retire_below_lost(log, &released, LossNamed::of(lost)?).await?;\n                Ok(false)\n            }\n", ""),
+             "            LostLog::Held if kept => {\n                records.retire_below_lost(log, &released, lost).await?;\n                Ok(false)\n            }\n", ""),
             ("the last segment of a lost log goes only once its loss is settled",
              "if !records.loss_leaves_objects(lost).await? && log.lost", "if log.lost"),
             ("the disposal of a lost database sweeps nothing before its loss is settled",
              "collection.loss_remains(&ended).await?.kept() || ", ""),
             ("a final retirement keeps what only an undecided loss can name",
-             "expanded, &claims, &BTreeSet::new(), remains,", "expanded, &claims, &BTreeSet::new(), LossRemains::Free,"),
+             "walked, &BTreeSet::new(), remains)?;", "walked, &BTreeSet::new(), LossRemains::Free)?;"),
             ("a final retirement keeps what only an undecided loss can name",
              "        recorded.retain(|key| !claims.get(key).is_some_and(|claims| remains.keeps(claims)));\n", ""),
-            ("a loss is read and decided only under the right for that call over exactly the lost database",
-             "else { return Err(Reason::Forbidden(Empty {})) };\n    if !capability", "else { return Ok(()) };\n    if !capability"),
-            ("a loss is read and decided only under the right for that call over exactly the lost database",
-             "    caller.reads.require_reach(Some(capability), Some(&caller.creator), lost).await\n", "    Ok(())\n"),
+            ("only an access bit of its own over exactly the lost database, held in its audience, asks or decides about a loss",
+             "admit(verb, ", "admit(Verb::Drop, "),
+            ("only an access bit of its own over exactly the lost database, held in its audience, asks or decides about a loss",
+             "        if self.capability.is_none() { return Err(Reason::Forbidden(Empty {})); }\n", ""),
+            ("only an access bit of its own over exactly the lost database, held in its audience, asks or decides about a loss",
+             "lost, binding.as_ref(), Wants::Order)", "lost, binding.as_ref(), Wants::Source)"),
             ("a segment that holds commits above the start of the successor waits for the decision about holds",
-             ".filter(|segment| segment.end().0 <= named.end)", ""),
+             ".filter(|segment| segment.end().0 <= end)", ""),
             ("the end of a loss is where its successor starts, and a loss that does not say it is refused",
-             "lost.durable().ok_or_else(malformed_retirement)?", "lost.end()"),
+             "lost.durable().ok_or_else(malformed_retirement) }", "Ok(lost.end()) }"),
+            ("a decision names the version of the end on the line of the lost log",
+             "let end_version = line.version(logkeeper_contract::Lsn(end_at(lost)?))?;", "let end_version = Version(end_at(lost)?);"),
+            ("a reading of the successor is judged version against version, and a kept record by its position",
+             "version <= self.loss.end_version", "version.0 <= self.end_at"),
+            ("a reading of the successor is judged version against version, and a kept record by its position",
+             "(record.settled(), record.end_at)", "(record.settled(), record.loss.end_version.0)"),
+            ("the record of a loss states the version of its start as the birth root of the successor states it",
+             "ColdRoot::decode(birth_root)?.version_line()?.version(durable.through())?", "Version(durable.through().0)"),
             ("a loss leaves nothing only once no keeper of either segment that it gave up holds any of it",
              "[Some(last), replaced]", "[Some(last)]"),
             ("both calls about a loss take their right first",
-             "        admit_loss_holds(&self.reads(), AccessVerb::DecideLossHolds, Db(order.loss.database)).await?;\n", ""),
+             "        self.reads().admit_loss_holds(Verb::DecideLossHolds, Db(order.loss.database)).await.map_err(WriteRefused::settled)?;\n", ""),
             ("both calls about a loss take their right first",
-             "AccessVerb::DecideLossHolds, Db(order.loss.database)", "AccessVerb::ReadLossHolds, Db(order.loss.database)"),
+             "Verb::DecideLossHolds, Db(order.loss.database)", "Verb::ReadLossHolds, Db(order.loss.database)"),
         ):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
         self.check_rejected_replacements("reclaim-wiring", "orphan collection deletes only on the kernel Delete",
@@ -502,7 +517,7 @@ class LogShellTests(ShellCase):
             ("reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner"),
             ("shared-reach", "an exact object the same record adds stays out of collection"),
         ):
-            self.check_rejected_replacements(shell, law, "at.is_some() || remains.keeps(claims) || ", ("at.is_some() || ",))
+            self.check_rejected_replacements(shell, law, "settlement.is_some() || remains.keeps(claims) || ", ("settlement.is_some() || ",))
 
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
         for law, original, replacement in (
@@ -844,8 +859,6 @@ class LogShellTests(ShellCase):
              "let head = state.head;", "let head = state.head.0;"),
             ("writer publishes the applied LSN from the installed state",
              "self.seat.phase.install(state);\n        self.publish_exact_mirror();", ""),
-            ("replica publishes the applied LSN from the installed snapshot",
-             "let applied = snapshot.position;", "let applied = snapshot.position.0;"),
             ("the mirror stores the confirmed LSN beside the versioned head",
              "committed_lsn: Lsn,\n    pub probe:", "committed_lsn: u64,\n    pub probe:"),
         ):
@@ -893,6 +906,9 @@ class LogShellTests(ShellCase):
     def test_collection_cannot_delete_before_the_annex_raise_completes(self):
         awake = (
             "let head = self.advance_history_floor(self.database.authority()?).await?;\n"
+            "        if let Err(error) = self.database.end_lapsed_answers().await {\n"
+            "            tracing::warn!(database = %self.database.options.database, code = %error.code.name, \"The answers that have lapsed stay until the next pass\");\n"
+            "        }\n"
             "        let reclaim = &self.database.options.reclaim;"
         )
         awake_early = (
@@ -927,7 +943,7 @@ class LogShellTests(ShellCase):
         for law, original, replacement in (
             (atomic, "pending.at().0), at.0)", "pending.at().0), floor.position)"),
             (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
-            (atomic, " || annex.row_deadlines.slots != trim.from", ""),
+            (atomic, " || head.version != trim.over", ""),
             (projected, ".chain(self.pin)", ""),
             (projected, ".chain(head.meta.oldest_pin())", ""),
             (policy, "!prepared.snapshot.still_applies(self.database)", "false"),
@@ -1272,7 +1288,8 @@ class LogShellTests(ShellCase):
             ("a split receipt preserves the asked cause and verifies its parent Exact seal",
              "sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)", "false"),
             ("a split receipt preserves the asked cause and verifies its parent Exact seal",
-             "verified.seal().previous_last.0 >= cut.0", "false"),
+             "sealed_version(sealed.r#final.as_ref(), sealed.sealed.as_ref(), sealed.frame.as_ref(), &sealed.database_id, facts).map(drop)",
+             "Ok(())"),
             ("a dropped terminal database replays through its retained decision",
              "read: LifecycleRead::ReplayTerminal { db },",
              "read: LifecycleRead::Head { db },"),
@@ -1287,10 +1304,9 @@ class LogShellTests(ShellCase):
         )
 
     def test_terminal_memo_encoding_never_omits_its_version(self):
-        version = "bytes.push(MEMO_VERSION);"
+        version = "#[codec(tag = 1)]"
         self.check_rejected_replacements(
-            "terminal-disposal", "even a zero memo is encoded with its version and both fields",
-            version, (f"if !self.successor.is_nil() || self.capture_digest != [0; 32] {{ {version} }}",),
+            "terminal-disposal", "terminal memo version and field lengths are fixed", version, ("", "#[codec(tag = 2)]"),
         )
 
     def test_a_sealed_terminal_head_alone_cannot_witness_disposal(self):
@@ -1367,7 +1383,7 @@ class LogShellTests(ShellCase):
     def test_terminal_disposal_cannot_unlink_a_childs_reachable_pages(self):
         self.check_rejected_replacements(
             "reclaim-wiring", "the disposal sweep deletes only on the kernel Delete",
-            "let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {", ("let decision = match Ok::<_, rtdb_value::error::Anomaly>(RemovalDecision::Keep(KeepReason::LiveClaim)) {",),
+            "let decision = match family.decide(db_id, key, None, &no_claims, true, ReachReaders::Any).await {", ("let decision = match Ok::<_, rtdb_value::error::Anomaly>(RemovalDecision::Keep(KeepReason::LiveClaim)) {",),
         )
         self.check_rejected_replacements(
             "reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
@@ -1385,6 +1401,8 @@ class LogShellTests(ShellCase):
     def test_collection_keeps_registered_open_edge_and_cold_birth_roots(self):
         law = "live registry open edges and birth roots all count as current"
         for original, mutant in (
+            ("cut.live.retain(|&(_, at, _)| at != 0);",
+             ""),
             ("cut.live.extend(fork_pins.iter().copied());",
              ""),
             ("live: checkpoint.protected().map(|&(at, digest)| (member, at, digest)).collect(),",
@@ -1677,7 +1695,7 @@ class LogShellTests(ShellCase):
              "let log = self.loss_asker(&next.db).ok_or_else(||",
              ("let Some(asker) = self.loss_asker(&next.db) else { return Ok(()) };\n        let log = Some(asker).ok_or_else(||",)),
             ("an answer outranks the operator's statement",
-             "let statement = if owing.answered { None } else {", ("let statement = {",)),
+             "                None\n            } else {\n                destroyed.statement", ("                destroyed.statement(&owing.member).await?\n            } else {\n                destroyed.statement",)),
             ("what continues a loss is the durable point that its successor was born from",
              "        if !rtdb_log::seat::matches_loss_basis(DatabaseId::from(lost.0), durable, basis) { return None; }\n", ("",)),
         ):

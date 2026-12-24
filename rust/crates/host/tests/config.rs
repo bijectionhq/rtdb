@@ -85,6 +85,14 @@ fn startup_defaults_match_the_pinned_factories() {
 }
 
 #[test]
+fn a_typed_read_ends_after_five_minutes_by_default_and_always_has_a_limit() {
+    assert_eq!(decode("{}").unwrap().grpc.unwrap().typed_read_time, Duration::from_secs(300));
+    assert_eq!(decode("typedReadTimeout: PT30M").unwrap().grpc.unwrap().typed_read_time, Duration::from_secs(1800));
+    assert!(decode("typedReadTimeout: PT0S").is_err());
+    assert!(decode("typedReadTimeout: -PT1M").is_err());
+}
+
+#[test]
 fn paging_page_token_ttl_defaults_to_fifteen_minutes_and_must_be_positive() {
     assert_eq!(decode("{}").unwrap().grpc.unwrap().page_token_ttl, Duration::from_secs(900));
     assert_eq!(decode("paging: {pageTokenTtl: PT2M30S}").unwrap().grpc.unwrap().page_token_ttl, Duration::from_secs(150));
@@ -566,11 +574,14 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         opened: rtdb_identity::issuer_records::StorageBinding::in_memory("pool-a"),
         objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
         keys: Keys::Shared(Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()))),
-        key_home: Arc::new(keyhome::KeyHome::open("pool-a",
+        key_home: rtdb_host::KeyHomeMedia::new(
+            rtdb_keys::bucket::StorageDomain::new("pool-a").unwrap(),
             Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
-            keyhome::KeyRuntime::host(),
-        ).await.unwrap()),
+            rtdb_keys::keyrings::HomeMedium::Unstated,
+            Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([7; 32]), rtdb_effects::system::entropy())),
+            &rtdb_effects::system::effects(),
+        ).node_home().await.unwrap(),
         keyrings: rtdb_keys::memory::boot_clock_keyrings(),
         recovery_history: None,
     };
@@ -590,6 +601,10 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
             &self, _: rtdb_writer::writer::firing_gate::FiringTarget<'_>, _: &[rtdb_writer::writer::firing_gate::RecordedSource<'_>],
         ) -> rtdb_value::error::Result<rtdb_writer::writer::firing_gate::Observed> {
             Ok(rtdb_writer::writer::firing_gate::Observed::Withhold)
+        }
+
+        fn require_current(&self, _: &rtdb_format::event::EventAdmission) -> rtdb_value::error::Result<()> {
+            Err(rtdb_trust::trust_roots::unavailable())
         }
 
         fn withheld(&self) -> rtdb_value::error::Anomaly { rtdb_trust::trust_roots::unavailable() }

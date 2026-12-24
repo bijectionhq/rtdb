@@ -643,7 +643,7 @@ impl ControlRecords {
                     scanned += 1;
                     continue;
                 }
-                Err(error) if is_per_row_decode_error(&error) => {
+                Err(error) if crate::errors::is_of_one_row(&error) => {
                     pass_incomplete = true;
                     deferred += 1;
                     last_processed = Some(full.clone());
@@ -910,12 +910,6 @@ pub fn unknown_birth() -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::STORE, "The original receipt birth cannot be established").with_prior_use_unknown()
 }
 
-fn is_per_row_decode_error(error: &Anomaly) -> bool {
-    error.code == rtdb_store::errors::FORMAT_UNSUPPORTED
-        || error.code == rtdb_store::errors::CODEC
-        || error.code == rtdb_store::errors::KEY
-}
-
 fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {
     let (pairs, []) = hex.as_bytes().as_chunks::<2>() else { return None };
     let mut out = Vec::with_capacity(pairs.len());
@@ -1100,7 +1094,7 @@ mod tests {
         let holder = owner("ada", 1);
         let original = publish(&records, &cell, &pool, 1, "orders").await;
         let row = serde_json::json!({
-            "owner": &holder,
+            "owner": { "actor": &holder.actor, "issued_key": &holder.issued_key },
             "birth": { "database": original.database(), "feed_key": original.feed_key() }
         });
         let legacy = encode_envelope(1, &row).unwrap();
@@ -1654,9 +1648,10 @@ mod tests {
             async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
             async fn abort(&self, token: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
             async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+            fn certifies_tagged_absence(&self) -> bool { true }
         }
 
-        let blob = Arc::new(MemoryBlobStore::new());
+        let blob = MemoryBlobStore::new("receipt-births");
         let writes = Arc::new(AtomicUsize::new(0));
         let lists = Arc::new(AtomicUsize::new(0));
         let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {
@@ -1745,9 +1740,10 @@ mod tests {
             async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
             async fn abort(&self, token: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
             async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+            fn certifies_tagged_absence(&self) -> bool { true }
         }
 
-        let blob = Arc::new(MemoryBlobStore::new());
+        let blob = MemoryBlobStore::new("receipt-births");
         let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
         let fault: Arc<Mutex<Option<(ObjectKey, Fault)>>> = Arc::new(Mutex::new(None));
         let (decorated, _) = blob.open_decorated(&StorageRoot::root(), |inner| {

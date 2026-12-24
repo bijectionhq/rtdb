@@ -13,7 +13,7 @@ use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};
 use super::read_files::DatabaseFiles;
-use rtdb_value::{cut_selection::{FloorHeld, floor_held}, error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
+use rtdb_value::{cut_selection::FloorHeld, error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -130,7 +130,29 @@ impl UnopenedHead {
     /// The applied Home position, including control records beyond the row cut.
     pub fn applied_version(&self) -> Version { self.0.fold().applied_version() }
 
+    /// The refusal of a read that must see `floor`, where the history of this head shows a restore that undid it.
+    pub fn undone_floor(&self, floor: u64) -> Option<Anomaly> { self.0.fold().meta.undone_floor(floor) }
+
     pub fn contains_table(&self, table: &TableRef) -> bool { self.0.contains_table(table) }
+
+    /// `places` under the keys of this head's lineage.
+    pub(crate) fn erased_places(
+        &self, places: impl IntoIterator<Item = (TableRef, rtdb_value::id::Iid)>,
+    ) -> rtdb_keys::lineage::ErasedPlaces {
+        rtdb_keys::lineage::ErasedPlaces::of(self.0.fold().snapshot().lineage_keys().clone(), places)
+    }
+
+    /// The census entries of this head that name what the erase at `position` ended ([`rtdb_erasure::standing_names`]). It
+    /// answers the names that an operator gave and no row.
+    pub(crate) fn census_names_of(
+        &self, position: u64, ended: &rtdb_fold_core::erasure::ErasedSubjects, places: &rtdb_keys::lineage::ErasedPlaces,
+    ) -> BTreeSet<rtdb_erasure::CensusEntry> {
+        let head = self.0.fold();
+        let snapshot = head.snapshot();
+        rtdb_erasure::standing_names(
+            &head.meta, snapshot.table_catalog(), snapshot.lineage_erasures(), snapshot.lineage_keys(), position, ended, places,
+        )
+    }
 
     pub fn raised_floor(&self) -> Option<rtdb_fold_persisted::history::RaisedFloor> { self.0.raised_floor() }
 
@@ -151,14 +173,14 @@ impl UnopenedHead {
     /// Whether this head reads the stored file or page view `file` for `table`. It opens no row.
     pub async fn reads_file(&self, table: &TableRef, file: &str) -> Result<bool> { self.0.fold().reads_file(table, file).await }
 
-    /// The newest cursor of one reaction lane at this head, from the signed row addresses.
-    pub fn newest_reaction_cursor(
+    /// The newest work at this head of one reaction lane whose wake has observed `observed`, from the signed row addresses.
+    pub fn newest_lane_work(
         &self, table: &TableRef, place: &[u8], key: &rtdb_typed::changes::KeySelector,
-        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>,
-    ) -> Result<Option<(u32, rtdb_typed::changes::WriterChangeCursor)>> {
+        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, observed: rtdb_value::coord::Version,
+    ) -> Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
         let head = self.0.fold();
         let place = head.snapshot().lineage_keys().change_place(table, place);
-        head.meta.newest_reaction_cursor(table, place, key, lane, head.cut().basis.version())
+        head.meta.newest_lane_work(table, place, key, lane, observed, head.cut().basis.version())
     }
 
     /// The head for this crate's readers of registers, definitions and signed addresses, which hand on no row image.
@@ -441,9 +463,9 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
         format!("A read that names no tables would load {loading} tables, over its residency budget of {budget}")))
 }
 
-/// The cut `selector` resolves against `head`, refused `rtdb/history-window` below `head`'s history floor. Below the
-/// selector's floor it is refused `rtdb/basis-ahead` while `head` is below that floor, and otherwise
-/// [`snapshot_before_floor`].
+/// The cut `selector` resolves against `head`, refused `rtdb/history-window` below `head`'s history floor.
+/// A floor of the selector that a restore undid is refused with that restore. Below the selector's floor the cut is refused
+/// `rtdb/basis-ahead` while `head` is below that floor, and otherwise [`snapshot_before_floor`].
 /// `ReadPoint::Linearizable` is the head: the caller has already confirmed it.
 pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<ReadCut> {
     open(head, storage, selector).await.map(|opened| {
@@ -468,8 +490,9 @@ async fn open<'a>(
     ).await?;
     if let Some(floor) = selector.floor {
         head.fold().meta.require_database_id(floor)?;
-        match floor_held(head.fold().applied_version().0, opened.cut().position(), floor.position()) {
+        match head.fold().meta.floor_held(head.fold().applied_version().0, opened.cut().position(), floor.position()) {
             FloorHeld::Held => {}
+            FloorHeld::Undone(undone) => return Err(undone),
             FloorHeld::HeadBehind => return Err(basis_ahead()),
             FloorHeld::AskedBefore => return Err(snapshot_before_floor(opened.cut(), floor)),
         }
@@ -482,6 +505,7 @@ pub(crate) fn snapshot_before_floor(asked: Basis, floor: Basis) -> Anomaly {
     Anomaly::from_code(crate::errors::SNAPSHOT_BEFORE_FLOOR, "The snapshot is before a transaction that this session must see")
         .with_context("position", asked.position().into())
         .with_context("floor", floor.position().into())
+        .with_remedy(rtdb_value::error::Remedy::CutBeforeFloor { floor: floor.position() })
 }
 
 pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -> Result<ReadCut> {
@@ -634,7 +658,7 @@ mod tests {
     fn a_head_opens_alone_only_without_a_fork_or_a_lost_predecessor() {
         let head = CapturedHead::empty_in_memory([1; 16]);
         assert!(UnopenedHead::from(&head).opened_alone().is_some());
-        let successor = (*head.fold().meta).clone().succeeding_loss([2; 16]);
+        let successor = (**head.fold().meta).clone().succeeding_loss([2; 16]);
         assert!(successor.ancestors().is_empty(), "the lost predecessor is no ancestor");
         let successor = UnopenedHead::from(head.fold().clone().with_meta(Arc::new(successor)));
         assert!(successor.opened_alone().is_none());

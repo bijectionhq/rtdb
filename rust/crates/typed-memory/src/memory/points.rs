@@ -42,6 +42,11 @@ impl Points {
         let slot = self.bucket(&key);
         Arc::make_mut(&mut self.buckets[slot]).insert(key, events);
     }
+
+    pub(super) fn remove(&mut self, key: &[u8]) {
+        let slot = self.bucket(key);
+        if let Some(bucket) = self.buckets.get_mut(slot) { Arc::make_mut(bucket).remove(key); }
+    }
 }
 
 #[cfg(test)]

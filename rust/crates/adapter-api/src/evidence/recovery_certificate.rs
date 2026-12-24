@@ -6,7 +6,7 @@
 //! its cut, writer epoch, regional generations, bucket start, end and expiry, witness time and certificate digest.
 //! A [`wire::CoveredCut`] advertisement carries none of the bucket or witness fields and stands in for none of them.
 
-use std::num::NonZeroU64;
+use std::{collections::BTreeMap, num::NonZeroU64};
 
 use bytes::Bytes;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
@@ -31,7 +31,7 @@ pub const REGIONAL_HEAD_NOT_CURRENT: Code =
 
 pub use rtdb_keys::family_head::recovery::cell::{
     AdmittedLoss, BirthBinding, CellCertificate, CertifiedDatabase, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut,
-    DeclaredLossBirth, LiveBucket, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, WriterGeneration, verify_cell_cut,
+    DeclaredLossBirth, LiveBucket, ReaderGrant, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, WriterGeneration, verify_cell_cut,
     verify_latest_cell_cut,
 };
 
@@ -87,12 +87,10 @@ pub fn seal_regional_head(head: &mut wire::HeadEvidence, observation: Option<Obs
 /// Verifies that the pool signer of `slot` stated this head observation for `cell` and `pool`, in answer to `asked` and
 /// within its limits of time.
 pub fn verify_regional_head(
-    head: &wire::HeadEvidence, cell: &str, pool: &str, slot: &PoolSignerSlot, control: &PublicKey, asked: &Asked,
+    head: &wire::HeadEvidence, cell: &str, pool: &str, slot: &PoolSignerSlot, asked: &Asked,
 ) -> Result<()> {
     let scope = head.scope.as_ref().ok_or_else(invalid)?;
-    if scope.cell != cell || scope.pool != pool || slot.key() == control {
-        return Err(invalid());
-    }
+    if scope.cell != cell || scope.pool != pool { return Err(invalid()); }
     let observed = RegionalHead::observed(head, slot.version());
     Signed::<RegionalHead>::attach(&observed, &head.regional_seal)?.verify(slot.key())?;
     asked.judge(head.challenge.as_deref(), head.observed_at_micros.map(Timestamp)).map_err(not_current)
@@ -117,7 +115,9 @@ pub fn decode(wire: &wire::CellRecoveryCertificate) -> Result<CellCertificate> {
             partner_region: manifest.partner_region.clone(),
             prefix: manifest.prefix.clone(),
             barrier: nonzero(manifest.barrier)?,
+            census: Timestamp(manifest.census_micros),
             databases: manifest.databases.iter().map(database_cut).collect::<Result<_>>()?,
+            behind: decode_behind(&manifest.behind)?,
         },
         before: mark(required(&wire.before)?)?,
         successors: wire
@@ -134,6 +134,15 @@ pub fn decode(wire: &wire::CellRecoveryCertificate) -> Result<CellCertificate> {
     })
 }
 
+fn decode_behind(wire: &[wire::RecoveryBehind]) -> Result<BTreeMap<Uuid, Option<Timestamp>>> {
+    let behind = wire.iter().map(|entry| Ok((uuid(&entry.database_id)?, entry.census_micros.map(Timestamp))))
+        .collect::<Result<Vec<_>>>()?;
+    if !behind.is_sorted_by(|(a, _), (b, _)| a < b) {
+        return Err(invalid());
+    }
+    Ok(behind.into_iter().collect())
+}
+
 pub fn encode(certificate: &CellCertificate) -> wire::CellRecoveryCertificate {
     let manifest = &certificate.manifest;
     wire::CellRecoveryCertificate {
@@ -144,6 +153,11 @@ pub fn encode(certificate: &CellCertificate) -> wire::CellRecoveryCertificate {
             prefix: manifest.prefix.clone(),
             barrier: manifest.barrier.get(),
             databases: manifest.databases.iter().map(encode_database_cut).collect(),
+            behind: manifest.behind.iter().map(|(database, kept)| wire::RecoveryBehind {
+                database_id: bytes(database.as_bytes()),
+                census_micros: kept.map(|census| census.0),
+            }).collect(),
+            census_micros: manifest.census.0,
         }),
         before: Some(encode_mark(&certificate.before)),
         successors: certificate
@@ -167,15 +181,16 @@ pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'
         || wire.covered_position != expected.covered_position
         || wire.covered_version != expected.covered_version
         || wire.database_certificate_digest.as_ref() != expected.certificate_digest
-        || wire.census_micros != census_micros(cut)?
+        || wire.census_micros != census_micros(cut, database)?
     {
         return Err(invalid());
     }
     Ok(expected.covered_position)
 }
 
-fn census_micros(cut: &VerifiedCellCut<'_>) -> Result<i64> {
-    i64::try_from(cut.manifest().barrier.get()).map_err(|_| invalid())
+/// The census time of the pass that certified the cut of `database`. The cut holds whatever was committed by then.
+fn census_micros(cut: &VerifiedCellCut<'_>, database: Uuid) -> Result<i64> {
+    cut.manifest().census_of(database).map(|census| census.0).ok_or_else(invalid)
 }
 
 pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wire::CoveredCut> {
@@ -186,7 +201,7 @@ pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wi
         covered_version: entry.covered_version,
         manifest_digest: bytes(&cut.digest()),
         database_certificate_digest: bytes(&entry.certificate_digest),
-        census_micros: census_micros(cut)?,
+        census_micros: census_micros(cut, database)?,
         witnessed_micros: cut.witnessed_now().0,
     })
 }
@@ -217,7 +232,6 @@ pub fn decode_fence(wire: &wire::RegionLossWriterFence) -> Result<WriterFence> {
     Ok(WriterFence {
         loss: decode_loss(required(&wire.loss)?)?,
         generation: nonzero(wire.writer_generation)?,
-        reader_expires_at: Timestamp(wire.reader_expires_at_micros),
     })
 }
 
@@ -225,23 +239,36 @@ pub fn encode_fence(fence: &WriterFence) -> wire::RegionLossWriterFence {
     wire::RegionLossWriterFence {
         loss: Some(encode_loss(&fence.loss)),
         writer_generation: fence.generation.get(),
-        reader_expires_at_micros: fence.reader_expires_at.0,
     }
 }
 
+pub fn decode_grant(wire: &wire::RegionLossReaderGrant) -> Result<ReaderGrant> {
+    Ok(ReaderGrant {
+        fence: decode_fence(required(&wire.fence)?)?,
+        expires_at: Timestamp(wire.reader_expires_at_micros),
+    })
+}
+
+pub fn encode_grant(grant: &ReaderGrant) -> wire::RegionLossReaderGrant {
+    wire::RegionLossReaderGrant {
+        fence: Some(encode_fence(&grant.fence)),
+        reader_expires_at_micros: grant.expires_at.0,
+    }
+}
+
+/// The grant that the fence has in `view`. Its loss may have renewed the grant since the fence was read.
 pub fn verify_writer_fence(
     wire: &wire::RegionLossWriterFence,
     expected: &RegionLoss,
     certificate: &CellCertificate,
     view: &CellRecoveryView,
-) -> Result<WriterFence> {
+) -> Result<ReaderGrant> {
     let fence = decode_fence(wire)?;
     if fence.loss != *expected {
         return Err(invalid());
     }
     let cut = verify_cell_cut(certificate, &expected.source_cell, view)?;
-    fence.verify(&cut, view)?;
-    Ok(fence)
+    fence.verify(&cut, view).cloned()
 }
 
 /// Decodes the declared-loss birth of a replacement database, and verifies nothing. The signature is checked by
@@ -389,7 +416,7 @@ pub fn decode_view(wire: &wire::CellRecoveryView) -> Result<CellRecoveryView> {
                         width_micros: nonzero(live.width_micros)?,
                         window_micros: nonzero(live.window_micros)?,
                     },
-                    restorable_floor: live.restorable_floor,
+                    restorable_floor: rtdb_value::coord::Version(live.restorable_floor),
                 })
             })
             .collect::<Result<_>>()?,
@@ -410,7 +437,7 @@ pub fn encode_view(view: &CellRecoveryView) -> wire::CellRecoveryView {
                 bucket: Some(encode_bucket(&live.bucket)),
                 width_micros: live.window.width_micros.get(),
                 window_micros: live.window.window_micros.get(),
-                restorable_floor: live.restorable_floor,
+                restorable_floor: live.restorable_floor.0,
             })
             .collect(),
         writer: Some(encode_writer(&view.writer)),
@@ -420,7 +447,7 @@ pub fn encode_view(view: &CellRecoveryView) -> wire::CellRecoveryView {
 fn decode_writer(wire: &wire::cell_recovery_view::Writer) -> Result<WriterGeneration> {
     use wire::cell_recovery_view::Writer;
     Ok(match wire {
-        Writer::WriterFence(fence) => WriterGeneration::Retired(decode_fence(fence)?),
+        Writer::ReaderGrant(grant) => WriterGeneration::Retired(decode_grant(grant)?),
         Writer::ServingWriter(serving) => WriterGeneration::Serving {
             generation: nonzero(serving.generation)?,
             admitted_loss: serving.admitted_loss.as_ref().map(|admitted| Ok::<_, Anomaly>(AdmittedLoss {
@@ -434,7 +461,7 @@ fn decode_writer(wire: &wire::cell_recovery_view::Writer) -> Result<WriterGenera
 fn encode_writer(writer: &WriterGeneration) -> wire::cell_recovery_view::Writer {
     use wire::cell_recovery_view::Writer;
     match writer {
-        WriterGeneration::Retired(fence) => Writer::WriterFence(encode_fence(fence)),
+        WriterGeneration::Retired(grant) => Writer::ReaderGrant(encode_grant(grant)),
         WriterGeneration::Serving { generation, admitted_loss } => Writer::ServingWriter(wire::RecoveryServingWriter {
             generation: generation.get(),
             admitted_loss: admitted_loss.as_ref().map(|admitted| wire::RecoveryAdmittedLoss {
@@ -481,6 +508,7 @@ mod tests {
     use super::*;
     use prost::Message as _;
     use rtdb_crypto::Signer;
+    use rtdb_value::error::NotFoundKind;
 
     fn cut(database: u128) -> DatabaseCut {
         let id = Uuid::from_u128(database);
@@ -516,7 +544,9 @@ mod tests {
             partner_region: "west".into(),
             prefix: "recovery/source/1".into(),
             barrier: NonZeroU64::MIN,
+            census: Timestamp(19),
             databases: vec![cut(1), cut(2)],
+            behind: BTreeMap::new(),
         };
         let before = IssuerMark { issuer: Uuid::from_u128(88), position: 100, chain: [5; 32] };
         let manifest_digest = manifest.digest().unwrap();
@@ -531,7 +561,7 @@ mod tests {
                     width_micros: NonZeroU64::new(10).unwrap(),
                     window_micros: NonZeroU64::new(30).unwrap(),
                 },
-                restorable_floor: 2,
+                restorable_floor: rtdb_value::coord::Version(2),
             })
             .collect();
         let view = CellRecoveryView {
@@ -553,7 +583,7 @@ mod tests {
         let manifest = certificate.manifest.digest().unwrap();
         let database = Uuid::from_u128(1);
         assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
-        let fence = WriterFence {
+        let fence = |generation| WriterFence {
             loss: RegionLoss {
                 operation: Uuid::from_u128(3),
                 source_cell: "source".into(),
@@ -562,15 +592,15 @@ mod tests {
                 manifest_digest: manifest,
                 expected_writer_generation: NonZeroU64::MIN,
             },
-            generation: NonZeroU64::new(2).unwrap(),
-            reader_expires_at: Timestamp(25),
+            generation: NonZeroU64::new(generation).unwrap(),
         };
-        view.writer = WriterGeneration::Retired(fence.clone());
+        let grant = |generation| ReaderGrant { fence: fence(generation), expires_at: Timestamp(25) };
+        view.writer = WriterGeneration::Retired(grant(2));
         let opened = verify_fenced_database_cut(&certificate, "source", manifest, database, &view).unwrap();
         assert_eq!(opened.database().bucket.database, database);
-        assert_eq!(opened.fence(), &fence);
+        assert_eq!((opened.fence(), opened.grant()), (&fence(2), &grant(2)));
         assert!(verify_fenced_database_cut(&certificate, "source", [0; 32], database, &view).is_err());
-        view.writer = WriterGeneration::Retired(WriterFence { generation: NonZeroU64::new(3).unwrap(), ..fence.clone() });
+        view.writer = WriterGeneration::Retired(grant(3));
         assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
     }
 
@@ -589,7 +619,9 @@ mod tests {
         for writer in [
             WriterGeneration::Serving { generation: NonZeroU64::new(7).unwrap(), admitted_loss: None },
             WriterGeneration::Serving { generation: NonZeroU64::new(7).unwrap(), admitted_loss: Some(admitted) },
-            WriterGeneration::Retired(WriterFence { loss, generation: NonZeroU64::new(8).unwrap(), reader_expires_at: Timestamp(30) }),
+            WriterGeneration::Retired(ReaderGrant {
+                fence: WriterFence { loss, generation: NonZeroU64::new(8).unwrap() }, expires_at: Timestamp(30),
+            }),
         ] {
             view.writer = writer.clone();
             let reopened = wire::CellRecoveryView::decode(encode_view(&view).encode_to_vec().as_slice()).unwrap();
@@ -615,8 +647,8 @@ mod tests {
         let database = Uuid::from_u128(2);
         let advert = covered_cut(&cut, database).unwrap();
         assert_eq!(verify_covered_cut(&advert, &cut, database).unwrap(), 12);
-        assert_eq!((advert.covered_version, advert.census_micros, advert.witnessed_micros), (12, 1, 22));
-        let fresher = wire::CoveredCut { census_micros: 2, ..advert.clone() };
+        assert_eq!((advert.covered_version, advert.census_micros, advert.witnessed_micros), (12, 19, 22));
+        let fresher = wire::CoveredCut { census_micros: 20, ..advert.clone() };
         assert!(verify_covered_cut(&fresher, &cut, database).is_err(), "an advert cannot claim a younger cut");
         assert!(verify_covered_cut(&advert, &cut, Uuid::from_u128(1)).is_err());
         let certified = cut.cut().certified(database).unwrap();
@@ -634,21 +666,54 @@ mod tests {
         other_key.manifest.as_mut().unwrap().databases[1].bucket.as_mut().unwrap().regional_keys[1].generation += 1;
         assert!(verify_cell_cut(&decode(&other_key).unwrap(), "source", &view).is_err());
 
-        view.live_buckets[1].restorable_floor = 13;
-        assert!(verify_cell_cut(&decoded, "source", &view).is_err());
-        view.live_buckets[1].restorable_floor = 12;
+        let first = Uuid::from_u128(1);
+        let refused = |view: &CellRecoveryView, kind| {
+            let cut = verify_cell_cut(&decoded, "source", view).unwrap();
+            assert!(cut.database(database).unwrap_err().is(&Kind::NotFound(kind)));
+            assert_eq!(cut.database(first).unwrap().covered_version, 11, "one database takes no cut from another");
+        };
+        view.live_buckets[1].restorable_floor = rtdb_value::coord::Version(13);
+        refused(&view, NotFoundKind::CutRetired);
+        view.live_buckets[1].restorable_floor = rtdb_value::coord::Version(12);
         view.now = Timestamp(40);
         assert!(verify_cell_cut(&decoded, "source", &view).is_err());
         view.now = Timestamp(39);
         assert!(verify_cell_cut(&decoded, "source", &view).is_ok());
         view.live_buckets.pop();
-        assert!(verify_cell_cut(&decoded, "source", &view).is_err());
+        refused(&view, NotFoundKind::KeyExpired);
     }
 
     #[test]
-    fn regional_head_requires_the_enrolled_pool_distinct_from_control_and_the_unmodified_observation() {
+    fn a_database_that_a_pass_missed_states_the_time_of_its_own_cut() {
+        let (mut certificate, mut view) = observed();
+        let (behind, unknown) = (Uuid::from_u128(2), Uuid::from_u128(3));
+        certificate.manifest.behind = [(behind, Some(Timestamp(18))), (unknown, None)].into();
+        certificate.successors.clear();
+        let digest = certificate.manifest.digest().unwrap();
+        view.head = ClosureLink { before: certificate.before, position: 101, effect: digest }.after().unwrap();
+        view.latest = Some(digest);
+        let wire = encode(&certificate);
+        let decoded = decode(&wire).unwrap();
+        assert_eq!(decoded, certificate);
+        let cut = verify_latest_cell_cut(&decoded, "source", &view).unwrap();
+        let census = |database| covered_cut(&cut, database).map(|advert| advert.census_micros);
+        assert_eq!((census(Uuid::from_u128(1)).unwrap(), census(behind).unwrap()), (19, 18));
+        assert!(census(unknown).unwrap_err().is(&Kind::NotFound(NotFoundKind::IncompleteHistory)));
+        assert!(decoded.manifest.names(unknown), "a database without a cut is still named");
+
+        let mut twice = wire;
+        let manifest = twice.manifest.as_mut().unwrap();
+        manifest.behind.push(manifest.behind[1].clone());
+        assert!(decode(&twice).is_err());
+        let mut claimed = certificate.manifest.clone();
+        claimed.behind.insert(unknown, Some(Timestamp(18)));
+        assert!(claimed.digest().is_err(), "a manifest cannot name a cut that it does not hold");
+    }
+
+    #[test]
+    fn regional_head_requires_the_enrolled_pool_and_the_unmodified_observation() {
         let pool = PoolSigner::new(1, &[19; 32]);
-        let control = PoolSigner::new(1, &[20; 32]);
+        let other = PoolSigner::new(1, &[20; 32]);
         let mut head = wire::HeadEvidence {
             version: 3,
             scope: Some(crate::data::v1::ServingScope { cell: "partner".into(), pool: "p".into(), ..Default::default() }),
@@ -656,20 +721,18 @@ mod tests {
         };
         let asked = Asked { challenge: [5; 32], now: Timestamp(1_000), max_age_micros: 100, max_ahead_micros: 10 };
         seal_regional_head(&mut head, Some(Observation { challenge: [5; 32], at: Timestamp(950) }), &pool).unwrap();
-        let verify = |head: &wire::HeadEvidence, signer: &PoolSigner, other: &PoolSigner| {
-            verify_regional_head(head, "partner", "p", &signer.slot(), other.public_key(), &asked)
+        let verify = |head: &wire::HeadEvidence, signer: &PoolSigner| {
+            verify_regional_head(head, "partner", "p", &signer.slot(), &asked)
         };
-        verify(&head, &pool, &control).unwrap();
-        assert!(verify(&head, &pool, &pool).is_err());
-        assert!(verify(&head, &control, &pool).is_err());
+        verify(&head, &pool).unwrap();
+        assert!(verify(&head, &other).is_err());
         head.version += 1;
-        assert!(verify(&head, &pool, &control).is_err());
+        assert!(verify(&head, &pool).is_err());
     }
 
     #[test]
     fn a_regional_head_counts_only_for_its_own_request_and_within_the_limits_of_time() {
         let pool = PoolSigner::new(1, &[19; 32]);
-        let control = PoolSigner::new(1, &[20; 32]);
         let sealed = |observation| {
             let mut head = wire::HeadEvidence {
                 version: 3,
@@ -681,7 +744,7 @@ mod tests {
         };
         let asked = Asked { challenge: [5; 32], now: Timestamp(1_000), max_age_micros: 100, max_ahead_micros: 10 };
         let verify = |head: &wire::HeadEvidence| {
-            verify_regional_head(head, "partner", "p", &pool.slot(), control.public_key(), &asked)
+            verify_regional_head(head, "partner", "p", &pool.slot(), &asked)
         };
         let answer = |challenge, at| sealed(Some(Observation { challenge, at: Timestamp(at) }));
         verify(&answer([5; 32], 950)).unwrap();
@@ -712,9 +775,8 @@ mod tests {
                 expected_writer_generation: NonZeroU64::MIN,
             },
             generation: NonZeroU64::new(2).unwrap(),
-            reader_expires_at: Timestamp(35),
         };
-        view.writer = WriterGeneration::Retired(fence.clone());
+        view.writer = WriterGeneration::Retired(ReaderGrant { fence: fence.clone(), expires_at: Timestamp(35) });
         let signer = PoolSigner::new(1, &[19; 32]);
         let replacement = Uuid::from_u128(3);
         let committed_digest = [7; 32];

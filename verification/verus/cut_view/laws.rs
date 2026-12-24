@@ -57,9 +57,17 @@ pub fn an_epoch_is_admitted_exactly_at_the_expected_epoch(expected: u64, observe
 pub fn a_covered_floor_is_no_reason_to_wait(head: u64, later: u64, resolved: u64, floor: u64)
     requires floor <= head, head <= later,
 {
-    let now = floor_held(head, resolved, floor);
-    let then = floor_held(later, resolved, floor);
+    let now = floor_held(None::<u64>, head, resolved, floor);
+    let then = floor_held(None::<u64>, later, resolved, floor);
     assert(!(now is HeadBehind) && then == now);
+}
+
+// A floor that a restore undid is never held and never waited for, however far the head and the cut have moved past it.
+pub fn an_undone_floor_is_never_held(marker: u64, head: u64, resolved: u64, floor: u64)
+    requires floor < marker, marker <= resolved, resolved <= head,
+{
+    let out = floor_held(Some(marker), head, resolved, floor);
+    assert(out == FloorHeld::Undone(marker));
 }
 
 }

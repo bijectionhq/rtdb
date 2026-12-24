@@ -258,7 +258,7 @@ impl MemoryDatabase {
         let carries = family.reflect(id, &self.state).map_err(unavailable)?;
         let advance = self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(|_| Refusal::EvidenceUnavailable)?;
         let (state, effects) = self.stage(decided, &advance, carries, &erased)?;
-        self.commit(decided, state, effects, &mut family, &erased)?;
+        self.commit(decided, state, effects, &mut family, &erased).map_err(older_wakes)?;
         self.settle_pins(&decided.principal, &decided.request.retry_key, decided.branch() == Some(Branch::Primary));
         Ok(decided.answer())
     }
@@ -321,7 +321,8 @@ impl MemoryDatabase {
             let lost = if closed.is_empty() { BTreeSet::new() } else {
                 self.history.values().flat_map(|entry| entry.erased_series(&closed)).collect()
             };
-            state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, &ErasedAddresses::default(), &lost)
+            state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, super::Taken::Own(&decided.writes),
+                &ErasedAddresses::default(), &lost)
                 .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         let mut own_closed = BTreeSet::new();
@@ -384,6 +385,19 @@ impl MemoryDatabase {
         });
         if erasures.is_some() { self.settle_issued(family, position, time); }
         Ok(())
+    }
+}
+
+/// A record that ends a firing which this engine never made comes from the journal of an older build. That build woke no lane
+/// for some erases, so its next firing had another name. Nothing is damaged, and the record is refused as another form.
+fn older_wakes(refusal: Refusal) -> Refusal {
+    match refusal {
+        Refusal::Reaction(cause) if cause.is(&Kind::Conflict(rtdb_value::error::ConflictKind::ReactionFiringNotPending)) =>
+            Refusal::Reaction(Box::new(super::snapshot::other_format(
+                "a journal of an older build, which did not wake a reaction for every erase; take a checkpoint with that build before the upgrade",
+                "a journal in which every erase wakes its reactions",
+            ))),
+        refusal => refusal,
     }
 }
 

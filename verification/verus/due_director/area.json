@@ -50,6 +50,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "starts_reads_without_being_asked": {
+      "defect": "`starts` starts a read exactly when none is asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/director.rs",
+          "find": "    if read {\n        started.push(DirectorStart::Read);",
+          "replace": "    if !read {\n        started.push(DirectorStart::Read);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/director.rs",
+          "function": "starts",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
     }
   }
 }

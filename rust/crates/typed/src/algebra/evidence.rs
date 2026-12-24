@@ -267,7 +267,7 @@ impl AdmittedPlan {
 }
 
 /// The digest was set.
-pub open spec fn set(digest: [u8; 32]) -> bool { digest != [0u8; 32] }
+pub open spec fn set(digest: [u8; 32]) -> bool { digest != ZERO_DIGEST }
 
 /// The answer's properties allow a view of this kind.
 pub open spec fn allows(held: Properties, kind: MaintainedKind) -> bool {
@@ -438,6 +438,11 @@ const fn first(a: Option<i64>, b: Option<i64>) -> Option<i64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == last_page(next)))]
 const fn is_last(next: Continuation) -> bool { matches!(next, Continuation::None | Continuation::Forbidden) }
 
+pub const ZERO_DIGEST: [u8; 32] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl MaintainedScopeBinding {
     /// Construct a scope binding, refusing uninitialized all-zero digests.
@@ -451,7 +456,7 @@ impl MaintainedScopeBinding {
         cut_pos: u64,
         authority_epoch_digest: [u8; 32],
     ) -> Result<Self, FastPathRefusal> {
-        if same(&read_digest, &[0u8; 32]) || same(&authority_epoch_digest, &[0u8; 32]) {
+        if same(&read_digest, &ZERO_DIGEST) || same(&authority_epoch_digest, &ZERO_DIGEST) {
             return Err(FastPathRefusal::ScopeUnbound);
         }
         Ok(Self { read_digest, cut_pos, authority_epoch_digest })
@@ -704,7 +709,7 @@ impl AdmittedPlan {
             return Err(FastPathRefusal::ScopeMismatch);
         }
 
-        if same(&check.cut_epochs_digest, &[0u8; 32])
+        if same(&check.cut_epochs_digest, &ZERO_DIGEST)
             || !same(&check.cut_epochs_digest, &check.live_head_epochs_digest)
             || !same(&check.cut_epochs_digest, &check.view_epochs_digest)
         {

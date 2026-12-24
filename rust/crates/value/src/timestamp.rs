@@ -9,6 +9,7 @@ use vstd::prelude::*;
 // lean-link: witnessed_floor
 // lean-link: window_opening
 // lean-link: head_compaction
+// lean-link: key_admission
 pub struct Timestamp(pub i64);
 
 impl Timestamp {

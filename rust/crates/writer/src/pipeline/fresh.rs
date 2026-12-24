@@ -89,7 +89,7 @@ impl SeatLifecycle<'_> {
     /// The applied head that holds `read`, and the ledger mark that its masks hold.
     pub(super) fn confirmed_head(&self, read: ReadThrough) -> Result<(HeadState, LedgerMark)> {
         let head = self.confirmed_prefix(&read)?.capture_basis(self.database.applied_head()?)?;
-        Ok((head, self.database.erasure_reader.mark()))
+        Ok((head, self.database.erasure_reader.require_reading()?.mark().clone()))
     }
 
     /// The applied prefix, which still holds `read`. Settling a confirmed read awaits, so the prefix is asked again.

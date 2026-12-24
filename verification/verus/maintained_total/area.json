@@ -12,14 +12,14 @@
     "proof::counts::advance": "rust/crates/typed/src/maintained/counts.rs",
     "proof::counts::checked_add_u64": "rust/crates/typed/src/maintained/counts.rs",
     "proof::counts::checked_mul_u64": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::signed384::low_is_below_its_place": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::low_reads_its_limbs": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::limbs::low_is_below_its_place": "rust/crates/value/src/limbs.rs",
+    "proof::limbs::low_reads_its_limbs": "rust/crates/value/src/limbs.rs",
     "proof::signed384::high_reads_its_limbs": "rust/crates/typed/src/maintained/signed384.rs",
     "proof::signed384::high_is_no_less_than_zero": "rust/crates/typed/src/maintained/signed384.rs",
     "proof::signed384::split": "rust/crates/typed/src/maintained/signed384.rs",
     "proof::signed384::the_top_bit_tells_the_half": "rust/crates/typed/src/maintained/signed384.rs",
     "proof::signed384::one_more_limb": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::tens_grow": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::tens::tens_rise": "rust/crates/value/src/tens.rs",
     "proof::signed384::tens_add": "rust/crates/typed/src/maintained/signed384.rs",
     "proof::signed384::two_limbs": "rust/crates/typed/src/maintained/signed384.rs",
     "proof::signed384::add_limb": "rust/crates/typed/src/maintained/signed384.rs",
@@ -70,7 +70,7 @@
         {
           "file": "rust/crates/typed/src/maintained/signed384.rs",
           "function": "added",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -172,7 +172,7 @@
         {
           "file": "rust/crates/typed/src/maintained/publication.rs",
           "function": "deltas",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -189,7 +189,7 @@
         {
           "file": "rust/crates/typed/src/maintained/publication.rs",
           "function": "deltas",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -309,6 +309,244 @@
           "file": "rust/crates/typed/src/maintained/counts.rs",
           "function": "take",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_withheld_always_true": {
+      "defect": "`withheld` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "pub(super) fn withheld(&self) -> bool { self.withheld }",
+          "replace": "pub(super) fn withheld(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "withheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "published_answer_confuses_published_continued_deltas": {
+      "defect": "`answer` answers `BatchAnswer::Held` where it must answer `BatchAnswer::Applied(deltas)` for `Published::Continued(deltas)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "pub(super) fn answer(self) -> BatchAnswer<D> {\n        match self {\n            Published::Continued(deltas) => BatchAnswer::Applied(deltas),",
+          "replace": "pub(super) fn answer(self) -> BatchAnswer<D> {\n        match self {\n            Published::Continued(deltas) => BatchAnswer::Held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batchanswer_settled_confuses_batchanswer_applied_deltas": {
+      "defect": "`settled` answers `Err(Refusal::Overflow)` where it must answer `Ok(deltas)` for `BatchAnswer::Applied(deltas)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "pub(super) fn settled(self) -> Result<D, Refusal> {\n        match self {\n            BatchAnswer::Applied(deltas) => Ok(deltas),",
+          "replace": "pub(super) fn settled(self) -> Result<D, Refusal> {\n        match self {\n            BatchAnswer::Applied(deltas) => Err(Refusal::Overflow),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rowsmoved_add_confuses_some_by": {
+      "defect": "`add` answers `Err(Refusal::Overflow)` where it must answer `{ self.by = by; Ok(()) }` for `Some(by)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "find": "Some(by) => {\n                self.by = by;\n                Ok(())\n            },",
+          "replace": "Some(by) => Err(Refusal::Overflow),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "heldrows_take_row_always_ok": {
+      "defect": "`take_row` always ends with the answer `Ok(())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "find": "pub(super) fn take_row(&mut self, weight: i64) -> Result<(), Refusal> { self.take(RowsMoved { by: weight as i128 }) }",
+          "replace": "pub(super) fn take_row(&mut self, weight: i64) -> Result<(), Refusal> { Ok(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "function": "take_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checked_add_u64_confuses_some_sum": {
+      "defect": "`checked_add_u64` answers `Err(Refusal::MemoryBound)` where it must answer `Ok(sum)` for `Some(sum)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "find": "Some(sum) => Ok(sum),",
+          "replace": "Some(sum) => Err(Refusal::MemoryBound),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "function": "checked_add_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checked_mul_u64_confuses_some_product": {
+      "defect": "`checked_mul_u64` answers `Err(Refusal::MemoryBound)` where it must answer `Ok(product)` for `Some(product)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "find": "Some(product) => Ok(product),",
+          "replace": "Some(product) => Err(Refusal::MemoryBound),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "function": "checked_mul_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "add_limb_moves_the_bound_of_wide_0_x1_0000_0000_0000_0000": {
+      "defect": "`add_limb` compares `wide >= 0x1_0000_0000_0000_0000` with `>` in place of `>=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "(wide as u64, wide >= 0x1_0000_0000_0000_0000)",
+          "replace": "(wide as u64, wide > 0x1_0000_0000_0000_0000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "add_limb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "signed_without_size_5_top": {
+      "defect": "`signed` no longer asks for `size[5] >= TOP`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "if size[5] >= TOP && !(negative && limbs[5] >= TOP) { None } else { Some(Signed384 { limbs }) }",
+          "replace": "if !(negative && limbs[5] >= TOP) { None } else { Some(Signed384 { limbs }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "signed384_times_ten_to_always_none": {
+      "defect": "`times_ten_to` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "signed(negative, raised(size, places)?)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "times_ten_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_counted_change_is_not_kept": {
+      "defect": "A changed multiplicity is judged and not kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "find": "    *count = counted(*count, delta)?;\n",
+          "replace": "    counted(*count, delta)?;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_term_takes_the_scale_of_the_sum": {
+      "defect": "A term is scaled as the sum before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "held.plus(term(unscaled, weight, places)?)",
+          "replace": "held.plus(term(unscaled, weight, shift)?)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "plus_term",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_row_is_admitted": {
+      "defect": "A group is bounded at no rows, whatever bound it was given.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "find": "{ Self { live: 0, max } }",
+          "replace": "{ Self { live: 0, max: 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_carry_is_lost": {
+      "defect": "`added` never says that a sum passed 2^384.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "        let (limb, next) = add_limb(left[i], right[i], carry);\n        out[i] = limb;\n        carry = next;\n",
+          "replace": "        let (limb, next) = add_limb(left[i], right[i], carry);\n        out[i] = limb;\n        carry = next && i < 5;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "added",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

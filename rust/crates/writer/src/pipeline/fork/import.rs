@@ -18,9 +18,10 @@
 //! The base closure holds every page and file the suffix's catalog publications name as well as the base root's, so the
 //! suffix fold reads them back from the staged copy.
 //!
-//! Open, and due before `RecoveryActivation` admits an import: the birth root takes no `ToldThrough`. The newest erase of
-//! the suffix may have had no masking mark when the source was lost. The replacement holds no notice of it, so nobody
-//! publishes it to a descendant of the source. The image does not say whether the mark had reached it.
+//! The masking mark of the source is lost with its storage domain, so a replacement of a descendant learns an erase of the
+//! source from the family head alone. An image whose suffix holds an erase that the family head does not is refused before
+//! anything is written ([`require_sealed_erase`]). The check sees neither an erase below the base root nor one above the
+//! certified cut. The section "What a region recovery promises" of `dev/architecture/storage.md` says what closes those.
 
 use std::sync::Arc;
 
@@ -112,6 +113,9 @@ impl WriterCore {
             }
             state.apply_log(&source_log, at, entry, charge).await?;
             state.index_frame(at, digest)?;
+            if let Some(erase) = state.transactions.owed_notice().filter(|erase| erase.at() == Version(record.version)) {
+                require_sealed_erase(image, erase)?;
+            }
             if state.version_at(at)? != Version(record.version) || record.system_time < reached.1 {
                 return Err(mismatch("An image suffix record disagrees with the version or time it was exported at"));
             }
@@ -177,6 +181,22 @@ impl WriterCore {
 fn opened_publish(state: &Committed) -> Result<rtdb_catalog::publish::RootPublish> {
     state.root.as_ref().map(|root| root.root_publish.clone())
         .ok_or_else(|| mismatch("The image's state has no base publication"))
+}
+
+/// Refuses an erase that the source issued and the family head of `image` does not hold with every unit it closed.
+/// An erase of whole rows closes no unit, so no family head can hold it and it is always refused.
+/// An entry that resolves or continues another erase passes: its rows are owed under that erase.
+fn require_sealed_erase(image: &CertifiedImage, erase: &rtdb_catalog::OwedNotice) -> Result<()> {
+    if !erase.resolves().is_empty() || erase.part_of().is_some() { return Ok(()); }
+    let sealed = !erase.units().is_empty() && image.closures().iter().any(|closure| {
+        closure.issuer == image.database() && closure.position == erase.at().0
+            && erase.units().iter().all(|unit| closure.erase.units.contains(unit))
+    });
+    if sealed { return Ok(()); }
+    Err(Anomaly::from_code(crate::errors::RECOVERY_ERASE_UNSEALED, format!(
+        "The image holds an erase at version {} that its family head does not, so the other databases of the family would show its rows",
+        erase.at().0,
+    )))
 }
 
 fn mismatch(message: &'static str) -> Anomaly {

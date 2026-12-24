@@ -18,6 +18,8 @@ use vstd::{multiset::Multiset, prelude::*, relations::{strongly_connected, trans
 verus! {
 
 /// How the heads of one merge compare: which heads it may read, the key of each, and when a key may stand before another.
+#[verifier::reject_recursive_types(T)]
+#[verifier::reject_recursive_types(K)]
 pub ghost struct Order<T, K> {
     pub valid: spec_fn(T) -> bool,
     pub key: spec_fn(T) -> K,

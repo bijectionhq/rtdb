@@ -17,6 +17,10 @@ inherited from its mask on, and ends the rows of its own line that carry the uni
 `an_ordered_image_holds_no_row` needs both, and `a_mask_alone_leaves_an_own_row` and
 `a_resolution_alone_leaves_an_inherited_row` show why.
 
+A fork that trained a learned model before it knew of the erase takes it with an erase of its own before its mask.
+`a_reflecting_root_is_past_every_removal` proves that the ledger of the fork names every such model where a root counts, and
+`a_root_from_before_the_mask_leaves_a_model` shows why an earlier root does not.
+
 The premise `Root.Refuses` is about what a frame carries, so refusing the write alone does not give it.
 `recorded_requests_refuse` takes it from the form of the record, which keeps the arm its answer judged and no other part.
 `a_whole_request_leaves_a_covered_frame` shows that a record of the whole request breaks it, for a request refused unread
@@ -119,6 +123,59 @@ theorem a_resolution_alone_leaves_an_inherited_row :
   refine ⟨by decide, ⟨by decide, ?_⟩, by decide⟩
   intro ended h
   simp at h
+
+/-- `frame_bound::EraseTurn`: where a member's history orders one erase of its lineage. -/
+structure Turn where
+  mask : Nat
+  distance : Nat
+  position : Nat
+
+/-- `frame_bound::takes_before`: whether one erase took its learned models before another could. -/
+def takesBefore (other erase : Turn) : Bool :=
+  decide (other.mask < erase.mask ∨ (other.mask = erase.mask ∧
+    (other.distance < erase.distance ∨ (other.distance = erase.distance ∧ other.position < erase.position))))
+
+/-- A learned model of a fork: the version that staged it, and the position at which an erase of the fork's own took it. -/
+structure TakenModel where
+  staged : Nat
+  taken : Option Nat
+
+/-- The order of the fork's writer: a model from before the mask is taken before the mask is recorded. A later model was
+trained behind the mask. -/
+def TakesFirst (mask : Nat) (models : List TakenModel) : Prop :=
+  ∀ m ∈ models, m.staged < mask → ∃ at_, m.taken = some at_ ∧ at_ < mask
+
+/-- **A root that counts lies past the removal of every model that missed the erase**, and the review waits for each of those
+removals. A model that no erase took is from after the mask, so a fork that took none holds none. -/
+theorem a_reflecting_root_is_past_every_removal {version position distance mask from_ : Nat} {models : List TakenModel}
+    (first : TakesFirst mask models)
+    (h : reflectedAt version (orderedAt false position (some mask) false none) = some from_) :
+    ∀ m ∈ models, m.staged < mask →
+      ∃ at_, m.taken = some at_ ∧ at_ < version ∧ takesBefore ⟨at_, 0, at_⟩ ⟨mask, distance, position⟩ = true := by
+  intro m hm missed
+  obtain ⟨at_, took, below⟩ := first m hm missed
+  have reached : mask ≤ version := by
+    have h' : (if mask ≤ version then some mask else none) = some from_ := h
+    split at h'
+    · assumption
+    · cases h'
+  exact ⟨at_, took, by omega, by simp [takesBefore, below]⟩
+
+/-- **A root from before the fork knew of the erase proves nothing.** The fork trains a model at 7, publishes a root at 10
+after the erase of position 5, takes the model at 11 and records the mask at 12. The order of the writer holds, and the root
+still names the model. -/
+theorem a_root_from_before_the_mask_leaves_a_model :
+    TakesFirst 12 [⟨7, some 11⟩] ∧ ¬ (11 : Nat) ≤ 10
+      ∧ reflectedAt 10 (orderedAt false 5 (some 12) false none) = none := by
+  refine ⟨?_, by decide, by decide⟩
+  intro m hm _
+  obtain rfl := List.mem_singleton.mp hm
+  exact ⟨11, rfl, by decide⟩
+
+/-- Two erases never wait for each other. -/
+theorem no_two_erases_wait {first second : Turn} (h : takesBefore first second = true) : takesBefore second first = false := by
+  simp only [takesBefore, decide_eq_true_eq, decide_eq_false_iff_not] at *
+  omega
 
 /-- Log order: a frame past the root commits at a later version and time than the root covers. -/
 def Root.Precedes (r : Root) (log : List Frame) : Prop :=

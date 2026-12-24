@@ -25,7 +25,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
-          "function": "RestoreCut::goes_back",
+          "function": "goes_back",
           "category": "postcondition not satisfied"
         }
       ]
@@ -42,7 +42,24 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
-          "function": "RestoreCut::goes_back",
+          "function": "goes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commits_after_moves_the_bound_of_than_0_commit_0": {
+      "defect": "`commits_after` compares `than.0 < commit.0` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
+          "find": "fn commits_after(commit: Option<Timestamp>, than: Option<Timestamp>) -> bool {\n    match (commit, than) {\n        (Some(commit), Some(than)) => than.0 < commit.0,",
+          "replace": "fn commits_after(commit: Option<Timestamp>, than: Option<Timestamp>) -> bool {\n    match (commit, than) {\n        (Some(commit), Some(than)) => than.0 <= commit.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
+          "function": "commits_after",
           "category": "postcondition not satisfied"
         }
       ]

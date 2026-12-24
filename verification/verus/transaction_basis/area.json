@@ -1,5 +1,5 @@
 {
-  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key. The read floor of a session covers every commit that it was told of, and a submission never lowers it. A failed transaction accepts no work and always accepts its end, and staged writes keep their time zone. A commit takes a key as taken only from a definite refusal, and sends again only what did nothing or what is in doubt under the same key. A key that was first used at another birth of its name is free only after a miss in the whole history of that birth.",
+  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key. The read floor of a session covers every commit that it was told of, and a submission never lowers it. A failed transaction accepts no work and always accepts its end, and staged writes keep their time zone. A commit takes a key as taken only from a definite refusal, and sends again only what did nothing or what is in doubt under the same key. A key that was first used at another birth of its name is free only after a miss in the whole history of that birth. Work that a transaction lost while its client asked for nothing is told before anything else succeeds.",
   "caller_sources": [
     "rust/crates/session/src/txn/basis.rs",
     "rust/crates/session/src/session/state.rs",
@@ -22,29 +22,30 @@
     "proof::basis::settled": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::judged_at": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::resolves_again": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::shape": "rust/crates/session/src/txn/basis.rs",
+    "proof::join::raised": "rust/crates/value/src/algebra/join.rs",
+    "proof::basis::hears": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::moves_zone": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::rows": "rust/crates/session/src/txn/basis.rs",
+    "proof::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs",
+    "proof::settle_step::history_read": "rust/crates/session/src/key_births/settle_step.rs",
+    "proof::settle_step::settled": "rust/crates/session/src/key_births/settle_step.rs",
     "proof::laws::a_statement_keeps_the_basis_that_was_shown": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::a_failed_transaction_stays_failed": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::every_read_answers_at_the_basis_that_was_shown": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::an_answered_read_in_a_transaction_shows_its_basis": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::a_shown_basis_judges_the_commit": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::an_unconfirmed_answer_is_not_given": "verification/verus/transaction_basis/laws.rs",
-    "proof::basis::shape": "rust/crates/session/src/txn/basis.rs",
     "proof::laws::new_characteristics_replace_no_shown_basis": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::a_declared_key_is_not_lost": "verification/verus/transaction_basis/laws.rs",
-    "proof::join::raised": "rust/crates/value/src/algebra/join.rs",
     "proof::laws::a_read_past_the_floor_sees_every_told_commit": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::a_submission_never_lowers_the_floor": "verification/verus/transaction_basis/laws.rs",
-    "proof::basis::accept": "rust/crates/session/src/txn/basis.rs",
-    "proof::basis::moves_zone": "rust/crates/session/src/txn/basis.rs",
-    "proof::basis::rows": "rust/crates/session/src/txn/basis.rs",
-    "proof::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs",
     "proof::laws::a_failed_transaction_accepts_no_work": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::staged_writes_keep_their_zone": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::the_newest_rows_need_a_fresh_clock": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::an_unknown_send_attests_no_taken_key": "verification/verus/transaction_basis/laws.rs",
-    "proof::settle_step::history_read": "rust/crates/session/src/key_births/settle_step.rs",
-    "proof::settle_step::settled": "rust/crates/session/src/key_births/settle_step.rs",
-    "proof::laws::a_key_is_released_only_by_a_miss_in_its_whole_history": "verification/verus/transaction_basis/laws.rs"
+    "proof::laws::a_key_is_released_only_by_a_miss_in_its_whole_history": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::lost_work_is_told_before_anything_succeeds": "verification/verus/transaction_basis/laws.rs"
   },
   "controls": {
     "a_second_read_takes_a_fresh_basis": {
@@ -200,23 +201,6 @@
         }
       ]
     },
-    "a_failed_transaction_works": {
-      "defect": "A statement runs in a transaction that already lost its writes.",
-      "mutate": [
-        {
-          "file": "rust/crates/session/src/txn/basis.rs",
-          "find": "    !matches!((stands, asks), (Stands::Failed, Asks::Work))",
-          "replace": "    !matches!((stands, asks), (Stands::Idle, Asks::End))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/session/src/txn/basis.rs",
-          "function": "accept",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_staged_zone_moves": {
       "defect": "Staged writes are committed under another time zone than they were resolved in.",
       "mutate": [
@@ -341,14 +325,65 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/txn/basis.rs",
-          "find": "    !matches!((stands, asks), (Stands::Failed, Asks::Work))",
-          "replace": "    !matches!((stands, asks), (Stands::Failed, Asks::Work | Asks::End))"
+          "find": "(None, _) | (Some(_), Asks::End) |",
+          "replace": "(None, _) |"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/session/src/txn/basis.rs",
-          "function": "accept",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_transaction_works": {
+      "defect": "A statement runs in a transaction that already lost its writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "(Some(FailedBy::Statement), _) => Heard::Failed,",
+          "replace": "(Some(FailedBy::Statement), _) => Heard::Accepted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_snapshot_is_told_as_a_known_failure": {
+      "defect": "The first request after an erase overtook an idle transaction is told that the transaction had failed, as if the client knew.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "(Some(FailedBy::Snapshot), _) => Heard::Overtaken,",
+          "replace": "(Some(FailedBy::Snapshot), _) => Heard::Failed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inspection_succeeds_before_the_loss_is_told": {
+      "defect": "A SHOW is answered in a transaction whose client does not know yet that its writes are gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "(Some(FailedBy::Statement), Asks::Inspection)",
+          "replace": "(Some(_), Asks::Inspection)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "hears",
           "category": "postcondition not satisfied"
         }
       ]

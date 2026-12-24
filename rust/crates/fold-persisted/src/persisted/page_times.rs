@@ -11,10 +11,11 @@ use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The bounds of a page's times. None where its statistics record none.
+/// The bounds of a page's times. None where its statistics record none, or where a bound is not finite.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(crate) struct PageTimes {
+    pub(crate) min_system_from: Option<Timestamp>,
     pub(crate) max_system_from: Option<Timestamp>,
     /// `[least _valid_from, greatest _valid_to)`, widened outward. An erase is stored over all of valid time. On a page that
     /// holds one IID they are that IID's summary on the page.
@@ -40,6 +41,7 @@ impl Held {
 
 impl PageTimes {
     pub(crate) open spec fn encloses(self, held: Held) -> bool {
+        &&& match self.min_system_from { Some(oldest) => oldest.0 <= held.system_from, None => true }
         &&& match self.max_system_from { Some(newest) => held.system_from <= newest.0, None => true }
         &&& match self.valid { Some((least, most)) => least.0 <= held.valid_from && held.valid_to <= most.0, None => true }
     }
@@ -54,6 +56,10 @@ impl PageTimes {
         forall|held: Held| self.encloses(held) || other.encloses(held) ==> #[trigger] out.encloses(held),
     ))]
     pub(crate) fn joined(self, other: Self) -> Self {
+        let min_system_from = match (self.min_system_from, other.min_system_from) {
+            (Some(left), Some(right)) => Some(if right.0 < left.0 { right } else { left }),
+            _ => None,
+        };
         let max_system_from = match (self.max_system_from, other.max_system_from) {
             (Some(left), Some(right)) => Some(if left.0 < right.0 { right } else { left }),
             _ => None,
@@ -65,7 +71,7 @@ impl PageTimes {
             )),
             _ => None,
         };
-        Self { max_system_from, valid }
+        Self { min_system_from, max_system_from, valid }
     }
 
     /// Whether the page may hold a version that is valid somewhere in `[from, to)`.
@@ -90,6 +96,18 @@ impl PageTimes {
         }
     }
 
+    /// Whether the page may hold a version of the system time `cut` or an earlier one. A read at a cut takes no other. Among
+    /// the versions of the cut's own time their positions decide, so a page that begins at that time is read.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        !out ==> forall|held: Held| #[trigger] self.encloses(held) ==> cut.0 < held.system_from,
+    ))]
+    pub(crate) fn may_show_at(self, cut: Timestamp) -> bool {
+        match self.min_system_from {
+            Some(oldest) => oldest.0 <= cut.0,
+            None => true,
+        }
+    }
+
     /// The valid time that the versions of the page can cover.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == match self.valid { Some((least, most)) => (least.0, most.0), None => (i64::MIN, i64::MAX) },
@@ -108,13 +126,16 @@ mod tests {
 
     #[test]
     fn a_page_of_two_leaves_is_read_for_the_versions_of_either() {
-        let leaf = |newest, from, to| PageTimes { max_system_from: Some(Timestamp(newest)), valid: Some((Timestamp(from), Timestamp(to))) };
-        let page = leaf(5, 10, 20).joined(leaf(9, 40, 50));
-        assert_eq!(page, leaf(9, 10, 50));
+        let leaf = |oldest, newest, from, to| PageTimes {
+            min_system_from: Some(Timestamp(oldest)), max_system_from: Some(Timestamp(newest)), valid: Some((Timestamp(from), Timestamp(to))),
+        };
+        let page = leaf(4, 5, 10, 20).joined(leaf(3, 9, 40, 50));
+        assert_eq!(page, leaf(3, 9, 10, 50));
+        assert!(page.may_show_at(Timestamp(3)) && !page.may_show_at(Timestamp(2)));
         assert!(page.may_meet(19, 20) && page.may_meet(40, 41) && page.may_reach(Timestamp(9)));
         assert!(!page.may_meet(50, 60) && !page.may_meet(0, 10) && !page.may_meet(15, 15) && !page.may_reach(Timestamp(10)));
-        let unknown = page.joined(PageTimes { max_system_from: None, valid: None });
-        assert!(unknown.may_meet(50, 60) && unknown.may_reach(Timestamp::MAX));
+        let unknown = page.joined(PageTimes { min_system_from: None, max_system_from: None, valid: None });
+        assert!(unknown.may_meet(50, 60) && unknown.may_reach(Timestamp::MAX) && unknown.may_show_at(Timestamp::MIN));
         assert_eq!(unknown.span(), (i64::MIN, i64::MAX));
     }
 }

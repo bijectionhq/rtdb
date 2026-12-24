@@ -1,0 +1,122 @@
+{
+  "summary": "A stored page directory states its sections in its format, or in a byte of the third one. The reader finds the sections that the writer put there, refuses a byte that names another one, and takes one entry of each section for each page.",
+  "caller_sources": [
+    "rust/crates/format/src/page_directory.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::sections::format_of": "rust/crates/format/src/page_directory/sections.rs",
+    "proof::sections::flags_of": "rust/crates/format/src/page_directory/sections.rs",
+    "proof::sections::stated": "rust/crates/format/src/page_directory/sections.rs",
+    "proof::sections::entries": "rust/crates/format/src/page_directory/sections.rs",
+    "proof::sections::file_length": "rust/crates/format/src/page_directory/sections.rs",
+    "proof::laws::the_written_sections_are_read": "verification/verus/directory_sections/laws.rs",
+    "proof::laws::two_sections_read_back": "verification/verus/directory_sections/laws.rs"
+  },
+  "controls": {
+    "an_audit_section_is_read_as_zone_maps": {
+      "defect": "A byte that states row roots alone is read as one that states zone maps alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "(Format::V3, Some(1)) => Some(Sections { audit: true, zone_maps: false }),",
+          "replace": "(Format::V3, Some(1)) => Some(Sections { audit: false, zone_maps: true }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "function": "stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_section_is_passed_over": {
+      "defect": "A byte that names a section that no build knows is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "(Format::V3, _) => None,",
+          "replace": "(Format::V3, _) => Some(Sections { audit: true, zone_maps: true }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "function": "stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_format_hides_its_zone_maps": {
+      "defect": "A directory with both sections is written in a format that states one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "if sections.zone_maps { Format::V3 } else if sections.audit { Format::V2 }",
+          "replace": "if sections.audit { Format::V2 } else if sections.zone_maps { Format::V3 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "function": "format_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_ends_at_its_footer": {
+      "defect": "The length and the magic behind a footer are not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "Some(end) => end.checked_add(10)",
+          "replace": "Some(end) => end.checked_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "function": "file_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_byte_forgets_the_zone_maps": {
+      "defect": "The byte that is written for zone maps alone states no section.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "(false, true) => 2,",
+          "replace": "(false, true) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "function": "flags_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entries_of_one_page_fewer": {
+      "defect": "A section that is too short is told as one whose length overflows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "None => Err(EntriesFault::Short) }",
+          "replace": "None => Err(EntriesFault::Overflow) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "function": "entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -6,8 +6,10 @@ use uuid::Uuid;
 
 /// A directory whose every object belongs to `database`.
 ///
-/// Its last component names the database, so it is no directory of a whole family, and the directories of two databases in
-/// one family hold no common object. [`Self::admit`] takes from a listing only what lies under it.
+/// Its constructors take the name of a family and write the database's component themselves, so no caller can hand over the
+/// directory of a whole family, or that of another database under this one's name. The directories of two databases in one
+/// family hold no common object. [`Self::object`] is the one way from a name to a key: the name is relative, and says
+/// nothing of the database.
 ///
 /// A bare key is no such directory:
 ///
@@ -24,14 +26,23 @@ pub struct ScopedObjectPath {
 }
 
 impl ScopedObjectPath {
-    /// `path` as a directory of `database`. Refuses one whose last component is neither the id of `database` nor the name
-    /// of its catalog space.
-    pub fn directory(database: Uuid, path: impl Into<String>) -> Result<Self> {
-        let path = ObjectKey::new(path)?;
-        let last = path.as_str().rsplit('/').next().unwrap_or_default();
-        let named = last == database.simple().to_string() || last == database.hyphenated().to_string()
-            || last == rtdb_value::ordered_hex::hex_bytes(&SpaceId::catalog(database.into()).0);
-        if named { Ok(Self { database, path }) } else { Err(Error::InvalidInventory { key: path.to_string() }) }
+    /// The directory of `database` in `family`, named by its id without hyphens.
+    pub fn new(family: impl Into<String>, database: Uuid) -> Result<Self> {
+        Self::named(family, database, database.simple().to_string())
+    }
+
+    /// The directory of `database` in `family`, named by its id with hyphens.
+    pub fn hyphenated(family: impl Into<String>, database: Uuid) -> Result<Self> {
+        Self::named(family, database, database.hyphenated().to_string())
+    }
+
+    /// The directory of `database` in `family`, named by its catalog space.
+    pub fn catalog(family: impl Into<String>, database: Uuid) -> Result<Self> {
+        Self::named(family, database, rtdb_value::ordered_hex::hex_bytes(&SpaceId::catalog(database.into()).0))
+    }
+
+    fn named(family: impl Into<String>, database: Uuid, component: String) -> Result<Self> {
+        Ok(Self { database, path: ObjectKey::new(family)?.join(&ObjectKey::new(component)?)? })
     }
 
     pub fn database(&self) -> Uuid { self.database }
@@ -39,6 +50,13 @@ impl ScopedObjectPath {
     pub fn key(&self) -> &ObjectKey { &self.path }
 
     pub fn into_key(self) -> ObjectKey { self.path }
+
+    /// The key of the object that this directory holds as `name`.
+    pub fn object(&self, name: impl Into<String>) -> Result<ObjectKey> { self.path.join(&ObjectKey::new(name)?) }
+
+    /// The name that `key` has in this directory, or `None` for a key outside it. Takes the text of a key, which a stored
+    /// record may hold.
+    pub fn name<'a>(&self, key: &'a str) -> Option<&'a str> { key.strip_prefix(self.path.as_str())?.strip_prefix('/') }
 
     /// `key`, listed under this directory, as an object of its database. Refuses a key that lies elsewhere.
     pub fn admit(&self, key: ObjectKey) -> Result<ObjectKey> {
@@ -58,21 +76,34 @@ mod tests {
     const OTHER: Uuid = Uuid::from_u128(2);
 
     #[test]
-    fn a_directory_that_does_not_end_in_its_database_is_refused() {
-        for path in ["data/d/adapter-seals".to_owned(), format!("db/{OTHER}"), format!("held-answers/{}", OTHER.simple()),
-            format!("db/{OWN}/roots"), format!("held-answers/{}0", OWN.simple())]
-        {
-            assert!(matches!(ScopedObjectPath::directory(OWN, path.clone()), Err(Error::InvalidInventory { key }) if key == path));
+    fn a_directory_ends_in_the_name_of_its_database() {
+        assert_eq!(ScopedObjectPath::new("held-answers", OWN).unwrap().to_string(), format!("held-answers/{}", OWN.simple()));
+        assert_eq!(ScopedObjectPath::hyphenated("db", OWN).unwrap().to_string(), format!("db/{OWN}"));
+        let space = rtdb_value::ordered_hex::hex_bytes(&SpaceId::catalog(OWN.into()).0);
+        assert_eq!(ScopedObjectPath::catalog("catalog", OWN).unwrap().to_string(), format!("catalog/{space}"));
+        for family in ["", "/db", "db/", "keys", "a/../b"] {
+            assert!(ScopedObjectPath::new(family, OWN).is_err(), "{family:?}");
         }
-        for path in [format!("db/{OWN}"), format!("held-answers/{}", OWN.simple())] {
-            assert_eq!(ScopedObjectPath::directory(OWN, path.clone()).unwrap().to_string(), path);
+    }
+
+    #[test]
+    fn a_name_is_relative_and_returns_from_its_key() {
+        let [own, other] = [OWN, OTHER].map(|database| ScopedObjectPath::new("data/d/adapter-seals", database).unwrap());
+        let key = own.object("restores/1").unwrap();
+        assert_eq!(key.as_str(), format!("data/d/adapter-seals/{}/restores/1", OWN.simple()));
+        assert_eq!(own.name(key.as_str()), Some("restores/1"));
+        assert_eq!(other.name(key.as_str()), None);
+        assert_ne!(other.object("restores/1").unwrap(), key);
+        assert_eq!(own.name(own.key().as_str()), None);
+        for name in ["", "/restores", "../x", "a//b"] {
+            assert!(own.object(name).is_err(), "{name:?}");
         }
     }
 
     #[test]
     fn a_directory_admits_its_own_objects_and_none_of_another_database() {
-        let [own, other] = [OWN, OTHER].map(|database| ScopedObjectPath::directory(database, format!("db/{database}")).unwrap());
-        let root = ObjectKey::new(format!("db/{OWN}/roots/1")).unwrap();
+        let [own, other] = [OWN, OTHER].map(|database| ScopedObjectPath::hyphenated("db", database).unwrap());
+        let root = own.object("roots/1").unwrap();
         assert_eq!(own.admit(root.clone()).unwrap(), root);
         assert!(matches!(other.admit(root.clone()), Err(Error::InvalidInventory { key }) if key == root.as_str()));
         let beside = ObjectKey::new(format!("db/{OWN}0/roots/1")).unwrap();

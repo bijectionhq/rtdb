@@ -298,6 +298,9 @@
 -- A root is appended only from a value formed after its object was put, and only while the claim on that object outlives the commit margin.
 -- The claim on a root's object is asked after the applied prefix has admitted the root, since that admission derives the root's image again and can take longer than the margin.
 -- A claim names its database, its writer epoch and its deadline. Only that writer appends a record under it, and the record is refused once a keeper has shown the deadline past.
+-- The deadline also bounds the append at the keepers: each refuses the record once its clock, taken as far behind as the clock bounds allow, can be at the deadline. So a writer that stopped after its own check orders no record whose objects a collector may have taken.
+-- A record that a keeper refused so is answered as a claim that ended, and the objects are uploaded again. It is not decided again at a later time.
+-- The end of a turn and of a cursor pin has no such bound, because the same writer judges it in the order of its own log.
 -- A parked root is registered only from a value formed after its object was written or found, and until then the Cold head is its image.
 -- After only part of a group the published catalogs stand, every live row and batch time through the cut stays live, and a root through the cut is refused (RTDB.System.Compose.GroupCut.partial_group).
 -- For every live watermark and reader horizon, that per-table bound is necessary and sufficient to preserve the change-posting candidate test when clearing live marks through the cut.
@@ -437,6 +440,7 @@ rule ReleaseAbandonedPublication {
 -- A recovery that cannot settle a reservation on its segment leaves the same cause, so the next one rolls.
 -- `Busy` before the send means a full pipeline, and the group reserves again. After the send it means that every keeper refused, and the write is answered as not applied, like any other.
 -- An append answered as equivocation raises the incident, quarantines the writer and answers MAY_HAVE_APPLIED with no retry: the batch's positions may be held either way.
+-- The writer keeps the report of the incident until the acting cell has it. A caller that goes away while it takes the report, or while it closes the writer, leaves the report to the next act on the database, which records it before it seats a writer.
 -- Before any claim, the sealed frames cover the input group's nonempty physical interval in order, exactly once.
 -- Every continuing capture names its own write position, even when parallel chunks finish in another order.
 -- Missing, repeated or exchanged positions or a missing final read-back hash refuse preparation.
@@ -535,7 +539,10 @@ use "./read.allium" as read
 -- On a receipt miss the old ticket receives ReservationRestored, of the CutUndone kind and naming the restore marker, with key-relative MAY_HAVE_APPLIED.
 -- The single-log writer refuses a prior incarnation's deciding conflict with ReservationRestored before replaying any grant, and a conflict of the restored incarnation redeems fresh above the marker.
 -- A conflict decided below an erase the head reflects redeems for a turn over whole tables and index sections, which names no key (erasure.allium `PurgeWaitsForTurns`).
--- A successor database refuses a ticket or conflict of the database it succeeded with ReservationSucceeded, naming itself and the cut it was born at.
+-- A database refuses a ticket or conflict of a database whose history it goes on with, a fork ancestor or a lost database, with ReservationSucceeded.
+-- The refusal names this database and the last position that both share, and it leaves the key's prior use unknown.
+-- The lineage of the applied head names those databases, so the rule holds for every writer that opens the database.
+-- A regional replacement keeps no line of the database it replaces and refuses such a ticket as invalid.
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
 -- A deferred or binding-replanned submission waits on the writer's monotonic clock for the applied head to move or its deferral to lapse.
 -- Every such wait of one submission shares the deadline its first wait fixed, so no refusal orders a submission again forever.
@@ -571,6 +578,8 @@ use "./read.allium" as read
 -- An append lost with its predecessor or epoch is judged again under a fresh attempt.
 -- A failed background observation is retried while the writer owns the seat.
 -- The next writer resumes polling on reopen or takeover.
+-- A fresh decision with a recorded Permit compares its position with the grant roots that the node observes then, and refuses an earlier one to retry.
+-- An exact retry of a recorded decision is answered without that comparison.
 -- Covered-root predecessor recovery (`walk_through_mode` and `walk_covered_predecessors`) walks both `Predecessor::Segment` chains and same-database `Predecessor::Checkpoint` links without scanning the key home or blocking covered-root service, persisting authentic observed tombstoned extents before keepers purge them.
 -- A drop destroys the keys of a segment's records oldest first and the segment's own key last, so a drop that stops partway leaves the log to begin at any record, where no root need be kept.
 -- Replay checks the records under its root from the root kept at their predecessor.
@@ -702,7 +711,8 @@ entity WriterState {
 
     invariant CommitTimeRespectsCensusAndWitness {
         -- Assigned transaction commit times increase strictly in emission, with ties lawful to decode, replay and look up.
-        -- Each assigned instant covers both witnessed bounds and every census as_of fence issued before the grant.
+        -- Each assigned instant covers both witnessed bounds and every census as_of that the fence held when the writer opened.
+        -- Its census moment covers the moment of the predecessor and the lower bound that the log has witnessed, a Beacon's included, in this writer and in each later one.
         last_commit_time_micros >= census_read_fence_micros
     }
 }
@@ -972,7 +982,9 @@ rule GroupCommitQueuedWrites {
     -- If keeper reads have yet to expose the acknowledged reservation's batch, root settlement waits for the evidence of that reservation.
     -- A failed flush reports a pending boundary root only when the retained prefix still names the boundary cut.
     -- Reporting a failure after withdrawal requires no recovered prefix and cannot reoccupy the seat.
+    -- A batch goes out behind the last position sent, and a write is acknowledged only once it is applied (RTDB.Writer.Safety.append_behind_sent, ack_only_committed_applied_own; RTDB.System.Execution.GroupsInFlight.two_in_flight).
     -- Outcomes return in position order and the committed batches form a prefix: when a batch fails, every later batch in flight fails behind it.
+    -- When the log ends inside a batch, that batch stays in flight until its own end is applied (RTDB.Writer.Controls.applied_inside_a_group).
     -- When every failure is definite and one reports WallAhead, the seat learns the offset and ends the speculative generation.
     -- It first waits for a group that is still being prepared, so that the room of that group is free when the writes reserve theirs again.
     -- The writer discards the entire absent suffix including staged and unclaimed frames, restores the sequencer and renews the capability when required.
@@ -1023,11 +1035,16 @@ rule GroupCommitQueuedWrites {
     -- Progress is stated given a witnessed time advance: a retry of an unknown append resolves, resumed or fenced, at the first keeper time round past its undecided deadline (RTDB.Log.Settle.progress_given_witnessed_advance, Premise ledger X-20), so no host timer decides when the writer settles; X-17 remains only for an armed retry running at all.
     -- A typed submit whose speculative decision the writer discards with a definitively absent append is refused Withdrawn with effect NOT_APPLIED and no recorded cut or receipt.
     -- The writer clears publication of the discarded suffix before returning Withdrawn.
+    -- An append is definitively absent when it was never sent, when every member refused it, or when its segment ended below it. A send that was reported so is in no later history of the log, across recoveries and later writers (RTDB.System.NotTaken.not_taken_stays_out).
+    -- Every member refused it means on its only attempt. A timeout, a lost reply, a repeated send or a single acceptance leaves the append unknown.
     -- If the append may have landed, the reply remains MAY_HAVE_APPLIED and the caller resolves it by retry key before re-executing.
     -- A typed submit's Exact seal is the original seal of the batch holding its frame (seal.previous_last < position <= seal.last), so a frame need not end its batch.
     -- An acknowledged submit opens its frame from the writer's bounded memory of acknowledged records, under a seal the writer signs once its commit covers the batch.
     -- When the record is no longer held there, the reply can wait for its batch to become visible to keeper reads after the commit beacon.
     -- Its reply carries its own frame's inclusion proof under that seal (`Applied.frame`): the frame opens at log position seal.previous_last + 1 + its batch index, and its header carries the submit's version and commit time, so each submit of a group proves its own frame, not its neighbours'.
+    -- The reply to a first write names the version and the time of the record that this write appended, never those of its group, and is sent only once that record is durable (Verus retained_watch_ack, the_sent_reply_names_its_own_record).
+    -- A reply answered from the receipt of an earlier attempt under the same key names the version and the time of that attempt's record.
+    -- The reply to a caller under a label scope names the version its scope can see in place of the record's own, and keeps the time.
     -- The reply's seal and frame are the Exact evidence a read at the submit's cut returns, live or from the seal archive after the segment drops, and a retry returns the same.
     -- An adapter lookup of a cut's Exact seal returns the seal carried by that same verified frame.
     -- An erase or a validation-only write stays alone, decided and appended between groups.
@@ -1582,7 +1599,7 @@ invariant SpeculativeReadObservesDecided {
 -- An arm is gated when it carries a source-consuming edit (a keyed Advance or CheckFiring, or a non-keyed Advance) and any other effect-bearing mutation, a reaction registry edit included.
 -- A bare consume, whose only mutations are source-consuming edits and guards, is not gated.
 -- A fresh decision runs the exact-retry dedupe, then request admission, then the structural lane check against the ordered predecessor, then the gate, then arm judgment, and an exact retry never reaches the gate.
--- Every attempt gates again: a read-fence retry, a lost-key re-decision and a displaced reservation never reuse a verdict.
+-- Every attempt gates again: a lost-key re-decision and a displaced reservation never reuse a verdict.
 -- All sources of one gated decision are decided against one grant-root observation, which never predates the Submit's own recorded admission.
 -- A source is classified from the data that orders it: a source an ordered mask fact covers is Masked and retires; a source one of the writer's own orders committed (the expiry sweep, a bound reclamation, an index-stage expiry, a family erase resolution) is Owner and live; a source with a recorded admission is decided by the authority; a source with none retires.
 -- A recorded source is Admitted, Revoked (by a terminal tombstone, or by a recorded policy revision whose effective policy no longer gives Write over its labels) or Lagging.
@@ -1618,6 +1635,7 @@ invariant SpeculativeReadObservesDecided {
 -- A range can start with changes that the writer cannot name: below the raised history floor, in the history that a fork inherits, or before the line signed its row addresses. No caller can claim to have consumed them, whether or not the rest of the range holds a source.
 -- A gated Advance over such a range states in `lost` what it gives up: the last such version, at most its own cursor, and the reason of that version. A version has one reason, the first that holds of below-floor, inherited and unsigned. The rest of the range is judged as every range is.
 -- The writer derives that value from its own head and admits only an exact match. A loss that is not stated, or stated short, long or for another reason, is refused: as a retired cut with the current floor where the range starts below the floor, and as `rtdb/changes-unsigned` elsewhere. The refusal names the value to state, on the wire as HistoryLost.
+-- A range whose start lies before the commit that armed the pending wake loses nothing up to that commit, if the writer proves it: the wake was armed at an empty slot, and nothing was owed there. The caller states no loss for it. One that states the loss of the whole range is admitted as before.
 -- A statement where the writer can name every change is refused, and so is one in an arm without effects. So no caller gives up a change that the gate could have judged, and none gives one up unrecorded.
 -- A place of a non-keyed reaction has no progress of its own in a fork, so its first range there starts in the inherited history. A keyed reaction starts at the birth cut, so it inherits no range to give up.
 -- The ordinary Changes feed can still show rows of an inherited or unsigned range, because it reads whole places. The gate cannot: neither their sources nor their admissions are in its log. `lost` says that the gate judged nothing there, not that nobody could read it.
@@ -1687,14 +1705,33 @@ invariant ALogkeeperQuotaBackstopsTheLimit {
         database.cell_quota >= database.unpublished
 }
 
-entity CensusFencedAppend {
-    checked_fence_time: Integer
+-- The read of the census fence that a writer makes once, after the head names it. It holds for the whole tenure.
+entity CensusFencedTenure {
+    fence_durable_at: Integer
+    seen_parked_again_at: Integer
+    head_moved_at: Integer
+    fence_read_at: Integer
+    promised_time: Integer
+    fence_time: Integer
     earliest_commit_time: Integer
     appended: Boolean
 
-    -- A batch whose earliest commit time cannot be read is refused: it is not known to lie at or above the fence.
+    -- A census answers from a parked head only if it finds the same version again after its fence is durable.
+    -- A wake, a takeover, a resume and a move each open a new writer, which moves the head first and then reads the fence.
+    -- A writer that read before it moved the head could miss the promise of a census in between.
+    -- Behind a head that names a writer a census writes no fence: the order of the log proves its moment.
+    invariant TheFenceIsReadAfterTheHeadMoved {
+        head_moved_at < fence_read_at
+    }
+
+    invariant NoDecisionBelowThePromisedCensusTime {
+        (appended and fence_durable_at < seen_parked_again_at and seen_parked_again_at < head_moved_at)
+            implies earliest_commit_time >= promised_time
+    }
+
+    -- No writer opens over a fence that it cannot read.
     invariant NoDecisionBelowTheCheckedCensusFence {
-        appended implies earliest_commit_time >= checked_fence_time
+        appended implies earliest_commit_time >= fence_time
     }
 }
 
@@ -1714,7 +1751,8 @@ entity CensusFencedAppend {
 -- Each scan that keeps records while an erase is open therefore raises the incident `rtdb_erasure_suspended_segment_unread_total`, from seven days before the earliest legal deadline of the open erases, or where keeper time cannot be read.
 -- A park scans the rest of its records through the cut it seals, refuses the cut if it cannot read them, and records with it the first one that commits more than erasure.
 -- The Park seal publishes the checked root and the prepared standing together.
--- The suspension fence's physical position, optional time and frame digest come from the parked cut.
+-- The suspension fence's physical position, optional time and frame digest come from the parked cut. Its version comes from the signed frame there.
+-- The writer holds its floor and starts its scan by the physical position. Its refusals tell the version.
 
 
 -- The Park for an admitted pool Move drains ordered writes and selects the keeper Move envelope in its epoch-ending CAS.
@@ -1815,6 +1853,9 @@ entity CensusFencedAppend {
 -- A departing partition value need not advance its former bucket, so a positive selection needs every returned row key as well as the value bucket for arrivals.
 -- If neither a whole domain nor erasure advanced between two cuts, no record between them changed a table that declares the domain, so every read of the table answers at a time what it answered at that time before (RTDB.Read.EpochSlice.whole_unchanged).
 -- With the catalog epoch equal too, that follows from the fold's own step over the effects of each record, for a database without ancestors (RTDB.Read.EpochFold.stored_unchanged).
+-- An epoch that is below its limit and equal at two cuts of one database also says that no restore lies between them, and a domain's that no record changed a row of a table in it, apart from a closed unit, which advances erasure (RTDB.Read.EpochFold.equal_epochs_saw_no_change).
+-- That holds within one database only: a branch or a loss successor counts on from the epochs of the root that it starts from, so an epoch observed elsewhere can equal one of its own.
+-- Requiring and checking an expectation give one verdict (rtdb_value::epochs::StructuralEpochs::holds).
 -- A definition advances the domain that it declares, so a reader of a table checks the catalog epoch beside its domain.
 -- If erasure, the bucket of a value and the key bucket of every row returned for that value at a time stood still, the rows of that value at that time are the same (RTDB.Read.EpochSlice.slice_unchanged).
 -- A reader checks erasure beside the domain, because the closure of a unit hides rows that its record does not name.

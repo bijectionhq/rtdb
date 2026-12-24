@@ -16,15 +16,15 @@
   {
     "name": "an_early_time_is_late",
     "file": "rust/crates/typed/src/judge/judge_step.rs",
-    "find": "    if below_window(window, assigned) {\n        Err(WindowViolation::Early)",
-    "replace": "    if below_window(window, assigned) {\n        Err(WindowViolation::Late)",
+    "find": "    if below_window(window, assigned) {\n        Err(WindowSide::Early)",
+    "replace": "    if below_window(window, assigned) {\n        Err(WindowSide::Late)",
     "theorem": "link_window_verdict"
   },
   {
     "name": "no_window_refuses",
     "file": "rust/crates/typed/src/judge/judge_step.rs",
     "find": "    match within {\n        None => WindowDecision::Admitted,\n        Some(window) => match window_verdict(window, assigned) {",
-    "replace": "    match within {\n        None => WindowDecision::Outside(WindowViolation::Late),\n        Some(window) => match window_verdict(window, assigned) {",
+    "replace": "    match within {\n        None => WindowDecision::Outside(WindowSide::Late),\n        Some(window) => match window_verdict(window, assigned) {",
     "theorem": "link_within_verdict"
   }
 ]

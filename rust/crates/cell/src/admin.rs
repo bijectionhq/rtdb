@@ -38,6 +38,8 @@ pub enum Request {
     /// `name` binds another one. A hold decision never comes from RTDB.
     /// `writer_epoch` is the writer that was suspended before the owner looked at the holds. The drop is refused if that epoch
     /// has moved. A quarantined database has no writer to suspend, and `ReadQuarantine` answers its epoch.
+    /// `holds_read_after_quarantine` is the `digest` that `ReadQuarantine` answered before the holds were read. A quarantined
+    /// database is dropped only by an order that names it, and an order that names one where none stands is refused.
     /// `lost_keepers` is needed only when a stamp hides the database, has its receipt, and lost the keepers of its segment. It is
     /// judged as in `DeclareLoss`. A drop that does not need it does not look at it.
     Drop {
@@ -45,10 +47,13 @@ pub enum Request {
         writer_epoch: NonZeroU64,
         holds: rtdb_cell_records::records::HoldStatement,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        holds_read_after_quarantine: Option<[u8; 32]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         lost_keepers: Option<LostKeepers>,
     },
     /// A new database `child`, forked from `parent` as of `(as_of_micros, valid_time_micros)` or at its head.
-    /// `window_secs` defaults to the parent's window. One that is asked for is at most the pool's `HistoryPolicy::max_window`.
+    /// `window_secs` defaults to the parent's window. One that is asked for is at least one hour and at most the pool's
+    /// `HistoryPolicy::max_window`.
     Fork {
         parent: String,
         child: String,
@@ -113,7 +118,7 @@ pub enum Request {
     },
     /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left. Answers `Routed`.
     Route { name: String, pool: Pool },
-    /// Keep `name`'s superseded versions for `window_secs` of system time: more than 0 and at most the pool's
+    /// Keep `name`'s superseded versions for `window_secs` of system time: at least one hour and at most the pool's
     /// `HistoryPolicy::max_window`. Widening applies only going forward: history the old window already let go stays gone.
     SetHistoryWindow { name: String, window_secs: u64 },
     EditCensusRegister { name: String, declaration: rtdb_format::census::CensusRegister },
@@ -208,6 +213,10 @@ pub enum Reply {
         db: Db,
         /// The writer epoch of the head. A drop of the quarantined database names it.
         writer_epoch: u64,
+        /// The quarantine that stands, which a drop names (`holds_read_after_quarantine`). It is read from the head.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        digest: Option<[u8; 32]>,
+        /// Absent beside a `digest` when the evidence could not be read.
         incident: Option<rtdb_cell_records::records::QuarantineRecord>,
     },
     LostErases { db: Db, lost: crate::lifecycle::desk::LostErases },

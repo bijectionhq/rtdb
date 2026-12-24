@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_store::register::{Db, Pool};
-use rtdb_cell_records::records::HistoryPolicy;
 use logkeeper_contract::{
     DurablePoint, EndCause, Ending, Head, HeadVersion, IdentityVerifier, KeyDigest, Lsn, Next, PoolId,
     Predecessor, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
@@ -161,27 +160,6 @@ pub fn claim_refused(name: &str, db: Db, existing: &Head) -> Anomaly {
     }
 }
 
-/// A planned database's head from an earlier attempt, unless its timer ended it.
-pub fn unended(name: &str, existing: Versioned<Head>) -> Result<Versioned<Head>> {
-    if matches!(existing.value, Head::End { .. }) {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{name}: the planned database ended before its name bound")));
-    }
-    Ok(existing)
-}
-
-/// Whether the head a create or fork made at `created` was ended or replaced by the time its name bound (`observed`,
-/// read after the bind): the timer may end it between the two, and success is never reported on an ended database.
-pub fn ended_before_bind(observed: Option<&Versioned<Head>>, created: HeadVersion) -> bool {
-    observed.is_none_or(|head| head.version != created)
-}
-
-/// Whether a created database's head had ended by the time its name bound (`observed`, read after the bind). Unlike
-/// [`ended_before_bind`] it reads a head that moved on without ending as live: once the name binds, a wake on any node
-/// may seal the head onward before the re-read, and the create is decided all the same.
-pub fn ended_by_bind(observed: Option<&Versioned<Head>>) -> bool {
-    observed.is_none_or(|head| matches!(head.value, Head::End { .. }))
-}
-
 /// What an `unbound` or `fork` timer does with the head of a database no name binds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unbound {
@@ -291,7 +269,7 @@ pub fn park_refused(kind: &Kind) -> ParkRefused {
 /// Whether an `End` was a drop: terminal, with no memo (a `seal_terminal` decision carries one). Only a drop is
 /// disposed of.
 pub fn dropped(cause: &EndCause) -> bool {
-    crate::head_evidence::read_cause(cause) == rtdb_cell_records::told_end::EndRead::Dropped
+    rtdb_head_look::read_cause(cause) == rtdb_head_look::told_end::EndRead::Dropped
 }
 
 /// The segment a park of `head` leaves behind, which the parker drops once the `Cold` head is confirmed: the one a
@@ -325,6 +303,10 @@ impl rtdb_log::unread::DestroyedStores for LossEvidence {
     fn statement<'a>(&'a self, member: &'a logkeeper_contract::Member) -> logkeeper_contract::BoxFuture<'a, Result<Option<String>>> {
         let stated = self.confirmed && self.replaced.contains(&member.keeper.0);
         Box::pin(std::future::ready(Ok(stated.then(|| self.statement.clone()))))
+    }
+
+    fn answered(&self, member: &logkeeper_contract::Member, statement: &str) {
+        crate::disposal::destroyed_store_answered(member, statement);
     }
 }
 
@@ -535,8 +517,12 @@ pub fn loss_superseded(db: Db, expected: u64, found: u64) -> Anomaly {
     ))
 }
 
-pub fn successor_ended(successor: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_SUCCESSOR_ENDED, format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again under a new retry key"))
+/// The refusal of a declaration over a loss that is recorded with another decision. An End never changes, and neither does
+/// the plan of a retry key, so no repeat succeeds.
+pub fn loss_decided(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_DECIDED, format!(
+        "The loss of {db} is already recorded with another successor or statement. This call declared nothing, and no repeat of it can",
+    ))
 }
 
 /// Whether a declared loss of `name`'s database `db` may continue `durable`: while the head is `Hot` on a segment based
@@ -562,28 +548,6 @@ pub fn not_lost(name: &str, db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
         "{name} ({db}) was not lost: it is parked, or a quorum of its keepers answers. Nothing was declared, and the name still binds the same database. {LOSS_MAY_BE_FINISHED}",
     ))
-}
-
-// -------------------------------------------------------------------------------------------------
-// History window (O7)
-
-/// The bounds of a history window (O7): more than zero (storage reads zero as "the default"), at most
-/// [`rtdb_history::history_pin::MAX_HISTORY_WINDOW`]. A name's tier may cap it lower ([`check_window`]).
-pub fn check_history_window(window: Duration) -> Result<()> {
-    if window.is_zero() || window > rtdb_history::history_pin::MAX_HISTORY_WINDOW {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, format!(
-            "A database's history window is more than 0 and at most {} s; {} s was asked",
-            rtdb_history::history_pin::MAX_HISTORY_WINDOW.as_secs(), window.as_secs(),
-        )));
-    }
-    Ok(())
-}
-
-/// A history window within `policy`'s cap (Pass C §3.1, T6). Refused `rtdb.multi/history-window`
-/// at admission and again by the node that applies it.
-pub fn check_window(policy: HistoryPolicy, window: Duration) -> Result<()> {
-    check_history_window(window)?;
-    policy.check(window)
 }
 
 #[cfg(test)]

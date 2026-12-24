@@ -1,6 +1,6 @@
 //! Durable rebuild admission and publication for fence lineages.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
 use rtdb_store::register::{CasOutcome, Tagged};
@@ -13,7 +13,7 @@ use super::{
     FenceEnrollment, FenceEnrollments, FenceLineages, HeldFenceLineage, hex_bytes, parse_namespace, register_error, registers_unavailable,
 };
 
-const REBUILD_PAGE: usize = 128;
+const REBUILD_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

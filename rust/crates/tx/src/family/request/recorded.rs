@@ -12,10 +12,11 @@
 use prost::Message as _;
 use rtdb_typed::fence::{FenceActor, FenceLineageName};
 use rtdb_typed::judge::BatchOutcome;
-use rtdb_typed::submit::{AdmittedBoundFit, BoundedAdd, Branch, Commitments, Mutation, PartBlinding, Submit};
+use rtdb_typed::submit::{AdmittedBoundFit, BoundedAdd, Branch, Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
 use rtdb_value::{error::Result, hash::Digest, id::Place, retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
+use super::kept_arm::{self, Answered, KeptArm, SubmissionKind};
 use super::{
     CanonicalRequest, bind_client_admission, bind_custody_edep, bind_place, split_anchor, split_client_admission_tag, split_custody_edep,
 };
@@ -28,29 +29,11 @@ pub use super::canonical::RecordedRequest;
 
 const NATIVE_COMMITMENT: &[u8] = b"rtdb.tx/native-request/v1\0";
 
-/// How a typed submission was answered, as far as its record keeps an arm of it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Answered {
-    /// It applied this arm.
-    Applied(Branch),
-    /// A bound had no room for this arm, whose closed units were judged first.
-    Full(Branch),
-    /// It was refused before or without a bound's judgment, and keeps no arm.
-    Refused,
-}
-
 impl Answered {
     pub(crate) fn of(outcome: &BatchOutcome) -> Self {
         match outcome {
             BatchOutcome::Writes { branch, .. } => Self::Applied(*branch),
             BatchOutcome::Refused(cause) => cause.bound_denial().map_or(Self::Refused, |(branch, _)| Self::Full(branch)),
-        }
-    }
-
-    fn kept(self) -> Option<Branch> {
-        match self {
-            Self::Applied(branch) | Self::Full(branch) => Some(branch),
-            Self::Refused => None,
         }
     }
 }
@@ -102,9 +85,20 @@ pub struct RecordedSubmission {
 impl RecordedSubmission {
     pub fn principal(&self) -> &[u8; 32] { &self.principal }
 
+    /// What this record is among the records of typed submissions. Its principal, its manifest and the arm it keeps say it.
+    pub fn kind(&self) -> SubmissionKind {
+        kept_arm::kind_of(self.answered, self.principal == SWEEP_PRINCIPAL, self.publication_manifest.is_some())
+    }
+
+    /// The submission of an applied order of the writer's own, `None` for any other record. Such an order has no guard and
+    /// no second arm, so its record keeps it whole.
+    pub fn maintenance(&self) -> Option<&Submit> {
+        matches!(self.kind(), SubmissionKind::Maintenance(_)).then(|| self.sole()).flatten()
+    }
+
     /// The operations of `branch`, where the submission applied it.
     pub fn applied_ops(&self, branch: Branch) -> Option<&[Mutation]> {
-        (self.answered == Answered::Applied(branch)).then_some(self.submit.ops.as_slice())
+        kept_arm::applied(self.answered, &self.submit.ops, branch)
     }
 
     /// The operations of the arm the record keeps, none where it keeps no arm.
@@ -284,9 +278,10 @@ impl Recorded {
                 // Replay reads that an arm writes a fence from the lineage alone.
                 if !submit.fence_lineage_matches_writes() { return Err(invalid_record()); }
                 let commitments = commitments(submit);
-                let ops = match kept {
-                    Some(branch) => submit.selected_ops(branch).ok_or_else(invalid_record)?.to_vec(),
-                    None => Vec::new(),
+                let ops = match kept_arm::arm_of(answered, &submit.ops, submit.selected_ops(Branch::Alternative)) {
+                    KeptArm::Whole(ops) => ops.to_vec(),
+                    KeptArm::Nothing => Vec::new(),
+                    KeptArm::Missing => return Err(invalid_record()),
                 };
                 Body::Typed(Box::new(RecordedSubmission {
                     principal: adapter.principal,
@@ -485,10 +480,10 @@ mod tests {
 
     #[test]
     fn a_record_says_that_a_withheld_arm_names_a_binding() {
-        use rtdb_typed::erase::binding::{BindingIntent, BindingRef};
+        use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
         use rtdb_typed::submit::PutRow;
 
-        let unit = rtdb_value::unit_digest::BoundUnit::new_dated(54, 0, [3; 10]).unwrap();
+        let unit = BoundUnit::new_dated(54, 0, [3; 10]).unwrap();
         let binding = BindingRef { place: b"home".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(unit) };
         let bound = Mutation::PutBound {
             table: TableName::new("app", "notes").unwrap(),
@@ -581,5 +576,26 @@ mod tests {
         assert_eq!(recorded.decode().unwrap().key, request.key);
         request.otherwise = effects("another-word");
         assert_ne!(RecordedRequest::refused(&request).unwrap(), recorded);
+    }
+
+    #[test]
+    fn a_record_tells_a_callers_append_from_every_other_record() {
+        let kind = |request: &GuardedWrite, answered| {
+            RecordedRequest::of(request, answered).unwrap().decode().unwrap().submission().unwrap().kind()
+        };
+        let caller = two_arms();
+        let mut writer = two_arms();
+        writer.adapter.as_mut().unwrap().principal = SWEEP_PRINCIPAL;
+        let mut published = two_arms();
+        published.adapter.as_mut().unwrap().publication_manifest = Some([6; 32]);
+        for branch in [Branch::Primary, Branch::Alternative] {
+            assert_eq!(kind(&caller, Answered::Applied(branch)), SubmissionKind::Append(branch));
+            assert_eq!(kind(&writer, Answered::Applied(branch)), SubmissionKind::Maintenance(branch));
+            assert_eq!(kind(&published, Answered::Applied(branch)), SubmissionKind::Publication(branch));
+            for request in [&caller, &writer, &published] {
+                assert_eq!(kind(request, Answered::Full(branch)), SubmissionKind::Full(branch));
+                assert_eq!(kind(request, Answered::Refused), SubmissionKind::Refusal);
+            }
+        }
     }
 }

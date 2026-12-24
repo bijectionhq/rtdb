@@ -29,7 +29,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
-          "function": "ReadAhead::start",
+          "function": "start",
           "category": "postcondition not satisfied"
         }
       ]
@@ -46,7 +46,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
-          "function": "ReadAhead::start",
+          "function": "start",
           "category": "postcondition not satisfied"
         }
       ]
@@ -63,7 +63,41 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
-          "function": "ReadAhead::end",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "readahead_has_room_moves_the_bound_of_pages_window": {
+      "defect": "`has_room` compares `self.pages < window` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "find": "pub(crate) fn has_room(&self, window: usize) -> bool { self.pages < window }",
+          "replace": "pub(crate) fn has_room(&self, window: usize) -> bool { self.pages <= window }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_ahead_new_holds_a_page": {
+      "defect": "`ReadAhead::new` answers a reader that holds a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "find": "pages: 0",
+          "replace": "pages: 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,7 +1,8 @@
 {
-  "summary": "A time series block's retraction deltas ascend by version, and a read at a cut sees exactly the prefix committed at or before it (RTDB Read.Changes seenAt, seen_prefix_is_filter): every VersionedRetractions operation (mask, point and range checks, count, delta recording, compaction, fork truncation, rewind) takes that prefix; a later cut sees more, a delta at the cut is the last one seen, and a new delta goes right after the prefix. slot_at is record_delta's placement: a delta at a recorded version merges into the last seen one, any other is inserted right after the seen prefix, which keeps the deltas ascending (inserted_ascends). follows is decode's order check: a delta is accepted only after an older one, so every decoded sequence ascends (pushed_ascends). The frame around the bitmaps is read whole or not at all: retractions that are stored read back, bytes that are read are their one stored form, and bytes that are refused store none (read_retractions, stored_retractions_read_back, retractions_have_one_stored_form, a_refused_input_stores_no_retractions); one delta behind its block likewise (read_block_delta). The bytes inside a bitmap are not decided here.",
+  "summary": "A time series block's retraction deltas ascend by version, and a read at a cut sees exactly the prefix committed at or before it (RTDB Read.Changes seenAt, seen_prefix_is_filter): every VersionedRetractions operation (mask, point and range checks, count, delta recording, compaction, fork truncation, rewind) takes that prefix; a later cut sees more, a delta at the cut is the last one seen, and a new delta goes right after the prefix. slot_at is record_delta's placement: a delta at a recorded version merges into the last seen one, any other is inserted right after the seen prefix, which keeps the deltas ascending (inserted_ascends). follows is decode's order check: a delta is accepted only after an older one, so every decoded sequence ascends (pushed_ascends). The frame around the bitmaps is read whole or not at all: retractions that are stored read back, bytes that are read are their one stored form, and bytes that are refused store none (read_retractions, stored_retractions_read_back, retractions_have_one_stored_form, a_refused_input_stores_no_retractions); one delta behind its block likewise (read_block_delta). The bytes inside a bitmap are not decided here. masked_at decides whether one row is hidden at a cut: the base names it, or a seen delta does. standing finds the slot of an instant that a read shows: where each slot is hidden once the next is made, it is the only open one, and none is open where it finds none. `Deltas` keeps the deltas in that order through every change: a recorded delta hides its rows from its version on and from no earlier read, folding up to a floor changes no read from the floor on, and a rewind changes no read up to its cut.",
   "caller_sources": [
-    "rust/crates/format/src/timeseries.rs"
+    "rust/crates/format/src/timeseries.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -12,7 +13,9 @@
     "--verify-module",
     "laws",
     "--verify-module",
-    "retraction_frame"
+    "retraction_frame",
+    "--verify-module",
+    "standing_slot"
   ],
   "required_functions": {
     "proof::retraction_cut::seen_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
@@ -21,8 +24,16 @@
     "proof::laws::a_delta_at_the_cut_is_the_last_seen": "verification/verus/retraction_cut/laws.rs",
     "proof::laws::a_new_delta_goes_after_the_seen_prefix": "verification/verus/retraction_cut/laws.rs",
     "proof::retraction_cut::slot_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::masked_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::standing_slot::standing": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
     "proof::retraction_cut::inserted_ascends": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::follows": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::Deltas::new": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::Deltas::seen": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::Deltas::push": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::Deltas::record": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::Deltas::rewind": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::Deltas::take_through": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::pushed_ascends": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_frame::read_bitmap": "rust/crates/format/src/timeseries/retraction_frame.rs",
     "proof::retraction_frame::write_bitmap": "rust/crates/format/src/timeseries/retraction_frame.rs",
@@ -34,6 +45,8 @@
     "proof::retraction_frame::a_bitmap_has_one_stored_form": "rust/crates/format/src/timeseries/retraction_frame.rs",
     "proof::retraction_frame::a_stored_delta_reads_back": "rust/crates/format/src/timeseries/retraction_frame.rs",
     "proof::retraction_frame::a_delta_has_one_stored_form": "rust/crates/format/src/timeseries/retraction_frame.rs",
+    "proof::laws::a_compaction_changes_no_read_from_its_floor_on": "verification/verus/retraction_cut/laws.rs",
+    "proof::laws::a_rewind_keeps_each_read_up_to_its_cut": "verification/verus/retraction_cut/laws.rs",
     "proof::laws::stored_deltas_read_back": "verification/verus/retraction_cut/laws.rs",
     "proof::laws::deltas_have_one_stored_form": "verification/verus/retraction_cut/laws.rs",
     "proof::laws::stored_retractions_read_back": "verification/verus/retraction_cut/laws.rs",
@@ -88,6 +101,74 @@
         {
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "function": "slot_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewind_keeps_every_delta": {
+      "defect": "A rewind leaves the deltas committed after its cut, so rows stay hidden by retractions that were undone.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "        self.held.truncate(seen);\n",
+          "replace": "        let _ = seen;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "rewind",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_compaction_takes_every_delta": {
+      "defect": "A compaction folds deltas newer than its floor into the base, so reads before them lose rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "        let seen = seen_at(self.held.as_slice(), floor);\n",
+          "replace": "        let seen = self.held.len();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "take_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_delta_of_one_version_is_dropped": {
+      "defect": "A second retraction at one version is dropped, so its rows come back.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "        let slot = slot_at(self.held.as_slice(), committed_at);\n",
+          "replace": "        let slot = slot_at(self.held.as_slice(), committed_at);\n        if slot.merge.is_some() { return; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_delta_is_said_to_be_added": {
+      "defect": "A delta that is not newer is dropped, and the caller hears that it was added.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "        if !follows(newest, committed_at) { return false; }\n",
+          "replace": "        if !follows(newest, committed_at) { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "push",
           "category": "postcondition not satisfied"
         }
       ]
@@ -173,6 +254,125 @@
         {
           "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
           "function": "read_bitmap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_bitmap_answers_false": {
+      "defect": "`write_bitmap` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "true",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "function": "write_bitmap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_delta_tells_a_too_long_bitmap_stored": {
+      "defect": "`write_delta` answers that a bitmap over the limit is stored, and writes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "    if frame.bitmap.len() as u64 > MAX_BITMAP_BYTES { return false; }\n    field::put_u64(out, frame.version.0);",
+          "replace": "    if frame.bitmap.len() as u64 > MAX_BITMAP_BYTES { return true; }\n    field::put_u64(out, frame.version.0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "function": "write_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_base_mask_does_not_hide": {
+      "defect": "A row that the floor absorbed shows again.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "    if base { return true; }\n    let seen",
+          "replace": "    let seen"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "masked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_seen_delta_is_skipped": {
+      "defect": "A row that only the delta at the cut names is still shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "    while at < seen {\n        if names_row",
+          "replace": "    while at < seen && at != seen - 1 {\n        if names_row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "masked_at",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_hidden_slot_is_shown": {
+      "defect": "A read shows the last slot although its mask hides it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
+          "find": "    if masked(slot) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
+          "function": "standing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_slot_is_shown": {
+      "defect": "A read shows the oldest sample of the instant instead of the standing one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
+          "find": "let slot = chain[end - 1];",
+          "replace": "let slot = chain[0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_delta_omits_input_rest": {
+      "defect": "`read_delta` omits `*input = rest`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "*input = rest;\n    Ok(DeltaFrame { version, bitmap })",
+          "replace": ";\n    Ok(DeltaFrame { version, bitmap })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "function": "read_delta",
           "category": "postcondition not satisfied"
         }
       ]

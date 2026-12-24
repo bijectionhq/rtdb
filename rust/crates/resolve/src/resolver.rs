@@ -98,7 +98,9 @@ pub struct SqlResolve {
 }
 
 impl SqlResolve {
-    pub fn new(context: ResolveContext) -> Self {
+    /// Every statement of a transaction plans in this context, so none of them reads a spatial index.
+    pub fn new(mut context: ResolveContext) -> Self {
+        context.side_indexes = Arc::new(context.side_indexes.for_decisions());
         let plans = MutationPlans::new(&context.memory);
         Self { context, plans }
     }

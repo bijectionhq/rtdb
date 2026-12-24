@@ -26,7 +26,7 @@ use rtdb_auth::{
     Principal,
 };
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::{PoolLogs, head_access::HeadAccess};
+use rtdb_cell::{PoolLogs, head_access::{AdmittedDatabase, HeadAccess}};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
 use rtdb_history::writer_evidence::VerifiedSeal;
@@ -157,7 +157,7 @@ fn erase(unit: &[u8]) -> adapter::Mutation {
 /// Each event of the page as (position, id, kind).
 fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
     page.groups.iter().flat_map(|group| group.events.iter().map(move |event| {
-        assert_eq!(event.place.as_ref(), if matches!(event.event, Some(Event::Schema(_))) { &[][..] } else { PLACE });
+        assert_eq!(event.place.as_ref(), if matches!(event.event, Some(Event::Schema(_) | Event::ErasedAddress(_))) { &[][..] } else { PLACE });
         let kind = match event.event {
             Some(Event::Put(_)) => "put",
             Some(Event::Delete(_)) => "delete",
@@ -166,6 +166,7 @@ fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
             Some(Event::ErasedAddress(_)) => "erased_address",
             Some(Event::Touched(_)) => "touched",
             Some(Event::Schema(_)) => "schema",
+            Some(Event::InstantSeries(_)) => "instant_series",
             None => "none",
         };
         (group.at, event.id.to_vec(), kind)
@@ -234,16 +235,17 @@ fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
 async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply() {
     use rtdb_cell::head_access::IdleBeacon;
     use rtdb_value::coord::{DatabaseId, Version};
+    use rtdb_writer::writer::IdleMark;
     use std::sync::Mutex;
 
     struct Beacon {
-        response: Version,
+        response: Option<IdleMark>,
         requests: Mutex<Vec<(DatabaseId, Version)>>,
     }
 
     #[async_trait::async_trait]
     impl IdleBeacon for Beacon {
-        async fn request(&self, database: DatabaseId, through: Version) -> Result<Version> {
+        async fn request(&self, database: DatabaseId, through: Version) -> Result<Option<IdleMark>> {
             self.requests.lock().unwrap().push((database, through));
             Ok(self.response)
         }
@@ -268,13 +270,14 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
     let through = Version(at.0 + 1);
     let access = HeadAccess::new(DueStore::in_memory(), Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell"));
     let reader = || sealed_changes_reader(&cell);
-    let passive = access.open_owner_archive(&reader(), "pool", database).await.unwrap();
+    let passive = access.open_owner_archive(&reader(), "pool", AdmittedDatabase::unasked(database)).await.unwrap();
     assert!(!access.advance_idle_owner_time("pool", &passive, at, through).await.unwrap());
 
-    for (response, advanced) in [(Version(0), false), (at, false), (through, true)] {
+    for (response, advanced) in [(None, false), (Some(at), false), (Some(through), true)] {
+        let response = response.map(|at| IdleMark { at, time: Timestamp(100) });
         let beacon = Arc::new(Beacon { response, requests: Mutex::default() });
         let reader = reader().with_idle_beacon(beacon.clone());
-        let archive = access.open_owner_archive(&reader, "pool", database).await.unwrap();
+        let archive = access.open_owner_archive(&reader, "pool", AdmittedDatabase::unasked(database)).await.unwrap();
         assert_eq!(archive.home().cut().basis.version(), at);
         assert!(!access.advance_idle_owner_time("pool", &archive, Version(at.0 - 1), through).await.unwrap());
         assert!(!access.advance_idle_owner_time("pool", &archive, through, Version(through.0 + 1)).await.unwrap());
@@ -347,6 +350,208 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
 }
 
 
+/// A database whose log is read by the owner feed while it is parked.
+struct ParkedOwner {
+    cell: HostedCell,
+    db: Db,
+    heads: BoundHeads,
+}
+
+impl ParkedOwner {
+    async fn new(id: u128) -> Self {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(100))).with_scoped_heads();
+        let registers = DueStore::in_memory();
+        let db = Db(Uuid::from_u128(id));
+        register_database(&registers, "orders", db).await;
+        cell.create(db.0).await;
+        let logs = Arc::new(CellLogs(cell.logs().clone()));
+        let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
+            sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
+        });
+        let heads = route.bind(reader(&["orders"]).await, None);
+        Self { cell, db, heads }
+    }
+
+    fn log(&self) -> rtdb_log::DatabaseLog { self.cell.logs().observer(self.db.0) }
+
+    /// Commits `ops` and answers the version of the commit.
+    async fn commit(&self, writer: &rtdb_writer::WriterHandle, retry: u8, ops: Vec<adapter::Mutation>) -> u64 {
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        writer.adapter_submit(epoch, [4; 32], adapter::Submit {
+            fence_lineage: None, blinding: None,
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+            guards: vec![], ops, alternative: None, within: None,
+        }, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position()
+    }
+
+    /// Parks as a cell does: seals the head cold, then drops the segment that the parked root covers.
+    async fn park(&self, writer: rtdb_writer::WriterHandle) {
+        let log = self.log();
+        let Head::Hot { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is hot") };
+        let segment = logkeeper_contract::SegmentRef::new(genesis);
+        let parked = writer.park_cold().await.unwrap();
+        let cold = writer.seal_parked(parked).await.unwrap();
+        writer.drop_parked_history(&log, &segment, cold.value.checkpoint().unwrap()).await.unwrap();
+    }
+
+    /// Suspends the parked database and answers the log position of its fence.
+    async fn suspend(&self) -> u64 {
+        use rtdb_cell_records::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
+
+        let log = self.log();
+        let observed = log.observe_head().await.unwrap();
+        let fence = observed.head.value.recorded().0;
+        let standing = Standing::default().suspend_at(
+            SuspensionId {
+                database_id: self.db.0, writer_epoch: observed.writer_epoch.0, retry_key: b"restore".to_vec(),
+                began_by: SuspensionParty::caller("owner"),
+            },
+            SuspensionCut { head_position: fence, cut_version: rtdb_value::coord::Version(fence), head_version: observed.head.version.0 + 1, time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest },
+            None,
+        ).unwrap();
+        log.compare_control_annex(observed.head, standing.encode().unwrap()).await.unwrap();
+        fence
+    }
+
+    /// Ends the suspension as a completed resume leaves it, and answers the epoch that it retired.
+    async fn resume(&self) -> u64 {
+        use rtdb_cell_records::standing::{Service, Standing};
+
+        let log = self.log();
+        let observed = log.observe_head().await.unwrap();
+        let retired_through = observed.writer_epoch.0;
+        let serving = Standing::Live { service: Service::Serving { retired_through, resumed: None }, quarantine: None, retired_move: None };
+        log.compare_control_annex(observed.head, serving.encode().unwrap()).await.unwrap();
+        retired_through
+    }
+
+    /// One page of every place of `table` after `after`, through the head.
+    async fn page(&self, table: &str, after: u64, limit_groups: u32) -> std::result::Result<proto::RowChangePage, Reason> {
+        let table = proto::Table { schema: "app".into(), name: table.into() };
+        let mut request = sealed_request(self.db, after, None, limit_groups);
+        request.interests = vec![proto::Interest {
+            id: 1,
+            target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })),
+        }];
+        request.owner_scope = Some(proto::OwnerScope {
+            table: Some(table), cells: Some(proto::CellWindow { start: 0, end: None }), owner_hint: Some(0),
+        });
+        sealed_changes(&self.heads, request).await
+    }
+
+    /// Every event of `table` in `(after, through]`, read in pages of two commits. The last page ends at `through`.
+    async fn list(&self, table: &str, mut after: u64, through: u64) -> Vec<(u64, Vec<u8>, &'static str)> {
+        let mut listed = Vec::new();
+        while after < through {
+            let page = self.page(table, after, 2).await.unwrap();
+            let end = page.through.as_ref().unwrap().position;
+            assert!(after < end && end <= through, "{after} {end} {through}");
+            listed.extend(events(&page));
+            after = end;
+        }
+        listed
+    }
+}
+
+fn in_files(mutation: adapter::Mutation) -> adapter::Mutation {
+    let table = TableName::new("app", "files").unwrap();
+    match mutation {
+        adapter::Mutation::Define(def) => adapter::Mutation::Define(TableDef { table, ..def }),
+        adapter::Mutation::Put { row, .. } => adapter::Mutation::Put { table, row },
+        other => panic!("not a definition or a put: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_suspended_database_lists_every_tables_commits_through_its_fence_and_wakes_nothing() {
+    let owner = ParkedOwner::new(0x5e01).await;
+    let writer = owner.cell.writer(owner.db.0, 1).await;
+    owner.commit(&writer, 1, vec![define(), in_files(define())]).await;
+    let cut = owner.commit(&writer, 2, vec![put(b"old", b"o0", b"unit-old"), in_files(put(b"old", b"f0", b"unit-old-file"))]).await;
+    let first = owner.commit(&writer, 3, vec![in_files(put(b"new", b"f1", b"unit-new-file"))]).await;
+    let ended = owner.commit(&writer, 4, vec![delete(b"old")]).await;
+    let again = owner.commit(&writer, 5, vec![put(b"old", b"o1", b"unit-old")]).await;
+    let last = owner.commit(&writer, 6, vec![put(b"gone", b"private", b"unit-gone")]).await;
+    owner.park(writer).await;
+
+    let log = owner.log();
+    let observed = log.observe_head().await.unwrap();
+    log.raise_restorable_floor(observed, RestorableFloor { position: cut, time_micros: Some(100) }, Lsn(cut)).await.unwrap();
+    let fence = owner.suspend().await;
+    let suspended = log.head().await.unwrap();
+
+    assert_eq!(owner.list("files", cut, last).await, [(first, b"new".to_vec(), "put")]);
+    let rows = owner.list("rows", cut, last).await;
+    assert_eq!(rows, [(ended, b"old".to_vec(), "delete"), (again, b"old".to_vec(), "put"), (last, b"gone".to_vec(), "put")]);
+
+    // The row stood at the cut. Its put after the cut replaces nothing all the same, because the commit before it ended the row.
+    let page = owner.page("rows", ended, 1).await.unwrap();
+    assert_eq!(page.groups[0].events[0].replaced, i32::from(proto::Replaced::Nothing));
+
+    let below = owner.page("rows", cut - 1, 2).await.unwrap_err();
+    let Reason::CursorExpired(expired) = below else { panic!("expected a cursor below the floor: {below:?}") };
+    assert_eq!(expired.floor.unwrap().position, cut);
+    assert_eq!(sealed_changes(&owner.heads, sealed_request(owner.db, cut, None, 2)).await.err(), Some(Reason::NoDecision(Empty {})),
+        "without an owner scope only an ended database is read");
+    assert_eq!(log.head().await.unwrap(), suspended, "no read seats a writer or moves the head");
+
+    // An erase is the one commit that a suspended database takes.
+    let writer = fixtures::suspension::suspended(&owner.cell, owner.db.0, 2, fence).await;
+    owner.cell.pass_writes();
+    let erased = owner.commit(&writer, 7, vec![erase(b"unit-gone")]).await;
+    owner.park(writer).await;
+    assert!(erased > last);
+    let rows = owner.list("rows", cut, erased).await;
+    assert!(rows.iter().all(|(_, id, kind)| id != b"gone" || *kind != "put"), "no page shows an erased row: {rows:?}");
+    assert!(rows.iter().any(|(at, _, kind)| *at == erased && kind.starts_with("erased")), "the erase is told at its own version: {rows:?}");
+    for kept in [(ended, b"old".to_vec(), "delete"), (again, b"old".to_vec(), "put")] { assert!(rows.contains(&kept), "{rows:?}"); }
+    let files = owner.list("files", cut, erased).await;
+    assert!(files.contains(&(first, b"new".to_vec(), "put")), "{files:?}");
+
+    // After a resume the same call goes on past the fence, and the end of its page says so.
+    let retired = owner.resume().await;
+    let writer = fixtures::suspension::successor(&owner.cell, owner.db.0, 3, retired).await;
+    let later = owner.commit(&writer, 8, vec![put(b"later", b"l0", b"unit-later")]).await;
+    owner.park(writer).await;
+    let page = owner.page("rows", erased, 2).await.unwrap();
+    assert_eq!(page.through.as_ref().unwrap().position, later);
+    assert_eq!(events(&page), [(later, b"later".to_vec(), "put")]);
+}
+
+/// `RTDB.Read.FeedSum`: the rows that the events of a commit give, less the images that they replaced, are its change.
+#[tokio::test]
+async fn a_commit_that_writes_a_row_twice_or_ends_it_again_lists_each_write_with_what_it_replaced() {
+    use rtdb_adapter_api::typed::changes::decode_images_untyped;
+
+    let owner = ParkedOwner::new(0x5e02).await;
+    let writer = owner.cell.writer(owner.db.0, 1).await;
+    owner.commit(&writer, 1, vec![define()]).await;
+    let cut = owner.commit(&writer, 2, vec![put(b"kept", b"k0", b"unit-kept")]).await;
+    let brief = owner.commit(&writer, 3, vec![put(b"brief", b"b0", b"unit-brief"), delete(b"brief")]).await;
+    let twice = owner.commit(&writer, 4, vec![put(b"kept", b"k1", b"unit-kept"), put(b"kept", b"k2", b"unit-kept")]).await;
+    owner.park(writer).await;
+    owner.suspend().await;
+
+    let page = owner.page("rows", cut, 0).await.unwrap();
+    let images = decode_images_untyped(&page.rows).unwrap();
+    let value = |index: &u32| match &images[&table()][*index as usize].row.columns["value"] {
+        Value::Binary(value) => value.clone(),
+        other => panic!("not a binary value: {other:?}"),
+    };
+    let told = page.groups.iter().flat_map(|group| group.events.iter().map(move |event| {
+        let put = match &event.event { Some(Event::Put(index)) => Some(value(index)), Some(Event::Delete(_)) => None, other => panic!("{other:?}") };
+        (group.at, event.id.to_vec(), put, event.before.iter().map(value).collect::<Vec<_>>(), event.replaced)
+    })).collect::<Vec<_>>();
+    let (nothing, shown, unsaid) = (i32::from(proto::Replaced::Nothing), i32::from(proto::Replaced::Shown), i32::from(proto::Replaced::Unspecified));
+    assert_eq!(told, [
+        (brief, b"brief".to_vec(), Some(b"b0".to_vec()), vec![], nothing),
+        (brief, b"brief".to_vec(), None, vec![b"b0".to_vec()], unsaid),
+        (twice, b"kept".to_vec(), Some(b"k1".to_vec()), vec![b"k0".to_vec()], shown),
+        (twice, b"kept".to_vec(), Some(b"k2".to_vec()), vec![b"k1".to_vec()], shown),
+    ]);
+}
+
 #[tokio::test]
 async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_refuses_outside_hold_or_floor() {
     let clock = Arc::new(AtomicI64::new(100));
@@ -411,6 +616,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(160, Ordering::SeqCst);
+    cell.pass_writes();
     let erase_pos = writer.adapter_submit(epoch, [4; 32], submit(7, 160, vec![erase(b"unit-erased")]),
         None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
@@ -666,10 +872,11 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
         attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false)
     };
-    let (rows, delivery) = bounded(Some(post_erased_pos), None).await.unwrap();
+    let rtdb_database::serving::CommittedRead { rows, delivery, .. } = bounded(Some(post_erased_pos), None).await.unwrap();
     assert_eq!(rows.answers[0].answer, Answer::Count(1));
 
     clock.store(300, Ordering::SeqCst);
+    cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), None, DecisionVisibility::unrestricted())
         .await.unwrap();
     let watch = rtdb_database::read_progress::FeedWatch::default();
@@ -682,8 +889,8 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     ).await.unwrap();
     assert!(matches!(advanced, FeedAdvance::FamilyMaskAdvanced));
     assert!(attachment.placed().adapter_clear_feed(Some(&feed), ()).await.unwrap().is_none(), "a page read before the ancestor's erase never clears");
-    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
-    assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
+    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().rows.answers[0].answer, Answer::Count(0));
+    assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().rows.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
 
     let child = Arc::new(cell.writer(child_db.0, 3).await);
@@ -692,8 +899,8 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false).await.unwrap();
     assert_eq!(fresh.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
-    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
-    assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
+    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().rows.answers[0].answer, Answer::Count(0));
+    assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().rows.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.check_erased_since(&held).await.unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     assert!(delivery.grant(&cancellation).await.is_err());
     drop(live);
@@ -719,6 +926,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(counted(&sealed_read(&authorized, count_at(child_db, post_erased_pos)).await.unwrap()), 0);
 
     clock.store(400, Ordering::SeqCst);
+    cell.pass_writes();
     let erased = parent.adapter_submit(parent_epoch, [4; 32], parent_submit(5, vec![erase(b"unit-kept")]),
         None, DecisionVisibility::unrestricted()).await.unwrap().0.basis;
     let parent = DatabaseHandle::open(Arc::new(parent));
@@ -770,6 +978,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
     assert_eq!(before.answers[0].answer, Answer::Count(1));
 
     clock.store(300, Ordering::SeqCst);
+    cell.pass_writes();
     root.adapter_submit(root_epoch, [4; 32], submit(parent, 3, vec![erase(b"unit-own")]),
         None, DecisionVisibility::unrestricted()).await.unwrap();
 
@@ -878,7 +1087,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     let expected = proto::Refusal::new(Reason::Unauthorized(Default::default()), proto::RefusalEffect::NotApplied);
     let reply = client.logical_census(directory_request("reader", proto::LogicalCensusRequest {
         databases: [id.clone(), absent].into_iter().map(|database_id| proto::LogicalCensusQuery {
-            database_id, expected_head_version: current,
+            database_id, expected_head_version: Some(current), final_at_micros: None,
         }).collect(),
     })).await.unwrap().into_inner();
     let Some(proto::logical_census_reply::Outcome::Read(censuses)) = reply.outcome else { panic!("{reply:?}") };
@@ -901,7 +1110,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     // The right is judged before the id: only a caller that has it learns that an id is malformed.
     let malformed = Bytes::from_static(b"fifteen bytes..");
     let census = || proto::LogicalCensusRequest {
-        databases: vec![proto::LogicalCensusQuery { database_id: malformed.clone(), expected_head_version: 0 }],
+        databases: vec![proto::LogicalCensusQuery { database_id: malformed.clone(), expected_head_version: Some(0), final_at_micros: None }],
     };
     let retained = || proto::RetainedFloorRequest { database_id: malformed.clone() };
     let restorable = || proto::RestorableFloorsRequest { database_id: malformed.clone() };
@@ -922,6 +1131,20 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
         assert_eq!(refused.code(), tonic::Code::InvalidArgument);
     }
     running.stop().await;
+}
+
+/// A history that owes each lane one change.
+struct OwesEachLane;
+
+#[async_trait::async_trait]
+impl rtdb_row_deadlines::LaneHistory for OwesEachLane {
+    async fn newest_work(
+        &self, _: &rtdb_typed::changes::KeySelector, lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, _: rtdb_value::coord::Version,
+    ) -> rtdb_value::error::Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
+        let hash = lane.range().start();
+        let receipt = if hash == 0 { [3; 32] } else { [4; 32] };
+        Ok(Some(rtdb_typed::changes::lanes::LaneWork::Change(hash, rtdb_typed::changes::WriterChangeCursor::event(rtdb_value::coord::Version(1), receipt))))
+    }
 }
 
 #[tokio::test]
@@ -1023,11 +1246,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     assert_eq!(pending.slots_root, roots.slots.map(|root| Bytes::copy_from_slice(&root)));
 
     let firing = ReactionFiring::new(old.row().table.clone(), &old.row().row_key, event).unwrap();
-    let converted = index.stage_reaction_conversion(roots, &firing, Version(2), DueTarget::Unsharded, |_, lane| {
-        let hash = lane.range().start();
-        let receipt = if hash == 0 { [3; 32] } else { [4; 32] };
-        Ok(Some((hash, WriterChangeCursor::event(Version(1), receipt))))
-    }).await.unwrap().unwrap();
+    let converted = index.stage_reaction_conversion(roots, &firing, Version(2), DueTarget::Unsharded, &OwesEachLane).await.unwrap().unwrap();
     assert!(converted.roots.fired.is_none());
     let observed = log.compare_row_deadline_roots(observed, converted.roots).await.unwrap();
     let successor = observe(&mut client, &request).await;
@@ -1106,6 +1325,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let undone_pos = undone_receipt.basis.position();
     clock.store(125, Ordering::SeqCst);
     cell.logs().set_time(125);
+    cell.pass_writes();
     writer.adapter_submit(epoch, [4; 32], submit(4, 125, b""), None, DecisionVisibility::unrestricted()).await.unwrap();
     writer.flush().await.unwrap();
 
@@ -1114,7 +1334,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     assert!(cap_pos < undone_pos && undone_pos < marker);
 
     clock.store(150, Ordering::SeqCst);
-    cell.logs().set_time(150);
+    cell.logs().reach_interval(150, 150);
     let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
     let parked = writer.park_cold().await.unwrap();
     assert!(matches!(writer.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
@@ -1297,6 +1517,7 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     assert!(matches!(before.page.next, Next::Witness(_)));
 
     clock.store(140, Ordering::SeqCst);
+    cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 4, vec![erase(b"unit-old")]),
         None, DecisionVisibility::unrestricted()).await.unwrap();
     let report = rtdb_typed::read::ReadReport::default();
@@ -1567,6 +1788,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     assert!(expected.iter().all(|hit| hits.contains(hit)));
     assert!(hits.iter().all(|hit| hit.label() == hit.place.as_slice()));
     clock.store(130, Ordering::SeqCst);
+    cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![
         adapter::Mutation::Erase(adapter::EraseUnits {
             units: hits.into_iter().map(|hit| hit.unit.bytes()).collect(), permit: [8; 32], hold: None,

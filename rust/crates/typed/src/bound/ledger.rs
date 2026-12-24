@@ -162,6 +162,14 @@ impl BoundRow {
         Some(Accounts { max: self.max, blocks, free: self.free, debt: self.debt })
     }
 
+    /// Whether the account may be deleted, where `blocks` are the blocks that were read and `leased` says that a lease still
+    /// counts on their headroom. An absent account gives every later answer that this one would give.
+    pub fn emptied(&self, blocks: &BTreeMap<u64, BlockRow>, leased: bool) -> bool {
+        let headroom = blocks.values().try_fold(0u64, |held, block| held.checked_add(block.headroom));
+        let (Some(headroom), Some(accounts)) = (headroom, self.accounts()) else { return false };
+        pool::emptied(self.max, accounts.blocks, headroom, self.free, self.debt, !self.credits.is_empty(), leased)
+    }
+
     /// The signed row sum is gross spent less unapplied credits.
     pub fn exposure(&self, spent: u64) -> Option<i128> {
         super::exposure::net(spent, &self.credits)

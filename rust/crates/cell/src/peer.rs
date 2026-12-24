@@ -36,6 +36,7 @@ pub mod idle_owner;
 pub mod image_holders;
 pub mod node;
 pub mod pool_dues;
+mod relay_admission;
 pub mod served_claims;
 
 use crate::lifecycle::key_holder::KeyCaller;
@@ -67,7 +68,7 @@ use rtdb_value::coord::DatabaseId;
 /// Parses a catalog name back into a database id.
 pub fn parse_db_id(text: &str) -> Result<DatabaseId> {
     uuid::Uuid::try_parse(text).map(DatabaseId::from)
-        .map_err(|_| Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, format!("{text} is not a database id")))
+        .map_err(|_| Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, format!("{text} is not a database id")))
 }
 
 /// The pool this process's certificate names, which is the only pool it acts for. No database lives in the control
@@ -268,11 +269,19 @@ pub enum Answer {
     ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),
     ReceiptBirthsReclaimed { deleted: u64, swept_through_micros: Option<i64> },
     PoolKek(crate::pool_kek::PoolKekAnswer),
+    /// A birth or an attach was refused, and no attempt under its key took effect. `Refused` leaves that open.
+    RefusedUnrecorded(Anomaly),
 }
 
 impl Answer {
     pub fn refused(error: &Anomaly) -> Self {
         Self::Refused(error.clone())
+    }
+
+    pub fn order_refused(refused: crate::lifecycle::desk::OrderRefused) -> Self {
+        let without_effect = refused.is_without_effect();
+        let error = refused.into();
+        if without_effect { Self::RefusedUnrecorded(error) } else { Self::Refused(error) }
     }
 }
 

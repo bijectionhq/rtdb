@@ -1,6 +1,7 @@
 //! Visible, selected and changed typed rows at retained cuts.
 
-use rtdb_index::derive::row_changes::Left;
+use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget};
+use rtdb_index::derive::row_changes::{Left, told};
 use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
 
 use super::{whole_change::whole_change, *};
@@ -39,7 +40,7 @@ fn tombstone(event: &StoredEvent) -> StoredEvent {
 pub(super) fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<Vec<typed::Row>> {
     let table = defined.def.table.table_ref();
     let iid = view.reads.entity_iid(&table, &entity_id(id))?;
-    cells::visible_rows(defined, id, unmasked(view, &table, view.reads.point(&table, iid)?).iter().map(Cow::as_ref))
+    cells::visible_rows(defined, id, unmasked(view, &table, view.reads.believed(&table, iid, view.cut.system_time)?).iter().map(Cow::as_ref))
 }
 
 /// The entries of each of `ranges` of `table`, sought through its key index.
@@ -52,6 +53,33 @@ pub(super) fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Ve
     all_read(keys.into_iter().map(|key| {
         let iid = view.reads.entity_iid(table, &entity_id(&key))?;
         Ok((key, view.reads.point(table, iid)?))
+    }))
+}
+
+/// The events of the row at each storage key of `keys` of `table` after `since`, and those that stood there, newest first.
+pub(super) fn changed_points<'v>(
+    view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>, since: Version,
+) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
+    all_read(keys.into_iter().map(|key| {
+        let iid = view.reads.entity_iid(table, &entity_id(&key))?;
+        Ok((key, view.reads.since(table, iid, since.0)?))
+    }))
+}
+
+/// The events of each row of `table` with its storage key in `[lo, hi)` after `since`, and those that stood there, newest first. A
+/// row that was deleted since is among them.
+pub(super) fn rows_since<'v>(
+    view: &'v View<'_>, table: &TableRef, (lo, hi): &KeyRange, since: Version,
+) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
+    let keys = view.reads.keys(table, lo, hi)?.iter().cloned().collect();
+    changed_points(view, table, keys, since)
+}
+
+/// The events that stand at the head of the row at each storage key of `keys` of `table`, newest first.
+pub(super) fn standing<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
+    all_read(keys.into_iter().map(|key| {
+        let iid = view.reads.entity_iid(table, &entity_id(&key))?;
+        Ok((key, view.reads.believed(table, iid, Timestamp::MIN)?))
     }))
 }
 
@@ -86,7 +114,7 @@ fn an_unreadable_family_member_is_not_an_empty_family() {
 
 fn visible_points(view: &View<'_>, defined: &Defined, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<typed::Row>> {
     let mut rows = Vec::new();
-    for (id, events) in points(view, table, keys)? {
+    for (id, events) in standing(view, table, keys)? {
         rows.extend(cells::visible_rows(defined, &id, unmasked(view, table, events).iter().map(Cow::as_ref))?);
     }
     Ok(rows)
@@ -109,7 +137,7 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
             visible_points(view, defined, &table, keys)?
         }
         GuardSeek::Expires(from, to) => {
-            let ranges = GuardSeek::expiry_ranges(predicate, from, to);
+            let ranges = PlaceSeeks::of(predicate).expiry_ranges(from, Some(to));
             let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
                 .map(|(key, _)| expiry_address(key)).collect::<Result<_>>()?;
             visible_points(view, defined, &table, keys)?
@@ -204,28 +232,37 @@ pub(super) fn staged_absence_rows(
 }
 
 pub(super) fn staged_place_changes(
-    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, prefix: Option<&(u64, [u8; 32])>,
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, prefix: Option<&(u64, [u8; 32])>, commit: Timestamp,
 ) -> Result<std::result::Result<TableChanges, ChangeError>> {
     if let Some(&(through, mask)) = prefix
         && since.0 <= through && through <= view.cut.basis.position()
         && prefix_eligible(view, defined)
         && mask == view.head.snapshot().lineage_erasures().read_fingerprint()
     {
-        match place_changes_after(view, defined, predicate, since, Version(through))? {
+        match place_changes_after(view, defined, predicate, since, Version(through), commit)? {
             Ok(changes) if changes.wholesale.is_none() => return Ok(Ok(changes)),
             Err(error) => return Ok(Err(error)),
             Ok(_) => {}
         }
     }
-    place_changes(view, defined, predicate, since)
+    place_changes(view, defined, predicate, since, commit)
 }
 
+/// Whether a ledger entry of an erase after `since` is retired. No entry names the rows that such an erase took, so nothing here
+/// can tell whether a reader at `since` saw one of them. The frontier names no table either.
+pub(super) fn before_a_retired_erase(view: &View<'_>, since: Version) -> bool {
+    view.head.erases_named_from().is_some_and(|named| since < named)
+}
+
+/// The time of `since`, also where a restore undid it. The guard then answers a conflict, since a restore is a change of every
+/// table ([`whole_change`]), so its version is not refused here as undone.
 pub(super) fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
     let head = view.cut;
     // Below the raised floor compaction may have dropped the versions that a change left behind.
     if let Some(floor) = view.meta().raised_floor().filter(|floor| since.0 < floor.position) {
         return Ok(Err(ChangeError::Retired { floor: Version(floor.position) }));
     }
+    if before_a_retired_erase(view, since) { return Ok(Err(ChangeError::Retired { floor: Version(head.basis.position()) })); }
     let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
         Ok(cut) => cut.system_time,
         Err(error) if db_writer::needs_reads(&error) => return Err(error),
@@ -244,8 +281,11 @@ pub(super) fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::
 /// payload, its address and valid slice still identify the affected selection.
 /// A restore that undid batches after `since`, a generation begun after it and a definition recorded after it change
 /// the table as a whole.
-pub(super) fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version) -> Result<std::result::Result<TableChanges, ChangeError>> {
-    place_changes_after(view, defined, predicate, since, since)
+/// `commit` is the time of the batch that asks: a row that ends after it is not named as one that time alone ended.
+pub(super) fn place_changes(
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, commit: Timestamp,
+) -> Result<std::result::Result<TableChanges, ChangeError>> {
+    place_changes_after(view, defined, predicate, since, since, commit)
 }
 
 /// Time alone can exclude a strictly older image, but cannot attribute an edit to a commit.
@@ -274,6 +314,24 @@ fn left(slot: Option<Slot>) -> Left {
 /// What a slot leaves of a version.
 fn slot_left(slot: Slot) -> Left { left(Some(slot)) }
 
+fn mark_of(event: &StoredEvent) -> EraseMark {
+    let header = event.header();
+    EraseMark { time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() }
+}
+
+/// Whether an erase after the basis names a version older than `oldest`, the oldest one that the read since the basis holds.
+/// Such a version shows at neither end, and the erase is why the change index names the row.
+fn erased_behind(
+    meta: &rtdb_fold_persisted::history::DbHead, boundaries: &[LedgerBoundary], oldest: EraseMark, since: Version, latest: Version,
+) -> bool {
+    boundaries.iter().any(|boundary| match &boundary.target {
+        LedgerTarget::Whole { .. } => false,
+        LedgerTarget::Exact(named) => meta.erase_on_history(boundary.issuer, boundary.version.0)
+            .and_then(|at| judge_step::image_in_window(since.0, latest.0, at.0)) == Some(true)
+            && named.iter().any(|version| *version < oldest && meta.ledger_erase_slot(boundary, *version).is_some()),
+    })
+}
+
 /// Adds the images of one row to `changes`: each slice that is shown at only one of the basis and the predecessor, at the
 /// position of the edit that changed it, or of the first erase after the basis. `false` where the history cannot tell them.
 fn row_images(
@@ -289,11 +347,18 @@ fn row_images(
     Ok(true)
 }
 
-/// The rows at a predicate's places that the predecessor shows, that were live at `clock` and can expire. A row of the
-/// basis that is no longer shown is an image of its change.
-fn rows_that_can_expire(view: &View<'_>, defined: &Defined, predicate: &Predicate, clock: Timestamp) -> Result<Vec<typed::Row>> {
-    let keys = super::expiry::expiring_keys(view, &defined.def.table, predicate)?;
-    let rows = visible_points(view, defined, &defined.def.table.table_ref(), keys)?;
+/// The rows that the predecessor shows, that a predicate's places and ids admit, that were live at `clock` and that ended
+/// by `commit`. A row of the basis that is no longer shown is an image of its change.
+fn rows_that_expired(
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, clock: Timestamp, commit: Timestamp,
+) -> Result<Vec<typed::Row>> {
+    let mut keys = super::expiry::expiring_keys(view, &defined.def.table, predicate, clock, Some(commit))?;
+    if let Some(pinned) = predicate.pinned_keys() { keys.retain(|key| pinned.contains(key)); }
+    let table = defined.def.table.table_ref();
+    let mut rows = Vec::new();
+    for (id, events) in standing(view, &table, keys)? {
+        rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
+    }
     Ok(row_history::sought_rows(rows, Sought::Ending { clock: clock.0 }, |row| (predicate.admits_place(&row.place), row.expires)))
 }
 
@@ -314,7 +379,7 @@ fn a_clock_tie_needs_a_position_and_never_borrows_the_head() {
 
 /// Read only candidate keys that changed after the checked prefix, while keeping their original basis and images.
 fn place_changes_after(
-    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, changed_after: Version,
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, changed_after: Version, commit: Timestamp,
 ) -> Result<std::result::Result<TableChanges, ChangeError>> {
     let def = &defined.def;
     let head = view.cut;
@@ -337,16 +402,13 @@ fn place_changes_after(
     let meta = view.meta();
     let mut changes = TableChanges::default();
     let erased_addresses = predicate.erased_addresses();
-    for (key, events) in points(view, &table, changed_rows(view, &def.table, predicate, changed_after)?)? {
+    for (key, events) in changed_points(view, &table, changed_rows(view, &def.table, predicate, changed_after)?, since)? {
         let id = &key;
         // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
         // conflicts at their own places and nowhere else in the table. A version an erase by unit named at or before the
         // basis reads as the tombstone it is from then on.
         let masks = |event: &StoredEvent| {
-            let header = event.header();
-            let source = EraseMark {
-                time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal(),
-            };
+            let source = mark_of(event);
             let mut masks = Masks::read(left(erasures.slot(&table, event.iid, source.time, source.version, source.ordinal)));
             if let Some(boundaries) = boundaries.and_then(|rows| rows.get(&event.iid)) {
                 for boundary in boundaries {
@@ -382,6 +444,13 @@ fn place_changes_after(
             };
             let Some(masks) = masks else { return Ok(Err(untold)); };
             if masks.later.is_some_and(|hidden| hidden.at > latest.0) { return Ok(Err(ChangeError::Unavailable)); }
+            // This read takes no mask, but a file written after the erase holds the version as its redaction. `changed_slices` then
+            // no longer sees that it was a put.
+            if matches!(event.operation, StoredOperation::Redacted)
+                && !told(masks.basis, masks.later.map_or(Left::Whole, |hidden| hidden.left), masks.now)
+            {
+                return Ok(Err(untold));
+            }
             let at = match change_position(event, basis, latest) {
                 Ok(position) => position,
                 // Neither end takes a version that was gone at the basis, wherever it was written.
@@ -390,23 +459,25 @@ fn place_changes_after(
             };
             let (from, upper) = (event.valid_time.lower().0, event.valid_time.upper().0);
             if matches!(event.operation, StoredOperation::Redacted) && matches!(masks.basis, Left::Whole)
-                && erased_addresses.admits(&key, &typed::ValidTime { from, to: (upper < i64::MAX).then_some(upper) })
+                && erased_addresses.admits(&key, &typed::ValidTime::stored(from, upper))
             {
                 changes.redacted = changes.redacted.into_iter().chain(masks.later.map(|hidden| Version(hidden.at)).or(at)).min();
             }
             stored.push(Stored { lo: from, hi: upper, kind, masks, at: at.map(|at| at.0), written: event });
         }
+        let older = events.last().is_some_and(|oldest| boundaries.and_then(|rows| rows.get(&oldest.iid))
+            .is_some_and(|named| erased_behind(meta, named, mark_of(oldest), since, latest)));
         // The rows of a table without valid time hold at every instant, so each edit there meets the whole slice.
-        if !row_images(&mut changes, defined, id, since, after, &stored, superseded)? { return Ok(Err(untold)); }
+        if !row_images(&mut changes, defined, id, since, after, &stored, superseded || older)? { return Ok(Err(untold)); }
     }
     if def.expires {
-        changes.expiring = rows_that_can_expire(view, defined, predicate, after)?;
+        changes.expiring = rows_that_expired(view, defined, predicate, after, commit)?;
     }
     // An evolving definition keeps the table's generation, so its registry row says when the schema last changed.
     let registry = cells::definitions();
     let iid = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&def.table)))?;
     let mut redefined = None;
-    for event in view.reads.point(&registry, iid)? {
+    for event in view.reads.since(&registry, iid, since.0)? {
         match change_position(event, basis, latest) {
             Ok(at) => redefined = redefined.into_iter().chain(at).min(),
             Err(error) => return Ok(Err(error)),

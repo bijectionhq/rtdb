@@ -184,7 +184,7 @@ pub struct StorageMedia {
     pub domain: StorageDomain,
     /// The pool's domain with the names of the media opened here.
     pub opened: rtdb_identity::issuer_records::StorageBinding,
-    pub key_home: Arc<keyhome::KeyHome>,
+    pub key_home: crate::NodeKeyHome,
     pub objects: OpenedObjects,
     pub recovery_history: Option<rtdb_log::recovery_history::RecoveryHistory>,
     pub keys: Keys,

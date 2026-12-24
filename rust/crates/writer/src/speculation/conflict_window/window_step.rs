@@ -32,8 +32,8 @@ pub(crate) enum WindowVerdict {
         forall|history: &H| #[trigger] call_requires(rewritten, (history,)),
     ensures
         kept is None ==> out == Ok::<WindowVerdict, E>(WindowVerdict::Conflict),
-        out matches Ok(verdict) && !(verdict is Conflict) ==> (kept matches Some(history)
-            && call_ensures(adrift, (&history,), false) && call_ensures(placed, (&history,), false)),
+        out matches Ok(verdict) ==> (verdict is Conflict || (kept matches Some(history)
+            && call_ensures(adrift, (&history,), false) && call_ensures(placed, (&history,), false))),
         out matches Ok(WindowVerdict::Clean) ==> (kept matches Some(history) && call_ensures(touched, (&history,), Some(false))),
         out matches Ok(WindowVerdict::AdvanceReceipt) ==> (kept matches Some(history)
             && call_ensures(touched, (&history,), Some(true)) && call_ensures(rewritten, (&history,), Ok::<bool, E>(false))),

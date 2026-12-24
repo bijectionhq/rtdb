@@ -5,7 +5,7 @@ verus! {
 
 /// Two rows that all the branch bytes lead to are one row. So more rows than a leaf holds leave a byte to cut by, and no
 /// writer makes a branch that a reader refuses for its depth.
-pub proof fn a_whole_key_names_one_row(iid: [u8; 16], table: [u8; 16], iid2: [u8; 16], table2: [u8; 16], path: Seq<u8>)
+pub(crate) proof fn a_whole_key_names_one_row(iid: [u8; 16], table: [u8; 16], iid2: [u8; 16], table2: [u8; 16], path: Seq<u8>)
     requires
         path.len() == 32,
         under(key(iid, table), path),
@@ -24,7 +24,7 @@ pub proof fn a_whole_key_names_one_row(iid: [u8; 16], table: [u8; 16], iid2: [u8
 }
 
 /// The child that a writer cuts a row into is the one child under which a reader admits it.
-pub proof fn a_row_lies_under_one_child(key: Seq<u8>, path: Seq<u8>, byte: u8)
+pub(crate) proof fn a_row_lies_under_one_child(key: Seq<u8>, path: Seq<u8>, byte: u8)
     requires under(key, path), path.len() < key.len(),
     ensures under(key, path.push(byte)) == (byte == key[path.len() as int]),
 {

@@ -29,7 +29,24 @@ For example, 80 samples of one machine restart at entries 0, 32 and 64, so a win
 A ranged decode binary-searches the restart keys in place, decodes forward and stops at the first key at or past the range end.
 It checks directory order and bounds and every visited entry; the unit store's sealed object digest covers bytes it does not visit.
 An unranged decode, used by fork clipping, merge, erasure audit and patch, validates every entry and the exact restart placement.
-The reader still holds the whole sealed object: seeking bounds decode work, not object IO.
+
+A read of key ranges in a run of more than 4 MiB fetches only the pages that hold them (`fold-persisted/src/index/paged.rs`).
+A unit is sealed page by page and one name never holds two contents, so the read needs no digest of the whole run.
+It first learns the outline of the run (`section::part::SectionOutline`): the size of the directory, the first key and the last key.
+A range outside of them costs no fetch.
+For any other range it reads the directory between the known restarts around the range, then the keys of three restarts for each loose end, side by side, until both ends are known to 128 KiB.
+The outline stays in the decoded cache of the node, under its budget and until an erase of the unit, and each search adds the restart keys it met.
+A damaged or missing part is answered as a damaged run: the entries are derived again.
+The run is read whole if its ranges cover half of it, if there are more ranges than one for each MiB, or once the reads by pages took as many bytes as the run has and a quarter of the decoded cache has room for it.
+Such a run is then held decoded, as a small run is.
+Of a run that it reads whole the reader holds the whole object, so there a seek bounds the decode work alone.
+
+A page in the order of an index does not open its whole ranges (`index/src/section/front.rs`, `typed/src/ordered_merge/steps.rs`).
+It opens the front of each range: at first about as many row keys as it wants, and four times as many in each further step.
+A front passes over an assertion whose retraction lies in the same file at or below the cut, and it keeps every other retraction.
+Of a large run it reads pieces of 256 KiB to 1 MiB and releases each one before the next.
+The page then answers up to the nearest key where a file stopped, and the next step starts there.
+So a hundred thousand ended versions before the first standing row cost 20 to 30 MiB of reading, by the size of an entry, and no more memory than one piece.
 Inherited runs apply fork clipping before range selection because clipping can change key order.
 Flush, merge and erasure replacement each start an independent section.
 The live head and repaired entries use complete keys.
@@ -51,7 +68,7 @@ An inherited section applies its fork cap, while a filtered fork materializes oc
 Old files enter coverage through index maintenance.
 One section reader serves hot and cold runs (`spec/index.allium` S1-S6).
 `index::section_files` enumerates a key's hot files and then the cold runs of every archive manifest that reaches the key's generation, each a `CatalogTrie` of its published descriptor read through the database's successors under its own cap (`persisted::cold_run_trie`), and `index::file_section` selects the sections of either.
-Every section read (`repaired_sections_at`, `visit_occupancy_runs`, `materialize_total_clearance`, and the unit mask of `section_mask`) goes through it.
+Every section read (`repaired_sections_at`, `visit_occupancy_runs`, and the unit mask of `section_mask`) goes through it.
 A manifest summary records the keys all its runs advertise or predate (`ColdManifestSummary::sections`), so `cold_unsectioned` and `cold_sectioned` count coverage from summaries alone, and a read loads only the manifests it opens.
 A run offloaded before its table gained the index owes the key's section where it lies: `DomainJobs::section_requests` plans a `JobKind::ColdSections` for each such manifest (at most four per table and key per pass), and `build_cold_sections` derives the sections of its owing runs with the same `section_outcome` a hot backfill uses, stores the successor manifest, and publishes `Publication.cold_successor` with `ColdSuccession::Sections`.
 The head replaces the predecessor's summary by the successor's; no run returns to the hot catalog, so an index over long offloaded history costs its sections, not the history's return to the checkpoint.
@@ -127,9 +144,21 @@ The embedded memory backend supplies its own key and uses the same authenticated
   `rtdb-tx::typed::derive` emits the staged model's signed entries for its place through the same apply and replay path as the flat entries.
   `RoutedDerivation` uses the committed model for section repair, retained-run backfill and pruning compaction.
   Activation checks for every live file's section in the held catalog as well as the owner's supplied coverage.
-  The normal maintenance pass calls `plan_router_maintenance` on a confirmed head, processes one place at a time, and submits each change through the fenced router transaction.
-  It samples up to 4,096 admitted version identities by deterministic hash priority from the signed flat section, reads those versions, and records their training-unit digests.
+  The normal maintenance pass (`WriterHandle::router_pass`) goes in three stages. Each step plans at a fresh confirmed head and submits its change through the fenced router transaction.
+  First it erases every model that must go, up to 32 in a record, until none is left. `outlived_models` finds them from the lifecycle rows: those of a changed table that the history floor has passed. It loads no other model and no training comes before it. A record that fails is tried again with one model each. `models_under` finds those of a fork that missed an erase in an ancestor, and the fork erases them before it records its mask ([erasure](erasure.md)).
+  Then `generation_step` activates and calibrates the generations that are not finished. It loads the model of one generation. What a pass read of an active generation is kept in memory (`RouterProgress`), so each model is read once after a writer opens and again after a restore. This stage gets half of the time of a pass.
+  Last, `untrained_places` counts the vectors of each place from the flat sections, one file at a time, and `training_step` trains the places with more than 256 that have no model.
+  A training samples up to 4,096 admitted version identities by deterministic hash priority from the signed flat section, reads those versions, and records their training-unit digests.
   A model whose training data was erased no longer occupies the place's maintenance slot.
+  The place is trained again after `RETRAIN_PAUSE_MICROS`.
+  A pass trains at most 64 places and starts none after 60 seconds. It begins at another place each time. A place that fails is logged and holds up no other one.
+  Nothing counts the deletes of a place, so in a table that is always written each place with a model is trained again once per history window, 7 days by default.
+  One round of one place takes a share of an erase, the retirement, a stage, an activation and a calibration, and reads up to 4,096 rows for the training and up to 1,024 for the calibration.
+  For 10,000 places a round takes 313 erase records in one pass. A record reads its 32 models, 1.4 MB at 1,536 dimensions and at most 5.6 MB with a unit on every sampled row, and the lifecycle rows, about 4 MB.
+  The trainings take at least 157 passes. A pass runs at most every 30 seconds (`AgentOptions::job_every`) while the table is written, so with passes of up to 60 seconds that is about 80 minutes to 4 hours, and up to 51 million row reads. These figures are computed from the constants and not measured.
+  Two things can make it longer. A stage needs a head at which files hold every row of the table, and no commit of the database between that head and the stage. The pass flushes up to four times for it. A database that is written more often than a training takes gets few models or none, and its searches read the flat sections.
+  Maintenance is not the only reader of the models. Each vector search and each typed write reads the models of all places (`committed_vector_routers`, `router_reads`), and the upkeep of the sections refuses more than 64 MB of them together with the registry (`REGISTRY_READ_BYTES`), which is about 1,500 models of 1,536 dimensions.
+  So still plan for some hundreds of places with more than 256 vectors in one database, not for thousands.
   `committed_routers` also masks any router whose `training_units` contains a unit closed in `LineageErasures`, closing cross-fork and post-restore leaks before a descendant records its own model-row erase mark.
   Exact vector reads (`Nearness::Exact`, `recall == 1.0`, or label-scoped vector reads) seal `Sections::ExactVector`, keeping them quiet on router lifecycle transitions and calibrations while approximate reads and `NoActiveRouter` fallbacks continue watching routers.
   When coverage depends on a pending flush, the pass requests the existing flush policy and the paced backstop retries.
@@ -169,6 +198,7 @@ The row test compares two values as their keys sort (Verus READ-KEY-7, link `lex
 
 Spatial areas are broken in rare cells: a stored area can lack a cell that it meets, so a read by region can miss it ([proposal](spatial-recipe-proposal.md)).
 No law is stated for them, because it would be false of the shipped recipe.
+SQL statements that write or assert, and reads inside a read-write transaction, therefore do not read a spatial index.
 
 The ordered law is the pattern for the other kinds: keep its facts about writes and runs, and replace `window` by the keys that the kind seeks.
 
@@ -191,7 +221,16 @@ Any other lost row is a defect.
 The cursor carries that fact, and such a page sets `after_approximate`.
 All pages together are exact only when each is `exact` and none sets `after_approximate`.
 The router's bound for a cell is lowered by a slack above the rounding of the projections at 4,096 dimensions (`split_distance`), and SQL lowers it again for the rounding to float32 (`sql_lower_bound`).
-No proof covers either slack.
+Both hold by an argument on paper, which no proof checks:
+
+- The nearest point beyond a split has the similarity `q·e + √((1 − q²)(1 − e²))` for the projections `q` and `e` of the probe and the edge on the unit direction.
+  Rounding moves a projection by less than 1e-12 at 4,096 dimensions, also over a very short direction, because the error of a product sum scales with the length of the direction.
+  `split_distance` adds 1e-8 to each factor under the root and takes 1e-8 from the bound, so the bound stays below the distance of every row beyond the split.
+- The narrowing to float32 turns each of the two vectors by at most 6e-8, so it moves a cosine distance by at most 1.2e-7, and `sql_lower_bound` takes 1e-6.
+- A row without a cosine distance in SQL stands in the exceptions, and one visible exception sends its place to the whole section.
+- A condition, an expiry, a point restriction or a write of the transaction does the same, because a row that they discard would count as a witness.
+
+The spatial defect therefore has no counterpart here, and SQL statements that write or assert keep the vector index.
 
 ## Physical maintenance (`rtdb-fold-persisted::index`)
 
@@ -265,16 +304,7 @@ Bounds must preserve equal-score contenders until the complete tie key decides t
   Historical windows, inspected reads, overlays, missing checkpoints and an exhausted epoch budget use exact corpus statistics from the captured signed sections.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
-  A bounded total with column-based clearance maintains an owner-local group summary keyed by its escrow scope tuple.
-  Every visible slice asserts group presence and at most one unit of support for each well-formed token in its declared column.
-  A replacement retracts the previous slices and asserts the surviving slices, and expiry and unit masks apply at the deciding cut.
-  One group entry supplies presence and support for the asserted token, with each owner's coverage at the same predecessor.
-  The shared owner and embedded folds maintain both counts in a copy-on-write group entry as each commit applies its projection edits.
-  Signed runs supply the initial owner image on activation, root open, and capped recovery.
-  An owner whose image belongs to a prior placement must install the precise contributions of its new cells before serving clearance.
-  The group entry stores counts by expiry instant, with bounded-depth lookup over the timestamp domain.
-  Unit erasure removes contributions through their attachment index before judgement, including after fork and restore.
-  The embedded judge borrows the retained clearance image for the current family erase epoch and projects the closed units before judging when the epoch differs.
+  No definition declares the group clearance projection, whose identity tag 11 stays reserved.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.
   A non-null value contributes its signed coefficient at the declared scale, and null contributes zero.
   Definition admission refuses unsupported measure types, including Float64.

@@ -1409,9 +1409,9 @@ mod tests {
         assert_eq!((reduction.groups(), state.charged()), (0, 0));
     }
 
-    /// One partner per group, each key `width` bytes wide.
+    /// One partner per group, each key `width` bytes wide, from eight on. A format width ends at 65,535.
     fn keyed(groups: usize, width: usize) -> Vec<Row> {
-        (0..groups).map(|at| BTreeMap::from([("id".to_string(), Value::Utf8(format!("{at:0width$}")))])).collect()
+        (0..groups).map(|at| BTreeMap::from([("id".to_string(), Value::Utf8(format!("{at:08}{}", "x".repeat(width - 8))))])).collect()
     }
 
     #[test]

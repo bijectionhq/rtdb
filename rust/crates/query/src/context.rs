@@ -168,6 +168,8 @@ pub struct QueryContext {
     pub(crate) text_bindings: Option<Arc<crate::text_scores::TextBindings>>,
     pub(crate) snapshot_token: Option<Arc<str>>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
+    /// Whether this is the context of one read, whose answer a client waits for ([`Self::as_one_read`]).
+    one_read: bool,
     delivery: QueryDelivery,
     visibility: rtdb_value::labels::ReadVisibility,
     read_ctx: rtdb_unit_store::ReadContextSlot,
@@ -306,7 +308,9 @@ impl MaterializedDelivery {
 }
 
 impl QueryContext {
-    /// An unobserved statement on a [`QueryHost::detached`] host, cancelled by `parent_cancellation` alone.
+    /// An unobserved statement on a [`QueryHost::detached`] host, cancelled by `parent_cancellation` alone. Nothing judges
+    /// its delivery, so only tests build one; a serving path names its guard to [`QueryContext::hosted`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(
         catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>,
         timezone: impl Into<String>, reader_scope: impl Into<rtdb_value::labels::ReadVisibility>, options: QueryOptions,
@@ -315,7 +319,8 @@ impl QueryContext {
         Self::observed(catalog, Observation::unobserved(), memory, current_time, timezone, reader_scope, options, parent_cancellation)
     }
     /// A statement on a [`QueryHost::detached`] host observed through `observation`, cancelled by `parent_cancellation`
-    /// alone.
+    /// alone, for tests as [`QueryContext::new`] is.
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::too_many_arguments)]
     pub fn observed(
         catalog: CatalogSnapshot, observation: Observation, memory: Arc<MemoryBudget>,
@@ -354,7 +359,7 @@ impl QueryContext {
                 Some((name, reservation))
             });
         }
-        Ok(Arc::new(Self { catalog, memory, current_time, default_valid_time, default_valid_time_range, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, delivery, visibility, read_ctx, traffic_lane, deadline }))
+        Ok(Arc::new(Self { catalog, memory, current_time, default_valid_time, default_valid_time_range, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, one_read: false, delivery, visibility, read_ctx, traffic_lane, deadline }))
     }
 
     /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it
@@ -370,6 +375,22 @@ impl QueryContext {
         }
         cap_system_time(&mut context.catalog, system_time_cap)?;
         Ok(self)
+    }
+
+    /// This context for one read and nothing else: what the read holds adds up, and a refusal of memory that no retry repairs
+    /// ends it for good. The query of a write keeps the refusal that may be repeated.
+    pub fn as_one_read(mut self: Arc<Self>) -> Arc<Self> {
+        let context = Arc::make_mut(&mut self);
+        context.memory = context.memory.scope_of_read(usize::MAX);
+        context.one_read = true;
+        self
+    }
+
+    /// `error` as the end of this context's query ([`rtdb_budget::memory::end_of_read`]).
+    pub fn ended_by(&self, error: Anomaly) -> Anomaly {
+        if !self.one_read { return error; }
+        let sees_every_row = matches!(self.visibility, rtdb_value::labels::ReadVisibility::Query(rtdb_value::labels::ReaderScope::Unrestricted));
+        rtdb_budget::memory::end_of_read(error, sees_every_row)
     }
 
     pub fn side_indexes(&self) -> &Arc<crate::SideIndexes> { &self.host.side_indexes }
@@ -459,13 +480,7 @@ impl QueryContext {
             .with_held_view(view)
             .with_lease(lease)
             .with_retained_owner(self.clone());
-        let source = self.read_ctx.enter(active_ctx);
-        for partition in self.catalog.database_snapshots().flat_map(|(_, database)| database.snapshots()) {
-            if let Some(read) = partition.certified_read() {
-                self.delivery.plaintext.track_certified_read(read)?;
-            }
-        }
-        Ok(source)
+        Ok(self.read_ctx.enter(active_ctx))
     }
 
     async fn read_before_cutoff<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
@@ -639,7 +654,7 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 
 #[cfg(test)]
 #[tokio::test]
-async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_release() -> Result<()> {
+async fn held_view_retains_the_catalog_permit_after_snapshot_release() -> Result<()> {
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_catalog::TrieCatalog;
     use rtdb_fold_persisted::live::LiveIndex;
@@ -664,18 +679,13 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
     )?;
     let live = Arc::new(LiveIndex::new(None, Default::default()).apply(&buffer.stage()?)?);
     let catalog_permit = Arc::new(());
-    let certified = Arc::new(rtdb_observe::CertifiedRead {
-        invocation: [1; 16], stream: "catalog".into(), epoch: 2, ensemble: [3; 32],
-        through: 4, decision: [5; 32],
-    });
     let time = Arc::new(std::sync::atomic::AtomicI64::new(0));
     let lease = Arc::new(rtdb_unit_store::ReadLease::new(10, {
         let time = Arc::clone(&time);
         Arc::new(move || time.load(std::sync::atomic::Ordering::Relaxed))
     }));
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live, rtdb_keys::memory::lineage_keys())
-        .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>)
-        .with_certified_read(Arc::clone(&certified));
+        .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>);
     assert!(memory.used_bytes() > 0);
 
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
@@ -694,12 +704,10 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
 
     assert_eq!(memory.used_bytes(), 0);
     assert_eq!(Arc::strong_count(&catalog_permit), 2);
-    assert_eq!(Arc::strong_count(&certified), 2);
     assert_eq!(Arc::strong_count(&storage), 2);
 
     drop(held);
     assert_eq!(Arc::strong_count(&catalog_permit), 1);
-    assert_eq!(Arc::strong_count(&certified), 1);
     assert_eq!(Arc::strong_count(&storage), 1);
     Ok(())
 }
@@ -880,8 +888,8 @@ mod accelerator_tests {
             assert_eq!(part.snapshot().system_time_cap(), Some(Timestamp(80)));
             assert_eq!(narrowed.basis(), db.basis());
             assert_eq!(narrowed.system_limit(part.snapshot().system_time_cap()), Some(Timestamp(80)));
-            part.cut().require_floor(at.basis)?;
-            assert!(part.cut().require_floor(rtdb_value::coord::Cut::new([0; 16], 2)).is_err());
+            part.read().require_floor(at.basis)?;
+            assert!(part.read().require_floor(rtdb_value::coord::Cut::new([0; 16], 2)).is_err());
         }
         Ok(())
     }

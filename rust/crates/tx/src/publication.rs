@@ -43,23 +43,10 @@ impl PartCell {
     }
 
     pub fn range(range: CellRange) -> Result<Self, PartError> {
-        let last = range.end_wide().checked_sub(1).ok_or(PartError::InvalidEncoding)? as u64;
-        if range.start > last {
-            return Err(PartError::InvalidEncoding);
-        }
-        Ok(Self(Some((range.start, last))))
+        Self::span(range.start, range.end).ok_or(PartError::InvalidEncoding)
     }
 
-    pub fn cells(self) -> Option<CellRange> {
-        self.0.map(|(start, last)| CellRange { start, end: last.checked_add(1) })
-    }
-
-    pub fn contains(self, cell: Cell) -> bool {
-        match self.cells() {
-            None => cell == Cell::Home,
-            Some(range) => range.contains(cell),
-        }
-    }
+    pub fn contains(self, cell: Cell) -> bool { self.holds(cell.number()) }
 }
 
 /// An immutable part of one decision, optionally carrying request-local Stage admission.
@@ -93,13 +80,21 @@ pub enum PartError {
     CellMismatch,
 }
 
-/// The units that the staged rows of one part carry.
-pub struct StageUnits(BTreeSet<Vec<u8>>);
+/// The units that the staged rows of one part carry, those that its binding references name included.
+pub struct StageUnits {
+    units: BTreeSet<Vec<u8>>,
+    /// The unit of each binding reference, in part order.
+    bound: Vec<(crate::anchors::StageBindingLocation, Vec<u8>)>,
+}
 
 impl StageUnits {
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn is_empty(&self) -> bool { self.units.is_empty() }
 
-    pub(crate) fn units(&self) -> impl Iterator<Item = &Vec<u8>> { self.0.iter() }
+    pub(crate) fn units(&self) -> impl Iterator<Item = &Vec<u8>> { self.units.iter() }
+
+    pub(crate) fn bound(&self) -> impl Iterator<Item = (crate::anchors::StageBindingLocation, &Vec<u8>)> {
+        self.bound.iter().map(|(location, unit)| (*location, unit))
+    }
 }
 
 impl Part {
@@ -271,7 +266,8 @@ impl Part {
             units.extend(add.units_on_create.iter().cloned());
         }
         if units.iter().any(|unit| UnitAnchorKey::of(unit).is_err()) { return Err(PartError::UnitIdTooShort); }
-        Ok(StageUnits(units))
+        let bound = self.stage_binding_refs().map(|(location, binding)| (location, binding.intent.unit().bytes())).collect();
+        Ok(StageUnits { units, bound })
     }
 
     /// Recheck a durable part under the complete publication's catalog declarations.

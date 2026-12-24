@@ -229,7 +229,8 @@ mod tests {
     #[test]
     fn a_run_reads_as_one_span_exactly_when_every_row_reads() {
         assert_eq!(run_span(true, 0, 10, 2, 3, 4), Some((6, 9)));
-        assert_eq!(run_span(true, 0, 10, 2, 3, 5), None);
+        assert_eq!(run_span(true, 0, 10, 2, 3, 5), Some((7, 10)));
+        assert_eq!(run_span(true, 0, 10, 2, 3, 6), None);
         assert_eq!(run_span(false, 4, 10, 6, 3, 2), Some((4, 7)));
         assert_eq!(run_span(false, 4, 10, 6, 3, 3), None);
         assert_eq!(run_span(true, 0, 10, 8, 3, 0), None);

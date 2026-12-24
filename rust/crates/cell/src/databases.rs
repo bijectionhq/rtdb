@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, request_job};
+use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, Renewals, request_job};
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
 use {rtdb_keys::StorageDomain, rtdb_unit_store::keyrings::LeaseClock};
@@ -36,7 +36,7 @@ pub trait WriterDatabases: Send + Sync {
     /// The domain's job planning, which the node dispatches its writers' jobs over.
     fn jobs(&self) -> &Arc<DomainJobs>;
     /// The pool membership shared with the format gate.
-    fn membership(&self) -> Option<Arc<Membership>> { None }
+    fn membership(&self) -> Option<Arc<Membership>>;
 }
 
 /// A node's databases over the opener, collection and jobs the process assembled for its pool's storage domain.
@@ -147,12 +147,12 @@ impl MemberWorkers {
         self.membership.resolve_workers(&self.dialer.scope(), rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
     }
 
-    async fn request_to(&self, worker: &WorkerPeer, request: &JobRequest) -> Result<JobReply> {
+    async fn request_to(&self, worker: &WorkerPeer, request: &JobRequest, renewals: &mut Renewals<'_>) -> Result<JobReply> {
         let mut channel = self.dialer.open(worker.target()).await.map_err(worker_unreachable)?;
         if !self.membership.still_routes_worker(worker, rtdb_cell_records::timing::wall_millis(self.wall.as_ref())) {
             return Err(worker_unreachable(format!("Worker {} no longer matches the published membership", worker.node())));
         }
-        let reply = request_job(&mut channel, request).await;
+        let reply = request_job(&mut channel, request, renewals).await;
         channel.check_live().map_err(worker_unreachable)?;
         reply
     }
@@ -164,13 +164,15 @@ impl JobWorkers for MemberWorkers {
         Ok(self.worker_peers().iter().map(WorkerPeer::node).collect())
     }
 
-    async fn request(&self, worker: NodeId, request: &JobRequest, cancellation: &tokio_util::sync::CancellationToken) -> Result<JobReply> {
+    async fn request(
+        &self, worker: NodeId, request: &JobRequest, renewals: &mut Renewals<'_>, cancellation: &tokio_util::sync::CancellationToken,
+    ) -> Result<JobReply> {
         let member = self.worker_peers().into_iter().find(|member| member.node() == worker)
             .ok_or_else(|| worker_unreachable(format!("Worker {worker} is absent from the live pool membership")))?;
         tokio::select! {
             biased;
             () = cancellation.cancelled() => Err(Anomaly::from_code(rtdb_unit_store::errors::MAINTENANCE_CLOSED, "Maintenance scope ended")),
-            result = self.request_to(&member, request) => result,
+            result = self.request_to(&member, request, renewals) => result,
         }
     }
 }
@@ -191,6 +193,8 @@ mod tests {
     use rtdb_net::{MemoryNetwork, NetAddress, Network};
     use rtdb_value::{id::TableRef, timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;
+
+    fn unrenewed() -> Renewals<'static> { Renewals::none(rtdb_effects::system::monotonic()) }
 
     struct Unoffered<'a>(&'a AtomicUsize);
 
@@ -264,7 +268,7 @@ mod tests {
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         publish(1, now, refresh_by, writer_id);
-        assert_eq!(workers.request(writer_id, &request, &cancel).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
+        assert_eq!(workers.request(writer_id, &request, &mut unrenewed(), &cancel).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
 
         publish(2, now, refresh_by, worker_id);
         let [selected]: [WorkerPeer; 1] = membership.resolve_workers(&scope, now).try_into().ok().unwrap();
@@ -272,10 +276,10 @@ mod tests {
         micros.store(refresh_by * 1_000, Ordering::SeqCst);
         assert!(workers.worker_peers().is_empty());
         publish(3, refresh_by, now + 60_000, worker_id);
-        assert_eq!(workers.request_to(&selected, &request).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
+        assert_eq!(workers.request_to(&selected, &request, &mut unrenewed()).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
         let domain = StorageDomain::new("pool").unwrap();
         assert_eq!(workers.workers(&domain).await.unwrap(), [worker_id]);
-        assert!(matches!(workers.request(worker_id, &request, &cancel).await.unwrap(), JobReply::NotOffered));
+        assert!(matches!(workers.request(worker_id, &request, &mut unrenewed(), &cancel).await.unwrap(), JobReply::NotOffered));
         cancel.cancel();
         serving.await.unwrap().unwrap();
         assert_eq!(dispatched.load(Ordering::SeqCst), 1);

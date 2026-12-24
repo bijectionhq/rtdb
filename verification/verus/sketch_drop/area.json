@@ -1,7 +1,8 @@
 {
-  "summary": "When a table's column sketches go again for an erase another database of the lineage issued. must_drop asks for the drop unless the last one covers the erase, and covered_through never lowers what the drops cover, so one drop clears its erase and every earlier one. holds_undone asks for one drop after each restore in place, since an erase names no version that a restore undid. Link area sketch_drop proves both equal to Lean RTDB.Multi.RootSketches.",
+  "summary": "When a table's column sketches go again for an erase another database of the lineage issued. must_drop asks for the drop unless the last one covers the erase, and covered_through never lowers what the drops cover, so one drop clears its erase and every earlier one. holds_undone asks for one drop after each restore in place, since an erase names no version that a restore undid. Link area sketch_drop proves both equal to Lean RTDB.Multi.RootSketches. `sketch_drops` lists each table once, with at least the time of each erase that names it, and lists no other table.",
   "caller_sources": [
-    "rust/crates/catalog/src/registry.rs"
+    "rust/crates/catalog/src/registry.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -13,7 +14,10 @@
     "proof::laws::no_drop_uncovers_an_erase": "verification/verus/sketch_drop/laws.rs",
     "proof::laws::a_first_erase_always_drops": "verification/verus/sketch_drop/laws.rs",
     "proof::sketch_drop::holds_undone": "rust/crates/catalog/src/registry/sketch_drop.rs",
-    "proof::laws::one_drop_after_a_restore_is_enough": "verification/verus/sketch_drop/laws.rs"
+    "proof::laws::one_drop_after_a_restore_is_enough": "verification/verus/sketch_drop/laws.rs",
+    "proof::drop_list::with_table": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+    "proof::drop_list::with_all": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+    "proof::drop_list::sketch_drops": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs"
   },
   "controls": {
     "a_covered_erase_drops_again": {
@@ -64,6 +68,74 @@
           "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
           "function": "holds_undone",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_erase_does_not_raise_a_drop": {
+      "defect": "A table that is in the list keeps its time although a later erase must be covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "find": "            if held.1 < through { next[i] = (oid, through); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "function": "with_table",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_table_is_listed_twice": {
+      "defect": "A table that is in the list is added again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "find": "if held.0 == oid {",
+          "replace": "if held.0 == oid && through <= held.1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "function": "with_table",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unreadable_page_is_kept": {
+      "defect": "A table whose sketch page cannot be read is not dropped, so the writer cannot encode its next change.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "find": "with_all(with_all(named, unnamed, erase), unreadable, 0)",
+          "replace": "with_all(named, unnamed, erase)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "function": "sketch_drops",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "with_all_leaves_out_a_table": {
+      "defect": "`with_all` passes over a table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "find": "next = with_table(next, oid, through);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "function": "with_all",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

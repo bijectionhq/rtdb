@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use proto::purge_receipt::{DurableSettlement as WireSettlement, MemberSettlement, member_settlement::Discharge};
+use rtdb_domain::key_home::KeyHomeKind;
 use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_typed::purge::{DestroyedLostRegion, DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, PurgeOutcome, Retirement, StoreSurface, SurfaceLine, SurfaceState};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
@@ -91,6 +92,11 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
             recorded_micros: lost.recorded_at.0,
             statement_digest: Bytes::copy_from_slice(&lost.statement),
         }).collect(),
+        key_home: match evidence.key_home {
+            None => proto::KeyHomeKind::Unspecified,
+            Some(KeyHomeKind::AttestedBuckets) => proto::KeyHomeKind::AttestedBuckets,
+            Some(KeyHomeKind::LocalFiles) => proto::KeyHomeKind::LocalFiles,
+        } as i32,
     }
 }
 
@@ -192,6 +198,11 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
             durable_settlement,
             log_holds,
             lost_regions,
+            key_home: match proto::KeyHomeKind::try_from(receipt.key_home).map_err(|_| invalid())? {
+                proto::KeyHomeKind::Unspecified => None,
+                proto::KeyHomeKind::AttestedBuckets => Some(KeyHomeKind::AttestedBuckets),
+                proto::KeyHomeKind::LocalFiles => Some(KeyHomeKind::LocalFiles),
+            },
             family_mask_digest: if receipt.family_mask_digest.is_empty() { None } else {
                 Some(receipt.family_mask_digest.as_ref().try_into().map_err(|_| invalid())?)
             },
@@ -358,7 +369,7 @@ mod tests {
         use rtdb_typed::{
             model::{TableDef, TableName},
             purge::ErasureState,
-            submit::{EraseUnits, Evidence, Mutation, PutRow, Submit},
+            submit::{EraseUnits, Evidence, Mutation, Submit},
         };
         use rtdb_value::{coord::LogId, labels::DecisionVisibility};
 
@@ -374,16 +385,12 @@ mod tests {
             db.submit(&request, [9; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))).unwrap()
         };
         submit(&mut db, 1, vec![Mutation::Define(TableDef {
-            table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false,
+            table, columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false,
             place_by: None,
             domain: None,
         })]);
-        submit(&mut db, 2, vec![Mutation::Put { table, row: PutRow {
-            bound_debits: Default::default(),
-            id: b"one".to_vec(), place: b"home".to_vec(), units: [b"private-unit".to_vec()].into(),
-            valid_from: None, valid_to: None, expires: None, columns: Default::default(),
-        } }]);
-        let Evidence::Applied { erasures, .. } = submit(&mut db, 3, vec![Mutation::Erase(EraseUnits {
+        // The embedded engine keeps the key of a row until a reclaim, so this erase reaches no row.
+        let Evidence::Applied { erasures, .. } = submit(&mut db, 2, vec![Mutation::Erase(EraseUnits {
             units: [b"private-unit".to_vec()].into(), permit: [9; 32], hold: None,
             requested_at: None,
         })]) else { panic!("applied erase") };
@@ -431,6 +438,7 @@ mod tests {
             lost_regions: vec![DestroyedLostRegion {
                 cell: "east-cell".into(), region: "east".into(), loss: [4; 16], recorded_at: Timestamp(880), statement: [6; 32],
             }],
+            key_home: Some(KeyHomeKind::LocalFiles),
             retired: Some(Retirement { floor: 16, digest: [9; 32] }),
             durable_settlement: Some(DurableSettlement {
                 members: [

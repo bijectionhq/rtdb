@@ -5,10 +5,12 @@ use vstd::prelude::*;
 verus! {
 
 /// What the tests of columns mean for a row.
+#[verifier::reject_recursive_types(T)]
+#[verifier::reject_recursive_types(R)]
 pub ghost struct Meaning<T, R> {
     /// The row satisfies the comparison.
     pub accepts: spec_fn(T, R) -> bool,
-    /// The row has a value other than null in the compared column.
+    /// The row has what the test looks for in its column: a value other than null, or for a test of a missing value none.
     pub valued: spec_fn(T, R) -> bool,
 }
 
@@ -34,14 +36,14 @@ proof fn a_refuted_test_fails<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Res
 {
     match test {
         SkipTest::All(tests) => {
-            let i = choose|i: int| 0 <= i < tests.len() && #[trigger] refuted(tests[i], sees, meets);
-            a_refuted_test_fails(tests[i], sees, meets, accepts);
-            assert(!holds(tests[i], accepts));
+            let i = choose|i: int| 0 <= i < tests@.len() && refuted(#[trigger] tests@[i], sees, meets);
+            a_refuted_test_fails(tests@[i], sees, meets, accepts);
+            assert(!holds(tests@[i], accepts));
         },
         SkipTest::Any(tests) => {
-            assert forall|i: int| 0 <= i < tests.len() implies !#[trigger] holds(tests[i], accepts) by {
-                assert(refuted(tests[i], sees, meets));
-                a_refuted_test_fails(tests[i], sees, meets, accepts);
+            assert forall|i: int| 0 <= i < tests@.len() implies !holds(#[trigger] tests@[i], accepts) by {
+                assert(refuted(tests@[i], sees, meets));
+                a_refuted_test_fails(tests@[i], sees, meets, accepts);
             }
         },
         SkipTest::Column(column) => { assert(column_refuted(column, sees, meets)); },
@@ -87,9 +89,43 @@ fn a_built_test_keeps_its_rows<T, R>(parts: Vec<SkipTest<T>>, meaning: Ghost<Mea
     out
 }
 
+/// The rows that have a value in a column.
+pub open spec fn values(rows: Seq<bool>) -> int
+    decreases rows.len(),
+{
+    if rows.len() == 0 { 0 } else { values(rows.drop_last()) + if rows.last() { 1int } else { 0 } }
+}
+
+proof fn as_many_values_as_rows_leave_none_out(rows: Seq<bool>)
+    ensures
+        0 <= values(rows) <= rows.len(),
+        values(rows) == rows.len() ==> forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i],
+    decreases rows.len(),
+{
+    if rows.len() > 0 {
+        let rest = rows.drop_last();
+        as_many_values_as_rows_leave_none_out(rest);
+        if values(rows) == rows.len() {
+            assert forall|i: int| 0 <= i < rows.len() implies #[trigger] rows[i] by { if i < rest.len() { assert(rest[i]); } }
+        }
+    }
+}
+
+/// A page whose counts are those of its rows is skipped for a missing value only where no row lacks one.
+pub fn a_page_without_a_missing_value(rows: Option<i64>, count: Option<i64>, page: Ghost<Seq<bool>>) -> (out: bool)
+    requires
+        rows matches Some(rows) ==> rows as int == page@.len() as int,
+        count matches Some(count) ==> count as int == values(page@),
+    ensures out ==> forall|i: int| 0 <= i < page@.len() ==> #[trigger] page@[i],
+{
+    proof { as_many_values_as_rows_leave_none_out(page@); }
+    holds_every_row(rows, count)
+}
+
 /// A page that a scan skips because of the query's own predicate has no row that satisfies it.
 ///
-/// The page answers for its summary: a column without a summary, or with an empty one, is null in every row, and where the
+/// The page answers for its summary: a column without a summary, or with an empty one, is null in every row, a test of a
+/// missing value says so only by `a_page_without_a_missing_value`, and where the
 /// tested kind is refuted and nothing lies beside it, no row satisfies the comparison. A comparison with null is not
 /// satisfied. For bytes the last is `key_bound::an_accepted_value_keeps_its_page` over `a_page_encloses_its_keys`, and for
 /// numbers and times it is the premise DOUBLE-SCALE at `PageTest::numeric`.
@@ -132,6 +168,29 @@ pub fn a_skipped_page_has_no_match<T, C, E, R, S, M>(
                     implies !accepts_of(meaning@, row)(column) by {}
                 a_refuted_test_fails(*test, sees, meets, accepts_of(meaning@, row));
             }
+        }
+    }
+    out
+}
+
+/// A row that has one of the looked-for values satisfies the test of them all, so a page that is skipped by that test holds no
+/// such row (`a_skipped_page_has_no_match`). `made` accepts the row by the test of its own value. A label that is absent or
+/// that nobody may read by is no such value, and its row alone keeps no page.
+fn a_row_with_a_wanted_value_satisfies_the_membership<V, T, R, F: Fn(&V) -> Option<T>>(
+    values: &[V], made: F, meaning: Ghost<Meaning<T, R>>, row: Ghost<R>,
+) -> (out: SkipTest<T>)
+    requires forall|value: &V| #[trigger] call_requires(made, (value,)),
+    ensures
+        (exists|i: int| 0 <= i < values@.len() && wanted(#[trigger] values@[i], made, accepts_of(meaning@, row@)))
+            ==> satisfies(out, meaning@, row@),
+{
+    let ghost accepts = accepts_of(meaning@, row@);
+    let out = one_of(values, made);
+    proof {
+        if exists|i: int| 0 <= i < values@.len() && wanted(#[trigger] values@[i], made, accepts) {
+            let i = choose|i: int| 0 <= i < values@.len() && wanted(#[trigger] values@[i], made, accepts);
+            assert(wanted(values@[i], made, accepts));
+            assert(holds(out, accepts));
         }
     }
     out

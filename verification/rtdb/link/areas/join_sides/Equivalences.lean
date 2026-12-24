@@ -4,18 +4,6 @@ import RTDB.Query.OuterJoin
 
 namespace RTDB.Link.join_sides
 
-/-- `join_sides::keeps_probe` is `OuterJoin.keepsProbe`. -/
-theorem link_keeps_probe (kept : RTDB.Query.OuterJoin.Kept) (buildLeft : Bool) :
-    RTDB.Link.join_sides.keeps_probe kept buildLeft = RTDB.Query.OuterJoin.keepsProbe kept buildLeft := by
-  cases kept <;> cases buildLeft <;>
-    simp [RTDB.Link.join_sides.keeps_probe, RTDB.Link.join_sides.probe_kept, RTDB.Query.OuterJoin.keepsProbe]
-
-/-- `join_sides::tracks_build` is `OuterJoin.tracksBuild`. -/
-theorem link_tracks_build (kept : RTDB.Query.OuterJoin.Kept) (buildLeft : Bool) :
-    RTDB.Link.join_sides.tracks_build kept buildLeft = RTDB.Query.OuterJoin.tracksBuild kept buildLeft := by
-  cases kept <;> cases buildLeft <;>
-    simp [RTDB.Link.join_sides.tracks_build, RTDB.Link.join_sides.build_tracked, RTDB.Query.OuterJoin.tracksBuild]
-
 /-- `join_sides::extends_probe` is `OuterJoin.extendsProbe`. -/
 theorem link_extends_probe (keeps matched : Bool) :
     RTDB.Link.join_sides.extends_probe keeps matched = RTDB.Query.OuterJoin.extendsProbe keeps matched := by
@@ -48,9 +36,7 @@ theorem link_second_match (one : Bool) (held more : Nat) :
 #print axioms link_marked
 #print axioms link_shares_buckets
 #print axioms link_second_match
-#print axioms link_keeps_probe
 #print axioms link_keeps_member
-#print axioms link_tracks_build
 #print axioms link_extends_probe
 
 end RTDB.Link.join_sides

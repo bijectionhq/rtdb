@@ -55,11 +55,6 @@ impl Passthrough {
         Self::root_object(database, &format!("{:020}/{version:020}/{BIRTH_COPY_NAME}", 0))
     }
 
-    /// Whether `key`, listed under [`Self::roots`], names a copy that [`Self::birth_copy`] made. No other root object ends so.
-    pub fn is_birth_copy(key: &ObjectKey) -> bool {
-        key.as_str().rsplit_once('/').is_some_and(|(_, name)| name == BIRTH_COPY_NAME)
-    }
-
     /// `<register>/<name>`: one register object, replaced only by tag-CAS, or an index entry written once.
     pub fn register_entry(register: Register, name: &str) -> Result<Self> {
         Self::publication(format!("{}/{}", register.root(), segment(name)?))
@@ -68,11 +63,6 @@ impl Passthrough {
     /// `family/<database>`: the record of a database's place in its fork family.
     pub fn birth_record(database: Uuid) -> Result<Self> {
         Self::publication(format!("family/{}", database.simple()))
-    }
-
-    /// `collection/<name>`: a collection record in the unified plaintext collection family.
-    pub fn collection(name: &str) -> Result<Self> {
-        Self::publication(format!("collection/{}", segment(name)?))
     }
 
     /// `~rtdb-v1/<name>`: a token key the key service wrapped.
@@ -166,15 +156,14 @@ mod tests {
             (Passthrough::root_object(database, "00000000000000000001").unwrap(), KeyFamily::RootOfPositions),
             (Passthrough::register_entry(Register::Lineage, "a/0000000000000001").unwrap(), KeyFamily::ManifestOfIds),
             (Passthrough::birth_record(database).unwrap(), KeyFamily::ManifestOfIds),
-            (Passthrough::collection("retired/a").unwrap(), KeyFamily::CollectionOfNames),
             (Passthrough::wrapped_token_key("a/b").unwrap(), KeyFamily::WrappedTokenKey),
         ];
         for (write, family) in cases {
             assert_eq!(KeyFamily::of(write.key()).unwrap(), family, "{}", write.key());
             assert!(!family.sealed());
         }
-        assert!(Passthrough::collection("").is_err());
-        assert!(Passthrough::collection("/a").is_err());
+        assert!(Passthrough::wrapped_token_key("").is_err());
+        assert!(Passthrough::wrapped_token_key("/a").is_err());
     }
 
     #[test]
@@ -192,7 +181,7 @@ mod tests {
     #[tokio::test]
     async fn a_passthrough_write_repeats_over_its_own_bytes_and_conflicts_over_others() {
         let store = crate::memory::units();
-        for write in [Passthrough::register_entry(Register::Lineage, "a/0000000000000001").unwrap(), Passthrough::collection("retired/a").unwrap()] {
+        for write in [Passthrough::register_entry(Register::Lineage, "a/0000000000000001").unwrap(), Passthrough::wrapped_token_key("retired/a").unwrap()] {
             write.write(&store, Bytes::from_static(b"one")).await.unwrap();
             write.write(&store, Bytes::from_static(b"one")).await.unwrap();
             assert!(matches!(write.write(&store, Bytes::from_static(b"two")).await, Err(Error::ConflictingObject(_))), "{}", write.key());

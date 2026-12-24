@@ -4,7 +4,7 @@ use super::*;
 
 const SOURCES: [WriterSource; 15] = [
     WriterSource::Revocations, WriterSource::Fences, WriterSource::IdleCut, WriterSource::Relief, WriterSource::SeedTurn,
-    WriterSource::Input, WriterSource::Controls, WriterSource::Cut, WriterSource::Ship, WriterSource::Shipped,
+    WriterSource::Controls, WriterSource::Input, WriterSource::Cut, WriterSource::Ship, WriterSource::Shipped,
     WriterSource::Recovery, WriterSource::HoldLease, WriterSource::Expiry, WriterSource::Seeding, WriterSource::Reclaim,
 ];
 
@@ -32,6 +32,15 @@ fn only_an_idle_cut_slot_is_offered_a_new_cut() {
         for source in [WriterSource::IdleCut, WriterSource::Relief] {
             assert_eq!(listening.rank(source).is_some(), gates.cut == CutBar::Idle);
         }
+    }
+}
+
+#[test]
+fn a_waiting_control_is_heard_before_a_ready_submission() {
+    for gates in every_gate() {
+        let listening = Turns::Listening(gates);
+        let control = listening.rank(WriterSource::Controls).unwrap();
+        assert!(listening.rank(WriterSource::Input).is_none_or(|input| control < input));
     }
 }
 

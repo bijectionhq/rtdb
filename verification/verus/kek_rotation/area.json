@@ -1,0 +1,87 @@
+{
+  "summary": "What a request to replace a KEK generation may do and which answer settles its order: a settled order has its successor, and a repeat starts no second rotation.",
+  "caller_sources": [
+    "rust/crates/cell/src/control/pool_kek.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::kek_rotation::asked": "rust/crates/cell/src/control/kek_rotation.rs",
+    "proof::kek_rotation::ending": "rust/crates/cell/src/control/kek_rotation.rs",
+    "proof::kek_rotation::replaced_by": "rust/crates/cell/src/control/kek_rotation.rs",
+    "proof::laws::a_settled_order_has_its_successor": "verification/verus/kek_rotation/laws.rs",
+    "proof::laws::a_repeat_starts_no_second_rotation": "verification/verus/kek_rotation/laws.rs",
+    "proof::laws::the_creating_order_is_answered_by_its_generation": "verification/verus/kek_rotation/laws.rs"
+  },
+  "controls": {
+    "a_request_reruns_a_passed_generation": {
+      "defect": "A request runs for a generation that two rotations replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/kek_rotation.rs",
+          "find": "newest - replaces <= 1",
+          "replace": "newest - replaces <= 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/kek_rotation.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wrong_successor_settles_the_order": {
+      "defect": "A node that names a wrong successor settles the order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/kek_rotation.rs",
+          "find": "by > replaces && by - replaces == 1",
+          "replace": "by > replaces"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/kek_rotation.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_contradiction_settles_the_order": {
+      "defect": "A node that names the replaced generation as another one settles the order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/kek_rotation.rs",
+          "find": "Asked::Runs | Asked::Ahead => Ending::Unknown,",
+          "replace": "Asked::Runs | Asked::Ahead => Ending::Passed { newest },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/kek_rotation.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_creating_order_is_off_by_one": {
+      "defect": "The order of a generation is looked up under the generation itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/kek_rotation.rs",
+          "find": "Some(generation - 1)",
+          "replace": "Some(generation)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/kek_rotation.rs",
+          "function": "replaced_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

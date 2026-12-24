@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell-due/src/due_kind.rs"
+      ],
+      "require": {
+        "database obligations move and pool admission and cleanup invitations stay": "fn follows_database\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Awake \\| Self::Erasure \\| Self::Collect \\| Self::Maintenance \\| Self::PinExpiry\\s*\\| Self::RowDeadline \\| Self::ReactionConversion \\| Self::RowExpiry \\| Self::HeldCopies \\| Self::AfterErase \\| Self::ScopeJob \\| Self::IndexExpiry => true,\\s*Self::Unbound \\| Self::Fork \\| Self::ForkStaging\\s*\\| Self::ForkEdge \\| Self::LateBirth \\| Self::Dispose \\| Self::RegisterDisposal \\| Self::Restore => false,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
@@ -30,8 +38,7 @@
       ],
       "require": {
         "a source hands over and clears exact database and row subjects": "let subject = db\\.to_string\\(\\);\\s*let key = subject_key\\(pool, &subject\\)\\?;[\\s\\S]*?if marker\\.moving_database\\(\\) != Some\\(db\\) \\{ continue; \\}[\\s\\S]*?async fn retire_moved_deadlines\\([\\s\\S]*?let prefix = format!\\(\"\\{root\\}\\{db\\}-\"\\);[\\s\\S]*?guard\\.check\\(\\)\\.await\\?;\\s*if let Cleared::Removed\\(shard\\) = self\\.clear_generation\\(&marker, entry\\.generation, Clearing::Dispose\\)\\.await\\?",
-        "a handed over due is removed only at the generation that was listed": "for LeftDue \\{ marker, generation, \\.\\. \\} in listed \\{\\s*if let Cleared::Removed\\(shard\\) = self\\.clear_generation\\(marker, \\*generation, Clearing::Dispose\\)\\.await\\?",
-        "database obligations move and pool admission and cleanup invitations stay": "fn follows_database\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Awake \\| Self::Erasure \\| Self::Collect \\| Self::Maintenance \\| Self::PinExpiry\\s*\\| Self::RowDeadline \\| Self::ReactionConversion \\| Self::RowExpiry \\| Self::HeldCopies \\| Self::AfterErase \\| Self::ScopeJob \\| Self::IndexExpiry => true,\\s*Self::Unbound \\| Self::Fork \\| Self::ForkStaging\\s*\\| Self::ForkEdge \\| Self::LateBirth \\| Self::Dispose \\| Self::RegisterDisposal \\| Self::Restore => false,"
+        "a handed over due is removed only at the generation that was listed": "for LeftDue \\{ marker, generation, \\.\\. \\} in listed \\{\\s*if let Cleared::Removed\\(shard\\) = self\\.clear_generation\\(marker, \\*generation, Clearing::Dispose\\)\\.await\\?"
       }
     },
     {

@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 pub enum ErasureState {
     /// Masked at commit at `erased`; its physical purge aims at `target` and is owed by `erase_by`. It stays pending
     /// while any region still holds a copy, the recovery region's included, and while any member of the issuer's fork
-    /// family has not purged its own resolution of an erase by unit. `family_masked` acknowledges the issuer's
+    /// family has not purged its own resolution of an erase by unit. The embedded engine keeps the key of an erased row until
+    /// its retained floor reaches the erase, and an erase that reached a row stays pending there until then. `family_masked` acknowledges the issuer's
     /// committed family mask. Physical settlement continues to require each member's purge evidence. `requested_at` is
     /// when the erasure was asked for, where the submit said so: `erase_by` runs from it, and an erase past `erase_by` is
     /// late.
@@ -250,6 +251,10 @@ pub struct PurgeEvidence {
     /// The lost regions the issuer's family was imported from, oldest first. A purged erase names every one of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lost_regions: Vec<DestroyedLostRegion>,
+    /// Where the keys lay that the settling store opened, as its key home stated it at open. `None` where it stated
+    /// nothing. It speaks for that home alone and not for the home of a region in `lost_regions`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_home: Option<rtdb_domain::key_home::KeyHomeKind>,
     #[serde(skip)]
     pub retired: Option<Retirement>,
 }
@@ -269,7 +274,7 @@ impl PurgeEvidence {
             return false;
         }
         let Some(settlement) = &self.durable_settlement else {
-            return self.family_mask_digest.is_none() && self.retired.is_none() && !named.contains_key(&StoreSurface::Replica)
+            return self.family_mask_digest.is_none() && self.retired.is_none() && self.key_home.is_none() && !named.contains_key(&StoreSurface::Replica)
                 && self.surfaces.iter().all(|line| line.state != SurfaceState::Punctured);
         };
         let (Some(objects), Some(backups), Some(database)) =
@@ -500,7 +505,7 @@ impl PurgeFacts<'_> {
             .map_or_else(Default::default, |durable| (Some(durable.settlement), durable.log_holds));
         PurgeEvidence {
             surfaces, key_posture, databases: self.databases, held: self.held, audit, kept_totals: self.kept_totals,
-            durable_settlement, log_holds, lost_regions: Vec::new(),
+            durable_settlement, log_holds, lost_regions: Vec::new(), key_home: None,
             family_mask_digest: self.family_mask_digest,
             retired: None,
         }

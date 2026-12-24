@@ -18,7 +18,7 @@ use rtdb_value::labels::RowAccess;
 use super::candidate::{Candidate, Decided, NotApplied};
 use super::decide::{Decision, TypedArtifacts};
 use rtdb_value::coord::TimedCut as Cut;
-use super::db_writer::{event_after, event_version, point, typed_point, whole_table};
+use super::db_writer::{event_after, event_version, point, row_read, typed_row, whole_table};
 use crate::record_effect::Effect;
 use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
 use rtdb_fold_core::erasure::{EraseMark, Slot};
@@ -75,6 +75,7 @@ pub(super) use replay::check_record;
 use binding::{BindingUnitStatus, binding_unit_state, unit_binding_state};
 pub(super) use judgment::recorded_refusal;
 use lowering::reclaim_effects;
+pub(super) use predecessor::Piece;
 use predecessor::{GuardSeek, ViewPredecessor, definitions_at};
 
 #[cfg(test)]
@@ -98,14 +99,14 @@ pub(super) use expiry::{expired_event, verify_expiry_transfers};
 use deadlines::{deadline_ranges, held_deadlines};
 use expiry::{expired_put, expiry_group, expiring_rows};
 use rows::{
-    change_basis_time, changed_rows, definition_at_or_before, entity_rows, family_members, place_changes,
-    points, prefix_eligible, seeks, selected_rows, sought_rows, staged_absence_rows,
-    staged_place_changes, unmasked, unmasked_generation,
+    before_a_retired_erase, change_basis_time, changed_points, changed_rows, definition_at_or_before, entity_rows, family_members,
+    place_changes, points, prefix_eligible, rows_since, seeks, selected_rows, sought_rows, staged_absence_rows,
+    staged_place_changes, standing, unmasked, unmasked_generation,
 };
-pub use witness::{Owns, OwnsTablePlace, WitnessPart, indexed_guard_part, witness_part, witness_part_for_tables, live_witness};
-use witness::{WitnessCheck, witnessed_changes, indexed_guard_selection, answer_changed, ledger_erase_after, inherited_erase_since};
+pub use witness::live_witness;
+use witness::{WitnessCheck, witnessed_changes, indexed_guard_selection, answer_changed, inherited_erase_since};
 #[cfg(test)]
-use witness::{first_calibration, first_router_change, judge_unchanged_witness_parts, judge_witness_parts};
+use witness::{WitnessPart, first_calibration, first_router_change, ledger_erase_after, judge_unchanged_witness_parts, judge_witness_parts};
 
 /// Every read of `reads`, each requested before any miss refuses the round, so that one round asks for every read the
 /// next needs instead of one at a time.

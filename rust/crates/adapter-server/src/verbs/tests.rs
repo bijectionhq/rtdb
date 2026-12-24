@@ -55,7 +55,7 @@ where
             let decoded = DecodedSubmit::decode(&request, wire_bytes)?;
             let submitted = session.submit(decoded, |writer, _| {
                 let dispatched = dispatch(writer, request, wire_bytes);
-                async move { SubmitAnswer { outcome: dispatched.await, work: None } }
+                async move { SubmitAnswer { outcome: dispatched.await.map_err(WriteRefused::settled), work: None } }
             }).await?;
             yield submitted.reply;
             next = submitted.next;
@@ -233,18 +233,18 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn handoff(&self, predecessor: Option<WriterEpoch>) -> Outcome<(WriterEpoch, proto::Handoff)> {
+    async fn handoff(&self, predecessor: Option<WriterEpoch>) -> WriteOutcome<(WriterEpoch, proto::Handoff)> {
         let current = self.writer_epoch.load(Ordering::Acquire);
         if predecessor.is_some_and(|epoch| epoch.0 != current) {
-            return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
+            return Err(WriteRefused::settled(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
                 fence: None,
                 current: None,
                 raised_at: None,
                 epoch: Some(current),
-            }));
+            })));
         }
         if current == u64::MAX {
-            return Err(proto::refusal::Reason::EpochExhausted(proto::Empty {}));
+            return Err(proto::refusal::Reason::EpochExhausted(proto::Empty {}).into());
         }
         self.writer_epoch
             .store(self.handed_off.epoch, Ordering::Release);
@@ -253,7 +253,7 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn pin_feed(&self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms) -> Outcome<proto::Cut> {
+    async fn pin_feed(&self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms) -> WriteOutcome<proto::Cut> {
         use rtdb_value::{timestamp::Timestamp, coord::Version};
 
         assert_eq!(terms, rtdb_adapter_api::typed::FeedPinTerms::default());
@@ -270,7 +270,7 @@ impl TestBackend {
         Ok(self.recorded_hold.clone())
     }
 
-    async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
+    async fn release_feed_pin(&self, pin_id: u64) -> WriteOutcome<()> {
         assert_eq!(pin_id, 3);
         Ok(())
     }
@@ -579,10 +579,9 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         let reply = output.next().await.unwrap().unwrap();
         assert_eq!(
             reply.outcome,
-            Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::for_verb(
+            Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::for_write(
                 Verb::Submit,
-                reason,
-                true,
+                WriteRefused::settled(reason),
             )))
         );
         assert!(output.next().await.is_none());
@@ -848,6 +847,24 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
             ..
         }))
     ));
+}
+
+#[tokio::test]
+async fn a_raise_refused_after_it_was_recorded_may_have_applied() {
+    use proto::{raise_floor_reply::Outcome, refusal::{Effect, Reason}};
+
+    let request = proto::RaiseFloorRequest { database_id: Bytes::copy_from_slice(&DATABASE), floor: 9, ..Default::default() };
+    let effect = async |request: &proto::RaiseFloorRequest, refused: WriteRefused| {
+        let decoded = DecodedRaiseFloor::try_from(request).unwrap();
+        let reply = verbs::raise_floor(BOUND, decoded, |_| async move { Err(refused) }).await.unwrap();
+        let Some(Outcome::Refusal(refusal)) = reply.outcome else { panic!("a refusal") };
+        refusal.effect()
+    };
+    let not_writer = || Reason::NotWriter(proto::Empty {});
+    assert_eq!(effect(&request, WriteRefused::settled(not_writer())).await, Effect::NotApplied);
+    assert_eq!(effect(&request, not_writer().into()).await, Effect::MayHaveApplied);
+    let other = proto::RaiseFloorRequest { database_id: Bytes::from_static(&[3; 16]), ..request };
+    assert_eq!(effect(&other, not_writer().into()).await, Effect::NotApplied, "another database is never ordered");
 }
 
 #[tokio::test]
@@ -1125,7 +1142,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
         let decoded = crate::protocol::DecodedSubmit::decode(&request, 128).unwrap();
         let submitted = SubmitSession::new(writer).submit(decoded, |_, _|
             std::future::ready(SubmitAnswer {
-                outcome: crate::protocol::receipt_submit(BOUND, &receipt), work: None,
+                outcome: crate::protocol::receipt_submit(BOUND, &receipt).map_err(WriteRefused::from), work: None,
             })).await.unwrap();
         assert_eq!(submitted.reply.refusal_site, Some(wire as i32));
         assert_eq!(refusal_of(match submitted.reply.outcome {
@@ -1190,6 +1207,8 @@ struct FeedBackend {
     grants: Arc<Mutex<HashMap<Vec<u8>, Grant>>>,
     revoked: Arc<Mutex<Vec<Vec<u8>>>>,
     reads: Arc<Mutex<Vec<(u64, usize)>>>,
+    /// The opening head that each page read named.
+    opened: Arc<Mutex<Vec<Option<u64>>>>,
     pin_commands: Arc<Mutex<Vec<(u64, rtdb_history::history_pin::CursorPinCommand)>>>,
     restored: Option<(u64, u64)>,
     refused: Option<proto::refusal::Reason>,
@@ -1223,6 +1242,7 @@ impl FeedBackend {
             grants: Default::default(),
             revoked: Default::default(),
             reads: Default::default(),
+            opened: Default::default(),
             pin_commands: Default::default(),
             restored: None,
             refused: None,
@@ -1303,7 +1323,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
         if self.witness_invalidated_at.is_none() {
-            return Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}));
+            return Err(proto::refusal::Reason::InvalidReadWitness(Default::default()));
         }
         let selection = WitnessSelection {
             table: TableName::new("app", "items").unwrap(),
@@ -1332,14 +1352,14 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     async fn admit_held_witness(
         &self, _: &Admission<Vec<u8>>, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
-        Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
+        Err(proto::refusal::Reason::InvalidReadWitness(Default::default()))
     }
 
     async fn admit_indexed_selection(
         &self, _: &Admission<Vec<u8>>, _: rtdb_typed::interest::IndexedSelection, _: u64, _: bool,
         _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
-        Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
+        Err(proto::refusal::Reason::InvalidReadWitness(Default::default()))
     }
 
     async fn page(&self, read: change_feed::FeedRead<'_, Vec<u8>>) -> Outcome<change_feed::FeedPage> {
@@ -1354,6 +1374,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             return Ok(change_feed::FeedPage::AuthorityLapsed(lapsed));
         }
         self.reads.lock().unwrap().push((read.after, read.interests.len()));
+        self.opened.lock().unwrap().push(read.holds_nothing_at);
         if let Some(reason) = self.refused.clone() {
             return Err(reason);
         }
@@ -1369,6 +1390,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         let events = read.interests.reading(&table, b"home", None).map(|(interest, ..)| proto::RowEvent {
             transition: None,
             replaced: 0,
+            rows_named_later: false,
             interest,
             table: Some(items()),
             place: Bytes::from_static(b"home"),
@@ -1411,6 +1433,8 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         floor.wait_for(|floor| *floor > observed).await.map(|floor| *floor)
             .map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
+
+    async fn applied_head(&self) -> Outcome<u64> { Ok(*self.head.borrow()) }
 
     async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>> { Ok(self.floors.lock().unwrap().clone()) }
 
@@ -1578,6 +1602,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     let event = proto::RowEvent {
         transition: None,
         replaced: 0,
+        rows_named_later: false,
         interest: 1, table: Some(items()), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
         event: Some(proto::row_event::Event::Put(0)), before: vec![0],
         writer_receipt: Some(proto::ChangeWriterReceipt {
@@ -1725,6 +1750,30 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
 }
 
 #[tokio::test]
+async fn a_feed_opened_empty_keeps_its_opening_head_and_follows_rows_alone() {
+    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, refusal::Reason};
+
+    let backend = FeedBackend::at(4);
+    let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { holds_nothing: true, ..feed_open(2) }, 1 << 20);
+    let register = |id, target| commands.unbounded_send(Ok(proto::ChangesCommand {
+        command: Some(Command::RegisterInterest(proto::RegisterInterest {
+            interest: Some(proto::Interest { id, target: Some(target) }), authority_handle: Some(0),
+        })),
+    })).unwrap();
+    register(21, Target::HeldAnswer(Bytes::from_static(b"held")));
+    let Outcome::InterestRefused(refused) = next_outcome(&mut replies).await else { panic!("a held answer is something held") };
+    assert_eq!(refused.id, 21);
+    assert!(matches!(refusal_of(refused.refusal), Reason::InvalidRequest(_)));
+    register(22, Target::Selection(at_home()));
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Page(_)));
+    backend.head.send_replace(6);
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Page(_)));
+    let opened = backend.opened.lock().unwrap().clone();
+    assert!(opened.len() > 1 && opened.iter().all(|head| *head == Some(4)), "the opening head stays that of the opening: {opened:?}");
+}
+
+#[tokio::test]
 async fn a_bound_keyed_registration_returns_its_guard_and_complete_constituent_frontier() {
     use proto::{changes_command::Command, changes_reply::Outcome, interest::Target};
     use rtdb_typed::changes::{WriterChangeCursor, lanes::Lane};
@@ -1770,6 +1819,37 @@ async fn a_held_answer_interest_gets_a_typed_refusal_for_an_unredeemable_handle(
     };
     assert!(matches!(refusal_of(refusal), Reason::InvalidReadWitness(_)));
     assert!(backend.reads().is_empty());
+}
+
+#[tokio::test]
+async fn an_ended_handle_refuses_its_interest_and_the_feed_admits_the_others() {
+    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, refusal::Reason};
+
+    let backend = FeedBackend::at(0);
+    let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
+    for (id, target) in [
+        (1, Target::Selection(at_home())), (2, Target::HeldAnswer(Bytes::from_static(b"ended"))), (3, Target::Selection(at_home())),
+    ] {
+        commands.unbounded_send(Ok(proto::ChangesCommand {
+            command: Some(Command::RegisterInterest(proto::RegisterInterest {
+                interest: Some(proto::Interest { id, target: Some(target) }), authority_handle: Some(0),
+            })),
+        })).unwrap();
+    }
+    let mut admitted = Vec::new();
+    let mut refused = Vec::new();
+    while admitted.len() + refused.len() < 3 {
+        match next_outcome(&mut replies).await {
+            Outcome::Registered(registered) => admitted.push(registered.id),
+            Outcome::InterestRefused(proto::InterestRefused { id, refusal }) => {
+                assert!(matches!(refusal_of(refusal), Reason::InvalidReadWitness(_)));
+                refused.push(id);
+            }
+            Outcome::Refusal(refusal) => panic!("the feed ended: {refusal:?}"),
+            _ => {}
+        }
+    }
+    assert_eq!((admitted, refused), (vec![1, 3], vec![2]));
 }
 
 #[tokio::test]
@@ -2231,7 +2311,7 @@ async fn a_hold_arming_an_invalid_settlement_is_refused_before_dispatch() {
     });
     let held = verbs::pin_feed(BOUND, hold, |_, _| async { panic!("dispatched a hold with no settling identity") }).await.unwrap();
     let Some(proto::pin_feed_reply::Outcome::Refusal(refusal)) = held.reply.outcome else { panic!("expected PinFeed refusal") };
-    assert_eq!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(proto::Empty {})));
+    assert_eq!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(Default::default())));
 }
 
 #[test]
@@ -2263,6 +2343,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let event = |interest, table: &str, event| proto::RowEvent {
         transition: None,
         replaced: 0,
+        rows_named_later: false,
         interest,
         table: Some(proto::Table { schema: "app".into(), name: table.into() }),
         place: Bytes::from_static(b"public"),
@@ -2876,11 +2957,21 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         }],
         omitted: 0,
     };
-    let answer = |status| Some(EraseAnswer { status, held_losses: Some(losses.clone()) });
+    let holds = proto::EraseHolds {
+        holds: vec![proto::erase_holds::Hold {
+            held: Some(proto::erase_holds::hold::Held::Wake(proto::erase_holds::Wake { enrollment: Some(Bytes::from_static(&[7; 16])) })),
+        }],
+        more: false,
+    };
+    let answer = |status| {
+        let holds = matches!(status, EraseStatus::Pending(_)).then(|| holds.clone());
+        Some(EraseAnswer { status, held_losses: Some(losses.clone()), holds })
+    };
     backend.erase_status = answer(EraseStatus::Pending(pending.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
     assert_eq!(reply.database_id, to_wire(BOUND));
     assert_eq!(reply.held_losses.as_ref(), Some(&losses), "every status answers what the holds lost");
+    assert_eq!(reply.holds.as_ref(), Some(&holds), "a pending erase says what can hold it");
     assert_eq!(reply.outcome, Some(Outcome::Pending(pending)));
 
     let receipt = proto::PurgeReceipt {
@@ -2909,10 +3000,12 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         retired: None,
         log_holds: Vec::new(),
         lost_regions: Vec::new(),
+        key_home: 0,
     };
     backend.erase_status = answer(EraseStatus::Purged(receipt.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
     assert_eq!(reply.held_losses.as_ref(), Some(&losses), "every status answers what the holds lost");
+    assert_eq!(reply.holds, None);
     assert_eq!(reply.outcome, Some(Outcome::Purged(receipt.clone())));
 
     let mut retired = receipt;
@@ -3264,33 +3357,33 @@ fn confirm_scopes_names_up_to_1024_distinct_databases() {
 fn a_logical_census_head_change_carries_its_current_cut_and_a_valid_suspension_identity() {
     use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, Outcome}};
     let database_id = head_query(1).database_id;
-    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: 2 };
+    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: Some(2), final_at_micros: None };
     let valid_cut = proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) };
     let valid_held = SuspensionIdentity {
         retry_key: Bytes::from_static(&[5; 16]),
         scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 2 }, "p", "c")),
     };
     assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()), held: Some(valid_held.clone()),
+        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()), current_log_cut: None, held: Some(valid_held.clone()),
     })).is_ok());
     assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()), held: None,
+        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()), current_log_cut: None, held: None,
     })).is_ok());
     assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: None, held: None,
+        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: None, current_log_cut: None, held: None,
     })).is_err());
     assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(),
         current_cut: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: Some(1) }),
-        held: None,
+        current_log_cut: None, held: None,
     })).is_err());
     assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()),
-        held: Some(SuspensionIdentity { retry_key: Bytes::from_static(&[5; 4]), ..valid_held.clone() }),
+        current_log_cut: None, held: Some(SuspensionIdentity { retry_key: Bytes::from_static(&[5; 4]), ..valid_held.clone() }),
     })).is_err());
         assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut),
-        held: Some(SuspensionIdentity {
+        current_log_cut: None, held: Some(SuspensionIdentity {
             scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id, writer_epoch: 0 }, "p", "c")),
             ..valid_held
         }),
@@ -3306,7 +3399,7 @@ fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
     };
 
     let database_id = head_query(1).database_id;
-    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: 2 };
+    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: Some(2), final_at_micros: None };
     let valid_cut = proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) };
     let moment = |v: u128| Bytes::from(v.to_be_bytes().to_vec());
     let valid_totals = || CensusTotals {
@@ -3327,6 +3420,7 @@ fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
     let census = |groups| Outcome::Census(LogicalCensus {
         head_version: 2,
         cut: Some(valid_cut.clone()),
+        log_cut: None,
         register_version: 1,
         register_digest: vec![4; 32].into(),
         as_of_micros: 500,
@@ -3349,6 +3443,37 @@ fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
 }
 
 #[test]
+fn a_logical_census_without_a_named_head_is_total_or_not_final() {
+    use proto::{LogicalCensus, logical_census::{Contents, Groups}, logical_census_entry::{HeadChanged, NotFinal, Outcome}};
+
+    let database_id = head_query(1).database_id;
+    let cut = Some(proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) });
+    let ask = |final_at_micros| proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: None, final_at_micros };
+    let not_final = Outcome::NotFinal(NotFinal { head_version: 7, cut: cut.clone(), as_of_micros: 500 });
+    assert!(directory::logical_census_reply(&ask(Some(501)), &not_final).is_ok());
+    assert!(directory::logical_census_reply(&ask(Some(500)), &not_final).is_err());
+    assert!(directory::logical_census_reply(&ask(None), &not_final).is_err());
+
+    let moment = || Bytes::from_static(&[0; 16]);
+    let totals = proto::CensusTotals {
+        live_keys_moment: moment(), logical_key_bytes_moment: moment(), logical_value_bytes_moment: moment(), index_bytes_moment: moment(),
+        ..Default::default()
+    };
+    let census = Outcome::Census(LogicalCensus {
+        head_version: 7, cut: cut.clone(), log_cut: None, register_version: 1, register_digest: vec![4; 32].into(), as_of_micros: 500,
+        contents: Some(Contents::Groups(Groups { groups: vec![], ungrouped: Some(totals), counters: vec![] })),
+    });
+    assert!(directory::logical_census_reply(&ask(None), &census).is_ok());
+    assert!(directory::logical_census_reply(&ask(Some(500)), &census).is_ok());
+    assert!(directory::logical_census_reply(&ask(Some(501)), &census).is_err());
+
+    let changed = Outcome::HeadChanged(HeadChanged {
+        current_head_version: 7, current_cut: cut, current_log_cut: None, held: None, register_version: 1, register_digest: vec![4; 32].into(),
+    });
+    assert!(directory::logical_census_reply(&ask(None), &changed).is_err());
+}
+
+#[test]
 fn logical_census_refuses_unary_frames_and_oversized_or_duplicate_batches() {
     use crate::protocol::decode::data::{CensusBatch, DecodedCensusRequest};
 
@@ -3360,19 +3485,19 @@ fn logical_census_refuses_unary_frames_and_oversized_or_duplicate_batches() {
     let retired = proto::LogicalCensusRequest::decode(legacy.as_slice()).unwrap();
     assert!(decode(&retired).is_err());
     let mut batch = proto::LogicalCensusRequest { databases: (1u128..=1024).map(|id| proto::LogicalCensusQuery {
-        database_id: id.to_be_bytes().to_vec().into(), expected_head_version: 1,
+        database_id: id.to_be_bytes().to_vec().into(), expected_head_version: Some(1), final_at_micros: None,
     }).collect() };
     let DecodedCensusRequest(decoded) = decode(&batch).unwrap();
     assert_eq!(decoded.len(), 1024);
     assert_eq!(decoded[0].database, DatabaseId(1u128.to_be_bytes()));
     assert_eq!(decoded[1023].database, DatabaseId(1024u128.to_be_bytes()));
-    assert_eq!(decoded[0].expected_head_version.get(), 1);
+    assert_eq!(decoded[0].expected_head_version.map(std::num::NonZeroU64::get), Some(1));
     batch.databases.push(proto::LogicalCensusQuery {
-        database_id: 1025u128.to_be_bytes().to_vec().into(), expected_head_version: 1,
+        database_id: 1025u128.to_be_bytes().to_vec().into(), expected_head_version: Some(1), final_at_micros: None,
     });
     assert!(decode(&batch).is_err());
     batch.databases.pop();
-    let expected_head_version = std::mem::replace(&mut batch.databases[1].expected_head_version, 0);
+    let expected_head_version = std::mem::replace(&mut batch.databases[1].expected_head_version, Some(0));
     assert!(decode(&batch).is_err());
     batch.databases[1].expected_head_version = expected_head_version;
     batch.databases[1] = batch.databases[0].clone();
@@ -3473,32 +3598,6 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
     refused_head.last_restore = None;
     refused_head.observed_at_micros = Some(1);
     assert!(directory::head_evidence(&asked, &[refused_head], &rtdb_history::frame_facts::AlignedFacts).is_err());
-}
-
-#[test]
-fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
-    let segments = SealedSubmits::new(1);
-    let (signer, genesis) = &segments.segments[0];
-    let chain = logkeeper_contract::chain_base(genesis.id());
-    let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, 9, 10, chain, chain, 10);
-    let scope = proto::ScopeRef { database_id: Bytes::from_static(&DATABASE), writer_epoch: 1 };
-    let retry_key = [7u8; 16];
-    let receipt = |sealed: proto::SealEvidence| proto::SuspensionReceipt {
-        scope: Some(proto::ServingScope::placed(scope.clone(), "p", "c")),
-        retry_key: Bytes::copy_from_slice(&retry_key),
-        fence_cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: 10, time_micros: Some(51) }),
-        cut_evidence: Some(proto::ReadCutEvidence { sealed: Some(sealed.clone()), ..held_evidence(1) }),
-        sealed: Some(sealed),
-        fence_head_version: 1,
-    };
-    let exact = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
-    assert!(lifecycle::suspension_receipt(&receipt(exact.clone()), Some(&scope), Some(&retry_key)).is_ok());
-    let (inlined, verified) = crate::protocol::seal_evidence::decode(&exact, None).unwrap();
-    assert!(rtdb_history::writer_evidence::VerifiedSeal::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
-    let covering = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
-    assert!(lifecycle::suspension_receipt(&receipt(covering), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never carries a covering seal");
-    let bare = proto::SealEvidence { genesis: Bytes::new(), ..exact };
-    assert!(lifecycle::suspension_receipt(&receipt(bare), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never leaves its genesis to an earlier reply");
 }
 
 /// One watch session over decoded commands, each charged at its encoded size, as the gRPC service serves it.
@@ -3621,7 +3720,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
     assert!(poll!(output.next()).is_pending());
 
     let page = proto::PoolWatchPage { position: selection.position, ..Default::default() };
-    page_sender.unbounded_send(Ok((page.clone(), AnswerRelease::for_configured_read()))).unwrap();
+    page_sender.unbounded_send(Ok((Cleared::fixture(page.clone()), AnswerRelease::for_configured_read()))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 3);
     assert_eq!(reply.outcome, Some(Reply::PoolFeed(pool_watch_reply(Ok(page)))));
@@ -3644,7 +3743,7 @@ fn pool_feed_selection(count: usize) -> proto::PoolWatchRequest {
     }).collect();
     proto::PoolWatchRequest {
         owner_counters: false,
-        pool: "p".into(), databases: Vec::new(), writer_epoch: None,
+        pool: "p".into(), databases: Vec::new(), writer_epoch: None, follow: Vec::new(),
         position: Some(proto::PoolWatchPosition {
             cell: "c".into(), pool: "p".into(), intervals: intervals.clone(),
             feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(),
@@ -4391,6 +4490,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
             Effect::NotApplied),
     ];
     for (outcome, reason, effect) in answers {
+        let outcome = outcome.map_err(WriteRefused::from);
         let decoded = DecodedSubmit::decode(&request, 128).unwrap();
         let answer = SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
         assert_eq!(answer.next.is_none(), effect == Effect::MayHaveApplied, "a later request never overtakes an open one");
@@ -4409,9 +4509,9 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     };
     let outcome = receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::RetryUnverifiable {
         position: rtdb_value::coord::Version(6),
-    })));
+    }))).map_err(WriteRefused::from);
     let decoded = DecodedSubmit::decode(&request, 128).unwrap();
-    let answer = session.submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
+    let answer = SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
     assert_eq!(answer.reply, erased(bare.clone()), "a decided key is its own outcome, at its own position and not at the head's");
     let timed = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { time_micros: Some(40), ..cut }), ..bare.clone() };
     let unplaced = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { position: 0, ..cut }), ..bare.clone() };
@@ -4419,7 +4519,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     for wrong in [timed, unplaced, elsewhere] {
         let decoded = DecodedSubmit::decode(&request, 128).unwrap();
         let outcome = Ok(crate::protocol::SubmitResult::AnswerErased(wrong));
-        assert!(session.submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.is_err());
+        assert!(SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.is_err());
     }
 
     let status = status_from_anomaly(stale, RefusalEffect::NotApplied);

@@ -57,6 +57,20 @@ impl PartCell {
     }
 }
 
+/// The first and last cell of the half-open range from `start`. `end` is `None` where the range reaches the top of the space.
+pub open spec fn spanned(start: u64, end: Option<u64>) -> (u64, u64) {
+    (start, match end { Some(end) => (end - 1) as u64, None => u64::MAX })
+}
+
+/// Whether a part's address holds the cell `number`, which is `None` for home.
+pub open spec fn within(endpoints: Option<(u64, u64)>, number: Option<u64>) -> bool {
+    match (endpoints, number) {
+        (None, None) => true,
+        (Some((start, last)), Some(cell)) => start <= cell && cell <= last,
+        _ => false,
+    }
+}
+
 pub open spec fn part(body: Seq<u8>, limit: int) -> bool {
     &&& body.len() >= 2
     &&& (body[0] == 254 && 1 <= body.len() - 1 <= limit)
@@ -74,7 +88,37 @@ pub open spec fn entry(data: Seq<u8>, limit: int) -> bool {
 
 } // verus!
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartCell {
+    /// The cells from `start` to before `end`, or to the top of the space. `None` where there are none.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is None <==> (end is Some && end->0 <= start),
+            out is Some ==> out->0.valid() && out->0.endpoints() == Some(spanned(start, end)),
+    ))]
+    pub(super) fn span(start: u64, end: Option<u64>) -> Option<Self> {
+        let last = match end {
+            Some(end) => {
+                if end <= start { return None; }
+                end - 1
+            }
+            None => u64::MAX,
+        };
+        Some(Self(Some((start, last))))
+    }
+
+    /// Whether the cell `number` is one of these, where home has no number.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == within(self.endpoints(), number),
+    ))]
+    pub(super) fn holds(self, number: Option<u64>) -> bool {
+        match (self.0, number) {
+            (None, None) => true,
+            (Some((start, last)), Some(cell)) => start <= cell && cell <= last,
+            _ => false,
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == self.wire().len(),
     ))]

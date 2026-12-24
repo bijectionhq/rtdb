@@ -91,6 +91,24 @@ pub(super) fn told(class: Class) -> Told {
     }
 }
 
+/// The number of the gRPC status code. No refusal has 0, the code of a call that succeeded.
+#[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns number(code)))]
+pub(super) fn number(code: Told) -> i32 {
+    match code {
+        Told::Cancelled => 1,
+        Told::InvalidArgument => 3,
+        Told::NotFound => 5,
+        Told::PermissionDenied => 7,
+        Told::ResourceExhausted => 8,
+        Told::FailedPrecondition => 9,
+        Told::Aborted => 10,
+        Told::Unimplemented => 12,
+        Told::Internal => 13,
+        Told::Unavailable => 14,
+        Told::Unauthenticated => 16,
+    }
+}
+
 /// Whether it is unknown what a mutating backend did with the attempt.
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns outcome_unknown(class)))]
 pub(super) fn outcome_unknown(class: Class) -> bool {
@@ -122,5 +140,25 @@ pub(super) fn retry_is_final(class: Class) -> bool {
         | Class::DatabaseLeft | Class::NotTheWriter | Class::Unauthenticated | Class::Forbidden | Class::BadRequest
         | Class::Unsupported | Class::Exhausted | Class::Overtaken | Class::Absent | Class::Withdrawn | Class::NotYet
         | Class::StateForbids | Class::OwnRecord => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tonic::Code;
+
+    use super::{Told, number};
+
+    #[test]
+    fn every_code_has_its_grpc_number() {
+        for (told, code) in [
+            (Told::Unavailable, Code::Unavailable), (Told::Cancelled, Code::Cancelled), (Told::Internal, Code::Internal),
+            (Told::FailedPrecondition, Code::FailedPrecondition), (Told::NotFound, Code::NotFound),
+            (Told::InvalidArgument, Code::InvalidArgument), (Told::Unauthenticated, Code::Unauthenticated),
+            (Told::PermissionDenied, Code::PermissionDenied), (Told::Unimplemented, Code::Unimplemented),
+            (Told::ResourceExhausted, Code::ResourceExhausted), (Told::Aborted, Code::Aborted),
+        ] {
+            assert_eq!(Code::from(number(told)), code, "{told:?}");
+        }
     }
 }

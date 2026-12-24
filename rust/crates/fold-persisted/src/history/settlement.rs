@@ -66,6 +66,6 @@ impl HeadState {
     /// as the archive names it. Once the archive holds them anyway, waiting gains nothing.
     pub fn offload_awaits_settlement(&self, through: Version) -> bool {
         let (top, edge) = (decision::top(&self.caps()), self.birth());
-        self.archived(through).needs(top, edge) && !self.held_archive().any(|held| held.needs(top, edge))
+        self.archived(through).waits_for(top, edge) && !self.held_archive().any(|held| held.waits_for(top, edge))
     }
 }

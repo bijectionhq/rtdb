@@ -1,7 +1,8 @@
 //! What a column of values says of a row, read back.
 
 use super::run_ends::{opened, opened_grows, opens, run_of, separates, RunEnds};
-use super::union_places::{rank, UnionPlaces};
+use super::union_places::UnionPlaces;
+use rtdb_value::sequence::rank;
 use vstd::prelude::*;
 
 verus! {

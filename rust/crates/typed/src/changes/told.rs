@@ -52,6 +52,10 @@ pub open spec fn deleted(shown: bool, ended: bool) -> bool { !shown && ended }
 // lean-link: feed_told = RTDB.Read.FeedTold.erased
 pub open spec fn erased(shown: bool, ended: bool, masked: bool) -> bool { !shown && !ended && masked }
 
+/// An edit that shows no sample is told with its series.
+// lean-link: feed_told = RTDB.Read.SeriesCopy.named
+pub open spec fn series_named(altered: bool, erased: bool, stands: bool) -> bool { !altered && (stands || !erased) }
+
 /// A change that leaves no image is told.
 // lean-link: feed_told = RTDB.Read.FeedTold.endTold
 pub open spec fn end_told(visible: bool, ended: bool, whole: bool) -> bool { ended || (visible && whole) }
@@ -80,7 +84,7 @@ pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || (
 /// Whether an edit that shows no sample is told with its series. Otherwise the reader is told that something in the table was
 /// erased, and compares his copy with the table. An edit beside an erase is named only where a sample that stands has the same
 /// key.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!seen.altered && (seen.stands || !seen.erased))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == series_named(seen.altered, seen.erased, seen.stands)))]
 pub fn names_series(seen: RemovalSeen) -> bool { !seen.altered && (seen.stands || !seen.erased) }
 
 /// What a rewrite after an erase finds of an edit that shows no standing sample: a removal, or a put whose sample the erase took.

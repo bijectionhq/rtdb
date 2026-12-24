@@ -56,10 +56,6 @@ ENUMS = {
         "Multiplicative": (".multiplicative", ()), "Sign": (".sign", ()), "Json": (".json", ()),
         "Zone": (".zone", ()),
     }),
-    "Kept": ("RTDB.Query.OuterJoin.Kept", (), {
-        "Neither": (".neither", ()), "Left": (".left", ()), "Right": (".right", ()), "Both": (".both", ()),
-        "Probe": (".probe", ()),
-    }),
     "KeyFamily": ("RTDB.Query.OuterJoin.KeyFamily", (), {
         "Null": (".null", ()), "Bool": (".bool", ()), "Signed": (".signed", ()), "Float": (".float", ()),
         "Bytes": (".bytes", ()),

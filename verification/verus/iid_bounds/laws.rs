@@ -1,6 +1,6 @@
 use crate::id::Iid;
 use crate::iid_block::{selected, selection_meets};
-use crate::iid_bounds::{a_branch_encloses, between, chained, in_path, page_placed, path_bounds, records, IidPrefixRange};
+use crate::iid_bounds::{a_branch_encloses, between, in_path, page_placed, path_bounds, records, IidPrefixRange};
 use crate::lex;
 use crate::page_ids::{admits, joined, selected_on};
 use vstd::prelude::*;
@@ -54,8 +54,8 @@ fn a_branch_hides_no_row(part: &[u8], branch: &[u8], path: &[u8], rows: &[[u8; 1
                 implies (#[trigger] rows@[r])@ != (#[trigger] probes@[j]).0@ by {
                 assert(crate::iid_bounds::path_ends(path@, first@, last@));
                 assert(between(first@, rows@[r]@, last@));
-                chained(lower@, first@, rows@[r]@);
-                chained(rows@[r]@, last@, upper@);
+                lex::chained(lower@, first@, rows@[r]@);
+                lex::chained(rows@[r]@, last@, upper@);
                 assert(lex::before(probes@[j].0@, from.0@) || lex::before(to.0@, probes@[j].0@));
             }
         }

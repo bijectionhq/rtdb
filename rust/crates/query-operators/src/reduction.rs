@@ -1,3 +1,4 @@
+use crate::invalid;
 use std::{cmp::Ordering, sync::Arc};
 
 use arrow_array::{cast::AsArray, types::*};
@@ -15,6 +16,7 @@ use rtdb_value::{
     error::Result,
     errors::OVERFLOW_ERROR,
     exact_sum::{LinearSum, Total},
+    uri::UriParts,
     extremum::replaces,
     junction,
     sum_total,
@@ -43,7 +45,7 @@ pub(crate) fn aggregate_types(expression: &AggregateExpr, input: LogicalType, gl
     };
     let filtered = matches!(mode, EmissionMode::Execution) && expression.filter.is_some();
     let output = rtdb_lang::aggregate::output_type_for(expression.function.id(), &typed, !global, filtered)?;
-    let output = if expression.function == AggregateFunction::Sum { with_digits(output, &expression.field.data_type) } else { output };
+    let output = if matches!(expression.function, AggregateFunction::Sum | AggregateFunction::SqlSum) { with_digits(output, &expression.field.data_type) } else { output };
     Ok(AggregateTypes { input, output: mode.field_type(&output), declared_output: output })
 }
 
@@ -210,6 +212,18 @@ fn linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
     })
 }
 
+/// [`linear_value`] under the rule of SQL: an infinity comes only from one among the inputs, and a finite sum outside
+/// the range of the floating type is refused.
+fn sql_linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
+    let value = linear_value(sum, output)?;
+    let infinite = match value {
+        Value::F64(value) => value.is_infinite(),
+        Value::F32(value) => value.is_infinite(),
+        _ => false,
+    };
+    if infinite && !sum.is_special() { Err(overflow()) } else { Ok(value) }
+}
+
 /// One aggregate's state. `squares` is the exact sum of squares a variance reads (`ScalarState::Linear`), empty
 /// otherwise.
 #[derive(Default)]
@@ -287,7 +301,26 @@ impl ScalarAccumulator {
         if !replaces(order, minimum) {
             return Ok(());
         }
-        let charge = bytes.len().checked_add(size_of::<Value>() + 256)
+        self.retain_bytes(bytes.len(), memory, winner)
+    }
+
+    /// Keeps a URI that comes before (or after) the kept one by [`UriParts::form`], the order of every comparison of URIs.
+    /// Only a URI that is kept is copied.
+    pub fn uri_extremum(&mut self, text: &str, minimum: bool, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+        let parts = UriParts::parse(text)?;
+        let order = match self.accumulator.retained() {
+            Some(Value::Uri(previous)) => Some(parts.form().cmp(&UriParts::parse(previous)?.form()).into()),
+            Some(_) => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a URI extremum")),
+            None => None,
+        };
+        if !replaces(order, minimum) {
+            return Ok(());
+        }
+        self.retain_bytes(text.len(), memory, || Value::Uri(text.to_owned()))
+    }
+
+    fn retain_bytes(&mut self, len: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>, winner: impl FnOnce() -> Value) -> Result<()> {
+        let charge = len.checked_add(size_of::<Value>() + 256)
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Byte aggregate state exceeds addressable memory"))?;
         let reservation = memory.reserve(charge)?;
         self.accumulator = ScalarState::Retained(winner(), reservation);
@@ -547,6 +580,7 @@ impl ScalarAccumulator {
                     Value::Decimal(decimal128_value(i128::from_ne_bytes(*coefficient), precision, scale)?)
                 }
                 ScalarState::Retained(value, _) => value.clone(),
+                ScalarState::Linear(sum, _) if aggregate.function == A::SqlSum => sql_linear_value(sum, ty)?,
                 ScalarState::Linear(sum, _) => linear_value(sum, ty)?,
             },
         };
@@ -733,10 +767,6 @@ pub fn vector_double(value: &Value) -> Result<f64> {
     }
 }
 pub fn sum_state() -> rtdb_value::error::Anomaly { invalid(crate::errors::AGGREGATE_STATE,"SUM cell does not match its admitted vector factory") }
-
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
-}
 
 #[cfg(test)]
 mod tests {

@@ -8,13 +8,33 @@
 
 use crate::{field, packed_bits::{PackedBits, words_for}};
 #[cfg(verus_keep_ghost)]
-use crate::{field::{bytes32, number32, taken}, packed_bits::one_form};
+use crate::field::{bytes32, each_has, joined, number32, taken};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::word_bits::one_form;
 #[cfg(verus_keep_ghost)]
 use vstd::{bytes::*, prelude::*};
 
 /// The most bits of a filter.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_BITS: u32 = 0x100_0000;
+
+/// The fewest bits of a new filter.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const LEAST_BITS: u32 = 64;
+
+/// How many bits a new filter for `entries` IIDs has: ten for each, for about one false answer in a hundred. A stored filter
+/// of that size is read back.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        LEAST_BITS <= out <= MAX_BITS,
+        out < MAX_BITS ==> out >= 10 * entries,
+        out > LEAST_BITS ==> out <= 10 * entries,
+))]
+pub fn bits_for(entries: usize) -> u32 {
+    if entries > (MAX_BITS / 10) as usize { return MAX_BITS; }
+    let bits = 10 * entries as u32;
+    if bits < LEAST_BITS { LEAST_BITS } else { bits }
+}
 
 /// Why bytes are no filter.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
@@ -38,8 +58,17 @@ pub open spec fn proper(bits: u32, words: Seq<u64>) -> bool {
 }
 
 /// Each word in eight bytes.
-pub open spec fn laid_out(words: Seq<u64>) -> Seq<u8> {
-    Seq::new(8 * words.len(), |at: int| spec_u64_to_le_bytes(words[at / 8])[at % 8])
+pub open spec fn entries(words: Seq<u64>) -> Seq<Seq<u8>> {
+    Seq::new(words.len(), |i: int| spec_u64_to_le_bytes(words[i]))
+}
+
+pub open spec fn laid_out(words: Seq<u64>) -> Seq<u8> { joined(entries(words)) }
+
+proof fn laid_out_length(words: Seq<u64>)
+    ensures each_has(entries(words), 8), laid_out(words).len() == 8 * words.len(),
+{
+    lemma_auto_spec_u64_to_from_le_bytes();
+    field::joined_length(entries(words), 8);
 }
 
 pub open spec fn stored(bits: u32, words: Seq<u64>) -> Seq<u8> { bytes32(bits) + laid_out(words) }
@@ -51,6 +80,7 @@ pub proof fn stored_parts(bits: u32, words: Seq<u64>)
         laid_out(words).len() == 8 * words.len(),
 {
     field::numbers_have_one_form();
+    laid_out_length(words);
     assert(bytes32(bits).len() == 4);
     field::a_part_is_taken(bytes32(bits), laid_out(words));
 }
@@ -60,16 +90,14 @@ pub proof fn same_words(a: Seq<u64>, b: Seq<u64>)
     requires laid_out(a) == laid_out(b),
     ensures a == b,
 {
-    assert(laid_out(a).len() == 8 * a.len() && laid_out(b).len() == 8 * b.len());
+    lemma_auto_spec_u64_to_from_le_bytes();
+    laid_out_length(a);
+    laid_out_length(b);
+    field::same_entries(entries(a), entries(b), 8);
     assert forall|k: int| 0 <= k < a.len() implies a[k] == b[k] by {
-        lemma_auto_spec_u64_to_from_le_bytes();
-        let (x, y) = (spec_u64_to_le_bytes(a[k]), spec_u64_to_le_bytes(b[k]));
-        assert forall|i: int| 0 <= i < 8 implies x[i] == y[i] by {
-            let at = 8 * k + i;
-            assert(at / 8 == k && at % 8 == i);
-            assert(laid_out(a)[at] == x[i] && laid_out(b)[at] == y[i]);
-        }
-        assert(x =~= y);
+        assert(entries(a)[k] == spec_u64_to_le_bytes(a[k]) && entries(b)[k] == spec_u64_to_le_bytes(b[k]));
+        assert(spec_u64_from_le_bytes(spec_u64_to_le_bytes(a[k])) == a[k]);
+        assert(spec_u64_from_le_bytes(spec_u64_to_le_bytes(b[k])) == b[k]);
     }
     assert(a =~= b);
 }
@@ -78,25 +106,15 @@ pub proof fn same_words(a: Seq<u64>, b: Seq<u64>)
 proof fn one_more_word(words: Seq<u64>, next: u64)
     ensures laid_out(words.push(next)) == laid_out(words) + spec_u64_to_le_bytes(next),
 {
-    lemma_auto_spec_u64_to_from_le_bytes();
-    let more = words.push(next);
-    let both = laid_out(words) + spec_u64_to_le_bytes(next);
-    assert(both.len() == laid_out(more).len());
-    assert forall|at: int| 0 <= at < both.len() implies #[trigger] laid_out(more)[at] == both[at] by {
-        if at < 8 * words.len() {
-            assert(more[at / 8] == words[at / 8]);
-        } else {
-            assert(at / 8 == words.len() && at % 8 == at - 8 * words.len());
-        }
-    }
-    assert(laid_out(more) =~= both);
+    field::one_more_entry(entries(words), spec_u64_to_le_bytes(next));
+    assert(entries(words.push(next)) =~= entries(words).push(spec_u64_to_le_bytes(next)));
 }
 
 }
 
 /// The filter that `input` is.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Ok(marks) ==> marks.well() && proper(marks.size() as u32, marks.packed()) && marks.size() <= MAX_BITS
+    out matches Ok(marks) ==> marks.well() && proper(marks.size() as u32, marks.packed()) && 0 <= marks.size() <= MAX_BITS
         && input@ == stored(marks.size() as u32, marks.packed()),
     out is Err ==> forall|bits: u32, words: Seq<u64>| proper(bits, words) ==> input@ != #[trigger] stored(bits, words),
 ))]

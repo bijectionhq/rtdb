@@ -37,6 +37,7 @@ mod root_choice;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod root_layout;
 pub mod staged_selection;
+mod stored;
 
 pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
 
@@ -61,6 +62,7 @@ use logkeeper_contract::{
 };
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_reclaim_ledger::collection::RootRegister;
+use rtdb_value::codec::{CanonicalCodec as _, image};
 use rtdb_value::{decimal20, ordered_hex::parse_hex_bytes, schema::Schema as _};
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
 use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding}};
@@ -204,7 +206,7 @@ impl ForkRoot {
     }
 
     fn loss_cut(&self, lost: Uuid) -> ForkCut {
-        let inherited = if self.filtered.is_none() && self.shared.is_none() { self.cut.exact() } else { None };
+        let inherited = if fork_catalog::hands_on_cut(self.catalog_facts()) { self.cut.exact() } else { None };
         ForkCut::DeclaredLoss { lost, inherited }
     }
 
@@ -367,58 +369,46 @@ impl ImportedRoot {
         self.check()?;
         let binding = &self.binding;
         let root_publish = crate::sections::RootPublish(self.root_publish.clone()).encode()?;
-        let mut bytes = Vec::with_capacity(16 * 4 + 32 * 4 + 8 * 3 + 1 + root_publish.len());
-        bytes.extend_from_slice(self.owner.as_bytes());
-        put_terms(&mut bytes, self.terms);
-        match self.lost {
-            None => bytes.push(0),
-            Some(lost) => {
-                bytes.push(1);
-                bytes.extend_from_slice(lost.as_bytes());
-            }
-        }
-        bytes.extend_from_slice(binding.source.as_bytes());
-        bytes.extend_from_slice(binding.lineage.as_bytes());
-        bytes.extend_from_slice(&binding.certificate_digest);
-        bytes.extend_from_slice(&binding.base_digest);
-        bytes.extend_from_slice(&binding.position.to_be_bytes());
-        bytes.extend_from_slice(&binding.cut.basis.version().0.to_be_bytes());
-        bytes.extend_from_slice(&binding.cut.system_time.0.to_be_bytes());
+        let mut bytes = image(&stored::ImportedBirth {
+            owner: self.owner.into_bytes(),
+            terms: stored_terms(self.terms),
+            lost: match self.lost {
+                None => stored::Predecessor::None,
+                Some(lost) => stored::Predecessor::Lost { database: lost.into_bytes() },
+            },
+            source: binding.source.into_bytes(),
+            lineage: binding.lineage.into_bytes(),
+            certificate_digest: binding.certificate_digest,
+            base_digest: binding.base_digest,
+            position: binding.position,
+            version: binding.cut.basis.version().0,
+            system_time: binding.cut.system_time.0,
+        });
         put_owed(&mut bytes, &self.owed)?;
         bytes.extend_from_slice(&root_publish);
         Ok(bytes)
     }
 
-    fn decode_body(mut bytes: &[u8]) -> Result<Self> {
-        if bytes.remaining() < 16 + TERMS_BYTES + 1 {
-            return Err(malformed("an imported root is truncated"));
-        }
-        let owner = take_uuid(&mut bytes);
-        let terms = take_terms(&mut bytes)?;
-        let lost = match take_u8(&mut bytes)? {
-            0 => None,
-            1 if bytes.remaining() >= 16 => Some(take_uuid(&mut bytes)),
-            _ => return Err(malformed("an imported root's loss predecessor is malformed")),
-        };
-        if bytes.remaining() < 16 * 2 + 32 * 2 + 8 * 3 {
-            return Err(malformed("an imported root's binding is truncated"));
-        }
-        let source = take_uuid(&mut bytes);
-        let lineage = take_uuid(&mut bytes);
-        let mut certificate_digest = [0; 32];
-        bytes.copy_to_slice(&mut certificate_digest);
-        let mut base_digest = [0; 32];
-        bytes.copy_to_slice(&mut base_digest);
-        let position = bytes.get_u64();
-        let version = bytes.get_u64();
-        let system_time = Timestamp(bytes.get_i64());
+    fn decode_body(bytes: &[u8]) -> Result<Self> {
+        let (head, mut bytes) = stored::ImportedBirth::restore(bytes).map_err(|_| malformed("an imported root is truncated or its loss predecessor is malformed"))?;
         let owed = take_owed(&mut bytes)?;
         let root_publish = named_publication(bytes, "an imported root names no publication")?;
+        let source = Uuid::from_bytes(head.source);
         let binding = ImageBinding {
-            source, lineage, certificate_digest, base_digest, position,
-            cut: rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), version), system_time },
+            source, lineage: Uuid::from_bytes(head.lineage), certificate_digest: head.certificate_digest, base_digest: head.base_digest,
+            position: head.position,
+            cut: rtdb_value::coord::TimedCut {
+                basis: rtdb_value::coord::Cut::new(head.source, head.version), system_time: Timestamp(head.system_time),
+            },
         };
-        let root = Self { owner, terms, lost, binding, root_publish, owed, custody_edep: None, witnessed_floor: None };
+        let lost = match head.lost {
+            stored::Predecessor::None => None,
+            stored::Predecessor::Lost { database } => Some(Uuid::from_bytes(database)),
+        };
+        let root = Self {
+            owner: Uuid::from_bytes(head.owner), terms: birth_terms(&head.terms)?, lost, binding, root_publish, owed,
+            custody_edep: None, witnessed_floor: None,
+        };
         root.check()?;
         Ok(root)
     }
@@ -770,6 +760,18 @@ impl ColdImage {
 }
 
 impl ColdRoot {
+    /// How far the versions of a database on this root lie above its log positions.
+    pub fn version_line(&self) -> Result<rtdb_history::frame_header::FrameCoordinates> {
+        use rtdb_history::frame_header::FrameCoordinates;
+        match self {
+            Self::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier),
+            // A regional replacement's stream is aligned at its certified cut from its birth.
+            Self::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version()),
+            Self::Fork(fork) => fork.line(),
+            Self::Empty { .. } => Ok(FrameCoordinates::default()),
+        }
+    }
+
     /// The position the root's object is named for: zero for a birth root, which its creator writes before it knows
     /// anything else of the database.
     fn object_position(&self) -> Lsn {
@@ -877,17 +879,13 @@ impl ColdRoot {
             Self::Empty { window, terms, lost, class, census, .. } => {
                 bytes.put_u8(EMPTY);
                 bytes.put_u64(crate::sections::FOLD_ENCODER);
-                bytes.put_u64(window_micros(*window)?);
-                put_terms(&mut bytes, *terms);
-                match (lost, class) {
-                    (None, DatabaseClass::Data) => bytes.put_u8(0),
-                    (Some(lost), DatabaseClass::Data) => {
-                        bytes.put_u8(1);
-                        bytes.put_slice(lost.as_bytes());
-                    }
-                    (None, DatabaseClass::Ledger) => bytes.put_u8(2),
+                let class = match (lost, class) {
+                    (None, DatabaseClass::Data) => stored::EmptyClass::Data,
+                    (Some(lost), DatabaseClass::Data) => stored::EmptyClass::Successor { lost: lost.into_bytes() },
+                    (None, DatabaseClass::Ledger) => stored::EmptyClass::Ledger,
                     (Some(_), DatabaseClass::Ledger) => return Err(malformed("a ledger database has no loss successor")),
-                }
+                };
+                bytes.put_slice(&image(&stored::EmptyBirth { window: window_micros(*window)?, terms: stored_terms(*terms), class }));
                 let mut declaration = Vec::new();
                 ciborium::into_writer(census, &mut declaration)
                     .map_err(|_| malformed("an empty birth root's census register could not be encoded"))?;
@@ -905,51 +903,25 @@ impl ColdRoot {
                 fork.check_catalog()?;
                 bytes.put_u8(FORK);
                 bytes.put_u64(crate::sections::FOLD_ENCODER);
-                bytes.put_slice(fork.parent.as_bytes());
-                bytes.put_u64(fork.at);
-                bytes.put_u64(fork.frontier.0);
-                bytes.put_slice(&fork.root);
-                bytes.put_u32(fork.depth);
-                bytes.put_u64(window_micros(fork.window)?);
-                bytes.put_i64(fork.birth_time.0);
-                put_terms(&mut bytes, fork.terms);
-                // Discriminator 1 (bare AsOf) is retired. A loss with an exact cut prefixes its selection with 5 and the lost id.
-                match fork.cut {
-                    ForkCut::Head => bytes.put_u8(0),
-                    ForkCut::DeclaredLoss { lost, inherited } => {
-                        bytes.put_u8(if inherited.is_some() { 5 } else { 2 });
-                        bytes.put_slice(lost.as_bytes());
-                    }
-                    ForkCut::Exact { .. } => {}
-                }
-                if let Some(cut) = fork.cut.exact() {
-                    bytes.put_u8(if cut.valid_time.is_some() { 4 } else { 3 });
-                    bytes.put_u64(cut.position);
-                    bytes.put_i64(cut.time.0);
-                    bytes.put_u8(u8::from(cut.cap.is_some()));
-                    if let Some(cap) = cut.cap { bytes.put_i64(cap.0); }
-                    if let Some(time) = cut.valid_time { bytes.put_i64(time.0); }
-                }
-                match (&fork.filtered, &fork.shared) {
-                    (None, None) => bytes.put_u8(0),
-                    (None, Some(image)) => {
-                        bytes.put_u8(2);
-                        bytes.put_slice(image.owner.as_bytes());
-                        bytes.put_slice(&image.digest);
-                        bytes.put_i64(image.time.0);
-                    }
-                    (Some(image), _) => {
-                        bytes.put_u8(1);
-                        bytes.put_slice(image.owner.as_bytes());
-                        bytes.put_slice(&image.digest);
-                        bytes.put_u64(image.position);
-                        bytes.put_i64(image.time.0);
-                        bytes.put_slice(&image.filter_digest);
-                        let size = u32::try_from(image.sealed_filter.len()).map_err(|_| malformed("a sealed fork filter is too large"))?;
-                        bytes.put_u32(size);
-                        bytes.put_slice(&image.sealed_filter);
-                        bytes.put_slice(&image.parent_root);
-                    }
+                let catalog = match (&fork.filtered, &fork.shared) {
+                    (None, None) => stored::BirthImage::Parent,
+                    (None, Some(shared)) => stored::BirthImage::Shared {
+                        owner: shared.owner.into_bytes(), digest: shared.digest, time: shared.time.0,
+                    },
+                    (Some(filtered), _) => stored::BirthImage::Filtered {
+                        owner: filtered.owner.into_bytes(), digest: filtered.digest, position: filtered.position, time: filtered.time.0,
+                        filter_digest: filtered.filter_digest,
+                        filter_len: u32::try_from(filtered.sealed_filter.len()).map_err(|_| malformed("a sealed fork filter is too large"))?,
+                    },
+                };
+                bytes.put_slice(&image(&stored::ForkBirth {
+                    parent: fork.parent.into_bytes(), at: fork.at, frontier: fork.frontier.0, root: fork.root, depth: fork.depth,
+                    window: window_micros(fork.window)?, birth_time: fork.birth_time.0, terms: stored_terms(fork.terms),
+                    cut: stored_cut(fork.cut), image: catalog,
+                }));
+                if let Some(filtered) = &fork.filtered {
+                    bytes.put_slice(&filtered.sealed_filter);
+                    bytes.put_slice(&filtered.parent_root);
                 }
             }
         }
@@ -1024,14 +996,15 @@ impl ColdRoot {
                 }
                 Ok(root)
             }
-            EMPTY if bytes.remaining() > 8 + TERMS_BYTES => {
-                let window = decoded_window(bytes.get_u64())?;
-                let terms = take_terms(&mut bytes)?;
-                let (lost, class) = match (take_u8(&mut bytes)?, bytes.remaining()) {
-                    (0, _) => (None, DatabaseClass::Data),
-                    (1, remaining) if remaining > 16 => (Some(take_uuid(&mut bytes)), DatabaseClass::Data),
-                    (2, _) => (None, DatabaseClass::Ledger),
-                    _ => return Err(malformed("an empty birth root's class or loss predecessor is malformed")),
+            EMPTY => {
+                let (head, bytes) = stored::EmptyBirth::restore(bytes)
+                    .map_err(|_| malformed("an empty birth root is truncated, or its class or loss predecessor is malformed"))?;
+                let window = decoded_window(head.window)?;
+                let terms = birth_terms(&head.terms)?;
+                let (lost, class) = match head.class {
+                    stored::EmptyClass::Data => (None, DatabaseClass::Data),
+                    stored::EmptyClass::Successor { lost } => (Some(Uuid::from_bytes(lost)), DatabaseClass::Data),
+                    stored::EmptyClass::Ledger => (None, DatabaseClass::Ledger),
                 };
                 let mut declaration = bytes;
                 let census = ciborium::from_reader(&mut declaration)
@@ -1044,92 +1017,31 @@ impl ColdRoot {
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             IMPORTED => ImportedRoot::decode_body(bytes).map(Self::Imported),
             FORK => {
-                if bytes.remaining() < 16 + 8 + 8 + 32 + 4 + 8 + 8 + TERMS_BYTES + 1 {
-                    return Err(malformed("a fork root is truncated"));
-                }
-                let mut parent = [0; 16];
-                bytes.copy_to_slice(&mut parent);
-                let at = bytes.get_u64();
-                let frontier = Version(bytes.get_u64());
-                let mut root = [0; 32];
-                bytes.copy_to_slice(&mut root);
-                let depth = bytes.get_u32();
-                let window = decoded_window(bytes.get_u64())?;
-                let birth_time = Timestamp(bytes.get_i64());
-                let terms = take_terms(&mut bytes)?;
-                let tag = take_u8(&mut bytes)?;
-                let (lost, tag) = if tag == 5 {
-                    if bytes.remaining() < 17 { return Err(malformed("an inherited loss cut is truncated")); }
-                    (Some(take_uuid(&mut bytes)), take_u8(&mut bytes)?)
-                } else {
-                    (None, tag)
-                };
-                let cut = match tag {
-                    0 => ForkCut::Head,
-
-                    2 if bytes.remaining() >= 17 => ForkCut::DeclaredLoss { lost: take_uuid(&mut bytes), inherited: None },
-                    3 if bytes.remaining() >= 18 => {
-                        let position = bytes.get_u64();
-                        let time = Timestamp(bytes.get_i64());
-                        let cap = match take_u8(&mut bytes)? {
-                            0 => None,
-                            1 if bytes.remaining() >= 9 => Some(Timestamp(bytes.get_i64())),
-                            _ => return Err(malformed("a fork root's exact cut cap is malformed")),
-                        };
-                        ForkCut::Exact { position, time, cap, valid_time: None }
+                let (head, bytes) = stored::ForkBirth::restore(bytes)
+                    .map_err(|_| malformed("a fork root is truncated, or its cut or catalog image is malformed"))?;
+                let cut = fork_cut(head.cut);
+                let (filtered, shared) = match head.image {
+                    stored::BirthImage::Parent if bytes.is_empty() => (None, None),
+                    stored::BirthImage::Shared { owner, digest, time } if bytes.is_empty() => {
+                        (None, Some(CappedFork { owner: Uuid::from_bytes(owner), digest, time: Timestamp(time) }))
                     }
-                    4 if bytes.remaining() >= 26 => {
-                        let position = bytes.get_u64();
-                        let time = Timestamp(bytes.get_i64());
-                        let cap = match take_u8(&mut bytes)? {
-                            0 => None,
-                            1 if bytes.remaining() >= 17 => Some(Timestamp(bytes.get_i64())),
-                            _ => return Err(malformed("a bitemporal fork root's exact cut cap is malformed")),
-                        };
-                        if bytes.remaining() < 9 {
-                            return Err(malformed("a bitemporal fork root's valid time is truncated"));
-                        }
-                        let valid_time = Some(Timestamp(bytes.get_i64()));
-                        ForkCut::Exact { position, time, cap, valid_time }
-                    }
-                    _ => return Err(malformed("a fork root's cut is malformed")),
-                };
-                let cut = if let Some(lost) = lost {
-                    let exact = cut.exact().ok_or_else(|| malformed("an inherited loss requires an exact cut"))?;
-                    ForkCut::DeclaredLoss { lost, inherited: Some(exact) }
-                } else {
-                    cut
-                };
-                let (filtered, shared) = match (take_u8(&mut bytes)?, bytes.remaining()) {
-                    (0, 0) => (None, None),
-                    (2, 56) => {
-                        let owner = take_uuid(&mut bytes);
-                        let mut digest = [0; 32];
-                        bytes.copy_to_slice(&mut digest);
-                        (None, Some(CappedFork { owner, digest, time: Timestamp(bytes.get_i64()) }))
-                    }
-                    (1, length) if length > 16 + 32 + 8 + 8 + 32 + 4 => {
-                        let owner = take_uuid(&mut bytes);
-                        let mut digest = [0; 32];
-                        bytes.copy_to_slice(&mut digest);
-                        let position = bytes.get_u64();
-                        let time = Timestamp(bytes.get_i64());
-                        let mut filter_digest = [0; 32];
-                        bytes.copy_to_slice(&mut filter_digest);
-                        let size = bytes.get_u32() as usize;
+                    stored::BirthImage::Filtered { owner, digest, position, time, filter_digest, filter_len } => {
+                        let size = filter_len as usize;
                         if (size == 0 && !matches!(cut, ForkCut::DeclaredLoss { .. })) || size >= bytes.len() {
                             return Err(malformed("a filtered fork's filter or parent root is truncated"));
                         }
                         let (sealed_filter, parent_root) = bytes.split_at(size);
                         (Some(FilteredFork {
-                            owner, digest, position, time, filter_digest,
+                            owner: Uuid::from_bytes(owner), digest, position, time: Timestamp(time), filter_digest,
                             sealed_filter: Bytes::copy_from_slice(sealed_filter), parent_root: Bytes::copy_from_slice(parent_root),
                         }), None)
                     }
-                    _ => return Err(malformed("a fork root's catalog image is malformed")),
+                    _ => return Err(malformed("bytes follow a fork root's catalog image")),
                 };
                 let fork = ForkRoot {
-                    parent: Uuid::from_bytes(parent), at, frontier, root, cut, depth, window, birth_time, terms, filtered, shared,
+                    parent: Uuid::from_bytes(head.parent), at: head.at, frontier: Version(head.frontier), root: head.root, cut,
+                    depth: head.depth, window: decoded_window(head.window)?, birth_time: Timestamp(head.birth_time),
+                    terms: birth_terms(&head.terms)?, filtered, shared,
                     owed: Vec::new(), custody_edep: None, witnessed_floor: None,
                 };
                 fork.check_catalog()?;
@@ -1140,25 +1052,75 @@ impl ColdRoot {
     }
 }
 
-/// The statement, then the audience digest.
-const TERMS_BYTES: usize = 32 + 32;
-
-fn put_terms(bytes: &mut impl BufMut, terms: BirthTerms) {
-    bytes.put_slice(&terms.statement.bytes());
-    bytes.put_slice(&terms.audience.bytes());
+fn stored_terms(terms: BirthTerms) -> stored::Terms {
+    stored::Terms { statement: terms.statement.bytes(), audience: terms.audience.bytes() }
 }
 
-fn take_terms(bytes: &mut &[u8]) -> Result<BirthTerms> {
-    if bytes.remaining() < TERMS_BYTES {
-        return Err(malformed("a birth root's statement or audience digest is truncated"));
-    }
-    let (mut statement, mut audience) = ([0; 32], [0; 32]);
-    bytes.copy_to_slice(&mut statement);
-    bytes.copy_to_slice(&mut audience);
+fn birth_terms(terms: &stored::Terms) -> Result<BirthTerms> {
     Ok(BirthTerms {
-        statement: BirthStatement::new(statement).ok_or_else(|| malformed("a birth root carries no statement"))?,
-        audience: AudienceDigest::new(audience),
+        statement: BirthStatement::new(terms.statement).ok_or_else(|| malformed("a birth root carries no statement"))?,
+        audience: AudienceDigest::new(terms.audience),
     })
+}
+
+fn stored_cap(cap: Option<Timestamp>) -> stored::Cap {
+    match cap {
+        None => stored::Cap::None,
+        Some(time) => stored::Cap::At { time: time.0 },
+    }
+}
+
+fn read_cap(cap: stored::Cap) -> Option<Timestamp> {
+    match cap {
+        stored::Cap::None => None,
+        stored::Cap::At { time } => Some(Timestamp(time)),
+    }
+}
+
+fn stored_cut(cut: ForkCut) -> stored::BirthCut {
+    match cut {
+        ForkCut::Head => stored::BirthCut::Head,
+        ForkCut::Exact { position, time, cap, valid_time: None } => {
+            stored::BirthCut::Exact { position, time: time.0, cap: stored_cap(cap) }
+        }
+        ForkCut::Exact { position, time, cap, valid_time: Some(valid) } => {
+            stored::BirthCut::Bitemporal { position, time: time.0, cap: stored_cap(cap), valid_time: valid.0 }
+        }
+        ForkCut::DeclaredLoss { lost, inherited: None } => stored::BirthCut::Loss { lost: lost.into_bytes() },
+        ForkCut::DeclaredLoss { lost, inherited: Some(cut) } => {
+            let (position, time, cap) = (cut.position, cut.time.0, stored_cap(cut.cap));
+            stored::BirthCut::InheritedLoss {
+                lost: lost.into_bytes(),
+                cut: match cut.valid_time {
+                    None => stored::InheritedCut::Exact { position, time, cap },
+                    Some(valid) => stored::InheritedCut::Bitemporal { position, time, cap, valid_time: valid.0 },
+                },
+            }
+        }
+    }
+}
+
+fn fork_cut(cut: stored::BirthCut) -> ForkCut {
+    match cut {
+        stored::BirthCut::Head => ForkCut::Head,
+        stored::BirthCut::Loss { lost } => ForkCut::DeclaredLoss { lost: Uuid::from_bytes(lost), inherited: None },
+        stored::BirthCut::Exact { position, time, cap } => {
+            ForkCut::Exact { position, time: Timestamp(time), cap: read_cap(cap), valid_time: None }
+        }
+        stored::BirthCut::Bitemporal { position, time, cap, valid_time } => {
+            ForkCut::Exact { position, time: Timestamp(time), cap: read_cap(cap), valid_time: Some(Timestamp(valid_time)) }
+        }
+        stored::BirthCut::InheritedLoss { lost, cut } => {
+            let (position, time, cap, valid_time) = match cut {
+                stored::InheritedCut::Exact { position, time, cap } => (position, time, cap, None),
+                stored::InheritedCut::Bitemporal { position, time, cap, valid_time } => (position, time, cap, Some(Timestamp(valid_time))),
+            };
+            ForkCut::DeclaredLoss {
+                lost: Uuid::from_bytes(lost),
+                inherited: Some(InheritedCut { position, time: Timestamp(time), cap: read_cap(cap), valid_time }),
+            }
+        }
+    }
 }
 
 /// Appends `owed`, the family erases a root's database still owes a resolution: a count, then each erase with its length.
@@ -1168,9 +1130,7 @@ fn put_owed(bytes: &mut Vec<u8>, owed: &[AppliedClosure]) -> Result<()> {
     for erase in owed {
         let effect = erase.erase.encode()?;
         let length = u32::try_from(effect.len()).map_err(|_| malformed("an owed family erase is too large"))?;
-        bytes.put_slice(erase.issuer.as_bytes());
-        bytes.put_u64(erase.position);
-        bytes.put_u32(length);
+        bytes.put_slice(&image(&stored::OwedErase { issuer: erase.issuer.into_bytes(), position: erase.position, length }));
         bytes.put_slice(&effect);
     }
     Ok(())
@@ -1182,17 +1142,13 @@ fn take_owed(bytes: &mut &[u8]) -> Result<Vec<AppliedClosure>> {
     }
     let mut owed = Vec::new();
     for _ in 0..bytes.get_u32() {
-        if bytes.remaining() < 16 + 8 + 4 {
-            return Err(malformed("a root's owed family erase is truncated"));
-        }
-        let issuer = take_uuid(bytes);
-        let position = bytes.get_u64();
-        let length = usize::try_from(bytes.get_u32()).map_err(|_| malformed("an owed family erase is too large"))?;
-        let (erase, rest) = bytes.split_at_checked(length).ok_or_else(|| malformed("a root's owed family erase is truncated"))?;
+        let (head, rest) = stored::OwedErase::restore(bytes).map_err(|_| malformed("a root's owed family erase is truncated"))?;
+        let length = usize::try_from(head.length).map_err(|_| malformed("an owed family erase is too large"))?;
+        let (erase, rest) = rest.split_at_checked(length).ok_or_else(|| malformed("a root's owed family erase is truncated"))?;
         *bytes = rest;
         let erase = FamilyEraseEffect::decode(erase)
             .map_err(|_| malformed("a root's owed family erase is not canonical"))?;
-        owed.push(AppliedClosure { issuer, position, erase });
+        owed.push(AppliedClosure { issuer: Uuid::from_bytes(head.issuer), position: head.position, erase });
     }
     check_owed(&owed)?;
     Ok(owed)
@@ -1208,19 +1164,10 @@ fn check_owed(owed: &[AppliedClosure]) -> Result<()> {
     Ok(())
 }
 
-fn take_uuid(bytes: &mut &[u8]) -> Uuid {
-    let mut id = [0; 16];
-    bytes.copy_to_slice(&mut id);
-    Uuid::from_bytes(id)
-}
-
 impl RootRef {
     fn encode(&self) -> Result<Vec<u8>> {
         let root_publish = crate::sections::RootPublish(self.root_publish.clone()).encode()?;
-        let mut bytes = Vec::with_capacity(53 + root_publish.len());
-        bytes.extend_from_slice(&root_layout::position(&root_layout::Position {
-            through: self.through.0, last_masking: self.last_masking.0, depth: self.depth,
-        }));
+        let mut bytes = image(&stored::Position { through: self.through.0, last_masking: self.last_masking.0, depth: self.depth });
         self.history.resume(self.root_publish.through.0)?;
         ciborium::into_writer(&self.history, &mut bytes)
             .map_err(|_| malformed("The root history checkpoint could not be encoded"))?;
@@ -1229,7 +1176,7 @@ impl RootRef {
     }
 
     fn decode_body(bytes: &[u8]) -> Result<Self> {
-        let (at, mut bytes) = root_layout::split_position(bytes).ok_or_else(|| malformed("a root is truncated"))?;
+        let (at, mut bytes) = stored::Position::restore(bytes).map_err(|_| malformed("a root is truncated"))?;
         let (through, last_masking, depth) = (Lsn(at.through), Lsn(at.last_masking), at.depth);
         let history: rtdb_reclaim_ledger::root_history::RootCheckpoint = ciborium::from_reader(&mut bytes)
             .map_err(|_| malformed("The root history checkpoint is malformed"))?;
@@ -1297,6 +1244,20 @@ pub async fn root_keys_listing(store: &UnitStore, db: Uuid) -> Result<rtdb_blob:
         require_root_key(db, &object.key)?;
     }
     Ok(listing.map(|objects| objects.into_iter().map(|object| object.key).collect()))
+}
+
+/// The stored bytes of the listed root `key`, or `None` where collection closed its name. Such an object is on its way out, or
+/// a send that outlived the close stored it, and files that it names can be gone. Every reader of a listed root comes
+/// through here, so none takes a late root. The name has a register of its own, apart from the root register of the
+/// database, so the answer stands where that one is lost. The name is asked after the read: an object that arrived late is
+/// read after the close.
+pub async fn read_open_root(store: &UnitStore, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Option<Bytes>> {
+    let bytes = store.read_object(key, read).await?;
+    if store.name_is_closed(key).await? {
+        tracing::debug!(object = %key, "Passing over a root object whose name is closed");
+        return Ok(None);
+    }
+    Ok(Some(bytes))
 }
 
 /// The root a publication's name records, as the register names it; `None` for a birth root or its copy and for a key
@@ -1468,7 +1429,7 @@ pub async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<
 /// The newest root object of `db` at or below `through` that recovery may replay from: a root the register still
 /// supplies ([`RootRegister::supplies`]), or a birth root. An upload the register released can lack files collection
 /// already deleted while its own object is still listed, and a root below it holds the log tail it needs. Without a
-/// register nothing was staged or released, and every object qualifies.
+/// register nothing was staged or released, and every object whose name is open qualifies ([`read_open_root`]).
 ///
 /// The listing precedes the register read. A writer registers a root before it writes the object, so a listed root
 /// the register lacks was released.
@@ -1542,8 +1503,9 @@ async fn select_listed(
         if !search.opens(standing) {
             continue;
         }
-        let opened = match store.read_object(&key, ObjectRead::Whole).await {
-            Ok(bytes) => RootObject::stored(db, &key, &bytes),
+        let opened = match read_open_root(store, &key, ObjectRead::Whole).await {
+            Ok(Some(bytes)) => RootObject::stored(db, &key, &bytes),
+            Ok(None) => continue,
             Err(rtdb_blob::error::Error::MissingObject(_)) if named.is_some() => continue,
             Err(error) => return Err(error.into()),
         };
@@ -1603,24 +1565,24 @@ pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImag
 /// [`birth_object`], with the damage of an object that is stored and does not open apart from a read that failed.
 pub async fn open_birth(store: &UnitStore, db: Uuid) -> Result<Option<Result<ColdImage>>> {
     let path = birth_object_path(db)?;
-    let damaged = match store.read_object(path.key(), ObjectRead::Whole).await {
-        Ok(bytes) => match RootObject::stored(db, path.key(), &bytes) {
+    let damaged = match read_open_root(store, path.key(), ObjectRead::Whole).await {
+        Ok(Some(bytes)) => match RootObject::stored(db, path.key(), &bytes) {
             Ok(image) => return Ok(Some(Ok(image))),
             Err(error) => error,
         },
-        Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(None),
+        Ok(None) | Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     warn_damaged(db, path.key(), &damaged);
     let mut copies: Vec<_> = root_keys(store, db).await?.into_iter().filter(|key| names_birth(db, key) && key != path.key()).collect();
     copies.sort();
     for key in copies.iter().rev() {
-        match store.read_object(key, ObjectRead::Whole).await {
-            Ok(bytes) => match RootObject::stored(db, key, &bytes) {
+        match read_open_root(store, key, ObjectRead::Whole).await {
+            Ok(Some(bytes)) => match RootObject::stored(db, key, &bytes) {
                 Ok(image) => return Ok(Some(Ok(image))),
                 Err(error) => warn_damaged(db, key, &error),
             },
-            Err(rtdb_blob::error::Error::MissingObject(_)) => {}
+            Ok(None) | Err(rtdb_blob::error::Error::MissingObject(_)) => {}
             Err(error) => return Err(error.into()),
         }
     }
@@ -1701,13 +1663,14 @@ pub async fn newest_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<Che
 }
 
 /// Every listed root object of `db`, oldest first, with its basis. An object that is gone or does not open keeps its place
-/// with the reason, so a caller sees that it knows nothing of that root.
+/// with the reason, so a caller sees that it knows nothing of that root. One whose name is closed counts as gone.
 pub async fn root_images(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, Result<ColdImage>)>> {
     let keys = root_keys(store, db).await?;
     let mut objects = Vec::with_capacity(keys.len());
     for key in keys {
-        let image = match store.read_object(&key, ObjectRead::Whole).await {
-            Ok(bytes) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),
+        let image = match read_open_root(store, &key, ObjectRead::Whole).await {
+            Ok(Some(bytes)) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),
+            Ok(None) => Err(rtdb_blob::error::Error::MissingObject(key.to_string()).into()),
             Err(error @ rtdb_blob::error::Error::MissingObject(_)) => Err(error.into()),
             Err(error) => return Err(error.into()),
         };
@@ -1788,7 +1751,8 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// either admitted or refused for good ([`rtdb_lineage::lineage::refuse_birth`]), and the birth object follows admission.
 /// A repeat with the same bytes is a completed retry.
 /// An attempt can stop through the whole life and disposal of `child`, which another attempt bore. Its writes then
-/// follow the last sweep, so it reads the manifest once more after them and takes them back.
+/// follow the last sweep, so it reads the manifest once more after them, takes its birth record back and is refused. It has no
+/// right to delete an object: the disposal and the timer of the attempt remove a late birth root and close its name.
 ///
 /// Between admission and the birth object only the parent's fork edge keeps the files of a borrowed catalog, because the
 /// child has no root to count. The child is born when its register says so ([`rtdb_lineage::lineage::confirm_birth`]), which
@@ -1857,7 +1821,12 @@ pub async fn put_birth_root(
         return Err(error);
     }
     // A settled birth can stand in a copy, beside a damaged object under this name.
-    if !settled { object.write(store, bytes).await?; }
+    if !settled && let Err(refused) = object.write(store, bytes).await {
+        let refused = Anomaly::from(refused);
+        // Only a deletion closes the name, and the disposal of `child` can be the one. The register then says so.
+        if refused.code == rtdb_unit_store::retirement::ADMISSION_CLOSED { require_birth_open(store, child, parent).await?; }
+        return Err(refused);
+    }
     if parent.is_some() {
         withdrawn(store, child, rtdb_lineage::lineage::confirm_birth(store, child).await).await?;
     } else {
@@ -1882,14 +1851,14 @@ fn birth_of(root: &ColdRoot) -> Result<Birth<Uuid, &ForkRoot>> {
     Ok(Birth::of(named))
 }
 
-/// [`rtdb_lineage::lineage::require_birth_open`], which also takes back what an attempt wrote after `child` was disposed.
+/// [`rtdb_lineage::lineage::require_birth_open`], which also takes back the birth record that an attempt wrote after `child` was disposed.
 async fn require_birth_open(store: &UnitStore, child: Uuid, parent: Option<Uuid>) -> Result<()> {
     withdrawn(store, child, rtdb_lineage::lineage::require_birth_open(store, child, parent).await).await
 }
 
 async fn withdrawn(store: &UnitStore, child: Uuid, open: Result<()>) -> Result<()> {
     if let Err(refused) = &open && refused.code == rtdb_lineage::errors::LINEAGE_UNLINKED {
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(store).withdraw_late_birth(child).await?;
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(store).withdraw_late_birth_record(child).await?;
     }
     open
 }
@@ -2004,16 +1973,12 @@ async fn registered_imported_loss(store: &UnitStore, successor: &ImportedRoot) -
 
 /// Opens the selected prefix before a new edge or birth reference can keep it alive.
 async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
-    if let ForkCut::DeclaredLoss { lost, .. } = fork.cut {
-        if fork.parent != lost {
-            registered_inherited_loss(store, lost, fork, &cold.basis).await?;
-            return inherited_loss_version(store, lost).await;
-        }
-        if fork.shared.is_some() {
-            return Err(malformed("a loss birth needs the selected version of its exact source root"));
-        }
+    if let ForkCut::DeclaredLoss { lost, .. } = fork.cut && fork.parent != lost {
+        registered_inherited_loss(store, lost, fork, &cold.basis).await?;
+        return inherited_loss_version(store, lost).await;
     }
-
+    let version = fork_catalog::read_version(fork.catalog_facts())
+        .ok_or_else(|| malformed("a loss birth needs the selected version of its exact source root"))?;
     let RootBasis::Fork { parent, .. } = &cold.basis else { return Err(retained::unregistered()); };
     let registered = retained::RegisteredRetainedRoot::require_published(store, fork.parent, Lsn(fork.at), fork.root).await?;
     let basis = registered.open_checkpoint_basis(store, parent).await?;
@@ -2024,7 +1989,7 @@ async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &For
     if fork.frontier != frontier {
         return Err(malformed("a fork names another version than the one its parent root covers"));
     }
-    Ok(Version(fork_catalog::read_version(fork.catalog_facts())))
+    Ok(Version(version))
 }
 
 /// Requires `fork` to be the birth of a successor of `lost`, which still reads the catalog it was itself born on.
@@ -2208,6 +2173,36 @@ pub(crate) mod tests {
         for cold in [ColdRoot::Empty { window: DAY, terms: terms(), lost: None, class: DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None },
             ColdRoot::Empty { window: DAY, terms: terms(), lost: None, class: DatabaseClass::Ledger, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
+        }
+    }
+
+    #[test]
+    fn the_fixed_parts_of_a_root_have_these_bytes() {
+        let word = |n: u64| n.to_be_bytes();
+        let position = image(&stored::Position { through: 0x0102, last_masking: u64::MAX, depth: 0x0304_0506 });
+        assert_eq!(position, [&word(0x0102)[..], &[0xff; 8], &[3, 4, 5, 6]].concat());
+        assert!((0..20).all(|end| stored::Position::restore(&position[..end]).is_err()));
+
+        let fork = ForkRoot {
+            parent: Uuid::from_u128(2), at: 7, frontier: Version(8), root: [1; 32],
+            cut: ForkCut::Exact { position: 4, time: Timestamp(-5), cap: Some(Timestamp(6)), valid_time: None },
+            depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), filtered: None,
+            shared: Some(CappedFork { owner: Uuid::from_u128(3), digest: [3; 32], time: Timestamp(-5) }),
+            owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+        };
+        let head = [
+            &[FORMAT, FORK][..], &word(crate::sections::FOLD_ENCODER), &2u128.to_be_bytes(), &word(7), &word(8), &[1; 32], &[0, 0, 0, 4],
+            &word(window_micros(DAY).unwrap()), &word(42), &[0x5a; 32], &[0x5c; 32],
+        ].concat();
+        let image_of = [&[2][..], &3u128.to_be_bytes(), &[3; 32], &(-5i64).to_be_bytes()].concat();
+        let exact = [&word(4)[..], &(-5i64).to_be_bytes(), &[1], &word(6)].concat();
+        for (cut, tail) in [
+            (fork.cut, [&[3][..], &exact, &image_of].concat()),
+            (ForkCut::DeclaredLoss { lost: Uuid::from_u128(9), inherited: None }, [&[2][..], &9u128.to_be_bytes(), &[0]].concat()),
+        ] {
+            let shared = fork.shared.clone().filter(|_| cut == fork.cut);
+            let root = ColdRoot::Fork(ForkRoot { cut, shared, ..fork.clone() });
+            assert_eq!(root.encode().unwrap(), [&head[..], &tail].concat());
         }
     }
 
@@ -2443,6 +2438,22 @@ pub(crate) mod tests {
         assert_eq!(ColdRoot::decode(&fork).unwrap_err().code, crate::errors::FOLD_ENCODER);
     }
 
+    /// Encoder 7 kept its fork list, archive index and staged payload custody in forms that this build does not read.
+    #[tokio::test]
+    async fn a_database_whose_side_records_have_the_earlier_form_is_refused_at_its_opening() {
+        let (store, db) = (rtdb_unit_store::memory::units(), Uuid::from_u128(1));
+        let ColdImage { root, basis, .. } = ColdImage::empty(DAY, terms()).unwrap();
+        let mut root = root.to_vec();
+        root[2..10].copy_from_slice(&7_u64.to_be_bytes());
+        let stored = RootObject { root: root.into(), basis }.encode_birth(db).unwrap();
+        birth_object_path(db).unwrap().write(&store, stored).await.unwrap();
+        let (older, refused) = newest_replay_base(&store, db, None).await.unwrap().or_older();
+        assert!(older.is_none());
+        let refused = refused.unwrap();
+        assert_eq!(refused.code, crate::errors::FOLD_ENCODER);
+        assert!(refused.message.as_deref().unwrap().contains("start a new database"), "{refused}");
+    }
+
     #[test]
     fn a_root_in_format_four_is_refused() {
         assert_eq!(ColdRoot::decode(&[4, EMPTY]).unwrap_err().code.name, "rtdb/root-format");
@@ -2540,6 +2551,7 @@ pub(crate) mod tests {
         use logkeeper_contract::{CellId, Head, HeadVersion, Lsn, Next, NodeId, NoRoots, Record, Scope, Sealed, Versioned, Writer as LogWriter};
         use logkeeper_testkit::MemoryLog;
         use rtdb_log::{CellLimits, DatabaseLog, PoolLog};
+        use rtdb_unit_store::memory::MemoryUnits;
         use uuid::Uuid;
 
         use super::*;
@@ -2584,8 +2596,8 @@ pub(crate) mod tests {
             let root = RootRef { history: Default::default(), root_publish: published, through: physical, last_masking: Lsn(0), depth: 0, owed: Vec::new() };
             let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
             let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap();
-            publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
-            CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(physical.0, [3; 32])], None).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
+            CollectionRecords::new(store.as_ref()).wake_checkpoint(parent, AppendAuthority::fixture(1), (physical.0, [3; 32]), &checkpoint).await.unwrap().unwrap();
             let registered = crate::durable_roots::retained::RegisteredRetainedRoot::require(
                 store.as_ref(), parent, physical, [3; 32],
             ).await.unwrap();
@@ -2631,6 +2643,11 @@ pub(crate) mod tests {
         }
 
         async fn records(db: Uuid, count: u64) -> (Arc<UnitStore>, DatabaseLog, Box<dyn LogWriter>) {
+            records_in(&MemoryUnits::new(), db, count).await
+        }
+
+        /// A log of `count` records, each a batch of its own, since a checkpoint names only the end of a batch.
+        async fn records_in(units: &MemoryUnits, db: Uuid, count: u64) -> (Arc<UnitStore>, DatabaseLog, Box<dyn LogWriter>) {
             let world = MemoryLog::world(Duration::from_millis(50));
             let verifier = world.lock().unwrap().identities();
             let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
@@ -2638,14 +2655,13 @@ pub(crate) mod tests {
                 &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
             ));
             let log = PoolLog::over(rtdb_effects::system::monotonic(), handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
-            let store = rtdb_unit_store::memory::writer();
+            let store = Arc::clone(units.writer());
             let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
             crate::durable_roots::put_birth_root(store.as_ref(), db, &empty, None).await.unwrap();
             let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
             let (_, writer) = wake_as(&log, created.version).await;
-            if count > 0 {
-                writer.send(Lsn(1), (0..count).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect())
-                    .unwrap().await.unwrap();
+            for at in 1..=count {
+                writer.send(Lsn(at), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
             }
             (store, log, writer)
         }
@@ -2672,7 +2688,7 @@ pub(crate) mod tests {
         async fn parked_object(
             records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>, db: Uuid, epoch: u64, checkpoint: &Checkpoint,
         ) -> rtdb_reclaim_ledger::collection::ParkedObject {
-            let bytes = Bytes::from(checkpoint.root.0.to_vec());
+            let bytes = Bytes::from(checkpoint.root.to_vec());
             let object = root_object(db, checkpoint.through, epoch, [0; 32], &bytes).unwrap();
             records.store_parked(db, epoch, checkpoint, &object, bytes).await.unwrap()
         }
@@ -2721,7 +2737,7 @@ pub(crate) mod tests {
             let root = root_at(7, 3);
             let checkpoint = certified(writer.as_ref(), &root);
             let registered = (7, root.root_publish.root);
-            assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(1), registered).await.unwrap(), Some(registered));
+            assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(1), registered).await.unwrap().map(|staged| staged.root()), Some(registered));
             let staged = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(staged.pending(), &[registered]);
             assert!(staged.publication(registered).is_none());
@@ -2745,7 +2761,7 @@ pub(crate) mod tests {
                 assert_eq!(history.observe_seal(db, registered, &bad).unwrap_err().code, ROOT_REGISTRY);
                 assert_eq!(history, RootHistory::default());
             }
-            publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
             for _ in 0..2 {
                 assert_eq!(records.cover_boundary(db, AppendAuthority::fixture(1), registered, &checkpoint).await.unwrap(), Some(registered));
                 history.observe_seal(db, registered, &checkpoint).unwrap();
@@ -2767,7 +2783,7 @@ pub(crate) mod tests {
             for digest in [3, 4] {
                 let root = root_at(7, digest);
                 records.stage_boundary(db, AppendAuthority::fixture(1), (7, root.root_publish.root)).await.unwrap().unwrap();
-                publication::put_root(&store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
+                publication::put_unstaged_root(&store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
             }
             let winner = (7, [3; 32]);
             for digest in [3, 4] {
@@ -2797,11 +2813,12 @@ pub(crate) mod tests {
             use rtdb_reclaim_ledger::collection::CollectionRecords;
 
             let [db, child] = [1, 2].map(Uuid::from_u128);
-            let (store, _, writer) = seven_records(db).await;
+            let units = MemoryUnits::new();
+            let (store, _, writer) = records_in(&units, db, 7).await;
             let root = root_at(7, 3);
             let cp = certified(writer.as_ref(), &root);
-            publication::put_root(&store, db, 1, &root, cp.clone()).await.unwrap();
-            CollectionRecords::new(&store).write_root_register(db, 1, [(7, [3; 32])], None).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &root, cp.clone()).await.unwrap();
+            CollectionRecords::new(&store).wake_checkpoint(db, AppendAuthority::fixture(1), (7, [3; 32]), &cp).await.unwrap().unwrap();
             let parent = object_at(&store, db, Lsn(7), RootNamed::Checkpoint(&cp.reference())).await.unwrap();
             let mut fork = ForkRoot {
                 parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 0,
@@ -2816,7 +2833,7 @@ pub(crate) mod tests {
             let birth = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
             put_birth_root(&store, child, &birth, None).await.unwrap();
             let key = root_key(db, Lsn(7), 1, [3; 32], &parent.object().encode().unwrap()).unwrap();
-            store.delete(&key).await.unwrap();
+            units.retire(&key).await.unwrap();
             let opened = birth_object(&store, child).await.unwrap().unwrap();
             let ColdRoot::Fork(reopened) = opened.decode().unwrap() else { panic!("a fork") };
             assert_eq!(reopened.checkpoint_image(&cp).unwrap(), Some(parent));
@@ -2835,10 +2852,15 @@ pub(crate) mod tests {
             let mut first = root_at(7, 3);
             first.owed = vec![owed(3, 1, 9)];
             let request = certified(writer.as_ref(), &first);
-            publication::put_root(&store, db, 1, &first, request.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &first, request.clone()).await.unwrap();
             let later = root_at(7, 3);
-            publication::put_root(&store, db, 2, &later, certified(writer.as_ref(), &later)).await.unwrap();
-            CollectionRecords::new(&store).write_root_register(db, 2, [(7, [3; 32])], None).await.unwrap();
+            publication::put_unstaged_root(&store, db, 2, &later, certified(writer.as_ref(), &later)).await.unwrap();
+            // The log published the catalog, so the register names neither of its two images.
+            let published = (7, [3; 32]);
+            let mut history = rtdb_reclaim_ledger::root_history::RootHistory::default();
+            history.publish(8, published).unwrap();
+            history.cover(9, 8, published).unwrap();
+            CollectionRecords::new(&store).register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&history, Some(published), None, &Default::default())).await.unwrap();
             let mut fork = ForkRoot {
                 parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
@@ -2860,10 +2882,11 @@ pub(crate) mod tests {
             use rtdb_reclaim_ledger::collection::CollectionRecords;
 
             let db = Uuid::from_u128(1);
-            let (store, _, writer) = seven_records(db).await;
+            let units = MemoryUnits::new();
+            let (store, _, writer) = records_in(&units, db, 7).await;
             let root = root_at(7, 3);
             let checkpoint = certified(writer.as_ref(), &root);
-            publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
             let records = CollectionRecords::new(&store);
             records.stage_boundary(db, AppendAuthority::fixture(1), (7, [3; 32])).await.unwrap().unwrap();
             records.cover_boundary(db, AppendAuthority::fixture(1), (7, [3; 32]), &checkpoint).await.unwrap().unwrap();
@@ -2871,7 +2894,7 @@ pub(crate) mod tests {
             let selected = registered.at_checkpoint(&checkpoint).unwrap();
             let mut twin = root.clone();
             twin.root_publish.writer_history_floor = 2;
-            publication::put_root(&store, db, 2, &twin, certified(writer.as_ref(), &twin)).await.unwrap();
+            publication::put_unstaged_root(&store, db, 2, &twin, certified(writer.as_ref(), &twin)).await.unwrap();
             let (twin_image, retrieved) = registered.image(&store).await.unwrap();
             assert_eq!(retrieved, twin, "protection alone has no installed image constraint");
             let twin_cp = twin_image.basis.checkpoint().unwrap();
@@ -2934,7 +2957,7 @@ pub(crate) mod tests {
             let changed_mask = Checkpoint { last_masking: Lsn(1), ..checkpoint.clone() };
             assert!(ColdImage::of(&ColdRoot::Root(root), RootBasis::Checkpoint(Box::new(changed_mask))).is_err());
             assert!(ColdImage::of(&ColdRoot::Root(twin), RootBasis::Checkpoint(Box::new(checkpoint))).is_err());
-            store.delete(&key).await.unwrap();
+            units.retire(&key).await.unwrap();
             assert!(selected.image(&store).await.is_err());
             assert!(published.image(&store).await.is_err());
             assert!(newest.image(&store).await.is_err());
@@ -2960,7 +2983,7 @@ pub(crate) mod tests {
             let (store, _log, writer) = seven_records(db).await;
             let store = store.as_ref();
             let base = root_at(4, 3);
-            publication::put_root(store, db, 1, &base, certified(writer.as_ref(), &base)).await.unwrap();
+            publication::put_unstaged_root(store, db, 1, &base, certified(writer.as_ref(), &base)).await.unwrap();
             let damaged = root_key(db, Lsn(7), 1, [8; 32], b"whole").unwrap();
             store.put(&damaged, Bytes::from_static(b"damaged")).await.unwrap();
             let records = CollectionRecords::new(store);
@@ -2978,9 +3001,12 @@ pub(crate) mod tests {
             records.write_root_register(db, 1, [(4, [3; 32]), (7, [8; 32])], None).await.unwrap();
             assert_eq!(newest_replay_base(store, db, None).await.unwrap().or_older().0.unwrap().through, Lsn(4));
 
-            // Once the register lets the older root go, its files can be gone, and nothing answers.
+            // Once the register lets the older root go, its files can be gone. The empty birth root names no file, so it answers,
+            // and the walk of the log above it finds a missing record.
             records.write_root_register(db, 1, [(7, [8; 32])], None).await.unwrap();
-            assert!(newest_replay_base(store, db, None).await.unwrap().or_older().0.is_none());
+            let (image, damage) = newest_replay_base(store, db, None).await.unwrap().or_older();
+            assert!(damage.is_some());
+            assert!(matches!(image.unwrap().decode().unwrap(), ColdRoot::Empty { .. }));
             assert!(newest_replay_base(store, db, None).await.unwrap().undamaged().is_err(), "a damaged root is never read as absent");
         }
 
@@ -3011,7 +3037,9 @@ pub(crate) mod tests {
             use crate::durable_roots::{newest_checkpoint, newest_cold, newest_readable, publication, root_objects};
 
             let db = Uuid::from_u128(1);
-            let (store, _log, writer) = seven_records(db).await;
+            let (_, _log, writer) = seven_records(db).await;
+            // This store holds no birth root, which would answer below the damaged one.
+            let store = rtdb_unit_store::memory::writer();
             let store = store.as_ref();
             let damaged = root_key(db, Lsn(7), 1, [8; 32], b"whole").unwrap();
             store.put(&damaged, Bytes::from_static(b"damaged")).await.unwrap();
@@ -3021,7 +3049,7 @@ pub(crate) mod tests {
             assert!(newest_readable(store, Uuid::from_u128(2)).await.unwrap().is_none());
 
             let base = root_at(4, 3);
-            publication::put_root(store, db, 1, &base, certified(writer.as_ref(), &base)).await.unwrap();
+            publication::put_unstaged_root(store, db, 1, &base, certified(writer.as_ref(), &base)).await.unwrap();
             assert_eq!(newest_checkpoint(store, db).await.unwrap().map(|checkpoint| checkpoint.through), Some(Lsn(4)));
             assert_eq!(newest_cold(store, db).await.unwrap(), Some(ColdRoot::Root(base.clone())));
             let (image, damage) = crate::durable_roots::newest_replay_base(store, db, None).await.unwrap().or_older();
@@ -3064,7 +3092,7 @@ pub(crate) mod tests {
             let store = store.as_ref();
             let root = root_at(7, 8);
             let records = CollectionRecords::new(store);
-            let put = async || publication::put_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await;
+            let put = async || publication::put_unstaged_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await;
             records.write_root_register(db, 1, [], None).await.unwrap();
             assert_eq!(put().await.unwrap_err().code, ROOT_RELEASED);
             records.write_root_register(db, 2, [], Some((7, [8; 32]))).await.unwrap();
@@ -3086,7 +3114,7 @@ pub(crate) mod tests {
             let (store, _log, writer) = seven_records(db).await;
             let store = store.as_ref();
             for root in [root_at(4, 3), root_at(7, 8), root_at(7, 9)] {
-                publication::put_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
+                publication::put_unstaged_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
             }
             let records = CollectionRecords::new(store);
             let install = async |at: u64, digest: [u8; 32], pending: Option<(u64, [u8; 32])>| {
@@ -3127,10 +3155,11 @@ pub(crate) mod tests {
             use rtdb_reclaim_ledger::collection::CollectionRecords;
 
             let db = Uuid::from_u128(1);
-            let (store, _log, writer) = seven_records(db).await;
+            let units = MemoryUnits::new();
+            let (store, _log, writer) = records_in(&units, db, 7).await;
             let store = store.as_ref();
             for root in [root_at(4, 3), root_at(7, 8)] {
-                publication::put_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
+                publication::put_unstaged_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
             }
             let records = CollectionRecords::new(store);
             let install = async |at: u64, digest: [u8; 32]| {
@@ -3141,7 +3170,7 @@ pub(crate) mod tests {
             install(4, [3; 32]).await;
             let before_publication = newest_owned_root(store, db).await.unwrap();
             let before_release = newest_owned_root(store, db).await.unwrap();
-            for key in object_keys_at(store, db, Lsn(4)).await.unwrap() { store.delete(&key).await.unwrap(); }
+            for key in object_keys_at(store, db, Lsn(4)).await.unwrap() { units.retire(&key).await.unwrap(); }
 
             install(7, [8; 32]).await;
             let (checkpoint, _) = checkpoint_since(store, db, before_publication).await.unwrap().expect("the later root is owned");
@@ -3157,14 +3186,15 @@ pub(crate) mod tests {
             use rtdb_reclaim_ledger::collection::CollectionRecords;
 
             let db = Uuid::from_u128(1);
-            let (store, _log, writer) = records(db, 4).await;
+            let units = MemoryUnits::new();
+            let (store, _log, writer) = records_in(&units, db, 4).await;
             let exact = root_at(4, 3);
             let checkpoint = certified(writer.as_ref(), &exact);
             let mut older = exact.clone();
             older.root_publish.through = rtdb_value::coord::Lsn(3);
             let other = certified(writer.as_ref(), &older);
-            publication::put_root(&store, db, 1, &exact, checkpoint.clone()).await.unwrap();
-            publication::put_root(&store, db, 2, &older, other.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &exact, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 2, &older, other.clone()).await.unwrap();
             let registered = (4, [3; 32]);
             let mut history = rtdb_reclaim_ledger::root_history::RootHistory::default();
             history.publish(5, registered).unwrap();
@@ -3177,7 +3207,7 @@ pub(crate) mod tests {
             assert_eq!(durable_point(&store, db).await.unwrap().unwrap().0.checkpoint(), Some(&checkpoint));
             let exact_image = object_at(&store, db, Lsn(4), RootNamed::Catalog([3; 32])).await.unwrap();
             let bytes = exact_image.object().encode().unwrap();
-            store.delete(&root_key(db, Lsn(4), 1, [3; 32], &bytes).unwrap()).await.unwrap();
+            units.retire(&root_key(db, Lsn(4), 1, [3; 32], &bytes).unwrap()).await.unwrap();
             assert!(PublishedCheckpoint::of(&store, db, &exact.root_publish).await.unwrap().is_none());
             assert!(PublishedCheckpoint::newest_in(&store, db, segment).await.unwrap().is_none());
             assert!(durable_point(&store, db).await.is_err());
@@ -3192,7 +3222,7 @@ pub(crate) mod tests {
             let mut root = root_at(7, 3);
             root.root_publish.through = rtdb_value::coord::Lsn(6);
             let checkpoint = certified(writer.as_ref(), &root);
-            publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
             assert!(register_woken_root(&store, db, AppendAuthority::fixture(2), &checkpoint).await.is_err());
             assert!(rtdb_reclaim_ledger::collection::CollectionRecords::new(&store)
                 .read_root_register(db).await.unwrap().is_none());
@@ -3210,7 +3240,7 @@ pub(crate) mod tests {
             let store = store.as_ref();
             let parked = root_at(7, 8);
             let checkpoint = certified(writer.as_ref(), &parked);
-            publication::put_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store).write_root_register(db, 1, [], Some((7, [8; 32]))).await.unwrap();
             assert_eq!(point_of(store, db).await, None);
             for _ in 0..2 {
@@ -3233,7 +3263,7 @@ pub(crate) mod tests {
             let store = store.as_ref();
             let parked = root_at(7, 8);
             let checkpoint = certified(writer.as_ref(), &parked);
-            publication::put_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store).write_root_register(db, 1, [(7, [9; 32])], None).await.unwrap();
             let refused = register_woken_root(store, db, AppendAuthority::fixture(2), &checkpoint).await.unwrap_err();
             assert_eq!(refused.code, crate::errors::BASIS_RETIRED);
@@ -3257,9 +3287,9 @@ pub(crate) mod tests {
             twin.root_publish.writer_history_floor = 1;
             let segment = writer.segment().id;
             let (covering, beside) = (certify(&published), certify(&twin));
-            publication::put_root(store.as_ref(), db, 1, &published, covering.clone()).await.unwrap();
-            publication::put_root(store.as_ref(), db, 1, &twin, beside.clone()).await.unwrap();
-            publication::put_root(store.as_ref(), db, 1, &overtaken, certify(&overtaken)).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), db, 1, &published, covering.clone()).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), db, 1, &twin, beside.clone()).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), db, 1, &overtaken, certify(&overtaken)).await.unwrap();
             let of = async |publish: &rtdb_catalog::publish::RootPublish| PublishedCheckpoint::of(store.as_ref(), db, publish).await.unwrap();
             let handover = async |segment: logkeeper_contract::SegmentId| PublishedCheckpoint::newest_in(store.as_ref(), db, segment).await.unwrap();
 
@@ -3315,8 +3345,8 @@ pub(crate) mod tests {
 
             let root = root_at(7, 3);
             let checkpoint = certified(writer.as_ref(), &root);
-            publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
-            CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(7, [3; 32])], None).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
+            CollectionRecords::new(store.as_ref()).wake_checkpoint(parent, AppendAuthority::fixture(1), (7, [3; 32]), &checkpoint).await.unwrap().unwrap();
             let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: Lsn(7) };
 
             let base_fork = ForkRoot {
@@ -3334,7 +3364,7 @@ pub(crate) mod tests {
             let mut twin = root.clone();
             twin.root_publish.writer_history_floor = 1;
             let other = certified(writer.as_ref(), &twin);
-            publication::put_root(store.as_ref(), parent, 2, &twin, other.clone()).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), parent, 2, &twin, other.clone()).await.unwrap();
             let substituted = ColdImage::of(&ColdRoot::Fork(succ_fork),
                 RootBasis::Fork { parent: Box::new(other), cap: Lsn(7) }).unwrap();
             assert_eq!(
@@ -3395,8 +3425,8 @@ pub(crate) mod tests {
             let witnessed = rtdb_log::KeeperTime::new(&log).witness().await.unwrap();
             let root = root_at(7, 3);
             let checkpoint = certified(writer.as_ref(), &root);
-            publication::put_root(store, parent, 1, &root, checkpoint.clone()).await.unwrap();
-            CollectionRecords::new(store).write_root_register(parent, 1, [(7, [3; 32])], None).await.unwrap();
+            publication::put_unstaged_root(store, parent, 1, &root, checkpoint.clone()).await.unwrap();
+            CollectionRecords::new(store).wake_checkpoint(parent, AppendAuthority::fixture(1), (7, [3; 32]), &checkpoint).await.unwrap().unwrap();
             let fork = ForkRoot {
                 parent, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(10), terms: terms(),
@@ -3443,7 +3473,7 @@ pub(crate) mod tests {
     /// A regional replacement's imported birth root at the certified cut version 9, time 17.
     /// The import records the region before it stores the root.
     async fn inherit(store: &UnitStore, replacement: Uuid) {
-        let lost = rtdb_lineage::lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17)).unwrap();
+        let lost = rtdb_lineage::lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17), Timestamp(17)).unwrap();
         let region = rtdb_lineage::lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
         rtdb_lineage::lineage_secrets::inherit_birth(store, replacement, FOUNDER, &region).await.unwrap();
     }
@@ -3574,13 +3604,13 @@ pub(crate) mod tests {
         }
     }
 
-    /// Unrun. A create attempt that slept through the disposal of its id is refused and takes back what it wrote. A crash
-    /// before that leaves it for the attempt's retry.
+    /// Unrun. A create attempt that slept through the disposal of its id is refused and takes its birth record back. The
+    /// birth root is for the disposal and the timer of the attempt, which close its name.
     #[tokio::test]
     async fn a_create_attempt_after_the_disposal_is_refused_and_leaves_nothing() {
         use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
 
-        let store = rtdb_unit_store::memory::units();
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
         let cold = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
@@ -3596,8 +3626,11 @@ pub(crate) mod tests {
         records.forget_tombstones(records.tombstones(db).await.unwrap()).await.unwrap();
         // The birth object and the record stand for what the late attempt wrote before it stopped.
         assert_eq!(late().await, rtdb_lineage::errors::LINEAGE_UNLINKED);
-        assert!(birth_object(&store, db).await.unwrap().is_none());
         assert!(!rtdb_lineage::lineage_secrets::has_birth(&store, db).await.unwrap());
+        assert!(records.finish_disposal(db, &retirement).await.unwrap().is_some());
+        assert!(birth_object(&store, db).await.unwrap().is_none());
+        assert_eq!(late().await, rtdb_lineage::errors::LINEAGE_UNLINKED);
+        assert!(Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.is_err());
     }
 
     #[tokio::test]

@@ -14,10 +14,11 @@
 //! assignment of prefixes to owners kept beside the tree would move no stored entry.
 
 pub(crate) mod span;
+mod stored;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::index_key::signed_order;
+use rtdb_value::{codec::{Committed, read_image}, framing::Framing, index_key::signed_order};
 use span::Span;
 
 /// The most change points one leaf holds.
@@ -32,6 +33,9 @@ pub struct At(u64);
 
 impl At {
     pub fn new(micros: i64) -> Self { Self(signed_order(micros)) }
+
+    /// The order flips one bit, so it is its own inverse.
+    pub fn micros(self) -> i64 { signed_order(self.0 as i64) as i64 }
 
     /// The digit at `depth`, below [`DEPTHS`].
     fn digit(self, depth: u8) -> u64 { self.0 >> (60 - 6 * u32::from(depth)) & if depth == 0 { 0xF } else { 0x3F } }
@@ -74,9 +78,8 @@ impl Place {
         bytes
     }
 
-    fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let (&depth, first) = bytes.split_first()?;
-        let first = At(u64::from_be_bytes(first.try_into().ok()?));
+    /// The range that a stored child names, `None` where `first` is not its first instant.
+    fn stored(depth: u8, first: At) -> Option<Self> {
         (depth <= DEPTHS && Self::of(depth, first).first == first).then_some(Self { depth, first })
     }
 }
@@ -112,26 +115,25 @@ impl Node {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
+        let mut bytes = Framing::new(&[]);
         match self {
             Self::Leaf(points) => {
-                bytes.push(0);
+                bytes.tag(0);
                 for point in points {
-                    bytes.extend(point.at.0.to_be_bytes());
-                    bytes.extend(point.change.to_be_bytes());
+                    stored::Point { at: point.at.0, change: point.change as u128 }.commit(&mut bytes);
                 }
             }
             Self::Inner(children) => {
-                bytes.push(1);
-                for child in children {
-                    bytes.extend(child.place.to_bytes());
-                    bytes.extend(child.span.points.to_be_bytes());
-                    bytes.extend(child.span.net.to_be_bytes());
-                    bytes.extend(child.span.high.to_be_bytes());
+                bytes.tag(1);
+                for Child { place, span } in children {
+                    stored::Child {
+                        depth: [place.depth], first: place.first.0,
+                        points: span.points, net: span.net as u128, high: span.high as u128,
+                    }.commit(&mut bytes);
                 }
             }
         }
-        bytes
+        bytes.into_bytes()
     }
 
     /// The node stored at `place`, `None` for bytes no tree writes there.
@@ -139,24 +141,21 @@ impl Node {
         let (tag, body) = bytes.split_first()?;
         let node = match tag {
             0 => {
-                if body.is_empty() || body.len() % 24 != 0 { return None; }
-                Self::Leaf(body.chunks_exact(24).map(|entry| {
-                    let (at, change) = entry.split_first_chunk::<8>()?;
-                    Some(Point { at: At(u64::from_be_bytes(*at)), change: i128::from_be_bytes(change.try_into().ok()?) })
+                let (rows, rest) = body.as_chunks::<24>();
+                if rows.is_empty() || !rest.is_empty() { return None; }
+                Self::Leaf(rows.iter().map(|row| {
+                    let stored::Point { at, change } = read_image(row).ok()?;
+                    Some(Point { at: At(at), change: change as i128 })
                 }).collect::<Option<_>>()?)
             }
             1 => {
-                if body.is_empty() || body.len() % 49 != 0 { return None; }
-                Self::Inner(body.chunks_exact(49).map(|entry| {
-                    let (place, span) = entry.split_first_chunk::<9>()?;
-                    let (points, span) = span.split_first_chunk::<8>()?;
-                    let (net, high) = span.split_first_chunk::<16>()?;
+                let (rows, rest) = body.as_chunks::<49>();
+                if rows.is_empty() || !rest.is_empty() { return None; }
+                Self::Inner(rows.iter().map(|row| {
+                    let stored::Child { depth: [depth], first, points, net, high } = read_image(row).ok()?;
                     Some(Child {
-                        place: Place::from_bytes(place)?,
-                        span: Span {
-                            points: u64::from_be_bytes(*points), net: i128::from_be_bytes(*net),
-                            high: i128::from_be_bytes(high.try_into().ok()?),
-                        },
+                        place: Place::stored(depth, At(first))?,
+                        span: Span { points, net: net as i128, high: high as i128 },
                     })
                 }).collect::<Option<_>>()?)
             }
@@ -449,13 +448,31 @@ mod tests {
     }
 
     #[test]
+    fn a_node_has_one_form_and_every_other_is_refused() {
+        let leaf = Node::Leaf(vec![Point { at: At(3), change: -2 }]);
+        let bytes = leaf.encode();
+        assert_eq!(bytes, [&[0][..], &3_u64.to_be_bytes(), &(-2_i128).to_be_bytes()].concat());
+        assert_eq!(Node::decode(Place::ROOT, &bytes), Some(leaf));
+        let inner = Node::Inner(vec![Child {
+            place: Place::of(1, At(5)), span: Span { points: LEAF as u64 + 1, net: -7, high: 9 },
+        }]);
+        let bytes = inner.encode();
+        assert_eq!(bytes, [
+            &[1, 1][..], &0_u64.to_be_bytes(), &65_u64.to_be_bytes(), &(-7_i128).to_be_bytes(), &9_i128.to_be_bytes(),
+        ].concat());
+        assert_eq!(Node::decode(Place::ROOT, &bytes), Some(inner));
+        for end in 0..bytes.len() { assert_eq!(Node::decode(Place::ROOT, &bytes[..end]), None, "{end}"); }
+        assert_eq!(Node::decode(Place::ROOT, &[&bytes[..], &[0]].concat()), None);
+    }
+
+    #[test]
     fn instants_keep_their_order_and_their_digits_name_nested_ranges() {
         let ends = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX];
         assert!(ends.windows(2).all(|pair| At::new(pair[0]) < At::new(pair[1])));
         for at in ends {
             for depth in 0..=DEPTHS {
                 let place = Place::of(depth, At::new(at));
-                assert!(place.contains(At::new(at)) && Place::from_bytes(&place.to_bytes()) == Some(place));
+                assert!(place.contains(At::new(at)) && Place::stored(depth, place.first) == Some(place));
                 assert!(depth == 0 || Place::of(depth - 1, At::new(at)).contains(place.last()));
             }
         }

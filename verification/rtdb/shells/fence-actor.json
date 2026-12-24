@@ -16,7 +16,7 @@
         "rust/crates/trust/src/actor.rs"
       ],
       "require": {
-        "the fence actor digest has its own domain": "Purpose::FenceActor => b\\\"rtdb\\.fence/actor/v1\\\\0\\\","
+        "the fence actor digest has its own domain": "(?s)const FENCE_ACTOR: &\\[u8\\] = b\"rtdb\\.fence/actor/v1\\\\0\";.*?Purpose::FenceActor => FENCE_ACTOR,"
       }
     },
     {

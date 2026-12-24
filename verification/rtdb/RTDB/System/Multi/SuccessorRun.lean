@@ -119,14 +119,6 @@ private theorem majority : Quorum liveGen.members HistoryA.votes := by
   unfold Quorum
   decide
 
-private theorem voters {P : Nat → Prop} (one : P 1) (two : P 2) :
-    ∀ k ∈ liveGen.members, HistoryA.votes k = true → P k := by
-  intro k _ h
-  unfold HistoryA.votes at h
-  rcases of_decide_eq_true h with rfl | rfl
-  · exact one
-  · exact two
-
 open _root_.Logkeeper.ControlPackets (Ready)
 
 private abbrev Live (s : State R) (n : Nat) := Ready s 2 2 39 n liveGen HistoryA.votes
@@ -223,7 +215,7 @@ theorem reachable : Reachable HistoryA.hash [] (throughB row boundary b) :=
 
 theorem committed : Committed (throughB row boundary b) 2 8 :=
   ⟨liveGen, rfl, HistoryA.votes, majority,
-    voters (P := fun k => 8 ≤ (throughB row boundary b).aacc k 2)
+    HistoryA.votes_hold (P := fun k => 8 ≤ (throughB row boundary b).aacc k 2)
       (Nat.le_refl 8) (Nat.le_refl 8)⟩
 
 theorem ack : Acked (throughB row boundary b) 2 8 :=

@@ -967,7 +967,7 @@ impl Default for ValidTime {
     fn default() -> Self { Self::ALWAYS }
 }
 
-pub use crate::liveness::{ends_by_time, expiry_live_at};
+pub use crate::liveness::{ends_by_time, expiry_live_at, judged_at};
 
 /// One row version: its system cells and its declared columns. An absent declared column reads as `Null`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
 {
-  "summary": "Which value places a row, and whether a write keys it. A home table takes none, a table placed by _id takes the row's id, and any other table takes the value that the write holds in its column and refuses a write without one. A delete or erase by _id alone of a table that another column places is refused before anything is noted. A delete or an erase goes to the place that it names, else to where the decision keyed the row. Link area row_placing proves the rules equal to Lean RTDB.Writer.PlacedKeys.rowIid and keyPlaced and PlacedDelete.keyPlacedDelete.",
+  "summary": "Which value places a row, and whether a write keys it. A home table takes none, a table placed by _id takes the row's id, and any other table takes the value that the write holds in its column and refuses a write without one. A delete or erase by _id alone of a table that another column places is refused before anything is noted. A delete or an erase goes to the place that it names, else to where the decision keyed the row. Link area row_placing proves the rules equal to Lean RTDB.Writer.PlacedKeys.rowIid and keyPlaced and PlacedDelete.keyPlacedDelete. Tables whose places are taken under one name put one locality value at one place.",
   "caller_sources": [
     "rust/crates/value/src/id.rs",
     "rust/crates/fold-persisted/src/live/transaction/placement.rs",
@@ -15,7 +15,13 @@
     "proof::laws::an_id_alone_does_not_place_a_row": "verification/verus/row_placing/laws.rs",
     "proof::laws::an_id_placed_row_ignores_other_values": "verification/verus/row_placing/laws.rs",
     "proof::placing::addressed": "rust/crates/value/src/id/placing.rs",
-    "proof::laws::a_named_place_wins": "verification/verus/row_placing/laws.rs"
+    "proof::laws::a_named_place_wins": "verification/verus/row_placing/laws.rs",
+    "proof::placement_class::PlacementClass::is_home": "rust/crates/value/src/id/placement_class.rs",
+    "proof::placement_class::PlacementClass::column": "rust/crates/value/src/id/placement_class.rs",
+    "proof::placement_class::PlacementClass::group": "rust/crates/value/src/id/placement_class.rs",
+    "proof::placement_class::PlacementClass::place": "rust/crates/value/src/id/placement_class.rs",
+    "proof::place::Place::is_home": "rust/crates/value/src/id/place.rs",
+    "proof::laws::tables_under_one_name_share_a_place": "verification/verus/row_placing/laws.rs"
   },
   "controls": {
     "a_missing_value_places_by_id": {
@@ -65,6 +71,79 @@
         {
           "file": "rust/crates/value/src/id/placing.rs",
           "function": "addressed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_places_like_no_group": {
+      "defect": "A group places its rows under the empty name, beside the rows of a table that is in no group.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_class.rs",
+          "find": "            Self::Group { name, .. } => name.as_str(),\n",
+          "replace": "            Self::Group { .. } => \"\",\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_class.rs",
+          "function": "group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_is_placed_by_its_name": {
+      "defect": "The name of a group is taken for the column that places its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_class.rs",
+          "find": "Self::Group { column, .. } => Some(column.as_str()),",
+          "replace": "Self::Group { name, .. } => Some(name.as_str()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_class.rs",
+          "function": "column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_grouped_table_is_at_home": {
+      "defect": "A table of a group counts as one without a placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_class.rs",
+          "find": "matches!(self, Self::Home)",
+          "replace": "matches!(self, Self::Home | Self::Group { .. })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_class.rs",
+          "function": "is_home",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_placed_row_is_at_home": {
+      "defect": "Every row is at home, whatever places its table.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_class.rs",
+          "find": "if self.is_home() { return Place::Home; }",
+          "replace": "if !self.is_home() { return Place::Home; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_class.rs",
+          "function": "place",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/id/placement_class.rs",
+          "function": "place",
           "category": "postcondition not satisfied"
         }
       ]

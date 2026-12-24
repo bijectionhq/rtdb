@@ -175,10 +175,9 @@ impl WriterCore {
         &self, opened: &rtdb_tx::replay::Committed,
     ) -> Result<rtdb_history::row_deadline::armings::WrittenArmings> {
         let head = opened.transactions.head();
-        let chain = self.chain_of(head.meta.descent()).await?;
-        self.erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
+        self.erasure_reader.refresh(self.chain_of(head.meta.descent()), rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
         rtdb_fold_persisted::persisted::folded_row_deadlines(
-            &self.erasure().masked(head), &self.buffers, &self.options.memory, head.cut(),
+            &self.erasure().masked(head)?, &self.buffers, &self.options.memory, head.cut(),
         ).await
     }
 }
@@ -262,8 +261,8 @@ impl Forks<'_> {
                 return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
                     "Erase ledger entries kept landing while the filtered fork was written; the fork runs again later"));
             }
-            let masked_under = self.database.erasure_reader.mark();
-            let head = self.database.erasure().masked(&head);
+            let read = self.database.erasure_reader.require_reading()?;
+            let head = self.database.erasure().masked(&head)?;
             let memory = &self.database.catalogs.memory;
             let meta = head.meta.materialized_through(last_cap.max(birth_version.0));
             let closed = head.snapshot().lineage_erasures().closed_units()
@@ -290,7 +289,7 @@ impl Forks<'_> {
             };
             let (root, _) = rebuilt.write(self.database.catalogs(), &meta, rtdb_value::coord::Lsn(fork.at), child).await?;
             // An overtaken attempt leaves birth claims for collection even after staging closes.
-            if self.database.erasure_work().masking_current(&masked_under).await? { break root; }
+            if self.database.erasure_work().masking_current(read.mark()).await? { break root; }
         };
         let (filter_digest, sealed_filter) = self.database.options.record_keys.stage_fork_filter(child, &fork, filter).await?;
         fork.filtered = Some(FilteredFork {
@@ -478,7 +477,7 @@ impl Forks<'_> {
     /// then the root is chosen and recorded on the edge, which alone pins it in collection until the edge closes
     /// A repeat keeps the edge and adds the root it reads.
     /// The child's basis names the checkpoint the chosen root's object carries ([`ChildBasis`]).
-    /// Refuses as [`Forks::cold_fork_point`] does, and [`FORK_UNCHECKPOINTED`] when the chosen root's object is
+    /// Refuses as [`Forks::cold_fork_point`] does, and [`crate::errors::FORK_UNCHECKED`] when the chosen root's object is
     /// uncheckpointed.
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
@@ -574,7 +573,7 @@ impl Forks<'_> {
 
     /// [`Forks::fork_cold`] up to the child's root: the edge and the point over this parked database's newest
     /// root, whose window the creator can use to choose the child's window before calling [`Forks::shared_birth`].
-    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`FORK_UNCHECKPOINTED`] when that root is a
+    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`crate::errors::FORK_UNCHECKED`] when that root is a
     /// uncheckpointed, and `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`].
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
@@ -708,10 +707,6 @@ pub struct PinnedRoot {
     pub depth: u32,
     pub window: Duration,
 }
-
-/// The code of a fork whose inherited root carries no checkpoint. A child
-/// cannot be born on it.
-pub const FORK_UNCHECKPOINTED: &str = "rtdb/fork-unchecked";
 
 fn unrooted() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_UNROOTED, "A database forks once it has a root of its own")

@@ -111,6 +111,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         }
     };
     let incidents = telemetry.as_ref().map(|telemetry| Arc::clone(&telemetry.incidents));
+    crate::maintenance::warn_of_small_merges(&memory);
     let jobs = match worker_jobs(&configuration, storage, &memory, disk.as_ref(), &effects, incidents) {
         Ok(jobs) => jobs,
         Err(error) => {
@@ -157,6 +158,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     }
     let agent = Arc::new(MembershipAgent::new(
         effects.entropy().as_ref(),
+        Arc::clone(effects.monotonic()),
         Arc::clone(effects.wall()),
         pool,
         node,

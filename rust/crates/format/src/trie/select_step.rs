@@ -46,19 +46,29 @@ pub trait Judged<P> {
 
 /// What a scan that reads `out` of the pages `all` relies on. `oldest` is no later than the start of any matching page.
 /// Unless the scan is stale, it reads no page that shows nothing and starts before the end of its times.
+// lean-link: dated_file = RTDB.Read.CatalogHistory.Chosen
+pub open spec fn chosen_of<P>(
+    all: Seq<P>, out: Seq<P>, shows: spec_fn(P) -> bool, may_match: spec_fn(P) -> bool, starts: spec_fn(P) -> int,
+    newest: spec_fn(P) -> int, erases: spec_fn(P) -> bool, till: int, oldest: int, stale: bool,
+) -> bool {
+    &&& forall|i: int| 0 <= i < out.len() ==> all.contains(#[trigger] out[i])
+    &&& forall|i: int| 0 <= i < all.len() && shows(#[trigger] all[i]) && may_match(all[i]) ==> oldest <= starts(all[i])
+    &&& forall|i: int| 0 <= i < all.len() && shows(#[trigger] all[i])
+            && (may_match(all[i]) || supersedes(newest(all[i]), oldest, stale)) ==> out.contains(all[i])
+    &&& !stale ==> forall|i: int| 0 <= i < out.len() ==> shows(#[trigger] out[i]) || till <= starts(out[i])
+    &&& out.len() > 0 ==> forall|i: int| 0 <= i < all.len() && erases(#[trigger] all[i]) && till <= newest(all[i])
+            ==> out.contains(all[i])
+}
+
+/// `chosen_of` by the tests of `pages` and `content`.
 pub open spec fn chosen<P, T: Recorded<P>, C: Judged<P>>(
     pages: T, content: C, all: Seq<&P>, out: Seq<&P>, oldest: int, stale: bool,
 ) -> bool {
-    &&& forall|i: int| 0 <= i < out.len() ==> all.contains(#[trigger] out[i])
-    &&& forall|i: int| 0 <= i < all.len() && pages.shows(*#[trigger] all[i]) && content.may_match(*all[i])
-            ==> oldest <= pages.starts(*all[i])
-    &&& forall|i: int| 0 <= i < all.len() && pages.shows(*#[trigger] all[i])
-            && (content.may_match(*all[i]) || supersedes(pages.newest(*all[i]) as int, oldest, stale))
-            ==> out.contains(all[i])
-    &&& !stale ==> forall|i: int| 0 <= i < out.len() ==>
-            pages.shows(*#[trigger] out[i]) || pages.till() <= pages.starts(*out[i])
-    &&& out.len() > 0 ==> forall|i: int| 0 <= i < all.len() && pages.erases(*#[trigger] all[i])
-            && pages.till() <= pages.newest(*all[i]) ==> out.contains(all[i])
+    chosen_of(
+        all, out, |page: &P| pages.shows(*page), |page: &P| content.may_match(*page),
+        |page: &P| pages.starts(*page) as int, |page: &P| pages.newest(*page) as int,
+        |page: &P| pages.erases(*page), pages.till() as int, oldest, stale,
+    )
 }
 
 proof fn pushed<A>(s: Seq<A>, x: A)

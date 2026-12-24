@@ -14,8 +14,8 @@
 // deadlines, folds, globals, condition adds, instant series and generation floors. The pairs alone also raise fences and add to owner
 // counters, which need an actor. No batch settles an owner counter.
 use crate::gate::{may_touch, Act, Caller, Owner};
-use crate::licence::{licensed, ruling, By, Change, Occasion};
-use crate::own_write::{Ended, OwnTable, Span};
+use crate::licence::{licensed, names, ruling, Asks, By, Change, Occasion};
+use crate::own_write::{Ended, OwnTable};
 use vstd::prelude::*;
 
 verus! {
@@ -44,6 +44,31 @@ fn a_client_s_row_changes_only_by_name(owner: Owner, change: Change, bare: bool)
     assert((put || remove) && !(change is Declare) ==> unnamed is Refuse);
 }
 
+/// A row that a client may write stands in a record whose operations do not name it by its key, unless the record has an erase
+/// of units of the row or a drop of its table, or RTDB keeps a copy in a table of held rows for an erase under a hold. A
+/// change that defines a table touches no row. `Asked` fills `asks` from the operations, which is read and not proved.
+fn a_row_that_no_operation_names_stands(owner: Owner, change: Change, asks: Asks, bare: bool) {
+    let put = may_touch(Caller::Typed, owner, Act::Put);
+    let remove = may_touch(Caller::Typed, owner, Act::Remove);
+    let ruled = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, change, names(change, asks), bare));
+    if (put || remove) && !asks.row {
+        assert(change is Put && ruled is Pass ==> asks.table || asks.copies);
+        assert(change is Erase && ruled is Pass ==> asks.units);
+        assert(change is Drop && ruled is Pass ==> asks.table);
+        assert(!(change is Put) && !(change is Erase) && !(change is Drop) && ruled is Pass ==> change is Declare);
+    }
+}
+
+/// A record that applies no arm changes a row that a client may write only by its end, over all valid time and under no unit,
+/// and only as a page of the expiry sweep. That the row of the page is past its lifetime is what the judge decides.
+fn a_record_without_an_arm_only_ends_rows(by: By, owner: Owner, change: Change, named: bool, bare: bool) {
+    let put = may_touch(Caller::Typed, owner, Act::Put);
+    let remove = may_touch(Caller::Typed, owner, Act::Remove);
+    let ruled = ruling(Occasion::BeforeAppend, licensed(by, owner, change, named, bare));
+    assert((put || remove) && !(by is Batch) && ruled is Pass ==>
+        by is Sweep && (change is RemoveAlways || change is EndExpiries || change is Fold));
+}
+
 /// What the judge writes on its own account lies in tables whose rows no client may put or remove, and names no unit when
 /// it removes.
 fn the_judge_s_own_change_stays_in_its_own_tables(owner: Owner, change: Change, bare: bool) {
@@ -63,6 +88,18 @@ fn a_page_puts_only_refunds(sweeps: bool, owner: Owner, bare: bool) {
     assert(put is Given ==> sweeps && owner is Bounds && bare);
     assert(!(put is Given) ==> put is Refused);
     assert(erase is Refused && drop is Refused);
+}
+
+/// The record of a refusal holds no change that an operation of its arm asked for: whether or not one names the change, it is
+/// refused outside the ledgers of the bounds, and no client may write those. So an arm that a bound had no room for wrote
+/// none of its operations.
+fn a_refusal_writes_no_operation(owner: Owner, change: Change, named: bool, bare: bool) {
+    let put = may_touch(Caller::Typed, owner, Act::Put);
+    let remove = may_touch(Caller::Typed, owner, Act::Remove);
+    let held = licensed(By::Refusal, owner, change, named, bare);
+    assert(put || remove ==> held is Refused);
+    assert(held is Given ==> owner is Bounds && bare);
+    assert(!(held is Given) ==> held is Refused);
 }
 
 /// Each change that a batch makes for an operation is appended, in a table where admission clears the operation. A new kind of
@@ -91,16 +128,18 @@ fn a_put_of_the_judge_is_appended(own: OwnTable, bare: bool) {
     assert(owner is Bounds ==> sweep is Pass);
 }
 
-/// Each end that the judge makes on its own account is appended in every decision that makes it. `owner` is whose row a sweep
+/// Each end that the judge makes on its own account holds over all valid time, and it is appended in every decision that makes it. `owner` is whose row a sweep
 /// ends, which can be any. A new reason to end a row has no answer here until one is written.
 fn an_end_of_the_judge_is_appended(ended: Ended, owner: Owner) {
-    let change = match ended.span() { Span::Always => Change::RemoveAlways, Span::FromCommit => Change::RemoveFromCommit };
+    let change = Change::RemoveAlways;
     let before = Occasion::BeforeAppend;
     match ended {
-        Ended::Block | Ended::Time => {
+        Ended::Parent | Ended::Block | Ended::Time => {
             let batch = ruling(before, licensed(By::Batch, Owner::Bounds, change, false, true));
             let sweep = ruling(before, licensed(By::Sweep, Owner::Bounds, change, false, true));
-            assert(batch is Pass && sweep is Pass);
+            // A refused spend that closes the leases of an account ends the blocks that held headroom alone.
+            let refusal = ruling(before, licensed(By::Refusal, Owner::Bounds, change, false, true));
+            assert(batch is Pass && sweep is Pass && refusal is Pass);
         }
         // `BindingRef::end_attachment` makes it from the binding that takes its place, and the check looks for that binding.
         Ended::Attachment => {
@@ -122,7 +161,7 @@ fn an_end_of_the_judge_is_appended(ended: Ended, owner: Owner) {
 /// What the build before this table replayed of a batch, by the arms it had: a removal over all time or over an interval
 /// needed its operation, one from the commit on needed it only where it names a unit, and the end of a posting never passed.
 /// It looked at no put, erase or drop. Beside a removal over all time from a binding table, whose own match is
-/// `check_binding_writes`.
+/// `check_binding_writes`, and from the ledger of a bound, which that build ended from the commit on alone.
 spec fn replayed_before(change: Change, named: bool, bare: bool) -> bool {
     match change {
         Change::Put | Change::Erase | Change::Drop => true,
@@ -137,7 +176,7 @@ spec fn replayed_before(change: Change, named: bool, bare: bool) -> bool {
 /// A record that the log holds passes wherever that build replayed it, and nowhere else.
 fn a_recorded_change_replays_as_before(owner: Owner, change: Change, named: bool, bare: bool) {
     let now = ruling(Occasion::Recorded, licensed(By::Batch, owner, change, named, bare));
-    assert(!(owner is Bindings && change is RemoveAlways) ==> (!(now is Refuse) <==> replayed_before(change, named, bare)));
+    assert(!((owner is Bindings || owner is Bounds) && change is RemoveAlways) ==> (!(now is Refuse) <==> replayed_before(change, named, bare)));
 }
 
 /// What passes without a report in a log passes before an append, and only that.

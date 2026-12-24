@@ -172,10 +172,10 @@ impl<C> TuplePredicate<C> {
         }
     }
 
-    /// Whether the tuple whose columns `value` resolves passes. An absent field or partner resolves to null.
-    /// Callers that allow computed scalar expressions should prefer [`Self::holds_checked`] to surface overflow errors.
-    pub fn holds<'v>(&self, value: &impl Fn(&C) -> &'v Value) -> bool {
-        self.holds_checked(value).unwrap_or(false)
+    /// [`Self::holds_checked`] of a predicate that raises no error, for tests.
+    #[cfg(test)]
+    pub(crate) fn holds<'v>(&self, value: &impl Fn(&C) -> &'v Value) -> bool {
+        self.holds_checked(value).unwrap()
     }
 }
 

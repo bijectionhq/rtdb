@@ -1,3 +1,5 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use rtdb_value::uri::UriParts;
 
 #[test]
@@ -107,8 +109,8 @@ fn uri_object_equality_folds_only_scheme_host_and_escape_hex_case() {
     ] {
         let left = UriParts::parse(left).unwrap();
         let right = UriParts::parse(right).unwrap();
-        assert_eq!(left.compare(&right).is_eq(),equal,"{left:?}, {right:?}");
-        assert_eq!(right.compare(&left).is_eq(),equal,"{left:?}, {right:?}");
+        assert_eq!(left.form() == right.form(),equal,"{left:?}, {right:?}");
+        assert_eq!(right.form() == left.form(),equal,"{left:?}, {right:?}");
     }
 }
 
@@ -135,13 +137,20 @@ fn uri_ascii_bound_accounts_for_combining_runs_and_ascii_passthrough() {
 }
 
 #[test]
-fn java_uri_object_hash_uses_utf16_and_component_case_rules() {
-    for (uri,hash) in [("abc",96354),("s:a",14702),("😀",1772899),("%af",37642)] {
-        assert_eq!(rtdb_value::uri::UriParts::parse(uri).unwrap().java_hash_code(),hash);
+fn equal_uris_have_one_hash() {
+    let hash = |text: &str| {
+        let mut state = DefaultHasher::new();
+        UriParts::parse(text).unwrap().form().hash(&mut state);
+        state.finish()
+    };
+    for (left, right) in [
+        ("HTTP://Example.COM/a%2fb?q=%af#%bc", "http://example.com/a%2Fb?q=%AF#%BC"), ("s:a%af", "S:a%AF"),
+        ("//registry:invalid/a%af", "//registry:invalid/a%AF"),
+    ] {
+        assert_eq!(UriParts::parse(left).unwrap().form(), UriParts::parse(right).unwrap().form());
+        assert_eq!(hash(left), hash(right));
     }
-    for (left,right) in [("HTTP://Example.COM/a%2fb?q=%af#%bc","http://example.com/a%2Fb?q=%AF#%BC"),("s:a%af","S:a%AF"),("//registry:invalid/a%af","//registry:invalid/a%AF")] {
-        let left = rtdb_value::uri::UriParts::parse(left).unwrap();let right = rtdb_value::uri::UriParts::parse(right).unwrap();
-        assert!(left.compare(&right).is_eq());assert_eq!(left.java_hash_code(),right.java_hash_code());
+    for (left, right) in [("a/../b", "b"), ("/a?b", "/ab"), ("//h/a", "//h:1/a"), ("/a%AF", "/a%afx")] {
+        assert_ne!(hash(left), hash(right), "{left} and {right}");
     }
-    assert_ne!(rtdb_value::uri::UriParts::parse("a/../b").unwrap().java_hash_code(),rtdb_value::uri::UriParts::parse("b").unwrap().java_hash_code());
 }

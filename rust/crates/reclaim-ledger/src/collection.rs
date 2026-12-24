@@ -29,10 +29,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use logkeeper_contract::{Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
-use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
-use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, database_scope::{HistoryGivenUp, RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
+use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
+use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, lost_end::LostEnd, database_scope::{HistoryGivenUp, RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
+use rtdb_reclaim::decide_late_birth;
 use rtdb_store::ObjectRead;
 use rtdb_store::register::{
     decode_envelope, encode_envelope, TaggedSettlement, WriteId,
@@ -43,10 +44,11 @@ use uuid::Uuid;
 
 use rtdb_lineage::{lineage, lineage_secrets};
 use rtdb_unit_store::publication::claims::{ClaimName, Claimant, Claimed};
-use rtdb_unit_store::{passthrough::{Passthrough, delete_missing_ok}, scoped_path::ScopedObjectPath, unit_name::KeyFamily};
+use rtdb_unit_store::{
+    collection_kind::CollectionKind, passthrough::{Passthrough, delete_missing_ok},
+    retirement::{OBJECT_HELD, ObjectRetirement, RetirementProbe}, unit_name::KeyFamily,
+};
 
-pub const COLLECTION_PREFIX: &str = "collection";
-pub const RETIRED_PREFIX: &str = "collection/retired";
 
 /// Wire format version for `Retirement`, `FinalRetirement`, and retirement seal records.
 pub const COLLECTION_FORMAT: u8 = 1;
@@ -73,7 +75,7 @@ pub use opening::WriterRoots;
 pub use register::{PublishedRoot, RegisteredRoot, RootRegister};
 pub(crate) use register::{Coverage, CoveredRoot};
 pub use basis::TrimEvidence;
-pub use edit::ParkAdmission;
+pub use edit::{ParkAdmission, StagedRoot};
 pub use parked::ParkedObject;
 use edit::{Edited, Refused, RootEdit};
 use crate::seal_archive::{KeptRecords, SegmentRange};
@@ -137,136 +139,97 @@ impl CollectionKey {
         }
     }
 
+    pub fn kind(&self) -> CollectionKind {
+        match self {
+            Self::RootRegister { .. } => CollectionKind::RootRegister,
+            Self::Retirement { .. } => CollectionKind::Retirement,
+            Self::SegmentRetirement { .. } => CollectionKind::SegmentRetirement,
+            Self::KeeperRelease { .. } => CollectionKind::KeeperRelease,
+            Self::LogKeysRetired { .. } => CollectionKind::LogKeysRetired,
+            Self::LossHolds { .. } => CollectionKind::LossHolds,
+            Self::KeySweepCursor { .. } => CollectionKind::KeySweepCursor,
+            Self::SegmentDropCursor { .. } => CollectionKind::SegmentDropCursor,
+            Self::RetiredKeyLeases { .. } => CollectionKind::RetiredKeyLeases,
+            Self::SegmentDemand { .. } => CollectionKind::SegmentDemand,
+            Self::FinalRetirement { .. } => CollectionKind::FinalRetirement,
+            Self::HeldAnswerFloor { .. } => CollectionKind::HeldAnswerFloor,
+            Self::Claim { .. } => CollectionKind::Claim,
+            Self::StagedPayload { .. } => CollectionKind::StagedPayload,
+            Self::Tombstone { .. } => CollectionKind::Tombstone,
+            Self::DisposalReady { .. } => CollectionKind::DisposalReady,
+            Self::DisposalSettled { .. } => CollectionKind::DisposalSettled,
+        }
+    }
+
     pub fn encode(&self) -> Result<ObjectKey> {
-        let suffix = match self {
-            Self::RootRegister { database } => format!("roots/{}", database.simple()),
-            Self::Retirement { database, identity: (at, root) } => {
-                format!("retired/{}/{at:020}-{}", database.simple(), hex(root))
-            }
-            Self::SegmentRetirement { database, segment } => format!("segment-drops/{}/{}", database.simple(), segment.simple()),
-            Self::KeeperRelease { database, segment, pool } => {
-                format!("keeper-release/{}/{}/{pool}", database.simple(), segment.simple())
-            }
-            Self::LogKeysRetired { database } => format!("log-keys-retired/{}", database.simple()),
-            Self::LossHolds { database } => format!("loss-holds/{}", database.simple()),
-            Self::KeySweepCursor { database } => format!("key-sweep/{}", database.simple()),
-            Self::SegmentDropCursor { database } => format!("segment-drop-cursor/{}", database.simple()),
-            Self::SegmentDemand { database } => format!("segment-demand/{}", database.simple()),
-            Self::RetiredKeyLeases { database } => format!("retired-key-leases/{}", database.simple()),
-            Self::FinalRetirement { database } => format!("final-retirement/{}", database.simple()),
-            Self::HeldAnswerFloor { database } => return Ok(WitnessFence::key(*database)?),
+        let directory = self.kind().of(self.database())?;
+        let name = match self {
             Self::Claim { database, claimant, ring, object } => {
                 return ClaimName::encode(*database, *claimant, *ring, object)
                     .map_err(|_| bad_key(object, "invalid or foreign upload claim"));
             }
-            Self::DisposalReady { database } => format!("disposal-ready/{}", database.simple()),
-            Self::StagedPayload { database, address } => format!("staged-payload/{}/{address}", database.simple()),
-            Self::DisposalSettled { database } => format!("disposal-settled/{}", database.simple()),
-            Self::Tombstone { database, version } => {
-                format!("tombstone/{}/{}", database.simple(), version.simple())
-            }
+            Self::Retirement { identity: (at, root), .. } => format!("{at:020}-{}", hex(root)),
+            Self::SegmentRetirement { segment, .. } => segment.simple().to_string(),
+            Self::KeeperRelease { segment, pool, .. } => format!("{}/{pool}", segment.simple()),
+            Self::StagedPayload { address, .. } => address.to_string(),
+            Self::Tombstone { version, .. } => version.simple().to_string(),
+            Self::RootRegister { .. } | Self::LogKeysRetired { .. } | Self::LossHolds { .. } | Self::KeySweepCursor { .. }
+            | Self::SegmentDropCursor { .. } | Self::RetiredKeyLeases { .. } | Self::SegmentDemand { .. }
+            | Self::FinalRetirement { .. } | Self::HeldAnswerFloor { .. } | Self::DisposalReady { .. }
+            | Self::DisposalSettled { .. } => return Ok(directory.into_key()),
         };
-        Ok(Passthrough::collection(&suffix)?.key().clone())
+        Ok(directory.object(name)?)
     }
 
     /// Parses `key` for `expected_database`, refusing malformed, non-canonical, or foreign-database keys at decode time.
     pub fn parse(key: &ObjectKey, expected_database: Uuid) -> Result<Self> {
-        let raw = key.as_str();
-        let rest = raw.strip_prefix("collection/").ok_or_else(|| bad_key(key, "missing collection/ prefix"))?;
-        let (kind, tail) = rest.split_once('/').ok_or_else(|| bad_key(key, "missing record kind"))?;
+        let (kind, database, name) = CollectionKind::read(key).ok_or_else(|| bad_key(key, "unknown record kind or invalid database"))?;
+        let one = |record: Self| match name {
+            None => Ok(record),
+            Some(_) => Err(bad_key(key, "extra path segment after the database")),
+        };
+        let named = || name.ok_or_else(|| bad_key(key, "missing record name"));
         let parsed = match kind {
-            "roots" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid root-register database"))?;
-                Self::RootRegister { database }
-            }
-            "retired" => {
-                let (db_seg, name_seg) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing retirement name"))?;
-                if name_seg.contains('/') {
-                    return Err(bad_key(key, "extra path segment in retirement key"));
-                }
-                let database = parse_simple_uuid(db_seg).ok_or_else(|| bad_key(key, "invalid retirement database"))?;
-                let (at_seg, root_seg) = name_seg.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
+            CollectionKind::RootRegister => one(Self::RootRegister { database })?,
+            CollectionKind::LogKeysRetired => one(Self::LogKeysRetired { database })?,
+            CollectionKind::LossHolds => one(Self::LossHolds { database })?,
+            CollectionKind::KeySweepCursor => one(Self::KeySweepCursor { database })?,
+            CollectionKind::SegmentDropCursor => one(Self::SegmentDropCursor { database })?,
+            CollectionKind::RetiredKeyLeases => one(Self::RetiredKeyLeases { database })?,
+            CollectionKind::SegmentDemand => one(Self::SegmentDemand { database })?,
+            CollectionKind::FinalRetirement => one(Self::FinalRetirement { database })?,
+            CollectionKind::HeldAnswerFloor => one(Self::HeldAnswerFloor { database })?,
+            CollectionKind::DisposalReady => one(Self::DisposalReady { database })?,
+            CollectionKind::DisposalSettled => one(Self::DisposalSettled { database })?,
+            CollectionKind::Retirement => {
+                let (at_seg, root_seg) = named()?.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
                 let at = rtdb_value::decimal20::parse(at_seg.as_bytes()).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
                 let root = rtdb_value::ordered_hex::parse_hex_bytes::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
                 Self::Retirement { database, identity: (at, root) }
             }
-            "segment-drops" => {
-                let (db, id) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing segment id"))?;
-                let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid segment retirement database"))?;
-                let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid segment id"))?;
+            CollectionKind::SegmentRetirement => {
+                let segment = parse_simple_uuid(named()?).ok_or_else(|| bad_key(key, "invalid segment id"))?;
                 Self::SegmentRetirement { database, segment }
             }
-            "keeper-release" => {
-                let mut parts = tail.split('/');
-                let (Some(db), Some(id), Some(pool), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
-                    return Err(bad_key(key, "invalid keeper release name"));
-                };
-                let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid keeper release database"))?;
+            CollectionKind::KeeperRelease => {
+                let (id, pool) = named()?.split_once('/').ok_or_else(|| bad_key(key, "invalid keeper release name"))?;
                 let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid keeper release segment"))?;
                 let pool = logkeeper_contract::PoolName::new(pool).ok_or_else(|| bad_key(key, "invalid keeper release pool"))?;
                 Self::KeeperRelease { database, segment, pool: pool.as_str().to_owned() }
             }
-            "log-keys-retired" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-log database"))?;
-                Self::LogKeysRetired { database }
-            }
-            "loss-holds" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid loss-holds database"))?;
-                Self::LossHolds { database }
-            }
-            "segment-drop-cursor" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid segment-drop cursor database"))?;
-                Self::SegmentDropCursor { database }
-            }
-            "key-sweep" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid key-sweep database"))?;
-                Self::KeySweepCursor { database }
-            }
-            "segment-demand" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid segment demand database"))?;
-                Self::SegmentDemand { database }
-            }
-            "retired-key-leases" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-key-leases database"))?;
-                Self::RetiredKeyLeases { database }
-            }
-            "final-retirement" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid final-retirement database"))?;
-                Self::FinalRetirement { database }
-            }
-            "held-answer-floor" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid held-answer floor database"))?;
-                Self::HeldAnswerFloor { database }
-            }
-            "disposal-ready" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid disposal database"))?;
-                Self::DisposalReady { database }
-            }
-            "staged-payload" => {
-                let (db, object) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing staged payload address"))?;
-                let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid staged payload database"))?;
-                let address = object.parse().map_err(|_| bad_key(key, "invalid staged payload address"))?;
+            CollectionKind::StagedPayload => {
+                let address = named()?.parse().map_err(|_| bad_key(key, "invalid staged payload address"))?;
                 Self::StagedPayload { database, address }
             }
-            "disposal-settled" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid disposal database"))?;
-                Self::DisposalSettled { database }
-            }
-            "claims" => {
+            CollectionKind::Claim => {
                 let ClaimName { database, claimant, ring, object } = ClaimName::parse(key)
                     .map_err(|_| bad_key(key, "invalid or foreign upload claim"))?;
                 Self::Claim { database, claimant, ring, object }
             }
-            "tombstone" => {
-                let (db_seg, ver_seg) = tail.split_once('/').ok_or_else(|| bad_key(key, "tombstone key has no version"))?;
-                if ver_seg.contains('/') {
-                    return Err(bad_key(key, "extra path segment in tombstone key"));
-                }
-                let database = parse_simple_uuid(db_seg).ok_or_else(|| bad_key(key, "invalid tombstone database"))?;
-                let version = parse_simple_uuid(ver_seg).ok_or_else(|| bad_key(key, "invalid tombstone version"))?;
+            CollectionKind::Tombstone => {
+                let version = parse_simple_uuid(named()?).ok_or_else(|| bad_key(key, "invalid tombstone version"))?;
                 Self::Tombstone { database, version }
             }
-            other => return Err(bad_key(key, &format!("unknown collection record kind {other}"))),
         };
         if parsed.database() != expected_database {
             return Err(bad_key(key, "collection key belongs to another database"));
@@ -990,6 +953,9 @@ pub const MAX_SEGMENT_DROP_RETRIES_PER_PASS: usize = 16;
 /// loading or sorting the full journal in memory.
 const SEGMENT_JOURNAL_LIST_PAGE: usize = 256;
 
+/// How many rows of the segment journal one pass reads at once.
+const SEGMENT_JOURNAL_READS: usize = 16;
+
 /// Returns the immediate same-database predecessor `(id, base, end)` named by `segment`'s genesis,
 /// or `None` if `segment` begins this database's local log (`Empty`, `Root`, or foreign checkpoint).
 pub fn immediate_local_predecessor(
@@ -1048,42 +1014,11 @@ pub fn journal_tiles_predecessor_prefix(
     frontier::predecessor(barrier.as_u128(), barrier_base, barrier_end, retirements, |id| id.as_u128())
 }
 
-fn segment_retirement_prefix(database: Uuid) -> String {
-    format!("collection/segment-drops/{}", database.simple())
-}
-
-use rtdb_unit_store::ephemeral::{WitnessChange, WitnessFence};
+use rtdb_unit_store::ephemeral::WitnessChange;
 
 impl<'a> CollectionRecords<'a> {
     pub fn new(store: &'a UnitStore) -> Self {
         Self { store }
-    }
-
-    /// Per-database records that the object sweep can retire before settling the terminal log.
-    /// Staged payload custody needs key puncture before removal.
-    /// Segment journals are kept until the prepared completion receipt supplies their final extent and deadline.
-    pub fn sweep_prefixes(database: Uuid) -> Result<[ScopedObjectPath; 4]> {
-        let id = database.simple();
-        let directory = |path: String| ScopedObjectPath::directory(database, path);
-        Ok([
-            directory(format!("collection/roots/{id}"))?,
-            directory(Self::retired_prefix(database))?,
-            directory(format!("collection/final-retirement/{id}"))?,
-            // The terminal fence survives disposal. Absence would reopen generation zero.
-            directory(Self::claims_prefix(database))?,
-        ])
-    }
-
-    pub fn retired_prefix(database: Uuid) -> String {
-        format!("{RETIRED_PREFIX}/{}", database.simple())
-    }
-
-    pub fn claims_prefix(database: Uuid) -> String {
-        format!("collection/claims/{}", database.simple())
-    }
-
-    pub fn tombstone_prefix(database: Uuid) -> String {
-        format!("collection/tombstone/{}", database.simple())
     }
 
     pub async fn raise_held_answer_floor(&self, database: Uuid, floor: u64) -> Result<()> {
@@ -1096,11 +1031,13 @@ impl<'a> CollectionRecords<'a> {
 
     // --- RootRegister (writer-epoch fenced) ---
 
+    /// `None` once a later cut is covered.
     pub async fn stage_boundary(
         &self, database: Uuid, authority: AppendAuthority, root: RegisteredRoot,
-    ) -> Result<Option<RegisteredRoot>> {
+    ) -> Result<Option<StagedRoot>> {
         let epoch = authority.epoch.0;
-        self.edit_roots(database, epoch, RootEdit::Stage(root)).await
+        let (winner, staged) = self.edit_roots(database, epoch, RootEdit::Stage(root)).await?;
+        Ok(winner.and(staged))
     }
 
     /// The predecessor's certified complete object binds this observation to a cut.
@@ -1120,7 +1057,7 @@ impl<'a> CollectionRecords<'a> {
     async fn observe_boundary(
         &self, database: Uuid, authority: AppendAuthority, record: CoveredRoot, requires_stage: bool,
     ) -> Result<Option<RegisteredRoot>> {
-        self.edit_roots(database, authority.epoch.0, RootEdit::Boundary { record, requires_stage }).await
+        self.edit_roots(database, authority.epoch.0, RootEdit::Boundary { record, requires_stage }).await.map(|(winner, _)| winner)
     }
 
     /// The one durable root-register command. Each pass reads the register once, decides the edit on that
@@ -1143,11 +1080,11 @@ impl<'a> CollectionRecords<'a> {
     /// already Cold, so each asks [`Self::admit_park`] before the step it cannot take back.
     async fn edit_roots(
         &self, database: Uuid, epoch: u64, edit: RootEdit<'_>,
-    ) -> Result<Option<RegisteredRoot>> {
+    ) -> Result<(Option<RegisteredRoot>, Option<StagedRoot>)> {
         let key = CollectionKey::RootRegister { database }.encode()?;
         let mut backoff = self.store.cas_backoff();
         let empty = RootRegister::default();
-        let mut in_doubt: Option<(RootWrite, Option<RegisteredRoot>)> = None;
+        let mut in_doubt: Option<(RootWrite, (Option<RegisteredRoot>, Option<StagedRoot>))> = None;
         loop {
             backoff.wait().await;
             if rtdb_effects::buggify!("reclaim_ledger::delay_root_edit") {
@@ -1173,7 +1110,8 @@ impl<'a> CollectionRecords<'a> {
             }
             let current = observed.as_ref().map_or(&empty, |held| &held.register);
             let edited = current.clone().edited(epoch, edit).map_err(|refused| refused_edit(database, epoch, current, refused))?;
-            let answer = edited.answer();
+            let staged = edit.staging().and_then(|root| edited.staged(database.as_u128(), epoch, root));
+            let answer = (edited.answer(), staged);
             if edited.register() == current { return Ok(answer); }
             let write = RootWrite::schedule(&edited, observed.as_ref())?;
             match write.send(self.store, &key).await? {
@@ -1186,10 +1124,11 @@ impl<'a> CollectionRecords<'a> {
 
     /// Projects one opened writer's roots. A withheld root the register no longer holds is refused `ROOT_RELEASED` and
     /// the register stands: a delayed edit of the previous writer can release it after recovery chose it, and holding it
-    /// again would not bring back a file collection deleted in between.
+    /// again would not bring back a file collection deleted in between. The second answer is there where the register now
+    /// holds the root this writer stages.
     pub async fn register_writer_roots(
         &self, database: Uuid, authority: AppendAuthority, roots: &WriterRoots<'_>,
-    ) -> Result<Option<RegisteredRoot>> {
+    ) -> Result<(Option<RegisteredRoot>, Option<StagedRoot>)> {
         self.edit_roots(database, authority.epoch.0, RootEdit::Writer {
             history: roots.history, newest: roots.newest, staging: roots.staging, required: &roots.required,
             withheld: roots.withheld(),
@@ -1324,7 +1263,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Reads one pending retirement record at a time in root order.
     pub async fn retirement_records(&self, database: Uuid) -> Result<impl futures::Stream<Item = Result<(ObjectKey, Retirement)>> + Send + '_> {
-        let prefix = ObjectKey::new(Self::retired_prefix(database))?;
+        let prefix = CollectionKind::Retirement.of(database)?.into_key();
         let mut keys: Vec<ObjectKey> = self.store.list(Some(&prefix)).await?.into_iter().map(|object| object.key).collect();
         keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         let store = self.store;
@@ -1460,17 +1399,45 @@ impl<'a> CollectionRecords<'a> {
     }
 
     /// Loads the retirement evidence independently of Logkeeper's predecessor descriptions.
+    /// Every call lists the journal, so a row that is gone is not in the answer.
     pub async fn segment_retirements(&self, database: Uuid) -> Result<Vec<(Uuid, SegmentRetirement)>> {
-        let prefix = ObjectKey::new(segment_retirement_prefix(database))?;
+        let prefix = CollectionKind::SegmentRetirement.of(database)?.into_key();
         let mut records = Vec::new();
-        for object in self.store.list(Some(&prefix)).await? {
-            let CollectionKey::SegmentRetirement { segment, .. } = CollectionKey::parse(&object.key, database)? else {
-                return Err(bad_key(&object.key, "unexpected key under segment retirement prefix"));
-            };
-            let bytes = self.store.read_object(&object.key, ObjectRead::Fresh).await?;
-            records.push((segment, SegmentRetirement::decode(&bytes)?));
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
+        let mut after = None;
+        loop {
+            let page = self.store.list_page(&prefix, after.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await?;
+            cursors.observe(page.next.as_ref(), Some(&prefix))?;
+            for row in self.segment_rows(database, &page.entries).await { records.push(row?); }
+            after = page.next;
+            if after.is_none() { return Ok(records); }
         }
-        Ok(records)
+    }
+
+    /// The listed rows of the segment journal, in the order of the listing, each with its own error.
+    async fn segment_rows(&self, database: Uuid, listed: &[rtdb_blob::BlobMeta]) -> Vec<Result<(Uuid, SegmentRetirement)>> {
+        let mut rows = Vec::with_capacity(listed.len());
+        for listed in listed.chunks(SEGMENT_JOURNAL_READS) {
+            rows.extend(futures::future::join_all(listed.iter().map(|row| self.segment_row(database, row))).await);
+        }
+        rows
+    }
+
+    /// One listed row. A settled one that this process read under the listed tag is not read again: rows stay until the
+    /// disposal of the database, and only a refined extent, which gives the row another tag, still changes it.
+    async fn segment_row(&self, database: Uuid, listed: &rtdb_blob::BlobMeta) -> Result<(Uuid, SegmentRetirement)> {
+        let CollectionKey::SegmentRetirement { segment, .. } = CollectionKey::parse(&listed.key, database)? else {
+            return Err(bad_key(&listed.key, "unexpected key under segment retirement prefix"));
+        };
+        if let Some(bytes) = self.store.remembered_row(&listed.key, &listed.tag) {
+            return Ok((segment, SegmentRetirement::decode(&bytes)?));
+        }
+        let Some((bytes, tag)) = self.store.get_tagged(&listed.key).await? else {
+            return Err(StorageError::MissingObject(listed.key.to_string()).into());
+        };
+        let row = SegmentRetirement::decode(&bytes)?;
+        if row.state.deadline().is_some() { self.store.remember_row(listed.key.clone(), tag, bytes); }
+        Ok((segment, row))
     }
 
     /// Records settlement only after the exact key and its recovery slots acknowledge retirement.
@@ -1609,7 +1576,7 @@ impl<'a> CollectionRecords<'a> {
     async fn finish_segment_drops(
         &self, log: &DatabaseLog, forget: impl FnOnce(&[SegmentId]) + Send,
     ) -> Result<usize> {
-        let prefix = ObjectKey::new(segment_retirement_prefix(log.database()))?;
+        let prefix = CollectionKind::SegmentRetirement.of(log.database())?.into_key();
         let mut dropped = Vec::new();
         type Position = (u64, u64, Uuid);
         let cursor = CollectionKey::SegmentDropCursor { database: log.database() }.encode()?;
@@ -1624,15 +1591,7 @@ impl<'a> CollectionRecords<'a> {
         let mut continuation = None;
         loop {
             let page = self.store.list_page(&prefix, continuation.as_ref(), SEGMENT_JOURNAL_LIST_PAGE).await?;
-            for entry in page.entries {
-                let loaded = async {
-                    let CollectionKey::SegmentRetirement { segment, .. } = CollectionKey::parse(&entry.key, log.database())? else {
-                        return Err(bad_key(&entry.key, "unexpected key under segment retirement prefix"));
-                    };
-                    let bytes = self.store.read_object(&entry.key, ObjectRead::Fresh).await?;
-                    let retirement = SegmentRetirement::decode(&bytes)?;
-                    Ok((segment, retirement))
-                }.await;
+            for loaded in self.segment_rows(log.database(), &page.entries).await {
                 match loaded {
                     Ok((segment, retirement)) => match retirement.state {
                         SegmentRetirementState::Settled(_) => {
@@ -1736,12 +1695,13 @@ impl<'a> CollectionRecords<'a> {
         self.retire_local_segments(log, &given_up).await
     }
 
-    /// Drops the keys of the segments of the released loss `named` that hold nothing above its end. A quorum sealed them, and
+    /// Drops the keys of the segments of the released loss `lost` that hold nothing above its end. A quorum sealed them, and
     /// the successor continues from them, so they need no decision about legal holds. The last segment stays, and so does the
     /// one before it where that was given up too, with the members its installation recorded and every other key that a
     /// listing would find.
-    pub async fn retire_below_lost(&self, log: &DatabaseLog, released: &HistoryGivenUp, named: LossNamed) -> Result<()> {
-        if named.database != log.database() { return Err(malformed_retirement()); }
+    pub async fn retire_below_lost(&self, log: &DatabaseLog, released: &HistoryGivenUp, lost: LostEnd) -> Result<()> {
+        let end = loss_holds::end_at(lost)?;
+        if lost.db() != log.database() { return Err(malformed_retirement()); }
         self.recover_segment_leases(log).await?;
         let (local, ended) = match log.terminal_segments(released).await.map_err(rtdb_log::log_error)? {
             TerminalSegments::Unconfirmed => return Ok(()),
@@ -1750,7 +1710,7 @@ impl<'a> CollectionRecords<'a> {
         let settled: BTreeSet<Uuid> = self.segment_retirements(log.database()).await?.into_iter()
             .filter(|(_, row)| row.state.deadline().is_some()).map(|(segment, _)| segment).collect();
         // Newest first: the first is the lost segment. The oldest key goes first, as in a whole retirement.
-        let below: Vec<_> = local.into_iter().skip(1).filter(|segment| segment.end().0 <= named.end).collect();
+        let below: Vec<_> = local.into_iter().skip(1).filter(|segment| segment.end().0 <= end).collect();
         for candidate in below.into_iter().rev() {
             let id = Uuid::from_u128(candidate.id().0);
             if settled.contains(&id) { continue; }
@@ -1982,13 +1942,12 @@ impl<'a> CollectionRecords<'a> {
     pub async fn segment_lease_page(
         &self, after: Option<&rtdb_blob::ListContinuation>,
     ) -> Result<(Vec<Result<Uuid>>, Option<rtdb_blob::ListContinuation>)> {
-        const DIRECTORY: &str = "collection/segment-demand";
-        let page = self.store.list_page(&ObjectKey::new(DIRECTORY)?, after, 16).await?;
+        let page = self.store.list_page(&CollectionKind::SegmentDemand.directory()?, after, 16).await?;
         let databases = page.entries.into_iter().map(|entry| {
-            let database = entry.key.as_str().strip_prefix(DIRECTORY)
-                .and_then(|suffix| suffix.strip_prefix('/')).and_then(parse_simple_uuid)
-                .ok_or_else(|| bad_key(&entry.key, "invalid segment demand database"))?;
-            Ok(database)
+            match CollectionKind::read(&entry.key) {
+                Some((CollectionKind::SegmentDemand, database, None)) => Ok(database),
+                _ => Err(bad_key(&entry.key, "invalid segment demand database")),
+            }
         }).collect();
         Ok((databases, page.next))
     }
@@ -2264,7 +2223,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Every claim of `database`, as a deletion takes them: an object that it does not name had no claim.
     pub async fn claims_listing(&self, database: Uuid) -> Result<rtdb_blob::Listing<BTreeMap<ObjectKey, Vec<Claim>>>> {
-        let prefix = ObjectKey::new(Self::claims_prefix(database))?;
+        let prefix = CollectionKind::Claim.of(database)?.into_key();
         let mut by_object: BTreeMap<ObjectKey, Vec<Claim>> = BTreeMap::new();
         let listing = self.store.listing(&prefix).await?;
         for listed in listing.iter() {
@@ -2353,7 +2312,7 @@ impl<'a> CollectionRecords<'a> {
     /// deleted. Refuses all of them, and deletes none, where one is a claim of another database: what one database reads
     /// says nothing about the upload that another protects.
     pub async fn release_claims(&self, database: Uuid, claims: &[Claim]) -> Result<()> {
-        let owned = ScopedObjectPath::directory(database, Self::claims_prefix(database))?;
+        let owned = CollectionKind::Claim.of(database)?;
         let keys = claims.iter().map(|claim| owned.admit(claim.key.clone())).collect::<std::result::Result<Vec<_>, _>>()?;
         for key in &keys {
             delete_missing_ok(self.store, key).await?;
@@ -2391,7 +2350,7 @@ impl<'a> CollectionRecords<'a> {
         if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_tombstones_read", 120_000) {
             rtdb_effects::yield_now().await;
         }
-        let prefix = ObjectKey::new(Self::tombstone_prefix(database))?;
+        let prefix = CollectionKind::Tombstone.of(database)?.into_key();
         let mut observed = Vec::new();
         for listed in self.store.list(Some(&prefix)).await? {
             match CollectionKey::parse(&listed.key, database)? {
@@ -2578,7 +2537,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Only publish after closing admission, recording the joined deadline
     /// and sweeping the journals. A retry can resume at any of these cuts.
-    pub async fn finish_disposal(&self, database: Uuid) -> Result<Option<DisposalSettled>> {
+    pub async fn finish_disposal(&self, database: Uuid, retirement: &ObjectRetirement) -> Result<Option<DisposalSettled>> {
         if let Some(record) = self.disposal_settled(database).await? {
             return Ok(Some(record));
         }
@@ -2588,7 +2547,7 @@ impl<'a> CollectionRecords<'a> {
         if self.is_disposed(database).await?
             || self.has_final_retirement(database).await?
             || self.read_root_register(database).await?.is_some()
-            || !self.withdraw_late_birth(database).await?
+            || !self.withdraw_late_birth(database, retirement).await?
             || !self.store.list(Some(&Passthrough::roots(database)?)).await?.is_empty()
         {
             return Ok(None);
@@ -2607,30 +2566,52 @@ impl<'a> CollectionRecords<'a> {
 
     /// Ends the hold of `child`'s disposal on `parent`'s family once that disposal is settled. Answers false, and changes
     /// nothing, while it is not. The family lists the child until then, live or disposing.
-    pub async fn release_disposed_child(&self, parent: Uuid, child: Uuid) -> Result<bool> {
-        if self.finish_disposal(child).await?.is_none() { return Ok(false); }
+    pub async fn release_disposed_child(&self, parent: Uuid, child: Uuid, retirement: &ObjectRetirement) -> Result<bool> {
+        if self.finish_disposal(child, retirement).await?.is_none() { return Ok(false); }
         lineage::release_disposing_child(self.store, parent, child).await?;
         Ok(true)
     }
 
-    /// Removes the birth record, the birth root and the copies of it that were written after `database` was swept, and answers
-    /// whether its disposal is far enough for that. The attempt can have stopped through the whole life of the database, and what
-    /// it writes would hold the receipt, and every erase of the family with it, for ever.
-    /// Only a prepared completion without a tombstone allows it. Before that the disposal still reads both, and the
-    /// sweep removes them itself.
-    pub async fn withdraw_late_birth(&self, database: Uuid) -> Result<bool> {
-        if self.is_disposed(database).await?
-            || self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?.is_none()
-        {
-            return Ok(false);
-        }
-        delete_missing_ok(self.store, Passthrough::birth_root(database)?.key()).await?;
-        // A holder of the last head can have stopped before it stored a copy of a damaged birth root.
-        for object in self.store.list(Some(&Passthrough::roots(database)?)).await? {
-            if Passthrough::is_birth_copy(&object.key) { delete_missing_ok(self.store, &object.key).await?; }
+    /// Removes the birth record and the root objects that were written after `database` was swept, and answers
+    /// whether its disposal is far enough for that ([`Self::disposal_completed`]). The attempt can have stopped through the
+    /// whole life of the database, and what it writes would hold the receipt, and every erase of the family with it, for ever.
+    /// The name of the birth root is closed in any case, so an attempt that is later still stores none.
+    pub async fn withdraw_late_birth(&self, database: Uuid, retirement: &ObjectRetirement) -> Result<bool> {
+        if !self.disposal_completed(database).await? { return Ok(false); }
+        let birth = Passthrough::birth_root(database)?;
+        // A holder of the last head can have stopped before it stored a copy of a damaged birth root, and a writer after it
+        // sent a root. The sweep deleted every root that came before it, so each one listed here is late.
+        let mut late: BTreeSet<ObjectKey> = self.store.list(Some(&Passthrough::roots(database)?)).await?
+            .into_iter().map(|object| object.key).collect();
+        let listed = !late.insert(birth.key().clone());
+        for object in &late {
+            let probe = RetirementProbe::begin(self.store, object).await?;
+            let completed = Dated::read(self.disposal_completed(database)).await?;
+            let unneeded = decide_late_birth(database, object, &completed).ok_or_else(malformed_disposal)?;
+            if probe.close_after(self.store, unneeded).await? {
+                retirement.retire(self.store, object).await?;
+            } else if listed || object != birth.key() {
+                return Err(Anomaly::from_code(OBJECT_HELD, format!("The late root {object} was written again while its name closed")));
+            }
         }
         lineage_secrets::forget_birth(self.store, database).await?;
         Ok(true)
+    }
+
+    /// Removes the birth record alone, for the attempt that wrote it and found `database` disposed. An attempt has no right to
+    /// delete an object, so its birth root is for [`Self::withdraw_late_birth`].
+    pub async fn withdraw_late_birth_record(&self, database: Uuid) -> Result<()> {
+        if self.disposal_completed(database).await? {
+            lineage_secrets::forget_birth(self.store, database).await?;
+        }
+        Ok(())
+    }
+
+    /// Whether completion is prepared and no tombstone is left. Before that the disposal still reads the birth, and its
+    /// sweep removes it.
+    async fn disposal_completed(&self, database: Uuid) -> Result<bool> {
+        Ok(!self.is_disposed(database).await?
+            && self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?.is_some())
     }
 
     /// Forgets the ended database for good. It takes the proof that its keys and then its keepers gave up everything.
@@ -2639,7 +2620,7 @@ impl<'a> CollectionRecords<'a> {
     }
 
     async fn sweep_segment_journals(&self, database: Uuid) -> Result<()> {
-        let prefix = ObjectKey::new(segment_retirement_prefix(database))?;
+        let prefix = CollectionKind::SegmentRetirement.of(database)?.into_key();
         for object in self.store.list(Some(&prefix)).await? {
             let CollectionKey::SegmentRetirement { .. } = CollectionKey::parse(&object.key, database)? else {
                 return Err(bad_key(&object.key, "unexpected record in disposal journal"));
@@ -2850,8 +2831,8 @@ mod tests {
         let sealed = (6, [2; 32]);
         let mut register = RootRegister {
             covered: vec![
-                CoveredRoot { root: log, evidence: Coverage::Log { publication: 14, covered: 15 } }.recorded(),
                 CoveredRoot { root: sealed, evidence: Coverage::Seal { object: [3; 32] } }.recorded(),
+                CoveredRoot { root: log, evidence: Coverage::Log { publication: 14, covered: 15 } }.recorded(),
             ],
             ..RootRegister::default()
         };
@@ -2860,7 +2841,7 @@ mod tests {
         let (read, stored) = RootRegister::decode(&register.encode(write).unwrap()).unwrap();
         assert_eq!(stored, write);
         let entries = read.published_objects().map(|entry| (entry.root(), entry.object())).collect::<Vec<_>>();
-        assert_eq!(entries, vec![(log, None), (sealed, Some([3; 32]))]);
+        assert_eq!(entries, vec![(sealed, Some([3; 32])), (log, None)]);
         assert!(read.publication((6, [4; 32])).is_none());
         assert!(read.publication((11, [2; 32])).is_none());
         assert!(read.published_image(sealed, &[3; 32]).is_some());
@@ -3145,7 +3126,16 @@ mod tests {
             CollectionKey::Claim { database: db, claimant: Claimant::Rewrite(job), ring: Some(ring), object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::EraseJob { issuer, position: 15, expires: 42 }, ring: Some(ring), object: obj },
             CollectionKey::Tombstone { database: db, version },
+            CollectionKey::SegmentRetirement { database: db, segment: job },
+            CollectionKey::StagedPayload { database: db, address: "~objects/00000000000040008000000000000001/00".parse().unwrap() },
+            CollectionKey::LossHolds { database: db },
+            CollectionKey::HeldAnswerFloor { database: db },
+            CollectionKey::DisposalReady { database: db },
+            CollectionKey::DisposalSettled { database: db },
         ];
+        for kind in CollectionKind::ALL {
+            assert!(cases.iter().any(|case| case.kind() == *kind), "{kind:?} has no case");
+        }
         let other_db = Uuid::from_bytes([0x55; 16]);
         for expected in cases {
             let encoded = expected.encode().unwrap();
@@ -3170,6 +3160,10 @@ mod tests {
             "collection/claims/11111111111111111111111111111111/epoch.00000000000000000007.00000000000000000012/-/data",
             "collection/claims/11111111111111111111111111111111/log-tail.00000000000000000009/-/data",
             "collection/loss-released/11111111111111111111111111111111",
+            "collection/roots/11111111111111111111111111111111/extra",
+            "collection/keeper-release/11111111111111111111111111111111/33333333333333333333333333333333/pool-1/extra",
+            "collection/segment-drops/11111111111111111111111111111111",
+            "collection/tombstone/11111111111111111111111111111111/44444444444444444444444444444444/extra",
         ];
         assert!(ObjectKey::new("collection/claims/11111111111111111111111111111111/epoch.00000000000000000001.00000000000000000000.00000000000000000000/-/s3://bucket/obj").is_err());
         for key in bad {
@@ -3239,9 +3233,26 @@ mod tests {
         assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_ok());
 
-        records.write_tombstone(db, Some(founder), DisposalEnd::DeclaredLoss).await.unwrap();
+        // Nobody decided about the legal holds of the lost database, so its payload stays and the clock is not asked.
+        let lost = Uuid::from_u128(4);
+        lineage_secrets::write_birth(&store, lost, founder).await.unwrap();
+        let undecided = PhysicalObjectName { database_id: lost, sequence: 3 };
+        let undecided_key = ObjectKey::new(undecided.to_string()).unwrap();
+        let undecided_seal = publication.assign(&undecided_key).await.unwrap().seal;
+        records.claim_staged_payload(lost, StagedPayloadKey {
+            address: undecided, epoch: 1, seal: undecided_seal,
+            units: ProtectedUnits::new(BTreeSet::from([UnitDigest([4; 32])])).unwrap(),
+        }).await.unwrap();
+        records.write_tombstone(lost, Some(founder), DisposalEnd::DeclaredLoss).await.unwrap();
+        let loss = records.stored_ending(lost).await.unwrap().unwrap();
+        records.delete_root_register(&loss, &time).await.unwrap();
+        assert_eq!(records.staged_payload_page(lost, None).await.unwrap().0.len(), 1);
+        let kept = Leaf { object: u32::from(undecided_seal.object), page: 0 };
+        assert!(store.keys().fresh(&undecided_key, undecided_seal).await.unwrap().page_key(kept).is_ok());
+
+        records.write_tombstone(db, Some(founder), DisposalEnd::Dropped { end: 5 }).await.unwrap();
         let ended = records.stored_ending(db).await.unwrap().unwrap();
-        assert_eq!((ended.database(), ended.ending()), (db, DisposalEnd::DeclaredLoss));
+        assert_eq!((ended.database(), ended.ending()), (db, DisposalEnd::Dropped { end: 5 }));
         assert!(records.delete_root_register(&ended, &time).await.is_err());
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_err());
         assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
@@ -3284,6 +3295,66 @@ mod tests {
         assert!(reopened.segment_retirements(Uuid::from_u128(4)).await.unwrap().is_empty());
     }
 
+    #[tokio::test]
+    async fn a_settled_row_is_read_once_and_every_other_row_each_time() {
+        use rtdb_log::time::WitnessedDeadline;
+
+        let store = rtdb_unit_store::memory::units();
+        let db = Uuid::from_u128(1);
+        let records = CollectionRecords::new(&store);
+        let extent = |at: u64| SegmentExtent { base: at, end: at, begins_log: false, predecessor: None };
+        let segment = |at: u64| Uuid::from_u128(u128::from(at));
+        for at in 1..=40 {
+            records.record_outstanding_segment_drop(db, segment(at), extent(at)).await.unwrap();
+            if at != 9 { records.settle_segment_drop(db, segment(at), extent(at), WitnessedDeadline::from_micros(30)).await.unwrap(); }
+        }
+        let remembered = async |at| {
+            let key = CollectionKey::SegmentRetirement { database: db, segment: segment(at) }.encode().unwrap();
+            let (_, tag) = store.get_tagged(&key).await.unwrap().unwrap();
+            store.remembered_row(&key, &tag).is_some()
+        };
+        assert!(!remembered(1).await, "a row that this process only wrote is read");
+        let first = records.segment_retirements(db).await.unwrap();
+        assert_eq!(first.len(), 40);
+        assert!(remembered(1).await && remembered(40).await);
+        assert!(!remembered(9).await, "an unsettled row is read each time");
+        assert_eq!(records.segment_retirements(db).await.unwrap(), first);
+
+        // A settled row whose extent is refined has another tag.
+        let refined = SegmentExtent { begins_log: true, ..extent(1) };
+        let refined = records.record_outstanding_segment_drop(db, segment(1), refined).await.unwrap();
+        assert!(!remembered(1).await);
+        records.settle_segment_drop(db, segment(9), extent(9), WitnessedDeadline::from_micros(30)).await.unwrap();
+        let second = records.segment_retirements(db).await.unwrap();
+        assert!(second.contains(&(segment(1), refined)));
+        assert!(second.iter().all(|(_, row)| row.state.deadline().is_some()));
+
+        // A row that is gone is not given from memory.
+        let key = CollectionKey::SegmentRetirement { database: db, segment: segment(2) }.encode().unwrap();
+        store.delete(&key).await.unwrap();
+        assert_eq!(records.segment_retirements(db).await.unwrap().len(), 39);
+    }
+
+    #[tokio::test]
+    async fn a_process_that_lost_its_seat_sees_what_the_successor_wrote_over_a_remembered_row() {
+        use rtdb_log::time::WitnessedDeadline;
+
+        let leaf = rtdb_blob::memory::MemoryBlobStore::content_tagged("journal-takeover");
+        let mount = || rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let (former, successor) = (mount(), mount());
+        let (db, segment) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let extent = SegmentExtent { base: 7, end: 15, begins_log: false, predecessor: None };
+        let records = CollectionRecords::new(&former);
+        records.record_outstanding_segment_drop(db, segment, extent).await.unwrap();
+        records.settle_segment_drop(db, segment, extent, WitnessedDeadline::from_micros(30)).await.unwrap();
+        let remembered = records.segment_retirements(db).await.unwrap();
+
+        let refined = SegmentExtent { begins_log: true, ..extent };
+        let written = CollectionRecords::new(&successor).record_outstanding_segment_drop(db, segment, refined).await.unwrap();
+        assert_ne!(remembered, vec![(segment, written)]);
+        assert_eq!(records.segment_retirements(db).await.unwrap(), vec![(segment, written)]);
+    }
+
     #[test]
     fn a_delayed_refusal_never_withdraws_a_readmitted_or_shared_drop() {
         use rtdb_log::WitnessedDeadline;
@@ -3322,7 +3393,7 @@ mod tests {
 
     #[tokio::test]
     async fn fork_staging_stays_closed_across_disposal_handoffs() {
-        let store = rtdb_unit_store::memory::units();
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
         let ending = DisposalEnd::DeclaredLoss;
@@ -3337,7 +3408,7 @@ mod tests {
         records.forget_tombstones(records.tombstones(db).await.unwrap()).await.unwrap();
         let reopened = CollectionRecords::new(&store);
         assert!(reopened.fork_staging_closed(db).await.unwrap());
-        assert!(reopened.finish_disposal(db).await.unwrap().is_some());
+        assert!(reopened.finish_disposal(db, &retirement).await.unwrap().is_some());
         assert!(reopened.fork_staging_closed(db).await.unwrap());
         assert!(!reopened.fork_staging_closed(Uuid::from_u128(2)).await.unwrap());
     }
@@ -3346,12 +3417,13 @@ mod tests {
     /// Negative control: without the withdrawal the listing under `roots` holds the receipt for ever.
     #[tokio::test]
     async fn a_birth_written_after_the_sweep_does_not_hold_the_receipt() {
-        let store = rtdb_unit_store::memory::units();
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
         let late = async || {
             Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.unwrap();
             Passthrough::birth_copy(db, 7).unwrap().write(&store, Bytes::from_static(b"late copy")).await.unwrap();
+            Passthrough::root_object(db, "00000000000000000007").unwrap().write(&store, Bytes::from_static(b"late root")).await.unwrap();
             lineage_secrets::write_birth(&store, db, db).await.unwrap();
         };
         let born = async || (
@@ -3361,31 +3433,55 @@ mod tests {
         records.write_tombstone(db, None, DisposalEnd::DeclaredLoss).await.unwrap();
         records.prepare_declared_loss_completion(db, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
         late().await;
-        assert!(records.finish_disposal(db).await.unwrap().is_none());
+        assert!(records.finish_disposal(db, &retirement).await.unwrap().is_none());
         assert_eq!(born().await, (true, true), "the disposal still reads both under its tombstone");
 
         records.forget_tombstones(records.tombstones(db).await.unwrap()).await.unwrap();
-        let receipt = records.finish_disposal(db).await.unwrap();
+        let receipt = records.finish_disposal(db, &retirement).await.unwrap();
         assert!(receipt.is_some());
         assert_eq!(born().await, (false, false));
 
-        // An attempt that is later still takes its own writes back.
-        late().await;
-        assert!(records.withdraw_late_birth(db).await.unwrap());
-        assert_eq!((born().await, records.finish_disposal(db).await.unwrap()), ((false, false), receipt));
+        // An attempt that is later still finds the name of the birth root closed, and its record goes by its timer.
+        let refused = Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.unwrap_err();
+        assert_eq!(Anomaly::from(refused).code, rtdb_unit_store::retirement::ADMISSION_CLOSED);
+        lineage_secrets::write_birth(&store, db, db).await.unwrap();
+        assert!(records.withdraw_late_birth(db, &retirement).await.unwrap());
+        assert_eq!((born().await, records.finish_disposal(db, &retirement).await.unwrap()), ((false, false), receipt));
+    }
+
+    /// Unrun. The name of the birth root is closed although no birth root was stored, and a child whose late birth held its
+    /// receipt leaves its parent's family at the parent's next pass.
+    #[tokio::test]
+    async fn a_disposal_that_a_late_birth_held_ends_by_itself_and_closes_the_name() {
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
+        let records = CollectionRecords::new(&store);
+        let (parent, child, unborn) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let deadline = rtdb_log::WitnessedDeadline::from_micros(20);
+        records.prepare_declared_loss_completion(child, 7, deadline).await.unwrap();
+        let birth = Passthrough::birth_root(child).unwrap();
+        birth.write(&store, Bytes::from_static(b"late")).await.unwrap();
+        lineage::hold_disposing_child(&store, parent, child).await.unwrap();
+        assert!(delete_missing_ok(&store, birth.key()).await.is_err(), "the store deletes no root object");
+        assert!(records.release_disposed_child(parent, child, &retirement).await.unwrap());
+        assert!(records.disposal_settled(child).await.unwrap().is_some());
+        assert!(lineage::disposing_children(&store, parent).await.unwrap().is_empty());
+
+        records.prepare_declared_loss_completion(unborn, 0, deadline).await.unwrap();
+        assert!(records.finish_disposal(unborn, &retirement).await.unwrap().is_some());
+        assert!(Passthrough::birth_root(unborn).unwrap().write(&store, Bytes::from_static(b"late")).await.is_err());
     }
 
     #[tokio::test]
     async fn disposal_receipt_requires_a_settled_tile_and_survives_tombstone_removal() {
         use rtdb_log::WitnessedDeadline;
 
-        let store = rtdb_unit_store::memory::units();
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let db = Uuid::from_u128(1);
         let beginnings = Uuid::from_u128(2);
         let middle = Uuid::from_u128(3);
         let tail = Uuid::from_u128(4);
         let records = CollectionRecords::new(&store);
-        assert!(records.finish_disposal(db).await.unwrap().is_none());
+        assert!(records.finish_disposal(db, &retirement).await.unwrap().is_none());
         records.write_tombstone(db, None, DisposalEnd::Dropped { end: 15 }).await.unwrap();
         let tombstone = records.tombstones(db).await.unwrap().pop().unwrap();
 
@@ -3407,7 +3503,7 @@ mod tests {
         records.edit_segment_drop(db, middle, DropEdit::Withdraw(0)).await.unwrap().unwrap();
         assert!(records.settle_segment_drop(db, middle, span, first).await.is_err());
         assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap());
-        assert!(records.finish_disposal(db).await.unwrap().is_none());
+        assert!(records.finish_disposal(db, &retirement).await.unwrap().is_none());
         let sent = records.edit_segment_drop(db, middle, DropEdit::Send(span, LiveDrop::Prepared)).await.unwrap().unwrap();
         assert_eq!(sent.state, SegmentRetirementState::First(1));
         records.edit_segment_drop(db, middle, DropEdit::Withdraw(0)).await.unwrap().unwrap();
@@ -3417,16 +3513,16 @@ mod tests {
         assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap());
         records.record_log_keys_retired(db, LogKeysRetired { end: 15, lease_deadline: last }).await.unwrap();
         assert!(records.prepare_disposal_completion(&tombstone).await.unwrap());
-        assert!(records.finish_disposal(db).await.unwrap().is_none());
+        assert!(records.finish_disposal(db, &retirement).await.unwrap().is_none());
         records.delete_tombstone(tombstone).await.unwrap();
         assert!(records.disposal_settled(db).await.unwrap().is_none());
 
         let reopened = CollectionRecords::new(&store);
         let expected = DisposalSettled { end: 15, lease_deadline: last };
-        assert_eq!(reopened.finish_disposal(db).await.unwrap(), Some(expected));
+        assert_eq!(reopened.finish_disposal(db, &retirement).await.unwrap(), Some(expected));
         assert_eq!(reopened.disposal_settled(db).await.unwrap(), Some(expected));
         assert!(reopened.segment_retirements(db).await.unwrap().is_empty());
-        assert_eq!(records.finish_disposal(db).await.unwrap(), Some(expected));
+        assert_eq!(records.finish_disposal(db, &retirement).await.unwrap(), Some(expected));
     }
 
     #[tokio::test]
@@ -3611,7 +3707,7 @@ mod tests {
             let records = CollectionRecords::new(&store);
             records.write_root_register(db, 5, [below], None).await.unwrap();
             for root in [left, right] {
-                assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(5), root).await.unwrap(), Some(root));
+                assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(5), root).await.unwrap().map(|staged| staged.root()), Some(root));
             }
             assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(5), test_seal(first), true).await.unwrap(), Some(first));
             for _ in 0..2 {
@@ -3623,7 +3719,7 @@ mod tests {
             assert!(register.protected().any(|root| *root == second), "an erase job still finds the loser's files");
 
             let parked = (15, [4; 32]);
-            let selected = records.register_writer_roots(db, AppendAuthority::fixture(5), &WriterRoots::fixture(&logged(first), Some(first), Some(parked), &BTreeSet::from([first.0]))).await.unwrap();
+            let selected = records.register_writer_roots(db, AppendAuthority::fixture(5), &WriterRoots::fixture(&logged(first), Some(first), Some(parked), &BTreeSet::from([first.0]))).await.unwrap().0;
             assert_eq!(selected, Some(first));
             let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
             let (bytes, tag) = store.get_tagged(&key).await.unwrap().unwrap();
@@ -3693,7 +3789,7 @@ mod tests {
         let (newest, staged, rival) = ((7, [1; 32]), (9, [2; 32]), (9, [3; 32]));
         let required = BTreeSet::from([9]);
         let history = RootHistory::default();
-        let project = async || records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&history, Some(newest), Some(staged), &required)).await.unwrap();
+        let project = async || records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&history, Some(newest), Some(staged), &required)).await.unwrap().0;
         assert_eq!(project().await, None);
         let (bytes, tag) = store.get_tagged(&key).await.unwrap().unwrap();
         assert_eq!(RootRegister::decode(&bytes).unwrap().0.pending(), &[newest, staged]);
@@ -3702,7 +3798,7 @@ mod tests {
         let swapped = RootRegister::default().for_writer(2, &history, Some(staged), Some(newest), &required).0;
         assert_eq!(swapped.pending(), &[newest, staged], "the order of the uploads is not stored");
 
-        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), rival).await.unwrap(), Some(rival));
+        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), rival).await.unwrap().map(|staged| staged.root()), Some(rival));
         assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(staged), true).await.unwrap(), Some(staged));
         assert_eq!(project().await, None);
         let current = records.read_root_register(db).await.unwrap().unwrap();
@@ -3732,7 +3828,7 @@ mod tests {
         assert!(records.stage_boundary(db, AppendAuthority::fixture(2), staged).await.unwrap().is_some());
         assert_eq!(store.replace(&key, &tag, stale.encode(WriteId::fresh()).unwrap()).await.unwrap(), ReplaceOutcome::Conflict);
 
-        let selected = records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&logged(proposed), newest, None, &required)).await.unwrap();
+        let selected = records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&logged(proposed), newest, None, &required)).await.unwrap().0;
         assert_eq!(selected, Some(rival));
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.root_published().collect::<Vec<_>>(), [prior, rival]);
@@ -3751,7 +3847,7 @@ mod tests {
         assert_eq!(takeover.root_published().collect::<Vec<_>>(), [prior, rival]);
         assert_eq!(takeover.pending, [proposed, later]);
         assert_eq!(records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&logged(proposed), newest, None, &required)).await.unwrap_err().code, crate::errors::WRITER_FENCED);
-        assert_eq!(records.register_writer_roots(db, AppendAuthority::fixture(3), &WriterRoots::fixture(&logged(later), next, None, &BTreeSet::from([9]))).await.unwrap(), Some(later));
+        assert_eq!(records.register_writer_roots(db, AppendAuthority::fixture(3), &WriterRoots::fixture(&logged(later), next, None, &BTreeSet::from([9]))).await.unwrap().0, Some(later));
         let after = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(after.root_published().collect::<Vec<_>>(), [rival, later]);
         assert!(!after.protected().any(|root| *root == prior));
@@ -3784,7 +3880,7 @@ mod tests {
         let other = Uuid::from_u128(2);
         let required = BTreeSet::from([7]);
         records.stage_boundary(other, AppendAuthority::fixture(2), a).await.unwrap();
-        assert_eq!(records.register_writer_roots(other, AppendAuthority::fixture(2), &WriterRoots::fixture(&hot, Some(b), None, &required)).await.unwrap(), Some(b));
+        assert_eq!(records.register_writer_roots(other, AppendAuthority::fixture(2), &WriterRoots::fixture(&hot, Some(b), None, &required)).await.unwrap().0, Some(b));
         assert_eq!(records.observe_boundary(other, AppendAuthority::fixture(2), test_seal(a), true).await.unwrap(), Some(b));
         let late = records.read_root_register(other).await.unwrap().unwrap();
         late.resume_seals(&mut hot);
@@ -3816,12 +3912,14 @@ mod tests {
         assert_eq!(project(&late), encoded);
         let (held, _) = RootRegister::decode(&encoded).unwrap();
         assert!(held.published_image(root, &[2; 32]).is_some());
+        assert!(held.holds(root) && held.root_published().next().is_none(), "the birth catalog is kept and is no root of its own");
         let mut sealed = late.clone();
         sealed.resume_seal(test_seal(root));
         let installed = project(&sealed);
         assert_ne!(installed, encoded);
         let (strict, _) = RootRegister::decode(&installed).unwrap();
         assert!(strict.published_image(root, &root.1).is_some());
+        assert_eq!(strict.root_published().collect::<Vec<_>>(), [root], "a sealed root names an object wherever it lies");
         assert!(strict.published_image(root, &[2; 32]).is_none());
     }
 
@@ -4045,7 +4143,7 @@ mod tests {
         assert!(records.observe_boundary(db, AppendAuthority::fixture(1), test_seal(old), false).await.unwrap().is_some());
         assert!(records.stage_boundary(db, AppendAuthority::fixture(1), pending).await.unwrap().is_some());
         let opened = Some(pending);
-        assert_eq!(records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&RootHistory::default(), opened, Some(replacement), &required)).await.unwrap(), None);
+        assert_eq!(records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&RootHistory::default(), opened, Some(replacement), &required)).await.unwrap().0, None);
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.root_published().collect::<Vec<_>>(), [old]);
         assert_eq!(current.pending, [pending, replacement]);
@@ -4177,7 +4275,8 @@ mod tests {
             bytes: register.encode(write).unwrap(), register: register.clone(), tag: Tag(format!("{write}")), write,
         };
         let predecessor = observe(WriteId::fresh());
-        let write = RootWrite::schedule(&register, Some(&predecessor)).unwrap();
+        let Ok(edited) = register.clone().edited(2, RootEdit::Install(&register)) else { panic!("the register is of this epoch") };
+        let write = RootWrite::schedule(&edited, Some(&predecessor)).unwrap();
         let (stored, identity) = RootRegister::decode(&write.bytes).unwrap();
         assert_ne!(identity, predecessor.write);
         assert_eq!(stored, register);
@@ -4189,7 +4288,7 @@ mod tests {
         assert_eq!(write.settle(Some(&predecessor)), TaggedSettlement::Resend);
         assert_eq!(write.settle(Some(&observe(WriteId::fresh()))), TaggedSettlement::Superseded, "an equal register from another write");
         assert_eq!(write.settle(None), TaggedSettlement::Superseded);
-        let create = RootWrite::schedule(&register, None).unwrap();
+        let create = RootWrite::schedule(&edited, None).unwrap();
         assert!(create.predecessor.is_none());
         assert_eq!(create.settle(None), TaggedSettlement::Superseded, "a deletable register's absence proves nothing");
     }
@@ -4221,7 +4320,7 @@ mod tests {
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
         let (older, boundary, later) = ((6, [1; 32]), (8, [2; 32]), (10, [3; 32]));
-        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(1), boundary).await.unwrap(), Some(boundary));
+        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(1), boundary).await.unwrap().map(|staged| staged.root()), Some(boundary));
         assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(boundary), true).await.unwrap(), None);
         assert_eq!(records.registered_epoch(db).await.unwrap(), 1);
         assert!(records.registered_root(db, boundary.0, boundary.1).await.unwrap());
@@ -4229,7 +4328,7 @@ mod tests {
         assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(1), test_seal(boundary), true).await.unwrap(), Some(boundary));
         assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), older).await.unwrap(), None);
         assert_eq!(records.registered_epoch(db).await.unwrap(), 1);
-        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), later).await.unwrap(), Some(later));
+        assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(2), later).await.unwrap().map(|staged| staged.root()), Some(later));
         assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(3), test_seal(later), false).await.unwrap(), Some(later));
         let current = records.read_root_register(db).await.unwrap().unwrap();
         assert_eq!(current.epoch, 3);
@@ -4684,7 +4783,7 @@ mod tests {
         };
 
         let until = rtdb_log::WitnessedDeadline::from_micros;
-        let store = rtdb_unit_store::memory::units();
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
 
         let w100 = witness_at(100).await;
@@ -4754,11 +4853,11 @@ mod tests {
         assert!(reopened.disposal_settled(child).await.unwrap().is_none());
         reopened.sweep_segment_journals(child).await.unwrap();
         let cold = CollectionRecords::new(&store);
-        let receipt = cold.finish_disposal(child).await.unwrap().unwrap();
+        let receipt = cold.finish_disposal(child, &retirement).await.unwrap().unwrap();
         assert_eq!(receipt.lease_deadline, until(300));
-        assert_eq!(cold.finish_disposal(child).await.unwrap(), Some(receipt));
+        assert_eq!(cold.finish_disposal(child, &retirement).await.unwrap(), Some(receipt));
         assert!(cold.retired_key_leases(child).await.unwrap().holds_unbounded(w250));
-        assert!(!cold.retired_key_leases(child).await.unwrap().holds_unbounded(witness_at(301).await));
+        assert!(!cold.retired_key_leases(child).await.unwrap().holds_unbounded(after_extension));
     }
 
     #[tokio::test]
@@ -4832,7 +4931,7 @@ mod tests {
 
     #[tokio::test]
     async fn sealed_name_excludes_a_delayed_create_even_after_settlement() {
-        let store = rtdb_unit_store::memory::units();
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(33);
         let key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
@@ -4842,7 +4941,7 @@ mod tests {
             pending_segments: vec![Uuid::from_u128(1)], entries: Vec::new(),
         });
         records.prepare_declared_loss_completion(db, 3, rtdb_log::WitnessedDeadline::from_micros(200)).await.unwrap();
-        assert!(records.finish_disposal(db).await.unwrap().is_some());
+        assert!(records.finish_disposal(db, &retirement).await.unwrap().is_some());
         assert!(!records.publish_lease_row(&key, tag.as_ref(), delayed).await.unwrap());
         assert!(matches!(records.tagged_lease_row(&key).await.unwrap().0, LeaseRow::Sealed));
         assert!(records.register_segment_lease(db, SegmentId(1), Lsn(3), Lsn(5)).await.is_err());
@@ -4850,7 +4949,7 @@ mod tests {
 
     #[tokio::test]
     async fn registration_between_ready_raise_and_seal_blocks_the_stale_finisher() {
-        let store = rtdb_unit_store::memory::units();
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(34);
         let key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
@@ -4864,19 +4963,19 @@ mod tests {
         records.register_segment_lease(db, SegmentId(1), Lsn(3), Lsn(5)).await.unwrap();
         assert!(!records.publish_lease_row(&key, tag.as_ref(), LeaseRow::Sealed).await.unwrap());
         let cold = CollectionRecords::new(&store);
-        assert!(cold.finish_disposal(db).await.unwrap().is_none());
+        assert!(cold.finish_disposal(db, &retirement).await.unwrap().is_none());
         assert_eq!(cold.retired_key_leases(db).await.unwrap().pending_segments, [Uuid::from_u128(1)]);
     }
 
     #[tokio::test]
     async fn a_seal_without_its_permanent_ready_evidence_refuses_lease_reads() {
-        let store = rtdb_unit_store::memory::units();
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(35);
         let key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
         assert!(records.publish_lease_row(&key, None, LeaseRow::Sealed).await.unwrap());
         assert!(records.retired_key_leases(db).await.is_err());
-        assert!(records.finish_disposal(db).await.unwrap().is_none());
+        assert!(records.finish_disposal(db, &retirement).await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -4884,7 +4983,7 @@ mod tests {
         use rtdb_log::WitnessedDeadline;
 
         let until = WitnessedDeadline::from_micros;
-        let store = rtdb_unit_store::memory::units();
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(19);
         records.write_tombstone(db, None, DisposalEnd::Dropped { end: 10 }).await.unwrap();
@@ -4939,7 +5038,7 @@ mod tests {
             RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: until(400) },
         ], None).await.is_err());
         assert!(records.seal_disposal_leases(db, stale).await.unwrap());
-        assert_eq!(records.finish_disposal(db).await.unwrap(), Some(DisposalSettled { end: 10, lease_deadline: until(300) }));
+        assert_eq!(records.finish_disposal(db, &retirement).await.unwrap(), Some(DisposalSettled { end: 10, lease_deadline: until(300) }));
     }
 
     #[tokio::test]
@@ -4982,6 +5081,8 @@ mod tests {
             state,
         });
 
+        // Keeper time only rises, so the earlier instant is read first.
+        let at_99 = witness_at(99).await;
         let w100 = witness_at(100).await;
         // Settled row at base=1 with begins_log=false MUST NOT fabricate a log start!
         assert_eq!(
@@ -4995,7 +5096,6 @@ mod tests {
             Lsn(1),
         );
         // Authentic begins_log=true S1 + S2 advances ONLY once now.lower() reaches deadline (exact boundary).
-        let at_99 = witness_at(99).await;
         let tiled = vec![
             row(1, 9, true, SegmentRetirementState::Settled(until(100))),
             row(10, 15, false, SegmentRetirementState::Settled(until(50))),

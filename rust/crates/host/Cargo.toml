@@ -8,6 +8,22 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+default = ["servers"]
+# Client-facing HTTP/gRPC/FlightSQL/pgwire servers and adapter routes. Disabled by lean
+# simulation harnesses (`rtdb-sim`) that drive nodes directly through `rtdb-session`.
+servers = [
+    "dep:rtdb-adapter-server",
+    "dep:rtdb-adapter-api",
+    "dep:rtdb-flight-sql",
+    "dep:rtdb-grpc",
+    "dep:rtdb-native-api",
+    "dep:rtdb-pgwire",
+    "rtdb-wire/grpc",
+    "dep:tonic",
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:http-body-util",
+]
 # Deterministic sweeps only. Requires the active test-support simulation guard.
 dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "logkeeper-contract/dst-fast-crypto", "logkeeper-contract/buggify"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
@@ -28,7 +44,7 @@ rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rtdb-wire = { workspace = true, features = ["grpc"] }
+rtdb-wire.workspace = true
 rtdb-database.workspace = true
 rtdb-blob.workspace = true
 rtdb-read-tiers.workspace = true
@@ -60,14 +76,14 @@ rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-adapter-server.workspace = true
-rtdb-adapter-api.workspace = true
-rtdb-native-api.workspace = true
+rtdb-adapter-server = { workspace = true, optional = true }
+rtdb-adapter-api = { workspace = true, optional = true }
+rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 aws-config = { workspace = true, optional = true }
-aws-sdk-cloudwatch = { version = "=1.136.0", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-cloudwatch = { version = "=1.146.0", default-features = false, features = ["rt-tokio"], optional = true }
 serde.workspace = true
 rtdb-outbound.workspace = true
 rtdb-writer.workspace = true
@@ -79,21 +95,21 @@ rtdb-typed = { workspace = true, optional = true }
 rtdb-auth.workspace = true
 rtdb-scratch.workspace = true
 rtdb-session.workspace = true
-rtdb-grpc.workspace = true
+rtdb-grpc = { workspace = true, optional = true }
 rtdb-resolve.workspace = true
-rtdb-pgwire.workspace = true
+rtdb-pgwire = { workspace = true, optional = true }
 rtdb-lang.workspace = true
-rtdb-flight-sql.workspace = true
+rtdb-flight-sql = { workspace = true, optional = true }
 rtdb-store-fs.workspace = true
 keyhome = { workspace = true, features = ["local"] }
 regex.workspace = true
 uuid.workspace = true
 bytes.workspace = true
 http.workspace = true
-http-body-util = "=0.1.3"
-hyper = { version = "=1.12.0", features = ["http1", "http2", "server"] }
-hyper-util = { version = "=0.1.18", features = ["tokio"] }
-tonic = { version = "=0.14.5" }
+http-body-util = { version = "=0.1.3", optional = true }
+hyper = { version = "=1.12.0", features = ["http1", "http2", "server"], optional = true }
+hyper-util = { version = "=0.1.18", features = ["tokio"], optional = true }
+tonic = { version = "=0.14.5", optional = true }
 tokio.workspace = true
 tokio-util.workspace = true
 serde_json.workspace = true
@@ -108,6 +124,7 @@ prost.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-query = { workspace = true, features = ["test-support"] }
 mimalloc.workspace = true
 rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
@@ -156,7 +173,7 @@ rtdb-text.workspace = true
 rtdb-typed.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
-rtdb-wire = { workspace = true, features = ["grpc"] }
+rtdb-wire.workspace = true
 rtdb-writer.workspace = true
 rtdb-xtdb-wire.workspace = true
 tempfile.workspace = true

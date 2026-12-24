@@ -93,6 +93,7 @@ impl KeyBucket for CompanionBucket {
             region,
             replication,
             object_lock,
+            object_store: Some(self.objects.name().to_owned()),
         })
     }
 

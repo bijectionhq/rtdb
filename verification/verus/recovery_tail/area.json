@@ -110,6 +110,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "fenced_tail_below_starts_at_zero": {
+      "defect": "`FencedTail::below` answers a tail that starts at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/tail.rs",
+          "find": "low: top",
+          "replace": "low: 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/tail.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

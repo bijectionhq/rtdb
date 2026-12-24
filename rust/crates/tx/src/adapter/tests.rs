@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::hash::Digest;
-use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, legal_hold_definition}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, Write, SWEEP_PRINCIPAL}};
+use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, legal_hold_definition}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL}};
 use rtdb_index::total::Overflow;
 use rtdb_value::{coord::Version, labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
 use super::SubmitFrame;
@@ -141,10 +141,10 @@ impl Predecessor for View {
         self.changes.get(&predicate.table).ok_or(ChangeError::Unavailable)
     }
 
-    fn witness_conflict(&self, sealed: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> {
-        self.witness_conflicts.get(sealed).copied().ok_or(Refusal::InvalidReadWitness)
+    fn witness_conflict(&self, sealed: &[u8], _: Timestamp) -> Result<Option<Version>, WitnessError> {
+        self.witness_conflicts.get(sealed).copied().ok_or(WitnessError::Invalid)
     }
-    fn answer_conflict(&self, _: &[u8], _: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> { Err(Refusal::InvalidReadWitness) }
+    fn answer_conflict(&self, _: &[u8], _: &[u8], _: Timestamp) -> Result<Option<Version>, WitnessError> { Err(WitnessError::Invalid) }
 
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
     fn family_hold_versions(&self, _: &BTreeSet<Vec<u8>>) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>, Refusal> {
@@ -163,6 +163,10 @@ impl Predecessor for View {
             .map(|(_, held)| held.clone())
             .collect())
     }
+    fn arm_observations_loaded(&self, _: rtdb_typed::submit::Branch) -> bool { true }
+    fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
+    fn erases_in_parts(&self) -> bool { false }
+    fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
 }
 
 mod bounds;
@@ -461,6 +465,68 @@ fn added(view: &View, add: BoundedAdd) -> Row {
     let BatchOutcome::Writes { writes, .. } = outcome(view, &submit(vec![Mutation::Add(add)])) else { panic!("writes") };
     let Write::Put { row, .. } = &writes[0] else { panic!("a put") };
     row.clone()
+}
+
+/// The slices of one counter in a table with valid time and a lifetime: `[from, to)`, the balance and the expiry.
+fn counter_slices(slices: &[(i64, i64, i64, Option<i64>)]) -> View {
+    let mut view = with_lifetime();
+    view.definitions.get_mut(&table()).unwrap().def.valid_mode = true.into();
+    let rows = slices.iter().map(|&(from, to, balance, expires)| Row {
+        valid: ValidTime { from, to: Some(to) }, ..counter_row(balance, expires)
+    }).collect::<Vec<_>>();
+    view.rows.insert((table(), row_key(b"home", b"c")), rows);
+    view
+}
+
+#[test]
+fn an_add_that_creates_a_row_leaves_the_live_slices_beside_it() {
+    for (slices, valid, balance) in [
+        (&[][..], ValidTime::ALWAYS, 1),
+        (&[(150, 200, 7, None), (100, 110, 5, None)][..], ValidTime { from: 110, to: Some(150) }, 1),
+        (&[(150, 200, 7, None), (115, 130, 6, Some(119)), (100, 110, 5, None)][..], ValidTime { from: 110, to: Some(150) }, 1),
+        (&[(150, 200, 7, Some(119)), (100, 110, 5, None)][..], ValidTime { from: 110, to: None }, 1),
+        (&[(150, 200, 7, None), (115, 130, 6, None), (100, 110, 5, None)][..], ValidTime { from: 115, to: Some(130) }, 7),
+    ] {
+        let view = counter_slices(slices);
+        let row = added(&view, counter(1, None));
+        assert_eq!((row.valid, &row.columns["balance"]), (valid, &Value::Int64(balance)));
+        let mut batch = submit(Vec::new());
+        batch.alternative = Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, None)]).unwrap()),
+            on_false: Vec::new(),
+        });
+        let BatchOutcome::Writes { branch: Branch::Primary, writes, .. } = outcome(&view, &batch) else { panic!("writes") };
+        assert_eq!(writes, [Write::Put { table: table(), row }]);
+    }
+}
+
+#[test]
+fn an_add_creates_its_row_beside_the_slices_that_the_mutations_before_it_leave() {
+    let mut view = counter_slices(&[(150, 200, 7, None), (121, 140, 6, None), (100, 110, 5, None)]);
+    let erased = view.rows.get_mut(&(table(), row_key(b"home", b"c"))).unwrap().get_mut(1).unwrap();
+    erased.units.insert(b"unit/subject".to_vec());
+    view.unit_versions = vec![carrying(erased.clone(), 50)];
+    let Mutation::Put { row: slice, .. } = put(b"c", "ada") else { unreachable!("a put") };
+    let earlier = |from, to| Mutation::Put { table: table(), row: PutRow {
+        valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), ..slice.clone()
+    } };
+    let retract = Mutation::Retract {
+        table: table(), place: b"home".to_vec(), id: b"c".to_vec(),
+        from: Some(Instant::At(100)), to: Some(Instant::At(110)), units: Default::default(),
+    };
+    for (before, from, to) in [
+        (Vec::new(), 110, 121),
+        (vec![earlier(112, 115)], 115, 121),
+        (vec![earlier(121, 125), earlier(145, 160)], 110, 121),
+        (vec![erase_of(b"unit/subject")], 110, 150),
+        (vec![retract, erase_of(b"unit/subject")], i64::MIN, 150),
+    ] {
+        let ops = before.into_iter().chain([Mutation::Add(counter(1, None))]).collect();
+        let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
+        let Some(Write::Put { row, .. }) = writes.last() else { panic!("a put") };
+        assert_eq!(row.valid, ValidTime { from, to: Some(to) });
+        assert_eq!(row.columns["balance"], Value::Int64(1));
+    }
 }
 
 #[test]
@@ -831,9 +897,9 @@ fn a_removal_carries_its_units_and_refuses_a_closed_one_whether_or_not_the_row_i
     let erase = || Mutation::Erase(EraseUnits { units: units.clone(), permit: [1; 32], hold: None, requested_at: None });
     let invalid: BTreeSet<_> = [Vec::new()].into();
     for id in [b"a".as_slice(), b"gone"] {
-        assert!(matches!(outcome(&view, &submit(vec![delete(id, &units), erase()])),
-            BatchOutcome::Refused(Refusal::Erased { mutation: 0, .. })), "a unit this batch closes");
-        assert!(matches!(outcome(&view, &submit(vec![delete(id, &invalid)])), BatchOutcome::Refused(_)));
+        assert_eq!(decide(&view, &submit(vec![delete(id, &units), erase()])).unwrap_err(),
+            Refusal::Erased { mutation: 0, unit: b"unit/read".to_vec() }, "a unit this batch closes");
+        assert!(decide(&view, &submit(vec![delete(id, &invalid)])).is_err());
     }
 }
 
@@ -1038,6 +1104,36 @@ fn an_erase_counts_what_each_hold_loses_and_a_lift_counts_nothing() {
     let (_, losses) = judged(&standing, vec![takes, lift]);
     assert_eq!(lines(&losses[&0]), [(LossKind::Removed, b"second".to_vec(), 1)]);
     assert!(lines(&losses[&1]).is_empty());
+}
+
+/// A copy that was written again stands under another unit. An older version of it can go without a loss of the hold.
+#[test]
+fn an_erase_counts_a_held_copy_as_removed_only_if_no_version_of_it_stands() {
+    use rtdb_typed::held_losses::{HeldLosses, LossKind};
+
+    let (old, new) = (b"unit/old".to_vec(), b"unit/new".to_vec());
+    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None, requested_at: None });
+    let held = legal_hold_definition().table;
+    let copy = |id: &[u8], unit: &[u8]| Row {
+        columns: [(rtdb_typed::erase::HOLD_ID.to_owned(), Value::Id(b"hold".to_vec()))].into(), ..row(id, "a copy", &[unit])
+    };
+    let mut view = defined();
+    for (id, versions) in [(b"twice", &[old.as_slice(), &new][..]), (b"once.", &[old.as_slice()][..])] {
+        for (at, unit) in versions.iter().enumerate() {
+            let written = copy(id, unit);
+            view.rows.insert((held.clone(), written.key()), vec![written.clone()]);
+            view.unit_versions.push(UnitVersion { table: held.clone(), ..carrying(written, 50 + at as i64) });
+        }
+    }
+    let removed = |ops: Vec<Mutation>| {
+        let BatchOutcome::Writes { held_losses, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
+        let of = |losses: &HeldLosses| losses.lines().iter().filter(|line| line.kind == LossKind::Removed).map(|line| line.versions).sum::<u64>();
+        held_losses.values().map(of).collect::<Vec<_>>()
+    };
+    assert_eq!(removed(vec![erase(&old)]), [1], "the copy with a newer version stands, the other is gone");
+    assert_eq!(removed(vec![erase(&new)]), [1], "an older version does not come back");
+    assert_eq!(removed(vec![erase(&old), erase(&new)]), [1, 1]);
+    assert_eq!(removed(vec![erase(&new), erase(&old), erase(&old)]), [1, 1, 0], "a copy is lost once");
 }
 
 #[test]
@@ -1653,8 +1749,8 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
             self.0.indexed_guard_selection(predicate, since)
         }
         fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
-        fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.witness_conflict(sealed, time) }
-        fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.answer_conflict(sealed, recipe, time) }
+        fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> { self.0.witness_conflict(sealed, time) }
+        fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> { self.0.answer_conflict(sealed, recipe, time) }
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
         fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>, Refusal> {
             self.0.family_hold_versions(units)
@@ -1664,6 +1760,13 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
             self.0.row_deadlines(table, key)
         }
+        fn arm_observations_loaded(&self, _: rtdb_typed::submit::Branch) -> bool { true }
+        fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
+        fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { Default::default() }
+        fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> { None }
+        fn declared_reaction_keys(&self, _: &TableName) -> &[rtdb_typed::changes::DeclaredReactionKey] { &[] }
+        fn erases_in_parts(&self) -> bool { false }
+        fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
     }
     assert_eq!(decide_with(&Unread(defined()), &submit(vec![put_in(b"a", &[b"missing-unit-id"])])).unwrap_err(), Refusal::EvidenceUnavailable);
     assert!(matches!(decide_with(&Unread(defined()), &submit(vec![put(b"a", "ada")])), Ok(Resolution::Append(_))), "a row without units reads no unit");

@@ -1,0 +1,50 @@
+{
+  "summary": "How SQL operators read the dates of a stream of batches. Two inputs are read as projected as soon as one of them is, in either order.",
+  "caller_sources": [
+    "rust/crates/query/src/operators.rs",
+    "rust/crates/query-operators/src/batch_join.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::batch_shape::BatchShape::admits_dates": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::BatchShape::merge": "rust/crates/query-operators/src/batch_shape.rs"
+  },
+  "controls": {
+    "the_first_input_decides": {
+      "defect": "The rows of two inputs together are read as the first input is.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "            (Self::Native, Self::Native) => Self::Native,",
+          "replace": "            (Self::Native, _) => Self::Native,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_native_batch_admits_dates": {
+      "defect": "The dates of a native batch are read as those of a projected one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "matches!(self, Self::Projected)",
+          "replace": "matches!(self, Self::Native)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "admits_dates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

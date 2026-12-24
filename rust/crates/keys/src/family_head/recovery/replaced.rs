@@ -28,16 +28,18 @@ pub struct ReplacedRegion {
     loss: Uuid,
     region: String,
     since: Timestamp,
+    images_end: Timestamp,
 }
 
 impl ReplacedRegion {
     /// `cell` is the lost Cell in `region` and `loss` the operation of its declared loss. `since` is the time of the
-    /// certified cut the family was imported at: the last time the region is known to have answered.
-    pub fn new(cell: &str, loss: Uuid, region: &str, since: Timestamp) -> Result<Self> {
+    /// certified cut the family was imported at: the last time the region is known to have answered. `images_end` is when
+    /// the last recovery image of the family in that cut ends, after which nobody imports another database of it.
+    pub fn new(cell: &str, loss: Uuid, region: &str, since: Timestamp, images_end: Timestamp) -> Result<Self> {
         if cell.is_empty() || loss.is_nil() || region.is_empty() {
             return Err(fault("A replaced region requires its name, its Cell and its declared loss"));
         }
-        Ok(Self { cell: cell.to_owned(), loss, region: region.to_owned(), since })
+        Ok(Self { cell: cell.to_owned(), loss, region: region.to_owned(), since, images_end })
     }
 
     pub fn cell(&self) -> &str { &self.cell }
@@ -59,6 +61,9 @@ impl ReplacedRegions {
 
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
     pub fn iter(&self) -> std::slice::Iter<'_, ReplacedRegion> { self.0.iter() }
+
+    /// When the last recovery image of the family ends, over every loss. `None` for a family founded here.
+    pub fn images_end(&self) -> Option<Timestamp> { self.0.iter().map(|lost| lost.images_end).max() }
 
     /// The place of the one loss `destroyed` speaks of.
     fn place_of(&self, destroyed: &DestroyedRegion) -> Option<usize> {
@@ -98,19 +103,20 @@ impl ReplacedRegions {
 
     pub(super) fn write(&self, out: &mut Encoder<Vec<u8>>) -> std::result::Result<(), Error<Infallible>> {
         out.array(self.0.len() as u64)?;
-        for ReplacedRegion { cell, loss, region, since } in &self.0 {
-            out.array(4)?.str(cell)?.bytes(loss.as_bytes())?.str(region)?.i64(since.0)?;
+        for ReplacedRegion { cell, loss, region, since, images_end } in &self.0 {
+            out.array(5)?.str(cell)?.bytes(loss.as_bytes())?.str(region)?.i64(since.0)?.i64(images_end.0)?;
         }
         Ok(())
     }
 
     pub(super) fn read(input: &mut Decoder<'_>) -> Option<Self> {
         let regions = Self(list(input, |input| {
-            array(input, 4)?;
+            array(input, 5)?;
             let cell = input.str().ok()?.to_owned();
             let loss = uuid(input)?;
             let region = input.str().ok()?.to_owned();
-            ReplacedRegion::new(&cell, loss, &region, Timestamp(input.i64().ok()?)).ok()
+            let since = Timestamp(input.i64().ok()?);
+            ReplacedRegion::new(&cell, loss, &region, since, Timestamp(input.i64().ok()?)).ok()
         })?);
         regions.distinct().then_some(regions)
     }
@@ -266,7 +272,7 @@ mod tests {
     use super::*;
 
     fn lost(cell: &str, loss: u128) -> ReplacedRegion {
-        ReplacedRegion::new(cell, Uuid::from_u128(loss), "east", Timestamp(17)).unwrap()
+        ReplacedRegion::new(cell, Uuid::from_u128(loss), "east", Timestamp(17), Timestamp(20)).unwrap()
     }
 
     #[test]
@@ -276,11 +282,12 @@ mod tests {
         assert_eq!(second.iter().map(ReplacedRegion::cell).collect::<Vec<_>>(), ["a", "b"]);
         assert_eq!(ReplacedRegions::decode(&second.encode()).unwrap(), second);
         assert!(!second.same_losses(&first) && !first.same_losses(&second));
+        assert_eq!((second.images_end(), ReplacedRegions::default().images_end()), (Some(Timestamp(20)), None));
         assert!(second.followed_by(lost("a", 3)).is_err());
         assert!(second.followed_by(lost("c", 2)).is_err());
-        assert!(ReplacedRegion::new("", Uuid::from_u128(1), "east", Timestamp(17)).is_err());
-        assert!(ReplacedRegion::new("a", Uuid::nil(), "east", Timestamp(17)).is_err());
-        assert!(ReplacedRegion::new("a", Uuid::from_u128(1), "", Timestamp(17)).is_err());
+        assert!(ReplacedRegion::new("", Uuid::from_u128(1), "east", Timestamp(17), Timestamp(20)).is_err());
+        assert!(ReplacedRegion::new("a", Uuid::nil(), "east", Timestamp(17), Timestamp(20)).is_err());
+        assert!(ReplacedRegion::new("a", Uuid::from_u128(1), "", Timestamp(17), Timestamp(20)).is_err());
         let mut trailing = second.encode();
         trailing.push(0);
         assert!(ReplacedRegions::decode(&trailing).is_none());

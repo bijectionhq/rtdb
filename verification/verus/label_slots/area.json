@@ -123,6 +123,193 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "stems_as_slice_always_empty": {
+      "defect": "`as_slice` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn as_slice(&self) -> &[Tag] { self.held.as_slice() }",
+          "replace": "pub fn as_slice(&self) -> &[Tag] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "as_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stems_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn len(&self) -> usize { self.held.len() }",
+          "replace": "pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dictionary_as_slice_always_empty": {
+      "defect": "`as_slice` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn as_slice(&self) -> &[Tag] { self.stems.as_slice() }",
+          "replace": "pub fn as_slice(&self) -> &[Tag] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "as_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slots_bits_always_0": {
+      "defect": "`bits` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn bits(self) -> u128 { self.bits }",
+          "replace": "pub fn bits(self) -> u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_refuses_ordered_stems": {
+      "defect": "`Stems::admit` refuses a list in order.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "        Some(Self { held: listed })\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stems_place_always_0": {
+      "defect": "`place` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "at\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "of_loses_the_upper_half": {
+      "defect": "`Stems::of` leaves out the upper half of the tags.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "Self::of(low).merged(&Self::of(high))",
+          "replace": "Self::of(low)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meets_denies_a_shared_stem": {
+      "defect": "`Stems::meets` denies a stem that both lists hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "                return true;\n            }\n            at += 1;\n        }\n        false",
+          "replace": "                return false;\n            }\n            at += 1;\n        }\n        false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "meets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "marks_of_the_other_slots": {
+      "defect": "`Dictionary::marks` joins the marks of the slots that are not set.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "if slots.bits & (1u128 << (at as u128)) != 0 {",
+          "replace": "if slots.bits & (1u128 << (at as u128)) == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "marks",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "no_tag_is_shared": {
+      "defect": "The tags that both sides hold are forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "        stems\n    }\n\n    /// Whether both sides have a tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires self.well(), other.well(),",
+          "replace": "        Self::new()\n    }\n\n    /// Whether both sides have a tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        requires self.well(), other.well(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "shared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_label_has_a_slot": {
+      "defect": "No label of the page has a slot, so a read for that label skips the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "assert(labels@.take(at as int) =~= labels@); }\n        Slots { bits }",
+          "replace": "assert(labels@.take(at as int) =~= labels@); }\n        Slots { bits: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

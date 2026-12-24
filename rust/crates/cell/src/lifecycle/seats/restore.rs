@@ -140,6 +140,12 @@ impl Seats {
         self.databases.reader_database(DatabaseId::from(db.0)).await?.give_up_lost_restore(&log, evidence).await
     }
 
+    /// Gives up the restore `retry_digest` of `db`, which was refused for good, under the caller's turn. `false` when the head
+    /// is hidden or not parked, and nothing is written then.
+    pub async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool> {
+        self.databases.reader_database(DatabaseId::from(db.0)).await?.give_up_refused_restore(&self.log(db), retry_digest).await
+    }
+
     /// The head a restore would replace. While a restore is pending that head is its parked base, which a reader may see
     /// and nobody may write.
     pub async fn restore_basis(&self, db: Db) -> Result<HeadView> {
@@ -248,7 +254,7 @@ impl Seats {
     }
 
     pub(in crate::lifecycle) async fn resume_cut(
-        &self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<&[u8]>,
+        &self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<&KeptSeal>,
     ) -> Result<crate::lifecycle::acts::ResumeCut> {
         let log = self.log(db);
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
@@ -257,22 +263,20 @@ impl Seats {
             return Err(head_moved(db, "the parked suspension changed before Resume"));
         }
         let at = observed.head.value.recorded();
+        let parked = ParkedCut {
+            head_position: at.0, head_version: expected_version,
+            time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
+        };
         // Only an erase moves the head past the fence. Without one, the seal the suspension kept is the seal of this cut.
-        let sealed = if at.0 == fence.head_position {
-            fence_sealed.map(<[u8]>::to_vec)
+        let (cut, sealed) = if at.0 == fence.head_position {
+            (parked.suspended_at(fence.cut_version), fence_sealed.cloned())
         } else {
-            self.cut_seal_at_observation(db, &log, &observed, at).await?.and_then(|seal| seal.bytes())
+            self.suspension_cut(db, &observed, parked, None).await?
         };
         if at.0 != 0 && sealed.is_none() {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The Resume cut has no exact seal"));
         }
-        Ok(crate::lifecycle::acts::ResumeCut {
-            cut: SuspensionCut {
-                head_position: at.0, head_version: expected_version,
-                time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
-            },
-            sealed,
-        })
+        Ok(crate::lifecycle::acts::ResumeCut { cut, sealed })
     }
 
     /// The exact cut `db` restores to as of `as_of_micros`, read from a restore's pending basis if one stands,

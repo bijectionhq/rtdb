@@ -107,7 +107,7 @@ impl ReplayError {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
             Self::Regressed(error) | Self::Failed { error, .. } => error,
-            Self::Extension { kind, .. } => kind.anomaly(),
+            Self::Extension { kind, at, .. } => refused_at(kind.anomaly(), at),
         }
     }
 
@@ -121,10 +121,16 @@ impl ReplayError {
         if checkpoint::resumable(state.head.0, at.0, through.0, anchor) {
             Self::Extension { at, through, kind, resume: Box::new(state) }
         } else {
-            Self::failed(kind.anomaly(), None)
+            Self::failed(refused_at(kind.anomaly(), at), None)
         }
     }
 }
+
+/// The context entry of a refusal that names the position of the record at which a replay stopped.
+pub const REFUSED_RECORD: &str = "refused_record";
+
+/// `error`, met by a replay at the record `at`.
+pub fn refused_at(error: Anomaly, at: Lsn) -> Anomaly { error.with_context(REFUSED_RECORD, at.0.into()) }
 
 fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayError {
     match error {
@@ -169,7 +175,7 @@ pub struct Committed {
     prepared_census: Option<PreparedCensus>,
     erase_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     /// The buffers the reads a record derives its index entries from are prefetched through
-    /// ([`Committed::prepare_index_reads`]).
+    /// ([`TransactState::apply_prefetched`]).
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     /// The first position this state retains, never above `head + 1`. An opening sets `head` right below it
     /// ([`Committed::over`]). A trim moves it only to a floor the log reported on a read of a position at or below
@@ -1067,7 +1073,6 @@ impl Committed {
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
             Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
         ));
-        crate::typed::bound_places::check_opening_bounds(&head, &buffers, &catalogs.memory).await?;
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
@@ -1306,12 +1311,12 @@ impl Committed {
                     Ok(opening) => opening,
                     Err(error) => match ExtensionKind::from_anomaly(&error) {
                         Some(kind) => return Err(ReplayError::extension(state, lsn, end, kind, None)),
-                        None => return Err(ReplayError::failed(error, Some(state))),
+                        None => return Err(ReplayError::failed(refused_at(error, lsn), Some(state))),
                     },
                 };
                 let stored = Sha256::digest(&bytes).into();
                 if let Err(error) = opening.check_import(lsn, &state) {
-                    return Err(ReplayError::failed(error, Some(state)));
+                    return Err(ReplayError::failed(refused_at(error, lsn), Some(state)));
                 }
                 if let Err(error) = state.apply_log(db_log, lsn, opening.entry, opening.charge).await {
                     // A root is collected only once a newer one covers its cut. The opening starts at the newest root up to
@@ -1323,7 +1328,7 @@ impl Committed {
                     if let Some(kind) = ExtensionKind::from_anomaly(&error) {
                         return Err(ReplayError::extension(state, lsn, end, kind, None));
                     }
-                    return Err(ReplayError::failed(error, Some(state)));
+                    return Err(ReplayError::failed(refused_at(error, lsn), Some(state)));
                 }
                 state.read_back(stored, opening.digest).map_err(ReplayError::Regressed)?;
                 state.stand_on(records.consumed()).map_err(ReplayError::Regressed)?;
@@ -1352,7 +1357,9 @@ impl Committed {
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn,
         expected: Option<FrameCoordinates>,
     ) -> std::result::Result<Self, ReplayError> {
-        let (floor, mut decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| db_log.decode_charged(lsn, bytes)).await
+        let (floor, mut decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
+            db_log.decode_charged(lsn, bytes).map_err(|error| refused_at(error, lsn))
+        }).await
             .map_err(|error| ReplayError::failed(error, None))?;
         let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?);
         let extension = match &retained_end {
@@ -1488,7 +1495,7 @@ impl Committed {
         for Retained { at, entry: opening, digest, consumed } in decoded {
             let is_covered = checkpoint.as_ref().is_some_and(|(through, _, _, _)| at <= *through);
             if !is_covered {
-                opening.check_import(at, &state).map_err(|error| ReplayError::failed(error, None))?;
+                opening.check_import(at, &state).map_err(|error| ReplayError::failed(refused_at(error, at), None))?;
             }
             let exact = opening.digest;
             let previous = if is_covered {
@@ -1498,7 +1505,7 @@ impl Committed {
             };
             let DecodedEntry { entry, charge, .. } = opening;
             let mut checked = state.check_entry(at, &entry, previous, cell)
-                .map_err(|error| ReplayError::failed(error, None))?;
+                .map_err(|error| ReplayError::failed(refused_at(error, at), None))?;
             checked.segment = FrameSegment::of(db_log, at);
             if is_covered && let Some(admitted) = &mut covered {
                 admitted.advance(&checked, &entry.sections, &state.readable_schemas, exact)
@@ -1511,7 +1518,7 @@ impl Committed {
                 if let Some(kind) = ExtensionKind::from_anomaly(&error) {
                     return Err(ReplayError::extension(state, at, end, kind, anchor));
                 }
-                return Err(ReplayError::failed(error, None));
+                return Err(ReplayError::failed(refused_at(error, at), None));
             }
             state.read_back(digest, exact).map_err(ReplayError::Regressed)?;
             state.stand_on(consumed).map_err(ReplayError::Regressed)?;
@@ -1592,6 +1599,28 @@ impl Committed {
     ) -> Option<impl ExactSizeIterator<Item = (&Record, &rtdb_history::Entry)>> {
         let (from, end) = rows_below::resident(self.floor.0, first.0, last.0, self.records.len())?;
         Some(self.records.get(from..end)?.iter().zip(self.entry_sections.get(from..end)?))
+    }
+
+    /// The cut whose rows and batch times this state holds at its head, named at the version of the head itself. A record
+    /// that decides nothing leaves the cut of the transactions at the last decision, and a root at the head stands above it.
+    ///
+    /// `None` where a record above the last decision is not shown to decide nothing: the state has let it go, or it carries
+    /// a decision that moved no cut. The root that this state opened from answers for the records at or below its frontier.
+    pub fn undecided_through_head(&self) -> Result<Option<rtdb_value::coord::TimedCut>> {
+        let version = self.stream.version(self.head)?;
+        let cut = self.transactions.cut();
+        let known = self.rooted_through().map_or(cut.basis.version(), |rooted| rooted.max(cut.basis.version()));
+        if known > version { return Ok(None); }
+        if known < version {
+            let first = self.stream.own_lsn(Version(known.0.saturating_add(1)))?;
+            let Some(records) = self.retained_entries(first, self.head) else { return Ok(None) };
+            for (record, sections) in records {
+                if !decides_nothing(record, sections)? { return Ok(None); }
+            }
+        }
+        Ok(Some(rtdb_value::coord::TimedCut {
+            basis: rtdb_value::coord::Cut::new(cut.basis.database_id(), version.0), system_time: cut.system_time,
+        }))
     }
 
     /// Records the digest of the log bytes of the record just applied at the head.
@@ -1810,7 +1839,7 @@ impl Committed {
 
     /// Load the catalog leaves the entry at `lsn` folds before stepping them.
     /// A root publication prepares its own checkpoint after checking the cut and predecessor.
-    async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>, batch: Option<&EntryBatch>) -> Result<()> {
+    async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
         self.prepared_census = None;
         self.prepared_census = self.prepare_census(lsn, entry).await?;
         // A covered event needs no preparation. Loading its leaves would replace the opened catalog.
@@ -1832,13 +1861,6 @@ impl Committed {
                 let localized = head.localize_fork_pages().await?;
                 self.transactions.rebase(localized)?;
             }
-        }
-        // Last, at the head the record applies to: the reads its index entries derive from (wave 46 I1).
-        if let Some(EntryBatch::Application(tx)) = batch
-            && !self.rooted(self.version_of(lsn)?)
-        {
-            crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx)?;
-            self.prepare_index_reads(&TransactionRecord::Tx(tx.clone())).await?;
         }
         Ok(())
     }
@@ -1895,13 +1917,6 @@ impl Committed {
             _ => return Err(invalid("A census snapshot must accompany one control transition")),
         };
         Ok(Some(PreparedCensus { predecessor: self.head, version, sections: sections.clone(), fold: census }))
-    }
-
-    /// Prefetches at the head the reads `record` derives its index entries from ([`TransactState::index_reads`]) and
-    /// hands them to the synchronous apply: a replica derives the entries the leader derived from the same log, and
-    /// nothing derived is logged.
-    pub async fn prepare_index_reads(&mut self, record: &TransactionRecord) -> Result<()> {
-        self.transactions.prefetch_index_reads(&self.buffers, record).await
     }
 
     async fn install_restore_census(&mut self, version: Version, restored: HeadState) -> Result<()> {
@@ -2023,7 +2038,6 @@ impl Committed {
                 || self.stream.check_aligned(frame.at, version).is_err() || self.rooted(version)
                 || matches!(FrameSegment::of(log, frame.at), FrameSegment::First { boundary: Some(_) })
                 || frame.meta.staging_root() != staging
-                || crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx).is_err()
             {
                 return Ok(None);
             }
@@ -2091,7 +2105,7 @@ impl Committed {
         let mut candidate = ApplyCandidate::new(self);
         candidate.charge(charge)?;
         if matches!(preparation, ReplayPreparation::LoadResidency) {
-            candidate.prefix.make_resident(lsn, &entry, checked.batch.as_ref()).await?;
+            candidate.prefix.make_resident(lsn, &entry).await?;
         }
         let receipt = candidate.prefix.fold_entry(lsn, entry, checked, resolve_version).await?;
         candidate.previous = None;
@@ -2452,6 +2466,17 @@ impl Committed {
     }
 }
 
+/// Whether a record decides no transaction and no restore. The sections say so by their families, and a name without a family
+/// is no such section. A batch that carries only an observation of the trust root writes no row and moves no cut.
+fn decides_nothing(record: &Record, sections: &rtdb_history::Entry) -> Result<bool> {
+    match record {
+        Record::Extension(_) => Ok(false),
+        Record::Beacon | Record::Reservation(_) => {
+            Ok(sections.all_in(SectionFamily::decides_nothing) || crate::transact::is_trust_only_entry(sections)?)
+        }
+    }
+}
+
 fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
     if entry.coordinates.stream != FrameStream::Home || entry.coordinates.ordinal != 0 {
         return Err(rtdb_history::frame_header::extension_unsupported());
@@ -2589,6 +2614,38 @@ mod schema_admission_tests {
         let end = u64::MAX;
         assert!(matches!(index.backfill(end - 4, end, &packet, end, end, |d| *d), Backfill::Done));
         assert_eq!(index.read(end, end), Some(vec![7; 32]));
+    }
+
+    #[tokio::test]
+    async fn a_head_above_its_last_decision_is_named_only_over_retained_records_that_decide_nothing() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::{history::TrustRevocations, sections::{RootCovered, TxBatch}};
+        use rtdb_domain::principal_revocation::TerminalPrincipalRevocation;
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(Uuid::from_u128(42), &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await?;
+        for at in 1..=2 {
+            state.apply(Lsn(at), Entry {
+                record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+                sections: rtdb_history::Entry::default(), fork: None, witnessed: Vec::new(),
+            }, 1).await?;
+        }
+        let decided = state.transactions.cut();
+        assert!(decided.basis.version() < Version(2));
+        let named = state.undecided_through_head()?.expect("two Beacons decide nothing");
+        assert_eq!((named.basis.version(), named.system_time), (Version(2), decided.system_time));
+        assert_eq!(named.basis.database_id(), decided.basis.database_id());
+        state.trim_to(Lsn(2));
+        assert_eq!(state.undecided_through_head()?, None, "a record that was let go shows nothing");
+
+        let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(9))?;
+        let trust = crate::transact::trust_only_entry(&TrustRevocations::new(vec![row])?.unwrap())?;
+        assert!(decides_nothing(&Record::Beacon, &trust)?);
+        assert!(decides_nothing(&Record::Beacon, &rtdb_history::Entry::single(&RootCovered { publication: 3, through: 2, root: [1; 32] })?)?);
+        let batch = rtdb_history::Entry::single(&TxBatch { payload: vec![0x0a, 0], objects: vec![] })?;
+        assert!(!decides_nothing(&Record::Beacon, &batch)?, "a batch decides, whatever cut the fold stands at");
+        Ok(())
     }
 
     #[tokio::test]
@@ -3490,7 +3547,7 @@ mod stream_index_tests {
         state.stream = coordinates;
         state.stream_fixed = true;
 
-        let refusal = state.make_resident(lsn, &entry(stale)?, None).await.unwrap_err();
+        let refusal = state.make_resident(lsn, &entry(stale)?).await.unwrap_err();
         assert_eq!(refusal.code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
         assert_eq!(state.head, Lsn(7));
         assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), None);
@@ -3498,7 +3555,7 @@ mod stream_index_tests {
         assert_eq!(state.transactions.head().meta.instant_series().series[&key].blocks()[0].row_count, 2);
 
         let accepted = entry(current)?;
-        state.make_resident(lsn, &accepted, None).await?;
+        state.make_resident(lsn, &accepted).await?;
         let substituted = state.apply(lsn, entry(stale)?, 0).await.unwrap_err();
         assert_eq!(substituted.code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
         assert_eq!(state.head, Lsn(7));
@@ -3564,9 +3621,11 @@ mod stream_index_tests {
             db, through, chain: batch_seal.chain, root: root_digest(&parent_root), last_masking,
             evidence: CheckpointEvidence::Committed { genesis: genesis.header(), batch_seal },
         };
-        publication::put_root(store, parent, 1, &published, checkpoint.clone()).await.unwrap();
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-            .write_root_register(parent, 1, [(root_lsn.0, root.digest)], None).await.unwrap();
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
+        let (author, registered) = (rtdb_log::AppendAuthority::fixture(1), (root_lsn.0, root.digest));
+        records.stage_boundary(parent, author, registered).await.unwrap();
+        publication::put_unstaged_root(store, parent, 1, &published, checkpoint.clone()).await.unwrap();
+        assert_eq!(records.cover_boundary(parent, author, registered, &checkpoint).await.unwrap(), Some(registered));
         let cold = ColdRoot::Fork(ForkRoot {
             parent, at: root_lsn.0, frontier: parent_version, root: root.digest, cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(200), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),

@@ -67,35 +67,6 @@ impl SelectionWalk<'_> {
     }
 }
 
-/// `a <= b <= c`.
-pub proof fn chained(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
-    requires !lex::before(b, a), !lex::before(c, b),
-    ensures !lex::before(c, a),
-{
-    lex::order(a, b);
-    if a != b && lex::before(c, a) { lex::transitive(c, a, b); }
-}
-
-/// `a < b <= c`.
-pub proof fn leads(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
-    requires lex::before(a, b), !lex::before(c, b),
-    ensures lex::before(a, c), a != c,
-{
-    lex::order(b, c);
-    if b != c { lex::transitive(a, b, c); }
-    lex::order(a, c);
-}
-
-/// `a <= b < c`.
-pub proof fn trails(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
-    requires !lex::before(b, a), lex::before(b, c),
-    ensures lex::before(a, c), a != c,
-{
-    lex::order(a, b);
-    if a != b { lex::transitive(a, b, c); }
-    lex::order(a, c);
-}
-
 }
 
 #[inline]
@@ -173,9 +144,9 @@ pub(crate) fn of_page<E, F: Fn(usize) -> Result<[u8; 16], E>>(rows: usize, id_at
             lex::order(a, b);
             lex::order(b, c);
             lex::order(a, c);
-            chained(a, b, c);
-            if o1 == Ordering::Less { leads(a, b, c); }
-            if o2 == Ordering::Less { trails(a, b, c); }
+            lex::chained(a, b, c);
+            if o1 == Ordering::Less { lex::leads(a, b, c); }
+            if o2 == Ordering::Less { lex::trails(a, b, c); }
         }
         assert(vstd::std_specs::slice::cmp_fn_total_on(rank, ids));
     }
@@ -219,7 +190,7 @@ pub(crate) fn in_order(keys: &[[u8; 16]]) -> bool {
             assert forall|a: int, b: int| 0 <= a <= b < i + 1 && b < keys@.len()
                 implies !lex::before(#[trigger] keys@[b]@, #[trigger] keys@[a]@) by {
                 if b == i {
-                    if a == i { lex::order(keys@[a]@, keys@[a]@); } else { chained(keys@[a]@, keys@[i - 1]@, keys@[i as int]@); }
+                    if a == i { lex::order(keys@[a]@, keys@[a]@); } else { lex::chained(keys@[a]@, keys@[i - 1]@, keys@[i as int]@); }
                 }
             }
         }
@@ -259,7 +230,7 @@ fn seek(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> usize {
     proof! {
         if near {
             assert forall|i: int| from <= i < keys@.len() implies !lex::before(#[trigger] keys@[i]@, key@) by {
-                chained(key@, keys@[from as int]@, keys@[i]@);
+                lex::chained(key@, keys@[from as int]@, keys@[i]@);
             }
         }
     }
@@ -267,7 +238,7 @@ fn seek(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> usize {
     proof! {
         assert forall|i: int, j: int| from <= i < j < to && lex::before(#[trigger] keys@[j]@, key@)
             implies lex::before(#[trigger] keys@[i]@, key@) by {
-            trails(keys@[i]@, keys@[j]@, key@);
+            lex::trails(keys@[i]@, keys@[j]@, key@);
         }
     }
     let test = {
@@ -305,7 +276,7 @@ pub(crate) fn rows_of(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> (usize,
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|i: int| from <= i < low + step implies lex::before(#[trigger] keys@[i]@, key@) by {
-                if i >= low { trails(keys@[i]@, keys@[low + step - 1]@, key@); }
+                if i >= low { lex::trails(keys@[i]@, keys@[low + step - 1]@, key@); }
             }
         }
         low += step;
@@ -315,11 +286,11 @@ pub(crate) fn rows_of(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> (usize,
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|i: int| high <= i < keys@.len() implies !lex::before(#[trigger] keys@[i]@, key@) by {
-            chained(key@, keys@[high as int]@, keys@[i]@);
+            lex::chained(key@, keys@[high as int]@, keys@[i]@);
         }
         assert forall|i: int, j: int| low <= i < j < high && lex::before(#[trigger] keys@[j]@, key@)
             implies lex::before(#[trigger] keys@[i]@, key@) by {
-            trails(keys@[i]@, keys@[j]@, key@);
+            lex::trails(keys@[i]@, keys@[j]@, key@);
         }
     }
     let test = {
@@ -346,7 +317,7 @@ pub(crate) fn rows_of(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> (usize,
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|i: int| end <= i < keys@.len() implies lex::before(key@, #[trigger] keys@[i]@) by {
-            leads(key@, keys@[end as int]@, keys@[i]@);
+            lex::leads(key@, keys@[end as int]@, keys@[i]@);
         }
     }
     (start, end)
@@ -368,7 +339,7 @@ fn seek_probe(probes: &[Iid], from: usize, key: &[u8; 16]) -> usize {
     proof! {
         if near {
             assert forall|i: int| from <= i < probes@.len() implies !lex::before(#[trigger] probes@[i].0@, key@) by {
-                chained(key@, probes@[from as int].0@, probes@[i].0@);
+                lex::chained(key@, probes@[from as int].0@, probes@[i].0@);
             }
         }
     }
@@ -376,7 +347,7 @@ fn seek_probe(probes: &[Iid], from: usize, key: &[u8; 16]) -> usize {
     proof! {
         assert forall|i: int, j: int| from <= i < j < to && lex::before(#[trigger] probes@[j].0@, key@)
             implies lex::before(#[trigger] probes@[i].0@, key@) by {
-            trails(probes@[i].0@, probes@[j].0@, key@);
+            lex::trails(probes@[i].0@, probes@[j].0@, key@);
         }
     }
     let test = {
@@ -403,7 +374,7 @@ pub(crate) fn contains(keys: &[[u8; 16]], key: &[u8; 16]) -> bool {
             assert(keys@[at as int]@ == key@);
         } else {
             assert forall|i: int| 0 <= i < keys@.len() implies #[trigger] keys@[i]@ != key@ by {
-                if i < at { lex::order(keys@[i]@, key@); } else { leads(key@, keys@[at as int]@, keys@[i]@); }
+                if i < at { lex::order(keys@[i]@, key@); } else { lex::leads(key@, keys@[at as int]@, keys@[i]@); }
             }
         }
     }
@@ -426,7 +397,7 @@ pub(crate) fn meets(keys: &[[u8; 16]], lower: &[u8; 16], upper: &[u8; 16]) -> bo
         } else {
             assert forall|i: int| 0 <= i < keys@.len()
                 implies lex::before(#[trigger] keys@[i]@, lower@) || lex::before(upper@, keys@[i]@) by {
-                if i >= at { leads(upper@, keys@[at as int]@, keys@[i]@); }
+                if i >= at { lex::leads(upper@, keys@[at as int]@, keys@[i]@); }
             }
         }
     }
@@ -454,7 +425,7 @@ pub fn intersects(keys: &[[u8; 16]], probes: &[Iid]) -> bool {
         proof! {
             assert forall|a: int, b: int| 0 <= a < at && 0 <= b < probes@.len()
                 implies #[trigger] keys@[a]@ != #[trigger] probes@[b].0@ by {
-                if a >= i && b >= j { leads(keys@[a]@, probe@, probes@[b].0@); }
+                if a >= i && b >= j { lex::leads(keys@[a]@, probe@, probes@[b].0@); }
             }
         }
         i = at;
@@ -473,7 +444,7 @@ pub fn intersects(keys: &[[u8; 16]], probes: &[Iid]) -> bool {
             proof! {
                 assert forall|a: int, b: int| 0 <= a < keys@.len() && 0 <= b < next
                     implies #[trigger] keys@[a]@ != #[trigger] probes@[b].0@ by {
-                    if a >= i && b >= j { leads(probes@[b].0@, keys@[i as int]@, keys@[a]@); }
+                    if a >= i && b >= j { lex::leads(probes@[b].0@, keys@[i as int]@, keys@[a]@); }
                 }
             }
             j = next;
@@ -509,7 +480,7 @@ pub fn selection_meets(probes: &[Iid], first: &Iid, last: &Iid) -> bool {
         } else {
             assert forall|i: int| 0 <= i < probes@.len()
                 implies lex::before((#[trigger] probes@[i]).0@, first.0@) || lex::before(last.0@, probes@[i].0@) by {
-                if i >= at { leads(last.0@, probes@[at as int].0@, probes@[i].0@); }
+                if i >= at { lex::leads(last.0@, probes@[at as int].0@, probes@[i].0@); }
             }
         }
     }
@@ -554,12 +525,12 @@ impl<'a> SelectionWalk<'a> {
                 assert(old(self).selection()[at].0@ == id.0@);
             } else {
                 assert forall|i: int| 0 <= i < self.probes@.len() implies (#[trigger] self.probes@[i]).0@ != id.0@ by {
-                    if i < at { lex::order(self.probes@[i].0@, id.0@); } else { leads(id.0@, self.probes@[at].0@, self.probes@[i].0@); }
+                    if i < at { lex::order(self.probes@[i].0@, id.0@); } else { lex::leads(id.0@, self.probes@[at].0@, self.probes@[i].0@); }
                 }
             }
             assert forall|later: Seq<u8>| !lex::before(later, id.0@) implies #[trigger] self.reaches(later) by {
                 assert forall|i: int| 0 <= i < self.at implies lex::before(#[trigger] self.probes@[i].0@, later) by {
-                    leads(self.probes@[i].0@, id.0@, later);
+                    lex::leads(self.probes@[i].0@, id.0@, later);
                 }
             }
         }
@@ -579,7 +550,7 @@ pub fn intervals_meet(spans: &[(Iid, Iid)], first: &Iid, last: &Iid) -> bool {
     proof! {
         assert forall|i: int, j: int| 0 <= i < j < spans@.len() && lex::before((#[trigger] spans@[j]).1.0@, first.0@)
             implies lex::before((#[trigger] spans@[i]).1.0@, first.0@) by {
-            leads(spans@[i].1.0@, spans@[j].0.0@, spans@[j].1.0@);
+            lex::leads(spans@[i].1.0@, spans@[j].0.0@, spans@[j].1.0@);
             lex::transitive(spans@[i].1.0@, spans@[j].1.0@, first.0@);
         }
     }
@@ -600,7 +571,7 @@ pub fn intervals_meet(spans: &[(Iid, Iid)], first: &Iid, last: &Iid) -> bool {
             assert forall|i: int| 0 <= i < spans@.len()
                 implies lex::before((#[trigger] spans@[i]).1.0@, first.0@) || lex::before(last.0@, spans@[i].0.0@) by {
                 if i > at {
-                    trails(spans@[at].0.0@, spans@[at].1.0@, spans@[i].0.0@);
+                    lex::trails(spans@[at].0.0@, spans@[at].1.0@, spans@[i].0.0@);
                     lex::transitive(last.0@, spans@[at].0.0@, spans@[i].0.0@);
                 }
             }

@@ -168,7 +168,7 @@ impl Signable for BirthBinding {
         let loss = &self.fence.loss;
         out.array(7)
             .and_then(|out| {
-                out.array(3)?
+                out.array(2)?
                     .array(6)?
                     .bytes(loss.operation.as_bytes())?
                     .str(&loss.source_cell)?
@@ -177,7 +177,6 @@ impl Signable for BirthBinding {
                     .bytes(&loss.manifest_digest)?
                     .u64(loss.expected_writer_generation.get())?
                     .u64(self.fence.generation.get())?
-                    .i64(self.fence.reader_expires_at.0)?
                     .bytes(self.source_database.as_bytes())?
                     .u64(self.covered_position)?
                     .u64(self.covered_version)?
@@ -192,7 +191,7 @@ impl Signable for BirthBinding {
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut input = Decoder::new(bytes);
         array(&mut input, 7)?;
-        array(&mut input, 3)?;
+        array(&mut input, 2)?;
         array(&mut input, 6)?;
         let loss = RegionLoss {
             operation: uuid(&mut input)?,
@@ -206,7 +205,6 @@ impl Signable for BirthBinding {
             fence: WriterFence {
                 loss,
                 generation: nonzero(&mut input)?,
-                reader_expires_at: Timestamp(input.i64().ok()?),
             },
             source_database: uuid(&mut input)?,
             covered_position: input.u64().ok()?,
@@ -257,7 +255,7 @@ mod tests {
                     operation: Uuid::from_u128(operation), source_cell: "source".into(), replacement_cell: "replacement".into(),
                     partner_region: "west".into(), manifest_digest: [17; 32], expected_writer_generation: NonZeroU64::MIN,
                 },
-                generation: NonZeroU64::MIN, reader_expires_at: Timestamp(60),
+                generation: NonZeroU64::MIN,
             },
             source_database: Uuid::from_u128(source), covered_position: 7, covered_version: 7,
             database_certificate_digest: [1; 32], replacement_database: Uuid::from_u128(replacement), replacement_birth_digest: [2; 32],

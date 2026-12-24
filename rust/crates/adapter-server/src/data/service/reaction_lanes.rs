@@ -3,7 +3,14 @@
 use crate::protocol::ingress_step::WriterRead;
 use super::*;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
-use rtdb_adapter_api::typed::changes::keyed::{reaction_firing, reaction_lane_lookup_to_wire};
+use rtdb_adapter_api::typed::changes::keyed::{member_start_to_wire, member_wake, reaction_firing, reaction_lane_lookup_to_wire};
+
+/// The pending wake that a lookup asks about.
+enum Lookup {
+    Lane(rtdb_typed::submit::reaction::ReactionFiring),
+    /// A wake of a reaction without a key, whose host asks where it can start to read.
+    Member(rtdb_typed::submit::reaction::MemberWake),
+}
 
 impl DataService {
     pub(super) async fn lookup_reaction_layout(
@@ -43,16 +50,26 @@ impl DataService {
         let request = self.unary_request(request, UnaryBudget::Read(2))?;
         let body = &request.body;
         crate::protocol::decode::data::database(&body.database_id)?;
-        let firing = reaction_firing(body)?;
+        let lookup = match member_wake(body)? {
+            Some(wake) => Lookup::Member(wake),
+            None => Lookup::Lane(reaction_firing(body)?),
+        };
         self.unary_writer_read(
             WriterRead::LookupReactionLane, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Reaction lane lookup refused",
             move |call, body, admitted| async move {
                 let refused = |why| refusal(Verb::LookupReactionLane, why, "Reaction lane lookup refused");
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
-                let lookup = run(&admitted, call.reaction_lane_for_firing(firing), RefusalEffect::NotApplied).await?.map_err(pre)?;
+                let reply = match lookup {
+                    Lookup::Lane(firing) => {
+                        let lane = run(&admitted, call.reaction_lane_for_firing(firing), RefusalEffect::NotApplied).await?.map_err(pre)?;
+                        reaction_lane_lookup_to_wire(&lane)
+                    }
+                    Lookup::Member(wake) =>
+                        member_start_to_wire(run(&admitted, call.member_start(wake), RefusalEffect::NotApplied).await?.map_err(pre)?),
+                };
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
                 let release = read_release(&admitted, &call).await?;
-                Ok(UnaryAnswer::cleared(Cleared::unerasable(reaction_lane_lookup_to_wire(&lookup), NoErasable::ReactionLane), release))
+                Ok(UnaryAnswer::cleared(Cleared::unerasable(reply, NoErasable::ReactionLane), release))
             },
             |mut client, request| async move { client.lookup_reaction_lane(request).await },
         ).await

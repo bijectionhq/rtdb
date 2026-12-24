@@ -46,6 +46,7 @@ fn test_catalogs() -> roots::Catalogs {
         )),
         store,
         cache: PageCache::new(memory.scope_with_limit(1 << 20)),
+        head_memory: Arc::clone(&memory),
         memory,
         fold_meta_limits: HeadLimits::default(),
         lineage_keys: rtdb_keys::memory::lineage_keys(),

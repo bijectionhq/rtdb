@@ -1,4 +1,4 @@
-use crate::production::{Preparation, activates, serves, takes_over};
+use crate::production::{Preparation, activates, outlives_rows, serves, takes_model, takes_over, trains_again};
 use vstd::prelude::*;
 
 verus! {
@@ -45,6 +45,44 @@ pub fn a_later_router_hides_none(held: u64, later: u64, cut: u64)
 {
     let out = takes_over(Some(held), Some(later), cut);
     assert(!out);
+}
+
+/// LAW: an erase takes each model that a closed unit trained, and each model of the place at which a row was taken whole.
+pub fn an_erase_takes_the_model_of_its_sample(unit: bool, row: bool, generation: bool, place: bool)
+    requires unit || (row && place),
+{
+    let out = takes_model(unit, row, generation, place);
+    assert(out);
+}
+
+/// LAW: a row whose place under an earlier definition is not known takes the models of that definition.
+pub fn an_earlier_generation_is_taken_whole(unit: bool, place: bool) {
+    let out = takes_model(unit, true, false, place);
+    assert(out);
+}
+
+/// LAW: an erase that reached no row of the table and no unit of the model leaves it.
+pub fn an_erase_elsewhere_takes_no_model(generation: bool, place: bool) {
+    let out = takes_model(false, false, generation, place);
+    assert(!out);
+}
+
+/// LAW: once either floor has reached the removal of a row, a model that was staged before the removal is taken.
+pub fn no_model_outlives_a_removed_row(staged: u64, removed: u64, raised: u64, reached: u64)
+    requires staged < removed, removed <= raised || removed <= reached,
+{
+    let out = outlives_rows(staged, raised, reached, true);
+    assert(out);
+}
+
+/// LAW: within the pause nothing is trained again, and once it is over it stays over.
+pub fn a_place_waits_once(now: i64, later: i64, taken: i64, pause: u32)
+    requires 0 <= taken, now <= later,
+{
+    let here = trains_again(now, Some(taken), pause);
+    let there = trains_again(later, Some(taken), pause);
+    proof { if now < taken + pause { assert(!here); } }
+    if here { assert(there); }
 }
 
 }

@@ -238,7 +238,7 @@ macro_rules! erased_family_fixture {
             child.forks().retained_root(None).await.unwrap();
             end_idle_hold(&child).await;
             cell.at(3_000);
-            parent.apply_transaction(&erase(4, 1)).await.unwrap();
+            cell.erase(&mut parent, &erase(4, 1)).await.unwrap();
             parent.forks().retained_root(None).await.unwrap();
             (cell, parent, child)
         }
@@ -393,7 +393,7 @@ macro_rules! suspended_writer_fixture {
                 1,
                 crate::SeatGrant::from_admission(WriterAdmission::Suspended {
                     scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
-                    fence: Some(TerminalCut { position: fence, time_micros: None }),
+                    fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(fence), version: rtdb_value::coord::Version(fence), time_micros: None }),
                     retired_through: 0,
                 }),
             ).await;

@@ -10,6 +10,7 @@ use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::{errors::WRITER_UNSEEN, records::ControlRecords};
 use rtdb_identity::{Certified, network_caps::{Job, MemberAcceptor, MemberRoute}};
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, serve_connection};
+use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_store::register::{Cell, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
@@ -59,6 +60,11 @@ impl JobBuilder for ForWriter {
         self.writers.require(&self.peer).await?;
         self.builder.build_reply(request, cancellation).await
     }
+
+    async fn build_under(&self, request: &JobRequest, uploads: &UploadLease, cancellation: &CancellationToken) -> Result<JobReply> {
+        self.writers.require(&self.peer).await?;
+        self.builder.build_under(request, uploads, cancellation).await
+    }
 }
 
 /// The route that serves the pool writers' jobs on the worker's peer listener.
@@ -87,12 +93,14 @@ mod tests {
         NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, local::LocalAuthority,
         network_caps::{self, JobClient, JobServer, MemberContext, NamedMember},
     };
-    use rtdb_maintenance::jobs::{JobKind, JobRoot, request_job};
+    use rtdb_maintenance::jobs::{JobKind, JobRoot, Renewals, request_job};
     use rtdb_store::register::RegisterStore;
     use rtdb_value::{error::AnomalyCategory, id::TableRef, timestamp::Timestamp};
     use rtdb_domain::{names::NodeId};
     use uuid::Uuid;
     struct Unoffered;
+
+    fn unrenewed() -> Renewals<'static> { Renewals::none(rtdb_effects::system::monotonic()) }
 
     #[async_trait::async_trait]
     impl JobBuilder for Unoffered {
@@ -109,7 +117,7 @@ mod tests {
         let within = Duration::from_secs(5);
         let mut stream = network.dial(address, within).await?
             .secure_client(rustls::pki_types::ServerName::try_from("rtdb-peer").unwrap(), tls, within).await?;
-        request_job(&mut stream, request).await
+        request_job(&mut stream, request, &mut unrenewed()).await
     }
 
     #[tokio::test]
@@ -153,12 +161,12 @@ mod tests {
         let mut channel = admitted.open(NamedMember {
             scope: &admitted.scope(), node: worker_node, address: "mem://worker", key: None,
         }).await.unwrap();
-        assert_eq!(request_job(&mut channel, &request).await.unwrap_err().category(), AnomalyCategory::Unavailable);
+        assert_eq!(request_job(&mut channel, &request, &mut unrenewed()).await.unwrap_err().category(), AnomalyCategory::Unavailable);
         let standing = records.member_standing(&pool, &node);
         let entered = standing.cas(None, &entry, now).await.unwrap().applied().unwrap();
-        assert!(matches!(request_job(&mut channel, &request).await.unwrap(), JobReply::NotOffered));
+        assert!(matches!(request_job(&mut channel, &request, &mut unrenewed()).await.unwrap(), JobReply::NotOffered));
         assert!(standing.withdraw(&entered, now).await.unwrap());
-        assert_eq!(request_job(&mut channel, &request).await.unwrap_err().category(), AnomalyCategory::Unavailable);
+        assert_eq!(request_job(&mut channel, &request, &mut unrenewed()).await.unwrap_err().category(), AnomalyCategory::Unavailable);
         let refused = stranger.client_config(PeerPolicy::Any).unwrap();
         assert!(ask(network.as_ref(), &address, refused, &request).await.is_err());
         cancellation.cancel();

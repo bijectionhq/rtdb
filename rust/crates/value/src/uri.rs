@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
 use unicode_normalization::UnicodeNormalization;
 use crate::error::{Anomaly, Result};
 
@@ -122,94 +123,91 @@ impl<'a> UriParts<'a> {
     /// Uses the same percent-decoding contract as `query`.
     pub fn fragment(&self) -> Option<Cow<'a, str>> { self.fragment.map(decode) }
 
-    /// The order of URIs by their normal form, the one order equality, sorting and every comparison use.
-    ///
-    /// The normal form folds ASCII case in the scheme and in a server host, and the hex case of percent escapes in
-    /// every other component. Escapes stay encoded and path segments unnormalized, as in Java URI object equality.
-    /// It compares the scheme, the fragment, then an opaque part before a hierarchical one. A hierarchical URI
-    /// compares its path and query, then a registry authority (raw, absent first) before a server one (user
-    /// information, host, port). Two URIs compare equal exactly when every component Java compares agrees.
-    pub fn compare(&self, other: &Self) -> Ordering {
-        // A registry authority (raw, possibly absent) orders before a server one.
-        let named = |parts: &UriParts<'a>, authority: Option<&'a str>| match parts.host {
-            Some(host) => (true, None, parts.user_info, Some(host), parts.port),
-            None => (false, authority, None, None, None),
-        };
-        ascii_order(self.scheme, other.scheme)
-            .then_with(|| raw_order(self.fragment, other.fragment))
-            .then_with(|| match (self.body, other.body) {
-                (UriBody::Opaque(left), UriBody::Opaque(right)) => raw_order(Some(left), Some(right)),
-                (UriBody::Opaque(_), UriBody::Hierarchical { .. }) => Ordering::Less,
-                (UriBody::Hierarchical { .. }, UriBody::Opaque(_)) => Ordering::Greater,
-                (UriBody::Hierarchical { authority: left, path: lp, query: lq }, UriBody::Hierarchical { authority: right, path: rp, query: rq }) =>
-                    raw_order(Some(lp), Some(rp)).then_with(|| raw_order(lq, rq)).then_with(|| {
-                        let (left, right) = (named(self, left), named(other, right));
-                        left.0.cmp(&right.0)
-                            .then_with(|| raw_order(left.1, right.1))
-                            .then_with(|| raw_order(left.2, right.2))
-                            .then_with(|| ascii_order(left.3, right.3))
-                            .then_with(|| left.4.cmp(&right.4))
-                    }),
-            })
-    }
-
-    /// Java URI object hash, using UTF-16 components and the same case folding as [`Self::compare`].
-    pub fn java_hash_code(&self) -> i32 {
-        let mut hash = hash_case(0,self.scheme);
-        hash = hash_component(hash,self.fragment);
-        match self.body {
-            UriBody::Opaque(value) => hash_component(hash,Some(value)),
-            UriBody::Hierarchical { authority,path,query } => {
-                hash = hash_component(hash,Some(path));
-                hash = hash_component(hash,query);
-                if self.host.is_some() {
-                    hash = hash_component(hash,self.user_info);
-                    hash = hash_case(hash,self.host);
-                    hash.wrapping_add(1949i32.wrapping_mul(self.port.unwrap_or(-1)))
-                } else { hash_component(hash,authority) }
-            }
+    /// What decides whether two URIs are equal, which comes first, and how one hashes.
+    pub fn form(&self) -> UriForm<'a> {
+        let case = |text| Folded { text, fold: Fold::Case };
+        let hex = |text| Folded { text, fold: Fold::EscapeHex };
+        UriForm {
+            scheme: self.scheme.map(case),
+            fragment: self.fragment.map(hex),
+            body: match self.body {
+                UriBody::Opaque(value) => BodyForm::Opaque(hex(value)),
+                UriBody::Hierarchical { authority, path, query } => BodyForm::Hierarchical {
+                    path: hex(path),
+                    query: query.map(hex),
+                    authority: match self.host {
+                        None => AuthorityForm::Registry(authority.map(hex)),
+                        Some(host) => AuthorityForm::Server { user: self.user_info.map(hex), host: case(host), port: self.port },
+                    },
+                },
+            },
         }
     }
 }
 
-fn hash_case(hash: i32,value: Option<&str>) -> i32 {
-    value.map_or(hash,|value|value.encode_utf16().fold(hash,|hash,ch| {
-        let ch = if (u16::from(b'A')..=u16::from(b'Z')).contains(&ch) { ch + 32 } else { ch };
-        hash.wrapping_mul(31).wrapping_add(i32::from(ch))
-    }))
-}
-fn hash_component(hash: i32,value: Option<&str>) -> i32 {
-    let Some(value) = value else { return hash; };
-    let mut escaped = 0;let mut component = 0i32;
-    for ch in value.encode_utf16() {
-        let ch = if escaped != 0 {
-            escaped -= 1;if (u16::from(b'a')..=u16::from(b'f')).contains(&ch) { ch - 32 } else { ch }
-        } else { if ch == u16::from(b'%') { escaped = 2; }ch };
-        component = component.wrapping_mul(31).wrapping_add(i32::from(ch));
-    }
-    hash.wrapping_mul(127).wrapping_add(component)
+/// The normal form of a URI: the one source of its equality, its order and its hash, which are derived here and nowhere else.
+///
+/// It folds ASCII case in the scheme and in a server host, and the hex case of percent escapes in every other component.
+/// Escapes stay encoded and path segments unnormalized, as in Java URI object equality. The parts stand in the order that
+/// they compare in: the scheme, the fragment, an opaque part before a hierarchical one, the path, the query, and a registry
+/// authority before a server one. An absent part comes first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UriForm<'a> {
+    scheme: Option<Folded<'a>>,
+    fragment: Option<Folded<'a>>,
+    body: BodyForm<'a>,
 }
 
-/// ASCII case folded, absent first.
-fn ascii_order(left: Option<&str>, right: Option<&str>) -> Ordering {
-    match (left, right) {
-        (Some(left), Some(right)) => left.bytes().map(|byte| byte.to_ascii_lowercase()).cmp(right.bytes().map(|byte| byte.to_ascii_lowercase())),
-        (left, right) => left.is_some().cmp(&right.is_some()),
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum BodyForm<'a> {
+    Opaque(Folded<'a>),
+    Hierarchical { path: Folded<'a>, query: Option<Folded<'a>>, authority: AuthorityForm<'a> },
 }
 
-/// Hex case folded inside percent escapes, absent first. A parsed component holds only complete escapes.
-fn raw_order(left: Option<&str>, right: Option<&str>) -> Ordering {
-    fn folded(text: &str) -> impl Iterator<Item = u8> + '_ {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum AuthorityForm<'a> {
+    Registry(Option<Folded<'a>>),
+    Server { user: Option<Folded<'a>>, host: Folded<'a>, port: Option<i32> },
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Fold { Case, EscapeHex }
+
+/// A component as its folded bytes. A place in the form has one fold, so the bytes alone are compared.
+#[derive(Clone, Copy, Debug)]
+struct Folded<'a> { text: &'a str, fold: Fold }
+
+impl<'a> Folded<'a> {
+    fn bytes(self) -> impl Iterator<Item = u8> + 'a {
         let mut escaped = 0u8;
-        text.bytes().map(move |byte| {
-            if escaped > 0 { escaped -= 1; byte.to_ascii_uppercase() }
-            else { if byte == b'%' { escaped = 2; } byte }
+        self.text.bytes().map(move |byte| match self.fold {
+            Fold::Case => byte.to_ascii_lowercase(),
+            // A parsed component holds only complete escapes.
+            Fold::EscapeHex if escaped > 0 => { escaped -= 1; byte.to_ascii_uppercase() }
+            Fold::EscapeHex => { if byte == b'%' { escaped = 2; } byte }
         })
     }
-    match (left, right) {
-        (Some(left), Some(right)) => folded(left).cmp(folded(right)),
-        (left, right) => left.is_some().cmp(&right.is_some()),
+}
+
+impl PartialEq for Folded<'_> {
+    fn eq(&self, other: &Self) -> bool { self.bytes().eq(other.bytes()) }
+}
+
+impl Eq for Folded<'_> {}
+
+impl PartialOrd for Folded<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+}
+
+impl Ord for Folded<'_> {
+    fn cmp(&self, other: &Self) -> Ordering { self.bytes().cmp(other.bytes()) }
+}
+
+impl Hash for Folded<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        for byte in self.bytes() { state.write_u8(byte); }
+        // No UTF-8 text holds this byte, so it ends the component.
+        state.write_u8(0xff);
     }
 }
 

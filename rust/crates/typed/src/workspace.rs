@@ -381,11 +381,6 @@ impl Hold {
         Ok(Hold { node: Arc::clone(&target.node), bytes })
     }
 
-    /// Pair this active [`Hold`] directly with a retained value without releasing or re-charging.
-    pub fn into_retained<T>(self, value: T) -> RetainedEntry<T> {
-        RetainedEntry::from_hold(value, self)
-    }
-
     /// Releases this lease explicitly.
     pub fn release(self) { drop(self); }
 

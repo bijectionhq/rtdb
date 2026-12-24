@@ -75,31 +75,33 @@ fn range_recency(ranges: impl DoubleEndedIterator<Item = (Timestamp, Timestamp, 
 pub struct PolygonView<'a> {
     valid_times: &'a [Timestamp],
     system_time_ceilings: &'a [Timestamp],
+    /// The first and the last cell that the interval meets.
+    cells: (usize, usize),
     interval: Interval,
 }
 
 impl<'a> PolygonView<'a> {
-    #[allow(clippy::indexing_slicing, reason = "`cell_window` proves `first <= last < ceilings.len()`, and a polygon has one more bound than ceilings.")]
     fn new(valid_times: &'a [Timestamp], system_time_ceilings: &'a [Timestamp], interval: Interval) -> Self {
-        let (first, last) = ceiling_step::cell_window(valid_times, system_time_ceilings, interval.lower(), interval.upper());
-        Self { valid_times: &valid_times[first..last + 2], system_time_ceilings: &system_time_ceilings[first..=last], interval }
+        let cells = ceiling_step::cell_window(valid_times, system_time_ceilings, interval.lower(), interval.upper());
+        Self { valid_times, system_time_ceilings, cells, interval }
     }
 
     /// Yields each clipped valid-time lower bound, upper bound, and system-time ceiling in ascending valid-time order.
     /// An empty valid-time interval produces one zero-width range.
     pub fn ranges(&self) -> impl DoubleEndedIterator<Item = (Timestamp, Timestamp, Timestamp)> + '_ {
-        cells(self.valid_times, self.system_time_ceilings)
-            .map(move |(valid_from, valid_to, system_to)| {
-                let (lower, upper) = ceiling_step::clip_cell((valid_from, valid_to), (self.interval.lower(), self.interval.upper()));
-                (lower, upper, system_to)
-            })
+        let (first, last) = self.cells;
+        (first..=last).map(move |cell| {
+            ceiling_step::cell_in(self.valid_times, self.system_time_ceilings, cell, (self.interval.lower(), self.interval.upper()))
+        })
     }
 
     pub fn recency(&self) -> Timestamp { range_recency(self.ranges()) }
 
     fn to_polygon(&self) -> Polygon {
-        let mut valid_times = Vec::with_capacity(self.valid_times.len());
-        let mut system_time_ceilings = Vec::with_capacity(self.system_time_ceilings.len());
+        let (first, last) = self.cells;
+        let count = last - first + 1;
+        let mut valid_times = Vec::with_capacity(count + 1);
+        let mut system_time_ceilings = Vec::with_capacity(count);
         valid_times.push(self.interval.lower());
         for (_, valid_to, system_to) in self.ranges() {
             valid_times.push(valid_to);

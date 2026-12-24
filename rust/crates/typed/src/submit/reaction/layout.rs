@@ -1,10 +1,12 @@
 //! Evidence of a keyed enrollment at one deadline root.
 
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, hash::Digest};
+use rtdb_value::{codec::{image, read_image}, coord::{TimedCut, Version}, error::{Anomaly, Result}, hash::Digest};
 use uuid::Uuid;
 
 use crate::changes::lanes::{LaneCount, Layout};
+
+mod stored;
 
 pub struct LayoutRead {
     pub cut: TimedCut,
@@ -31,35 +33,49 @@ impl TokenPayload for LayoutToken {
 }
 
 impl LayoutWitness {
-    pub fn encode(&self) -> [u8; LayoutToken::MAX_BYTES] {
-        let mut bytes = [0; LayoutToken::MAX_BYTES];
-        bytes[..8].copy_from_slice(&self.incarnation.to_be_bytes());
-        bytes[8..16].copy_from_slice(&self.observed.0.to_be_bytes());
-        bytes[16..48].copy_from_slice(&self.principal);
-        bytes[48..64].copy_from_slice(self.id.as_bytes());
-        bytes[64..72].copy_from_slice(&self.layout.generation.0.to_be_bytes());
-        bytes[72..].copy_from_slice(&self.layout.count.get().to_be_bytes());
-        bytes
+    pub fn encode(&self) -> Vec<u8> {
+        image(&stored::Witness {
+            incarnation: self.incarnation,
+            observed: self.observed.0,
+            principal: self.principal,
+            id: self.id.into_bytes(),
+            generation: self.layout.generation.0,
+            count: self.layout.count.get(),
+        })
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let fields = || {
-            let (incarnation, rest) = bytes.split_first_chunk::<8>()?;
-            let (observed, rest) = rest.split_first_chunk::<8>()?;
-            let (principal, rest) = rest.split_first_chunk::<32>()?;
-            let (id, rest) = rest.split_first_chunk::<16>()?;
-            let (generation, count) = rest.split_first_chunk::<8>()?;
-            Some((incarnation, observed, *principal, Uuid::from_bytes(*id), generation, <[u8; 4]>::try_from(count).ok()?))
-        };
-        let (incarnation, observed, principal, id, generation, count) = fields().ok_or_else(LayoutToken::invalid)?;
-        let incarnation = u64::from_be_bytes(*incarnation);
-        let observed = Version(u64::from_be_bytes(*observed));
-        let generation = Version(u64::from_be_bytes(*generation));
-        let count = u32::from_be_bytes(count);
+        let stored::Witness { incarnation, observed, principal, id, generation, count } =
+            read_image(bytes).map_err(|_| LayoutToken::invalid())?;
+        let (observed, id, generation) = (Version(observed), Uuid::from_bytes(id), Version(generation));
         let count = LaneCount::try_from(count).map_err(|_| LayoutToken::invalid())?;
         if id.is_nil() || generation == Version(0) || generation > observed {
             return Err(LayoutToken::invalid());
         }
         Ok(Self { incarnation, observed, principal, id, layout: Layout { generation, count } })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_layout_witness_has_one_form_and_every_other_is_refused() {
+        let count = LaneCount::try_from(2_u32).ok().unwrap();
+        let witness = LayoutWitness {
+            incarnation: 1, observed: Version(9), principal: [3; 32], id: Uuid::from_u128(4),
+            layout: Layout { generation: Version(5), count },
+        };
+        let bytes = witness.encode();
+        assert_eq!(bytes, [
+            &1_u64.to_be_bytes()[..], &9_u64.to_be_bytes(), &[3; 32], &4_u128.to_be_bytes(), &5_u64.to_be_bytes(), &2_u32.to_be_bytes(),
+        ].concat());
+        assert_eq!(bytes.len(), LayoutToken::MAX_BYTES);
+        assert_eq!(LayoutWitness::decode(&bytes).unwrap().encode(), bytes);
+        for end in 0..bytes.len() { assert!(LayoutWitness::decode(&bytes[..end]).is_err(), "{end}"); }
+        assert!(LayoutWitness::decode(&[&bytes[..], &[0]].concat()).is_err());
+        let later = LayoutWitness { layout: Layout { generation: Version(10), count }, ..witness };
+        assert!(LayoutWitness::decode(&later.encode()).is_err(), "a layout is not newer than the read");
     }
 }

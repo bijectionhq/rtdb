@@ -1,0 +1,41 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+
+#[path = "../../../rust/crates/value/src/truth.rs"]
+pub mod truth;
+
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+pub mod float_bits;
+
+#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+pub mod scalar_order;
+
+#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+pub mod decimal_order;
+
+#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+pub mod bound;
+
+#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+pub mod ordered;
+
+#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+pub mod field;
+
+#[path = "../../../rust/crates/value/src/index_key/order.rs"]
+pub mod order;
+
+#[path = "../../../rust/crates/value/src/index_key/comparison.rs"]
+pub mod comparison;
+
+mod laws;
+
+fn main() {}

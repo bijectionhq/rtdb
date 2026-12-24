@@ -223,7 +223,7 @@
         "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "forbid": {
-        "a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)": "\\A(?:(?!#\\[cfg\\(test\\)\\]\\s*mod \\w+ \\{)[\\s\\S])*?(?:LEGAL_ERASURE_BOUND|erasure_time::legal_erase_by\\()"
+        "a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)": "\\A(?:(?!#\\[cfg\\((?:test|all\\(test, feature = \"\\w+\"\\))\\)\\]\\s*mod \\w+ \\{)[\\s\\S])*?(?:LEGAL_ERASURE_BOUND|erasure_time::legal_erase_by\\()"
       }
     },
     {
@@ -298,7 +298,7 @@
       ],
       "require": {
         "a disposed end is told only to a grant that names the id and its birth key": "rtdb_trust::capability::Coverage::Database \\{ id, birth_key, \\.\\. \\} if id == db\\.as_bytes\\(\\) => match reads\\(capability, db, birth_key, now\\) \\{\\s*Ok\\(admitted\\) => admitted\\.then_some\\(birth_key\\.as_slice\\(\\)\\),",
-        "an end is told only to a grant whose pools and read right cover the database": "told_end\\(db, principal\\.tenant_member\\(\\), covers\\(capability, db, now\\), named_key\\)[\\s\\S]*?fn reads\\([\\s\\S]*?let target = AccessTarget::Database \\{ id: \\*db\\.as_bytes\\(\\), birth_key, labels: &LabelCoverage::All \\};\\s*Ok\\(capability\\.rights_on\\(target, now\\)\\?\\.contains\\(Right::Read\\)\\)\\s*\\}[\\s\\S]*?Ok\\(capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(&pool\\) && reads\\(capability, db, birth_key, now\\)\\?\\)",
+        "an end is told only to a grant whose pools and read right cover the database": "told_end\\(db, principal\\.tenant_member\\(\\), covers\\(capability, db, now\\), named_key\\)[\\s\\S]*?fn reads\\([\\s\\S]*?let target = AccessTarget::Database \\{ id: \\*db\\.as_bytes\\(\\), birth_key, labels: &LabelCoverage::All \\};\\s*Ok\\(capability\\.rights_on\\(target, now\\)\\?\\.contains\\(Right::Read\\)\\)\\s*\\}[\\s\\S]*?Ok\\(in_ceiling\\(capability, pool\\.as_str\\(\\)\\) && reads\\(capability, db, birth_key, now\\)\\?\\)[\\s\\S]*?fn in_ceiling\\([\\s\\S]*?capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(&pool\\)",
         "route and scope questions answer a database that does not serve the grant in one place": "Err\\(_\\) => return Err\\(self\\.heads\\.end_or_unknown\\(&self\\.principal, capability, db, now\\)\\.await\\),[\\s\\S]*?\\} else \\{\\s*return Err\\(self\\.heads\\.end_or_unknown\\(&self\\.principal, capability, db, now\\)\\.await\\);"
       }
     },
@@ -308,6 +308,22 @@
       ],
       "require": {
         "an end is read only after the birth admits the caller and its grant covers the kept key": "pub async fn told_end\\([\\s\\S]*?if named\\.as_ref\\(\\)\\.is_some_and\\(\\|named\\| named\\.access\\.is_hidden\\(\\) \\|\\| !named\\.access\\.admits\\(member\\)\\) \\{ return Ok\\(None\\); \\}[\\s\\S]*?let Some\\(birth_key\\) = named_key else \\{ return Ok\\(None\\) \\};[\\s\\S]*?Some\\(access\\) => covers\\(&access\\.pool, birth_key\\)\\?,\\s*None => false,\\s*\\};\\s*let heard = hears_end\\(ended\\.was_born_with\\(db, birth_key\\), ended\\.audience\\(db, &realm, member\\), covered\\);\\s*return Ok\\(heard\\.then\\([\\s\\S]*?if matches!\\(&through, ReadThrough::Route\\(pool\\) if !covers\\(pool, &birth_key\\)\\?\\) \\{ return Ok\\(None\\); \\}\\s*let settled = match self\\.own_head\\(db, through\\.pool\\(\\)\\)\\.await[\\s\\S]*?if matches!\\(through, ReadThrough::Domain\\(_\\)\\) && !covers\\(&settled\\.pool, &birth_key\\)\\? \\{ return Ok\\(None\\); \\}\\s*let end = head_evidence::database_end\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "an operator's drop is judged against the quarantine that stands": "Ok\\(LifecycleReadAnswer::Head\\(Some\\(view\\)\\)\\) => DropScope::ordered\\(db, &view, holds_read_after_quarantine\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "require": {
+        "only the digest of the quarantine that stands opens a quarantined head to a drop": "if view\\.standing\\.is_ended\\(\\) \\{ return Ok\\(Self::Ordinary\\); \\}\\s*match \\(Self::observed\\(view\\.version, &view\\.standing\\), holds_read_after\\) \\{\\s*\\(scope @ Self::Quarantined \\{ evidence_digest, \\.\\. \\}, Some\\(named\\)\\) if named == evidence_digest => Ok\\(scope\\),\\s*\\(Self::Ordinary, None\\) => Ok\\(Self::Ordinary\\),"
       }
     }
   ]

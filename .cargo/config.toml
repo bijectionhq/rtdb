@@ -1,4 +1,11 @@
-[build]
+[target.aarch64-apple-darwin]
+# Match Bijection and Logkeeper target rustflags so shared dependencies reuse sccache entries.
+rustflags = ["--cfg", "aes_armv8"]
+
+[target.aarch64-unknown-linux-gnu]
+rustflags = ["-Cforce-frame-pointers=yes", "--cfg", "aes_armv8"]
+
+[target.'cfg(all())']
 rustflags = ["--cfg", "tokio_unstable"]
 
 # Test threads get the production worker stack (rtdb-host process_runtime WORKER_STACK_BYTES = 16 MiB).
@@ -10,3 +17,8 @@ RUST_MIN_STACK = "16777216"
 
 [net]
 git-fetch-with-cli = true
+
+[build]
+# sccache cannot share an incremental compile, so an incremental build of one
+# checkout is a full build of each other.
+incremental = false

@@ -275,6 +275,13 @@ impl SealedBirth {
             }))
     }
 
+    /// Whether `proof` is the signed birth of `child` as a filtered branch, which holds a range of its parent and not all of it.
+    pub fn births_range(proof: &[u8], child: [u8; 16], facts: &dyn FrameFacts) -> Result<bool> {
+        Ok(Self::decode(proof)?.forked(facts)?.is_some_and(|fork| {
+            fork.child().0 == child && fork.branch().is_some_and(|point| point.filter.is_some())
+        }))
+    }
+
     pub fn from_batch(batch: SealedFrames) -> Result<Self> {
         let SealedFrames { witness, frames } = batch;
         let [frame] = <[FrameProof; 1]>::try_from(frames).map_err(|_| malformed())?;

@@ -1,0 +1,108 @@
+{
+  "summary": "A buffer that an Arrow message states is used only where it lies whole in the message body. A compressed one has the length of its content in front, and blocks that decode past that length are refused.",
+  "caller_sources": [
+    "rust/crates/format/src/ipc.rs",
+    "rust/crates/format/src/ipc/admission.rs",
+    "rust/crates/format/src/ipc/flight.rs",
+    "rust/crates/format/src/ipc/copy_input.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::buffer_layout::count": "rust/crates/format/src/ipc/buffer_layout.rs",
+    "proof::buffer_layout::placed": "rust/crates/format/src/ipc/buffer_layout.rs",
+    "proof::buffer_layout::prefixed": "rust/crates/format/src/ipc/buffer_layout.rs",
+    "proof::buffer_layout::content": "rust/crates/format/src/ipc/buffer_layout.rs",
+    "proof::buffer_layout::decoded_after": "rust/crates/format/src/ipc/buffer_layout.rs",
+    "proof::laws::a_buffer_is_cut_from_its_body": "verification/verus/buffer_layout/laws.rs",
+    "proof::laws::blocks_stay_within_the_stated_length": "verification/verus/buffer_layout/laws.rs"
+  },
+  "controls": {
+    "a_buffer_passes_the_end_of_its_body": {
+      "defect": "A buffer that ends behind its body is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "find": "span(start, length, body)",
+          "replace": "span(start, length, usize::MAX)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_compressed_buffer_is_read": {
+      "defect": "A compressed buffer shorter than its length field is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "find": "if length < 8 {",
+          "replace": "if length < 4 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "function": "prefixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_length_field_counts_as_content": {
+      "defect": "The length in front of stored content is counted as content.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "find": "return Ok((length - 8, false));",
+          "replace": "return Ok((length, false));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "function": "content",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_passes_the_stated_length": {
+      "defect": "A block that decodes past the stated length is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "find": "Some(next) => if next <= expected { Some(next) } else { None },",
+          "replace": "Some(next) => Some(next),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "function": "decoded_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_stated_count_is_refused": {
+      "defect": "`count` refuses a count that fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "find": "match usize::try_from(stated) { Ok(count) => Some(count), Err(_) => None }",
+          "replace": "match usize::try_from(stated) { Ok(_) => None, Err(_) => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

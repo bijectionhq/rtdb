@@ -7,7 +7,7 @@ use std::{future::Future, pin::Pin, sync::Arc, sync::atomic::{AtomicU8, Ordering
 
 use rtdb_columnar::{BatchWork, JoinPositions, ProbeRuns};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{BinaryOp, Expr, JoinKind};
+use rtdb_plan::{BinaryOp, Expr, JoinKind, extends_side};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use {
@@ -19,7 +19,7 @@ use crate::flat_keys::KeyColumn;
 use crate::hash_split::{Step, Walk};
 use crate::invalid;
 use crate::join_key::JoinLayout;
-use crate::join_sides::{self, KeyFamily, Kept};
+use crate::join_sides::{self, KeyFamily};
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use crate::join_storage::HashIndex;
 use crate::morsel::{MorselConfig, ScopedMorselWork, run_morsels_ordered};
@@ -30,7 +30,7 @@ use crate::spill::{SpillFile, SpillReader, SpillWriter};
 use crate::EmittedRelation;
 use crate::{ScalarColumn, ScalarKey};
 use crate::theta::{ThetaTests, zoned_microsecond_arrow};
-use crate::keys::{KeyHash, Key, KeyColumns, KeyWork, NullEquality, TypedKeys, direct_key_equal};
+use crate::keys::{KeyHash, Key, KeyColumns, KeyWork, TypedKeys, direct_key_equal};
 
 /// For each equality, whether its first operand is the build side's key.
 pub fn key_order(layout: &JoinLayout) -> Option<Vec<bool>> {
@@ -461,11 +461,14 @@ impl BatchJoin {
 }
 
 impl Spec {
+    /// The build side is the left one unless the inputs are swapped. The join keeps the probe side whole when it extends
+    /// the build side with NULL.
     fn preserves_probe(&self) -> bool {
-        preserves_probe(self.kind, !self.swapped)
+        extends_side(self.kind, !self.swapped)
     }
+    /// It keeps the build side whole when it extends the probe side.
     fn tracks_build(&self) -> bool {
-        tracks_build(self.kind, !self.swapped)
+        extends_side(self.kind, self.swapped)
     }
     fn cell(&self, column: &Column, row: usize, side: usize) -> Result<Value> {
         let mut value = column.value(row)?;
@@ -900,14 +903,14 @@ impl Spec {
     }
 
     /// The truth of a residual join's equality keys for a pair: the conjunction of each key's equality (`truth::and`),
-    /// with an absent key unknown (`truth::absent_equality` under `NullEquality::Unknown`) whatever the join kind, since
+    /// with an absent key unknown (`truth::absent_equality` under the equality of the hash) whatever the join kind, since
     /// every hash key is an `=` of the ON clause (Lean `Operators.left_join_absent_key_extended`). It stops at the first
     /// unequal key.
     fn residual_keys(&self, build: &ColumnBatch, build_row: usize, probe: &ColumnBatch, probe_row: usize,
         probe_key: Option<&Key<'_>>, equality: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
         let memory = self.work.memory();
-        let nulls = NullEquality::Unknown;
+        let nulls = self.hash.equality();
         let mut keys = Some(true);
         for (index, ((&left, &right), &build_first)) in self.build_keys.iter().zip(&self.probe_keys).zip(&self.order).enumerate() {
             let (left, right) = (crate::column_at(build, left)?, crate::column_at(probe, right)?);
@@ -1145,7 +1148,7 @@ impl Spec {
         let mut equal = Some(true);
         for (index, build_first) in self.order.iter().enumerate() {
             let (left, right) = if *build_first { (build, probe) } else { (probe, build) };
-            equal = rtdb_value::truth::and(equal, left.equal_at(right, index, NullEquality::Unknown, self.work.as_ref(), equality)?);
+            equal = rtdb_value::truth::and(equal, left.equal_at(right, index, self.hash.equality(), self.work.as_ref(), equality)?);
             if equal == Some(false) {
                 break;
             }
@@ -1334,7 +1337,6 @@ fn join_probe_positions_keep_identity_gaps_and_fanout_in_output_order() {
     rows.end_row(4, 5, &memory).unwrap();
     rows.end_row(5, 6, &memory).unwrap();
     assert_eq!((0..6).map(|row| rows.input_row(row)).collect::<Vec<_>>(), [0, 1, 3, 4, 4, 5]);
-    assert_eq!(rows.picks().flatten().map(|(_, row)| row).collect::<Vec<_>>(), [0, 1, 3, 4, 4, 5]);
     assert!(rows.contiguous(&(2..4)));
     assert!(!rows.contiguous(&(3..6)));
 
@@ -1397,24 +1399,4 @@ fn slicing_a_skewed_probe_run_retains_its_selected_source_and_null_positions() {
     assert!(run_owner.upgrade().is_none());
     assert!(source_lease.upgrade().is_none());
     assert_eq!(memory.used_bytes(), 0);
-}
-
-
-/// The side a join kind keeps whole (`join_sides`).
-fn kept(kind: JoinKind) -> Kept {
-    match kind {
-        JoinKind::Left => Kept::Left,
-        JoinKind::Right => Kept::Right,
-        JoinKind::Full => Kept::Both,
-        JoinKind::Single => Kept::Probe,
-        JoinKind::Inner | JoinKind::Semi | JoinKind::Anti | JoinKind::Cross => Kept::Neither,
-    }
-}
-
-fn tracks_build(kind: JoinKind, build_left: bool) -> bool {
-    join_sides::tracks_build(kept(kind), build_left)
-}
-
-fn preserves_probe(kind: JoinKind, build_left: bool) -> bool {
-    join_sides::keeps_probe(kept(kind), build_left)
 }

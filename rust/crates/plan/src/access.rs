@@ -10,7 +10,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, SystemCatalog};
+use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, TemporalFilter, SystemCatalog};
 
 /// The bound parameter cells relevant to point access and routing.
 pub trait IdentityParameters {
@@ -150,6 +150,8 @@ impl TableKeys {
 #[derive(Default)]
 pub struct ScanKeys {
     stored: BTreeMap<QualifiedTable, TableKeys>,
+    /// The tables of which a scan asks for ended versions.
+    ended: BTreeSet<QualifiedTable>,
     system_places: Option<TableKeys>,
 }
 
@@ -166,6 +168,9 @@ impl ScanKeys {
                 let name = &scan.table.name;
                 match scan.table.source() {
                     TableSource::Stored => {
+                        if scan.system_time != TemporalFilter::Default || scan.includes_expired {
+                            keys.ended.insert(name.clone());
+                        }
                         let found = TableKeys::for_scan(scan, parameters, keying(name)?.as_ref());
                         match keys.stored.entry(name.clone()) {
                             Entry::Vacant(slot) => {
@@ -194,7 +199,8 @@ impl ScanKeys {
         Ok(keys)
     }
 
-    pub fn claim_footprint(&self, database: &str) -> ClaimFootprint {
+    /// The claim of a statement over these scans. `at_cut` says that it reads the state of its cut and not an earlier one.
+    pub fn claim_footprint(&self, database: &str, at_cut: bool) -> ClaimFootprint {
         let mut regions = Vec::new();
         for (name, keys) in &self.stored {
             if name.database != database {
@@ -202,9 +208,11 @@ impl ScanKeys {
             }
             match keys {
                 TableKeys::Rows { iids, .. } => {
+                    let standing = at_cut && !self.ended.contains(name);
                     regions.extend(iids.iter().map(|&iid| ClaimRegion::Row {
                         table: name.table.clone(),
                         iid,
+                        standing,
                     }))
                 }
                 TableKeys::Places(_) | TableKeys::Unbounded => {
@@ -588,6 +596,17 @@ mod tests {
         );
         assert_eq!(select_any(vec![Value::Null]), Some(BTreeSet::new()));
         assert_eq!(select_any(vec![Value::F64(7.0)]), None);
+
+        let current = scan(equals(Expr::Literal(Value::I64(7))));
+        let ended = Scan { system_time: TemporalFilter::All, ..current.clone() };
+        let erased = Scan { includes_expired: true, ..current.clone() };
+        for (scan, at_cut, standing) in [(current.clone(), true, true), (current, false, false), (ended, true, false), (erased, true, false)] {
+            let relation = Relation::scan(scan).unwrap();
+            let keys = ScanKeys::of(&relation, &[] as &[Value], |_| Ok(Arc::new(rows.clone()))).unwrap();
+            assert_eq!(keys.claim_footprint("xtdb", at_cut), ClaimFootprint::from_regions([ClaimRegion::Row {
+                table: table.name.table.clone(), iid: iid(Value::I64(7)), standing,
+            }]));
+        }
     }
 
     #[test]

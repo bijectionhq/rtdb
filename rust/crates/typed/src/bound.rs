@@ -21,7 +21,8 @@
 //! bound declared again never reads what an earlier declaration left. A definition commit that ends a bound writes one row of
 //! `sys.bound_ends` naming the ended generation and deletes nothing. The writer later deletes the generation's rows in pages
 //! ([`crate::submit::Mutation::ReclaimBounds`]), its end row with the last of them. A block row exists exactly while its
-//! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is.
+//! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is. An account that
+//! holds nothing has no row either, once no lease counts on its headroom.
 //!
 //! A bound that begins on a table with rows is **seeded** first. The stage that prepares its index begins the generation and one row
 //! of `sys.bound_seeds`, which records how far, in storage key order, the ledger counts the table's rows ([`SeedRow`]). The writer
@@ -362,12 +363,6 @@ pub fn parent_key_of(id: &BoundId) -> Vec<u8> { row_key(BOUND_PLACE, id) }
 /// The storage key of `owner`'s block row of the bound whose identity is `id`.
 pub fn block_key_of(id: &BoundId, owner: u64) -> Vec<u8> { row_key(&owner.to_be_bytes(), id) }
 
-/// The shard a block row stored at `key` lies at: the owner its key's place names. `None` for a key that names no owner.
-pub fn block_owner_of_key(key: &[u8]) -> Option<u64> {
-    let (place, _) = rtdb_value::place::split_key(key)?;
-    Some(u64::from_be_bytes(place.try_into().ok()?))
-}
-
 /// The scope group's bytes: the scope columns' values in declared order. `None` for a type a total cannot group by.
 pub(crate) fn scope_bytes(values: &[Value]) -> Option<Vec<u8>> {
     scope::bytes(values, &|value: &crate::model::F64| value.0.to_bits())
@@ -591,7 +586,7 @@ mod tests {
         assert_eq!((read_block(&stored), block_owner(&stored), block_bound(&stored)), (Some(block), Some(3), Some(key().id())));
         assert_ne!(key().block_key(3), key().block_key(4), "each owner has its own block");
         assert_ne!(key().parent_key(), key().block_key(0));
-        assert_eq!((block_owner_of_key(&key().block_key(3)), stored.key()), (Some(3), key().block_key(3)), "a block's key names the shard it lies at");
+        assert_eq!(stored.key(), key().block_key(3));
     }
 
     #[test]

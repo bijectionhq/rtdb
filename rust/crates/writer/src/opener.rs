@@ -63,11 +63,11 @@ impl DatabaseSettings {
         Self {
             monotonic,
             wall,
-            limits: rtdb_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
+            limits: rtdb_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: rtdb_catalog::LEVEL_ZERO_FILES },
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: Duration::from_secs(60),
             staging_stock_bytes: 64 << 20,
-            cache_bytes: 64 << 20,
+            cache_bytes: rtdb_format::page_limit::SMALLEST_READ_BUDGET as u64,
             memory,
             buffer_bytes: 256 << 20,
             lineage_secrets,
@@ -178,6 +178,7 @@ pub struct DatabaseOpener {
     page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
     parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
+    root_sizes: Arc<crate::root_sizes::RootSizes>,
     reclaim: Arc<dyn DomainReclaim>,
     ports: PoolPorts,
     replication: logkeeper_contract::Replication,
@@ -200,7 +201,7 @@ impl DatabaseOpener {
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory, &settings.monotonic);
         let fair_memory = rtdb_budget::fair::FairMemoryPool::new(Arc::clone(&settings.memory));
         parent_roots.read_objects(Arc::clone(&store))?;
-        Ok(Self { interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication })
+        Ok(Self { interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, root_sizes: Arc::default(), reclaim, ports, replication })
     }
 
     /// The multi-tenant fair-share memory pool backing every database opened by this opener.
@@ -248,6 +249,9 @@ impl DatabaseOpener {
     pub fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> {
         &self.incidents
     }
+
+    /// The sizes of the newest roots that the databases of this opener wrote.
+    pub fn root_sizes(&self) -> &Arc<crate::root_sizes::RootSizes> { &self.root_sizes }
 
     /// The domain's roots, as Logkeeper's `RootFetch` reads them: from the domain's units, and those its databases
     /// remembered.
@@ -386,6 +390,7 @@ impl DatabaseOpener {
             equivocations: self.ports.equivocations.clone(),
             destroyed_stores: Arc::clone(&self.ports.destroyed_stores),
             incidents: Arc::clone(&self.incidents),
+            root_sizes: Arc::new(self.root_sizes.enter()),
             parent_roots: Arc::clone(&self.parent_roots),
             domain_objects: Arc::clone(&self.store),
             record_keys: self.record_keys(),
@@ -433,9 +438,6 @@ impl DatabaseOpener {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         Ok(self.record_keys().protection(db_id, founder))
     }
-
-    /// The durable census fence reader an independently seated owner uses before appending.
-    pub fn census_fence_reader(&self) -> Option<&Arc<dyn CensusFenceReader>> { self.ports.census_fence_reader.as_ref() }
 
     /// Where the writers stage row-deadline index pages.
     pub fn row_deadline_store(&self) -> Option<&DeadlineStore> { self.ports.row_deadline_store.as_ref() }
@@ -780,6 +782,12 @@ mod tests {
             &self, _: &ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
         ) {
             unreachable!()
+        }
+        fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
+        async fn dispose_ended(
+            &self, _: &crate::parked_floor::ParkedFloor, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+        ) -> Result<crate::reclaim::DisposalProgress> {
+            Ok(crate::reclaim::DisposalProgress::Pending)
         }
     }
 

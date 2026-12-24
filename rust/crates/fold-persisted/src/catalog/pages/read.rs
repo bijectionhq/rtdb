@@ -13,7 +13,7 @@ use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, lru::Lru}, rtdb_va
 
 use crate::HeadExtension;
 
-use super::{LeafPage, PageRef, TableCat, TopPage,
+use super::{HeadMemory, LeafPage, PageRef, TableCat, TopPage,
     census_pages::CensusPage, corrupt, decode, decode_table, decode_top_at, masks::MaskPage, root::InstalledImage, stored_key,
     tables::{TableBody, TableSlot}, walk::{self, Task}};
 
@@ -23,6 +23,8 @@ pub(super) struct PageStore {
     pub(super) objects: Arc<UnitStore>,
     pub(super) names: ObjectNameKey,
     pub(super) codec: &'static dyn HeadExtension,
+    /// Pays for the root that is opened through this store, `None` where a walk reads a root and keeps no head.
+    pub(super) memory: Option<Arc<HeadMemory>>,
 }
 
 impl PageStore {
@@ -115,7 +117,7 @@ pub fn reachable_index_pages(root: ObjectRef, store: Arc<UnitStore>, names: Obje
 fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension, sketches: bool)
     -> impl futures::Stream<Item = Result<Reached>> + Send + 'static
 {
-    let store = PageStore { objects: store, names, codec };
+    let store = PageStore { objects: store, names, codec, memory: None };
     let walk = (vec![(Task::Top, PageRef::from(root))], Arc::default());
     futures::stream::try_unfold(walk, move |(mut pending, mut stored): (Vec<(Task, PageRef)>, Arc<BTreeSet<PageRef>>)| {
         let (store, cache) = (store.clone(), Arc::clone(&cache));

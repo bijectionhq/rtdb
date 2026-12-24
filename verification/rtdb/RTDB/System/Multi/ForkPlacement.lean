@@ -125,11 +125,6 @@ theorem of_everyState {p : State → Bool} (all : everyState p = true) (s : Stat
   exact all claim (by cases claim <;> simp) placed (by cases placed <;> simp) route (by cases route <;> simp)
     head (by cases head <;> simp) standing (by cases standing <;> simp)
 
-theorem of_everyStep {acts : List Act} {p : State → Act → Bool}
-    (all : (everyState fun s => acts.all fun act => p s act) = true) (s : State) (act : Act) (among : act ∈ acts) :
-    p s act = true :=
-  List.all_eq_true.mp (of_everyState all s) act among
-
 def acts : List Act :=
   [.claim, .name, .taken, .expire, .reserve, .fence, .refuse, .release, .adopt, .publish, .mark, .finish,
     .order, .moved, .quarantine, .clear]
@@ -137,12 +132,10 @@ def acts : List Act :=
 theorem step_sound {s : State} (kept : sound s = true) (act : Act) : sound (step s act) = true := by
   have all : (everyState fun s => acts.all fun act => decide (sound s = true → sound (step s act) = true)) = true := by
     decide +kernel
-  exact of_decide_eq_true (of_everyStep all s act (by cases act <;> simp [acts])) kept
+  exact of_decide_eq_true (List.all_eq_true.mp (of_everyState all s) act (by cases act <;> simp [acts])) kept
 
-theorem run_sound {s : State} (kept : sound s = true) (steps : List Act) : sound (run s steps) = true := by
-  induction steps generalizing s with
-  | nil => exact kept
-  | cons act rest ih => exact ih (step_sound kept act)
+theorem run_sound {s : State} (kept : sound s = true) (steps : List Act) : sound (run s steps) = true :=
+  List.foldlRecOn (motive := fun s => sound s = true) steps step kept fun _ held act _ => step_sound held act
 
 theorem start_sound : sound start = true := by decide +kernel
 
@@ -212,7 +205,7 @@ theorem an_adopted_fork_waits_for_a_call {s : State} (held : s.head = .adopted) 
   induction steps generalizing s with
   | nil => exact held
   | cons act rest ih =>
-    have one := of_decide_eq_true (of_everyStep all s act (alone act (by simp))) held claimed
+    have one := of_decide_eq_true (List.all_eq_true.mp (of_everyState all s) act (alone act (by simp))) held claimed
     exact ih one.1 one.2 fun later among => alone later (by simp [among])
 
 /-- **Control (B).** A claim that does not say where the fork goes. The recovery finds it and can do nothing, and the timer

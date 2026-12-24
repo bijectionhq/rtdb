@@ -266,8 +266,8 @@ fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
     assert_eq!(rows(&held), 1);
     assert!(after.contains_table(&table()));
     assert!(held.contains_table(&table()));
-    assert_eq!(after.trie_entries(&table()).len(), 1);
-    assert!(held.trie_entries(&table()).is_empty());
+    assert_eq!(after.trie_entries(&table()).unwrap().len(), 1);
+    assert!(held.trie_entries(&table()).unwrap().is_empty());
 }
 
 

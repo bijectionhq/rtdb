@@ -1,0 +1,123 @@
+{
+  "summary": "The versions of one row in memory, each with the envelope of the block that ends at it. An append keeps every envelope over its block, and a walk back that passes whole blocks answers the newest version that meets a window, so it finds exactly the versions that a look at each one finds.",
+  "caller_sources": [
+    "rust/crates/typed/src/changes/envelope.rs",
+    "rust/crates/typed/src/changes/window_step.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::envelope::before_block": "rust/crates/typed/src/changes/envelope.rs",
+    "proof::envelope::appended": "rust/crates/typed/src/changes/envelope.rs",
+    "proof::envelope::newest_meeting": "rust/crates/typed/src/changes/envelope.rs",
+    "proof::window_step::within": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::laws::a_row_starts_enveloped": "verification/verus/row_envelopes/laws.rs",
+    "proof::laws::a_walk_passes_no_version": "verification/verus/row_envelopes/laws.rs",
+    "proof::laws::the_newest_at_an_instant": "verification/verus/row_envelopes/laws.rs"
+  },
+  "controls": {
+    "an_older_start_is_forgotten": {
+      "defect": "A block that holds an earlier version is passed by a read before its newest start.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "find": "        if block.0 < envelope.0 { envelope.0 = block.0; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "function": "appended",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_older_end_is_forgotten": {
+      "defect": "A block that holds a later end is passed by a read after its newest version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "find": "        if envelope.1 < block.1 { envelope.1 = block.1; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "function": "appended",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_append_joins_one_block_only": {
+      "defect": "An append joins only the last of the blocks under it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "find": "        end = below;\n",
+          "replace": "        end = start;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "function": "appended",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_block_that_meets_is_passed": {
+      "defect": "A walk passes a block because its last version misses the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "find": "if !within(envelope, lo, hi) {",
+          "replace": "if !within(span, lo, hi) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "function": "newest_meeting",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_version_that_misses_is_answered": {
+      "defect": "A read shows a version that does not hold in its window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "find": "} else if within(span, lo, hi) {",
+          "replace": "} else if within(envelope, lo, hi) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "function": "newest_meeting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_stops_one_early": {
+      "defect": "The oldest version that is asked for is never read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "find": "    while end > from {",
+          "replace": "    while end > from && end - from > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "function": "newest_meeting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

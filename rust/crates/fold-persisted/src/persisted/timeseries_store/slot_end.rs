@@ -29,6 +29,11 @@ impl SlotEnd {
             SlotEnd::At(at) => cut < at.0,
         }
     }
+
+    /// This end in a history whose floor is `floor`.
+    pub open spec fn absorbed(self, floor: u64) -> SlotEnd {
+        if self matches SlotEnd::At(at) && at.0 <= floor { SlotEnd::Sealed } else { self }
+    }
 }
 
 }
@@ -52,11 +57,26 @@ impl SlotEnd {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|cut: u64| floor.0 <= cut ==> #[trigger] out.visible(cut) == self.visible(cut),
         out matches SlotEnd::At(at) ==> floor.0 < at.0 && self == out,
+        out == self.absorbed(floor.0),
     ))]
     pub fn above(self, floor: Version) -> Self {
         match self {
             SlotEnd::At(at) => if at.0 > floor.0 { self } else { SlotEnd::Sealed },
             SlotEnd::Live | SlotEnd::Sealed => self,
+        }
+    }
+
+    /// The one retained commit that can have ended the sample, in a history retained from `floor` on. The edits of the floor
+    /// commit are still there, and the floor absorbed the ends that it made.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is None <==> self is Live,
+        forall|at: Version| at.0 >= floor.0 && self == #[trigger] SlotEnd::At(at).absorbed(floor.0) ==> out == Some(at),
+    ))]
+    pub fn told(self, floor: Version) -> Option<Version> {
+        match self {
+            SlotEnd::At(at) => Some(at),
+            SlotEnd::Sealed => Some(floor),
+            SlotEnd::Live => None,
         }
     }
 

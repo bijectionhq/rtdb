@@ -102,7 +102,6 @@ pub(super) fn count_at(steps: &[Step], at: Timestamp) -> u64 {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= steps@.len(),
-            steps@.len() <= usize::MAX,
             sum == total(steps@.take(i as int), at.0 as int),
             -(i as int * 0x8000_0000_0000_0000) <= sum <= i as int * 0x8000_0000_0000_0000,
         decreases steps@.len() - i,

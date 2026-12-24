@@ -194,7 +194,17 @@ fn vacant_cells<C>(size: usize) -> Vec<Option<C>> {
         invariant cells@.len() <= size, forall|at: int| 0 <= at < cells@.len() ==> !#[trigger] taken(cells@, at),
         decreases size - cells@.len(),
     ))]
-    while cells.len() < size { cells.push(None); }
+    while cells.len() < size {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = cells@; }
+        cells.push(None);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|at: int| 0 <= at < cells@.len() implies !#[trigger] taken(cells@, at) by {
+                if at < before.len() { assert(!taken(before, at)); }
+            }
+        }
+    }
     cells
 }
 

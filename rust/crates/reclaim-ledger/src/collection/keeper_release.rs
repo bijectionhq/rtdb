@@ -17,6 +17,7 @@ use logkeeper_contract::{
 use rtdb_blob::{CreateOutcome, DeleteOutcome, ReplaceOutcome, key::ObjectKey};
 use rtdb_log::{DatabaseLog, database_scope::{RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers}};
 use rtdb_store::ObjectRead;
+use rtdb_unit_store::collection_kind::CollectionKind;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -25,7 +26,6 @@ use super::{CollectionKey, CollectionRecords, SegmentRetirement, bad_key};
 pub use super::release::{MemberBytes, MemberEvidence, drops_complete, journal_settles_log, release_complete, settle_member};
 
 const KEEPER_RELEASE_FORMAT: u8 = 2;
-const KEEPER_RELEASE_PREFIX: &str = "collection/keeper-release";
 
 /// How often a node asks the keepers of its pool again for what they still owe.
 pub const KEEPER_RELEASE_RETRY: Duration = Duration::from_secs(30);
@@ -203,7 +203,7 @@ impl CollectionRecords<'_> {
 
     /// Whether a row of `database` names a segment outside `journal`.
     pub(super) async fn owes_outside_journal(&self, database: Uuid, journal: &[(Uuid, SegmentRetirement)]) -> Result<bool> {
-        let prefix = ObjectKey::new(format!("{KEEPER_RELEASE_PREFIX}/{}", database.simple()))?;
+        let prefix = CollectionKind::KeeperRelease.of(database)?.into_key();
         for object in self.store.list(Some(&prefix)).await? {
             let CollectionKey::KeeperRelease { segment, .. } = CollectionKey::parse(&object.key, database)? else {
                 return Err(bad_key(&object.key, "unexpected key under keeper release prefix"));
@@ -224,13 +224,13 @@ impl CollectionRecords<'_> {
 
     /// Whether a keeper of any pool still owes bytes of `database`.
     pub async fn owes_keeper_releases(&self, database: Uuid) -> Result<bool> {
-        let prefix = ObjectKey::new(format!("{KEEPER_RELEASE_PREFIX}/{}", database.simple()))?;
+        let prefix = CollectionKind::KeeperRelease.of(database)?.into_key();
         Ok(!self.store.list(Some(&prefix)).await?.is_empty())
     }
 
     /// Whether a keeper of `pool` still owes bytes of `database`. That pool may not retire while one does.
     pub async fn pool_owes_keeper_releases(&self, database: Uuid, pool: &str) -> Result<bool> {
-        let prefix = ObjectKey::new(format!("{KEEPER_RELEASE_PREFIX}/{}", database.simple()))?;
+        let prefix = CollectionKind::KeeperRelease.of(database)?.into_key();
         for object in self.store.list(Some(&prefix)).await? {
             let CollectionKey::KeeperRelease { pool: named, .. } = CollectionKey::parse(&object.key, database)? else {
                 return Err(bad_key(&object.key, "unexpected key under keeper release prefix"));
@@ -245,10 +245,8 @@ impl CollectionRecords<'_> {
     /// The rows whose segments belong to `pool`, in key order. The keys name the pool, so no other pool's row is read.
     pub async fn keeper_release_keys(&self, pool: &str) -> Result<Vec<(Uuid, ObjectKey)>> {
         let mut keys = Vec::new();
-        for object in self.store.list(Some(&ObjectKey::new(KEEPER_RELEASE_PREFIX)?)).await? {
-            let database = object.key.as_str().strip_prefix(KEEPER_RELEASE_PREFIX)
-                .and_then(|rest| rest.strip_prefix('/')?.split_once('/'))
-                .and_then(|(database, _)| rtdb_value::ordered_hex::parse_simple_uuid(database))
+        for object in self.store.list(Some(&CollectionKind::KeeperRelease.directory()?)).await? {
+            let database = CollectionKind::read(&object.key).map(|(_, database, _)| database)
                 .ok_or_else(|| bad_key(&object.key, "invalid keeper release database"))?;
             match CollectionKey::parse(&object.key, database)? {
                 CollectionKey::KeeperRelease { pool: named, .. } if named == pool => keys.push((database, object.key)),
@@ -271,7 +269,7 @@ impl CollectionRecords<'_> {
 
     /// One attempt at every row of `log`'s database whose segment belongs to this node's own pool.
     pub async fn settle_database_releases(&self, log: &DatabaseLog) -> Result<()> {
-        let prefix = ObjectKey::new(format!("{KEEPER_RELEASE_PREFIX}/{}", log.database().simple()))?;
+        let prefix = CollectionKind::KeeperRelease.of(log.database())?.into_key();
         for object in self.store.list(Some(&prefix)).await? {
             if let Some(row) = self.keeper_release(log.database(), &object.key).await? && log.owns_keepers_of(row.kept()) {
                 self.settle_keeper_release(log, &row, &[]).await?;

@@ -4,9 +4,9 @@ use rtdb_plan::{
     AggregateExpr, AggregateFunction, BinaryOp, CastTarget, Expr, Field, PercentileFraction,
     PercentileKind, Relation, ScalarId as B, Schema, SortExpr, SqlNotice, SubscriptBase, UnaryOp, Unresolved,
 };
-use rtdb_sql_syntax::{Span, ast};
+use rtdb_sql_syntax::{Lexer, Span, ast};
 use rtdb_value::{
-    error::Result,
+    error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
     order::PredicateOrder,
     value::Value,
@@ -549,7 +549,7 @@ impl ExpressionBinder<'_, '_> {
                     return Err(error("Temporal bin functions require an interval literal stride"));
                 }
                 let mut can_reach = true;
-                let bound_args = args
+                let mut bound_args = args
                     .iter()
                     .enumerate()
                     .map(|(index, arg)| match arg {
@@ -603,6 +603,10 @@ impl ExpressionBinder<'_, '_> {
                     }
                     None => scalar,
                 };
+                // Without characters SQL strips spaces, as `TRIM(text)` does, and the shared function all white space.
+                if let ScalarName::Builtin(B::Trim | B::Ltrim | B::Rtrim) = scalar && bound_args.len() == 1 {
+                    bound_args.push(Expr::Literal(Value::Utf8(" ".into())));
+                }
                 match scalar {
                     ScalarName::PgSleep | ScalarName::PgSleepFor => {
                         let Some(source) = bound_args.into_iter().next() else {
@@ -641,7 +645,7 @@ impl ExpressionBinder<'_, '_> {
                                 .into_iter()
                                 .map(|arg| {
                                     Ok(Expr::Coalesce(vec![
-                                        call(B::Str, vec![arg])?,
+                                        call(B::SqlStr, vec![arg])?,
                                         Expr::Literal(Value::Utf8(String::new())),
                                     ]))
                                 })
@@ -673,18 +677,37 @@ impl ExpressionBinder<'_, '_> {
                             }
                             call(id, lowered)?
                         }
-                        _ if self.setting_metadata => setting_call(id, bound_args)?,
-                        _ => call(id, bound_args)?,
+                        _ if self.setting_metadata => setting_call(sql_rule(id), bound_args)?,
+                        _ => call(sql_rule(id), bound_args)?,
                     },
                 }
             }
-            ast::ExprKind::Extract { field, expr } => call(
-                B::Extract,
-                vec![
-                    Expr::Literal(Value::Utf8(crate::types::extract_field_name(*field)?.into())),
-                    self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?,
-                ],
-            )?,
+            ast::ExprKind::Extract { field, expr } => {
+                let name = crate::types::extract_field_name(*field)?;
+                let source = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
+                if matches!(field, ast::DateTimeField::TimezoneHour | ast::DateTimeField::TimezoneMinute)
+                    && source.data_type().legs().iter().any(has_no_offset)
+                {
+                    return Err(Anomaly::from_code(
+                        rtdb_lang::errors::INVALID_FIELD,
+                        format!("EXTRACT {name} requires a timestamp with a time zone"),
+                    ));
+                }
+                match field {
+                    ast::DateTimeField::Second => call(B::SqlSecond, vec![source])?,
+                    ast::DateTimeField::Epoch => {
+                        let source_type = source.data_type();
+                        if source_type.legs().iter().any(|leg| matches!(leg, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli))) {
+                            return Err(Anomaly::from_code(
+                                rtdb_lang::errors::INVALID_FIELD,
+                                format!("EXTRACT {name} is unsupported for {source_type:?}"),
+                            ));
+                        }
+                        call(B::SqlEpoch, vec![source])?
+                    }
+                    _ => call(B::Extract, vec![Expr::Literal(Value::Utf8(name.into())), source])?,
+                }
+            }
             ast::ExprKind::Array(elements) => {
                 let element_demand = if matches!(demand, EffectDemand::ArrayShape) { EffectDemand::NullOnly } else { EffectDemand::Scalar };
                 Expr::List(elements.iter().map(|expr| self.expr_with_demand(expr, input, replacements, element_demand)).collect::<Result<_>>()?)
@@ -734,7 +757,7 @@ impl ExpressionBinder<'_, '_> {
                     Some(expr) => self.expr_bound(expr, input, replacements)?,
                     None => call(B::DefaultOverlayLength, vec![repl.clone()])?,
                 };
-                call(B::Overlay, vec![target, repl, start, len])?
+                call(B::SqlOverlay, vec![target, repl, start, len])?
             }
             ast::ExprKind::Trim { side, chars, expr } => {
                 let mut args = vec![self.expr_bound(expr, input, replacements)?];
@@ -801,7 +824,7 @@ impl ExpressionBinder<'_, '_> {
             [ast::CallArg::Expr(expr)] => Some(self.relational_expr(expr, input, &BTreeMap::new())?),
             _ => return Err(error("Aggregate requires one expression or COUNT(*)")),
         };
-        let argument = if kind == AggregateFunction::Sum { argument.map(exact_sum_input) } else { argument };
+        let argument = if kind == AggregateFunction::SqlSum { argument.map(exact_sum_input) } else { argument };
         let argument = argument
             .map(|expr| self.aggregate_input(input, expr, format!("_aggregate_in_{index}")))
             .transpose()?;
@@ -822,7 +845,7 @@ impl ExpressionBinder<'_, '_> {
             && !matches!(
                 kind,
                 AggregateFunction::Count
-                    | AggregateFunction::Sum
+                    | AggregateFunction::SqlSum
                     | AggregateFunction::Average
                     | AggregateFunction::Min
                     | AggregateFunction::Max
@@ -940,32 +963,36 @@ impl ExpressionBinder<'_, '_> {
     }
 }
 
+/// The tokens of an expression, one space apart, with each parameter as its index.
+/// Two expressions share a key only if they have the same tokens, so white space inside a literal or a quoted name counts.
 pub(crate) fn expr_key(source: &str, expr: &ast::Expr) -> String {
     let raw = expr.span.slice(source);
-    if !raw.contains(['?', '$']) {
-        return raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    }
-
-    let mut pending = vec![expr];
-    let mut parameters = Vec::new();
-    while let Some(node) = pending.pop() {
-        if let ast::ExprKind::Parameter { index: Some(index) } = node.kind {
-            parameters.push((node.span, index));
-        } else {
-            pending.extend(children(node));
+    let Ok(tokens) = Lexer::new(raw).token_spans() else { return raw.to_owned() };
+    let mut parameters = BTreeMap::new();
+    if raw.contains(['?', '$']) {
+        let mut pending = vec![expr];
+        while let Some(node) = pending.pop() {
+            if let ast::ExprKind::Parameter { index: Some(index) } = node.kind {
+                parameters.insert(node.span.start, index);
+            } else {
+                pending.extend(children(node));
+            }
         }
     }
-    parameters.sort_unstable_by_key(|(span, _)| span.start);
-    let mut normalized = String::new();
-    let mut last = expr.span.start;
-    for (span, index) in parameters {
-        normalized.push_str(Span::new(last, span.start).slice(source));
-        normalized.push('$');
-        normalized.push_str(&index.to_string());
-        last = span.end;
+    let mut key = String::with_capacity(raw.len());
+    for token in tokens {
+        if !key.is_empty() {
+            key.push(' ');
+        }
+        match parameters.get(&(expr.span.start + token.start)) {
+            Some(index) => {
+                key.push('$');
+                key.push_str(&index.to_string());
+            }
+            None => key.push_str(token.slice(raw)),
+        }
     }
-    normalized.push_str(Span::new(last, expr.span.end).slice(source));
-    normalized.split_whitespace().collect::<Vec<_>>().join(" ")
+    key
 }
 
 fn object_name_str(name: &ast::ObjectName) -> String {
@@ -1074,9 +1101,9 @@ fn exact_sum_input(input: Expr) -> Expr {
     input
 }
 
-fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Result<LogicalType> {
+pub(crate) fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Result<LogicalType> {
     let output = rtdb_lang::aggregate::output_type_for(function.id(), argument, false, false)?;
-    Ok(if *function == AggregateFunction::Sum { sum_type(output) } else { output })
+    Ok(if *function == AggregateFunction::SqlSum { sum_type(output) } else { output })
 }
 
 /// The type of an SQL SUM. A total can have more digits than its input, so a decimal one declares every digit that its
@@ -1362,6 +1389,40 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
     Ok(())
 }
 
+/// The function that SQL calls by a name whose shared function follows another rule than SQL.
+fn sql_rule(id: B) -> B {
+    match id {
+        B::Sqrt => B::SqlSqrt,
+        B::Exp => B::SqlExp,
+        B::Ln => B::SqlLn,
+        B::Log10 => B::SqlLog10,
+        B::Log => B::SqlLog,
+        B::Power => B::SqlPower,
+        B::Sin => B::SqlSin,
+        B::Cos => B::SqlCos,
+        B::Tan => B::SqlTan,
+        B::Asin => B::SqlAsin,
+        B::Acos => B::SqlAcos,
+        B::Round => B::SqlRound,
+        B::ArrayLength => B::SqlArrayLength,
+        B::ArrayLower => B::SqlArrayLower,
+        B::ArrayUpper => B::SqlArrayUpper,
+        B::TrimArray => B::SqlTrimArray,
+        B::Replace => B::SqlReplace,
+        B::DateBin => B::SqlDateBin,
+        B::Format => B::SqlFormat,
+        B::Str => B::SqlStr,
+        id => id,
+    }
+}
+
+/// Whether a value of this type names no offset from UTC, so that its time zone fields do not exist.
+fn has_no_offset(leg: &LogicalType) -> bool {
+    matches!(leg, LogicalType::Scalar(
+        ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Timestamp { timezone: None, .. }
+    ))
+}
+
 fn setting_call(id: B, args: Vec<Expr>) -> Result<Expr> {
     let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
     let types = vec![LogicalType::Nothing; args.len()];
@@ -1433,7 +1494,7 @@ pub(crate) fn binary_operator(operator: ast::BinaryOp) -> Result<BinaryOp> {
 fn aggregate_function(name: &str) -> Option<AggregateFunction> {
     Some(match name.to_lowercase().as_str() {
         "count" => AggregateFunction::Count,
-        "sum" => AggregateFunction::Sum,
+        "sum" => AggregateFunction::SqlSum,
         "avg" => AggregateFunction::Average,
         "min" => AggregateFunction::Min,
         "max" => AggregateFunction::Max,

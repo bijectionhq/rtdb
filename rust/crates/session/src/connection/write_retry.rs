@@ -225,7 +225,8 @@ fn wrong_receipt() -> Anomaly {
 }
 
 /// The end of a write that failed before it was sent. Under a client key an earlier call can have applied the same write,
-/// and its rows can be why this one fails. The key is asked for after the failure, so a miss shows that they were not.
+/// and its rows can be why this one fails. The key is asked for after the failure, and a miss shows that no send which the
+/// log held by then did it. It says nothing of an earlier send that is still on its way (`NotAppliedHoldsForItsSend`).
 pub(super) async fn failed_unsent(
     writer: &dyn Writer, key: &crate::txn::SubmissionKey, namespace: &[u8; 32], error: Anomaly, cancellation: &CancellationToken,
 ) -> Anomaly {
@@ -501,7 +502,7 @@ mod tests {
             Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION, "incomplete").with_prior_use_unknown(),
         ] {
             let writer = FakeWriter::default();
-            let code = failure.code;
+            let code = failure.code.clone();
             writer.0.lock().unwrap().status_error = Some(failure);
             let mut resolutions = Resolutions::default();
             let error = run(&writer, &mut resolutions).await.err().unwrap();
@@ -856,7 +857,7 @@ mod tests {
             Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::PeerIo).code(), "lookup lost")]
         {
             let writer = FakeWriter::default();
-            let code = reason.code;
+            let code = reason.code.clone();
             {
                 let mut state = writer.0.lock().unwrap();
                 state.scripted.push_back(reason.with_prior_use_unknown());
