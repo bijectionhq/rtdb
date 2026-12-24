@@ -10998,3 +10998,10 @@ verification/verus/dead_key_sweep/laws.rs	-	verus	keep	r-w1-core	When the data k
 verification/verus/dead_key_sweep/laws.rs	dead_key_sweep	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
 verification/verus/dead_key_sweep/proof.rs	-	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
 verification/verus/dead_key_sweep/proof.rs	dead_key_sweep	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
+rust/crates/cell/src/lifecycle/seats/roll_run.rs	roll_run	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
+verification/verus/roll_run/area.json	-	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
+verification/verus/roll_run/area.json	roll_run	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
+verification/verus/roll_run/laws.rs	-	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
+verification/verus/roll_run/laws.rs	roll_run	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
+verification/verus/roll_run/proof.rs	-	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
+verification/verus/roll_run/proof.rs	roll_run	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active

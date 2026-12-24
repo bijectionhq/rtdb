@@ -1626,7 +1626,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "seat-roll", "the lifecycle tears down a fenced or lost roll and never tries it again in place",
-            "Roll::Fenced => {}", ("Roll::Fenced => return Ok(true),",),
+            "Ok(Roll::Fenced) => Told::Fenced,", ("Ok(Roll::Fenced) => Told::Idle,",),
         )
 
     def test_a_rolled_head_fork_cannot_use_the_later_head(self):

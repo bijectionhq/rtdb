@@ -1,8 +1,12 @@
 //! Seats a writer or rolls its segment.
 
+use std::convert::Infallible;
+
 use super::*;
+use super::roll_run::{self, Act, End, Told, Unfinished};
 use super::super::ledger_loss::LedgerReads;
-use rtdb_writer::WriterHandle;
+use rtdb_effects::plan::{drive, lent};
+use rtdb_writer::{WriterHandle, recovery::Withdrawn};
 
 /// What a look before the seal read: the database that holds the replayed prefix, the way down from the head, and that head.
 pub(super) struct Looked {
@@ -20,6 +24,19 @@ impl KeptLook {
     fn take_at(&mut self, version: HeadVersion) -> Option<Looked> {
         self.0.take().filter(|looked| looked.way.is_of(version))
     }
+}
+
+/// What a roll holds for the sessions of its database while no writer is seated.
+struct Gap {
+    reopening: Option<Reopening>,
+    held: Option<Box<dyn Send>>,
+}
+
+/// The fresh writer of a roll, before it is seated.
+struct Reopened {
+    seat: Arc<Seat>,
+    opened: Opened,
+    epoch: u64,
 }
 
 impl Seats {
@@ -345,10 +362,9 @@ impl Seats {
 
     async fn roll_held(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
-        let Some(Seated { tenure: prior, grant, seat: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
-        let prior_epoch = prior.epoch();
-        let status = serving.writer().status();
-        match decide::reseal(status.needs_reseal, !status.occupancy.holds(prior_epoch)) {
+        let Some(seated) = tenancy.held() else { return Ok(Rolled::Kept) };
+        let status = seated.seat.writer().status();
+        match decide::reseal(status.needs_reseal, !status.occupancy.holds(seated.writer_epoch())) {
             Reseal::Keep => return Ok(Rolled::Kept),
             Reseal::Drop => {
                 self.release(db).await;
@@ -356,83 +372,105 @@ impl Seats {
             }
             Reseal::Reseal => {}
         }
-        // The grant this roll reopens under was judged before another node's mark. A marked head waits as it is for its
-        // resolution, which its own roll would only move further away.
-        if self.quarantined_hot(db).await? {
-            self.release(db).await;
-            return Ok(Rolled::Released);
+        let first = lent(roll_run::begin(), Gap { reopening: Some(reopening), held: None });
+        let (tenancy, seated) = (&tenancy, &seated);
+        let Ok((end, gap)) = drive(first, |(act, mut gap): (_, Gap)| async move {
+            let told = self.roll_act(db, tenancy, seated, act, &mut gap).await;
+            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), gap))
+        }).await;
+        match end {
+            Ok(End::Kept) => Ok(Rolled::Kept),
+            Ok(End::InPlace) => Ok(Rolled::InPlace),
+            Ok(End::Released) => Ok(Rolled::Released),
+            Ok(End::Reseated) => Ok(Rolled::Reseated(gap.held.unwrap_or_else(|| Box::new(())))),
+            Err(Unfinished::Failed(error)) => Err(error),
+            Err(Unfinished::Unsettled) =>
+                Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s roll answered another one"))),
         }
-        let rolled = match serving.writer().roll().await {
-            Ok(rolled) => rolled,
-            Err(error) => {
-                // A roll that failed after installing its fresh segment withdrew its writer (the boundary cut is
-                // owed): the seat is vacated, so release it under this turn instead of leaving it to the next hygiene.
-                // A roll that failed before any fence keeps its writer, which the next tick rolls again.
-                if serving.writer().status().occupancy.releases(prior_epoch) {
-                    self.release(db).await;
-                }
-                return Err(error);
-            }
-        };
-        match rolled {
-            Roll::InPlace(_) => return Ok(Rolled::InPlace),
-            Roll::NotDue | Roll::Resumed(_) => return Ok(Rolled::Kept),
-            Roll::Lost => {
-                self.release(db).await;
-                return Ok(Rolled::Released);
-            }
-            Roll::Fenced => {}
-        }
-        let reopen = reopening();
-        let withdrawn = serving.writer().withdraw().await;
-        self.release(db).await;
-        // No capability to reseal with (an adapter handoff took it, or an earlier withdrawal): the head stays
-        // `Hot{me}` with no writer here, which the next wake seals onward.
-        let Some(withdrawn) = withdrawn? else { return Ok(Rolled::Released) };
-        let buffers = self.databases.opener().buffers();
-        let store = buffers.object_store();
-        let won = match withdrawn.reseal(store.as_ref()).await {
-            Ok(won) => won,
-            Err(ResealRefused { anomaly, withdrawn: Some(kept) }) => {
-                tracing::warn!(target: "rtdb_multi::cell", %db, code = %anomaly.code.name,
-                    "A self-seal was refused before any fence; the writer reopens on its segment");
-                let head = kept.writer.installed_head().clone();
-                self.failed_over(db, kept.log, kept.writer, head, None).await?
-            }
-            Err(ResealRefused { anomaly, withdrawn: None }) => {
-                self.report_damaged_root(db, &anomaly);
-                return Err(anomaly);
-            }
-        };
-        let database = self.databases.writer_database(DatabaseId::from(db.0)).await?;
-        let (serving, opened) = self.open_won(db, database, won, grant).await?;
-        let Role::Writer(WriterEpoch(writer_epoch)) = serving.writer().status().role else {
-            // The replay withdrew the writer. An equivocation it met is recorded by the act that rolled.
-            self.close(&tenancy, &serving).await;
-            return Ok(Rolled::Released);
-        };
-        let scoped = self.log(db).scoped_heads.is_some();
-        if !tenure::continues(prior_epoch, writer_epoch, scoped) {
-            // A self-seal under scoped heads keeps its tenure's writer epoch; never seat a mismatched epoch.
-            self.close(&tenancy, &serving).await;
-            return Ok(Rolled::Released);
-        }
-        let confirmed = self.reobserve(db, &serving, writer_epoch).await.and_then(|(_, found)| {
-            prior.reseated(writer_epoch, scoped, found)
-                .ok_or_else(|| head_moved(db, "the writer changed while opening"))
-        });
-        let tenure = match confirmed {
-            Ok(tenure) => tenure,
-            Err(error) => {
-                self.close(&tenancy, &serving).await;
-                return Err(error);
-            }
-        };
-        self.residency.tenancy(db).swap_state(TenancyState::Held(Seated {
-            tenure, grant, seat: serving, opened, kind,
-        }));
-        Ok(Rolled::Reseated(reopen))
     }
+
+    /// Carries out one act of a roll of the writer that was `held`. The [`roll_run`] says which one is next.
+    async fn roll_act(
+        &self, db: Db, tenancy: &Tenancy, held: &Seated, act: Act<Withdrawn, Withdrawn, Won, Reopened, Seated>, gap: &mut Gap,
+    ) -> Result<Told<Withdrawn, Withdrawn, Won, Reopened, Seated, Anomaly>> {
+        let (serving, prior) = (&held.seat, held.tenure);
+        Ok(match act {
+            Act::Mark => Told::Marked(self.quarantined_hot(db).await?),
+            Act::Roll => match serving.writer().roll().await {
+                Ok(Roll::InPlace(_)) => Told::InPlace,
+                Ok(Roll::NotDue | Roll::Resumed(_)) => Told::Idle,
+                Ok(Roll::Lost) => Told::Lost,
+                Ok(Roll::Fenced) => Told::Fenced,
+                // A roll that failed after installing its fresh segment withdrew its writer (the boundary cut is owed): the
+                // seat is vacated, so it is released under this turn instead of at the next hygiene. A roll that failed before
+                // any fence keeps its writer, which the next tick rolls again.
+                Err(error) if serving.writer().status().occupancy.releases(prior.epoch()) => Told::Vacated(error),
+                Err(error) => return Err(error),
+            },
+            Act::Withdraw => {
+                gap.held = gap.reopening.take().map(|reopening| reopening());
+                Told::Withdrawn(serving.writer().withdraw().await?)
+            }
+            Act::Release => {
+                self.release(db).await;
+                Told::Released
+            }
+            Act::Reseal(withdrawn) => {
+                let buffers = self.databases.opener().buffers();
+                let store = buffers.object_store();
+                match withdrawn.reseal(store.as_ref()).await {
+                    Ok(won) => Told::Won(won),
+                    Err(ResealRefused { anomaly, withdrawn: Some(kept) }) => {
+                        tracing::warn!(target: "rtdb_multi::cell", %db, code = %anomaly.code.name,
+                            "A self-seal was refused before any fence; the writer reopens on its segment");
+                        Told::Unfenced(kept)
+                    }
+                    Err(ResealRefused { anomaly, withdrawn: None }) => {
+                        self.report_damaged_root(db, &anomaly);
+                        return Err(anomaly);
+                    }
+                }
+            }
+            Act::Reopen(kept) => {
+                let head = kept.writer.installed_head().clone();
+                Told::Won(self.failed_over(db, kept.log, kept.writer, head, None).await?)
+            }
+            Act::Open(won) => {
+                let database = self.databases.writer_database(DatabaseId::from(db.0)).await?;
+                let (seat, opened) = self.open_won(db, database, won, held.grant).await?;
+                let role = seat.writer().status().role;
+                // A self-seal under scoped heads keeps its tenure's writer epoch. An equivocation that the replay met is
+                // recorded by the act that rolled.
+                match role {
+                    Role::Writer(WriterEpoch(epoch)) if tenure::continues(prior.epoch(), epoch, self.scoped(db)) =>
+                        Told::Opened(Reopened { seat, opened, epoch }),
+                    _ => Told::Strayed(Reopened { seat, opened, epoch: prior.epoch() }),
+                }
+            }
+            Act::Confirm(fresh) => {
+                let confirmed = self.reobserve(db, &fresh.seat, fresh.epoch).await.and_then(|(_, found)| {
+                    prior.reseated(fresh.epoch, self.scoped(db), found)
+                        .ok_or_else(|| head_moved(db, "the writer changed while opening"))
+                });
+                match confirmed {
+                    Ok(tenure) => Told::Confirmed(Seated {
+                        tenure, grant: held.grant, seat: fresh.seat, opened: fresh.opened, kind: held.kind,
+                    }),
+                    Err(error) => Told::Refused(fresh, error),
+                }
+            }
+            Act::Install(seated) => {
+                self.residency.tenancy(db).swap_state(TenancyState::Held(seated));
+                Told::Installed
+            }
+            Act::Close(fresh) => {
+                self.close(tenancy, &fresh.seat).await;
+                Told::Closed
+            }
+        })
+    }
+
+    fn scoped(&self, db: Db) -> bool { self.log(db).scoped_heads.is_some() }
 
     /// Re-opens the head after replay, immediately before the seat is installed: its version, and the evidence
     /// that it finds the writer `serving` opened at `epoch` serving. A wake compares the version to its seal's, whose standing it judged.
