@@ -1,0 +1,143 @@
+{
+  "summary": "One attempt to finish a link or an unlink of a fork on its parent. The parent's index loses a child only after the child is spent for good. A link counts only if the child could still join after its entry was written. The caller hears how the edit ended only after the swap of the parent's manifest, which goes over the manifest that the attempt read first.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/lineage/src/lineage.rs"
+  ],
+  "required_functions": {
+    "proof::child_edit_run::begin": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+    "proof::child_edit_run::ChildEditRun::on": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+    "proof::child_edit_run::ChildEditRun::step": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+    "proof::laws::a_child_that_ended_meanwhile_is_withdrawn": "verification/verus/child_edit_run/laws.rs",
+    "proof::laws::a_refused_unlink_removes_nothing": "verification/verus/child_edit_run/laws.rs",
+    "proof::laws::a_swap_without_an_answer_is_no_end": "verification/verus/child_edit_run/laws.rs",
+    "proof::laws::an_applied_unlink_left_no_entry": "verification/verus/child_edit_run/laws.rs"
+  },
+  "controls": {
+    "a_linked_child_is_not_asked_again": {
+      "defect": "The child ends while its entry is written, and the link counts it all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "find": "(Act::JoinsStill, Stage::Rejoining(read))",
+          "replace": "(Act::Store(read, Finish::Link), Stage::Storing(Finish::Link))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_child_loses_its_entry": {
+      "defect": "Something is linked to the child, and its parent forgets it: the files that it reads can go.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "find": "(Stage::Spending(read), Told::Spent(false)) => (Act::Listed, Stage::Listing(read)),",
+          "replace": "(Stage::Spending(read), Told::Spent(false)) => (Act::Unlist, Stage::Unlisting(read, Finish::Leave)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_child_keeps_its_entry": {
+      "defect": "The edit ends while the index still names a child that is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "find": "(Stage::Spending(read), Told::Spent(true)) => (Act::Unlist, Stage::Unlisting(read, Finish::Leave)),",
+          "replace": "(Stage::Spending(read), Told::Spent(true)) => (Act::Store(read, Finish::Leave), Stage::Storing(Finish::Leave)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_linked_child_is_uncounted": {
+      "defect": "An unlink is refused, and the parent stops counting the child that is linked to it.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "find": "(Act::Store(read, Finish::Keep), Stage::Storing(Finish::Keep))",
+          "replace": "(Act::Store(read, Finish::Uncount), Stage::Storing(Finish::Uncount))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_swap_counts_as_done": {
+      "defect": "Somebody else changed the manifest, and the caller hears that its edit is applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "find": "return Next::Done(Err(Unfinished::Moved))",
+          "replace": "return Next::Done(Ok(Finished::Applied))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_swap_counts_as_done": {
+      "defect": "A swap without an answer is told as an applied edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "find": "(_, Told::Failed(why)) => return Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "(_, Told::Failed(_)) => return Next::Done(Ok(Finished::Applied)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_unlink_is_told_as_applied": {
+      "defect": "The child is still linked, and its disposal goes on as if it were not.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "find": "                Finish::Link | Finish::Leave => Finished::Applied,\n                Finish::Withdraw | Finish::Keep |",
+          "replace": "                Finish::Link | Finish::Leave | Finish::Keep => Finished::Applied,\n                Finish::Withdraw |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

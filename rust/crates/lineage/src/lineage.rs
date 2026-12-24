@@ -7,8 +7,9 @@
 //! A sharing birth records the catalog it inherited as a reverse reference.
 //! A collection pass follows the reference when the birth catalog names an object it can retire.
 
+use rtdb_effects::plan::drive;
 use rtdb_unit_store::unit_store::UnitStore;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
 use bytes::Bytes;
 
@@ -23,6 +24,7 @@ use uuid::Uuid;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chain;
+mod child_edit_run;
 mod custody;
 pub mod hold_fence;
 mod membership;
@@ -34,8 +36,9 @@ pub mod owed_erase;
 pub mod unread;
 
 use chain::Loss;
+use child_edit_run::Finished;
 use super::lineage_secrets::Origin;
-use membership::{Bearing, Beginning, Ending, Fate, Finish, Founding, Membership, Spending};
+use membership::{Bearing, Beginning, Ending, Fate, Founding, Membership, Spending};
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
 /// successor that never wakes beside the one a later declaration made.
@@ -1459,65 +1462,62 @@ fn begin_child_edit(
     }
 }
 
-/// How a pending edit left the parent's manifest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Finished {
-    Applied,
-    /// The child no longer allowed it, so the manifest counts what it counted before.
-    Withdrawn,
-    /// Another helper finished it.
-    Elsewhere,
-}
-
 /// Finishes `pending` whatever became of its child, so an edit never outlives the attempt that made it. A birth attempt
 /// can read its child, stop through the whole disposal of that child and then start the link: that link is withdrawn,
-/// where a refusal would hold the parent for ever.
+/// where a refusal would hold the parent for ever. [`child_edit_run`] decides each attempt.
 async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) -> Result<Finished> {
-    let child = pending.child;
-    let register = manifest(parent);
+    let link = matches!(pending.change, ChildChange::Link(_));
     let mut backoff = store.cas_backoff();
     loop {
         backoff.wait().await;
-        let observed = register.read(store).await?;
-        let mut current = decode(observed.bytes.as_ref())?;
-        if current.child_edit != Some(pending) { return Ok(Finished::Elsewhere); }
-        let how = match pending.change {
-            ChildChange::Link(born) => {
-                let mut joins = born.database == parent && lineage(store, child).await?.joins(born);
-                if joins {
-                    // The link already acquired permanent custody before its manifest CAS.
-                    if born.birth == Birth::DeclaredLoss {
-                        child_entry(parent, LOSSES, child)?.write(store, framed(FORMAT, b"")).await?;
-                    }
-                    child_entry(parent, CHILDREN, child)?.write(store, framed(FORMAT, b"")).await?;
-                    // A concurrent helper may have completed the link and let disposal finish during the writes above.
-                    joins = lineage(store, child).await?.joins(born);
-                }
-                if joins { Finish::Link } else { Finish::Withdraw }
-            }
-            ChildChange::Unlink => {
-                if spend_unheld(store, child, Some(pending.id)).await? {
-                    Finish::Leave
-                // The entry says whether the child was linked: no other edit of it can be in progress.
-                } else if contains(store, &child_entry(parent, CHILDREN, child)?).await? {
-                    Finish::Keep
-                } else {
-                    Finish::Uncount
-                }
-            }
+        let port = |act| async move {
+            Ok::<_, Infallible>(child_edit_act(store, parent, pending, act).await.unwrap_or_else(child_edit_run::Told::Failed))
         };
-        let finished = match how {
-            Finish::Link => Finished::Applied,
-            Finish::Keep | Finish::Uncount => Finished::Withdrawn,
-            Finish::Withdraw | Finish::Leave => {
-                delete_child_entries(store, parent, child).await?;
-                if matches!(how, Finish::Leave) { Finished::Applied } else { Finished::Withdrawn }
-            }
-        };
-        let next = current.membership().finish(how).ok_or_else(malformed)?;
-        current.decide(next);
-        if register.swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await? { return Ok(finished); }
+        let Ok(end) = drive(child_edit_run::begin(link), port).await;
+        match end {
+            Ok(finished) => return Ok(finished),
+            Err(child_edit_run::Unfinished::Moved) => {}
+            Err(child_edit_run::Unfinished::Unsettled) => return Err(malformed()),
+            Err(child_edit_run::Unfinished::Failed(error)) => return Err(error),
+        }
     }
+}
+
+/// Carries out one act of [`child_edit_run`]. An error says nothing of whether a write landed.
+async fn child_edit_act(
+    store: &UnitStore, parent: Uuid, pending: ChildEdit, act: child_edit_run::Act<(Observed, Lineage)>,
+) -> Result<child_edit_run::Told<(Observed, Lineage), Anomaly>> {
+    use child_edit_run::{Act, Told};
+    let child = pending.child;
+    Ok(match (act, pending.change) {
+        (Act::Read, _) => {
+            let observed = manifest(parent).read(store).await?;
+            let current = decode(observed.bytes.as_ref())?;
+            if current.child_edit == Some(pending) { Told::Pending((observed, current)) } else { Told::Elsewhere }
+        }
+        (Act::Joins | Act::JoinsStill, ChildChange::Link(born)) =>
+            Told::Joins(born.database == parent && lineage(store, child).await?.joins(born)),
+        (Act::Enter, ChildChange::Link(born)) => {
+            // The link already acquired permanent custody before its manifest CAS.
+            if born.birth == Birth::DeclaredLoss {
+                child_entry(parent, LOSSES, child)?.write(store, framed(FORMAT, b"")).await?;
+            }
+            child_entry(parent, CHILDREN, child)?.write(store, framed(FORMAT, b"")).await?;
+            Told::Entered
+        }
+        (Act::Joins | Act::Enter | Act::JoinsStill, ChildChange::Unlink) => return Err(malformed()),
+        (Act::Spend, _) => Told::Spent(spend_unheld(store, child, Some(pending.id)).await?),
+        (Act::Listed, _) => Told::Listed(contains(store, &child_entry(parent, CHILDREN, child)?).await?),
+        (Act::Unlist, _) => {
+            delete_child_entries(store, parent, child).await?;
+            Told::Unlisted
+        }
+        (Act::Store((observed, mut current), how), _) => {
+            let next = current.membership().finish(how).ok_or_else(malformed)?;
+            current.decide(next);
+            Told::Stored(manifest(parent).swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await?)
+        }
+    })
 }
 
 async fn delete_child_entries(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
