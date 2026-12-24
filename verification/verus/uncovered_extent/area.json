@@ -1,0 +1,93 @@
+{
+  "summary": "What holds one position of an ended log. The way goes down the chain from the end, and below a lost segment through the segments on record. With true answers the end is what the walk over uncovered positions waits for, and a position is given up only when no segment on record can still serve it.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/unread.rs"
+  ],
+  "required_functions": {
+    "proof::extent_read::listed": "rust/crates/log/src/unread/extent_read.rs",
+    "proof::extent_read::begin": "rust/crates/log/src/unread/extent_read.rs",
+    "proof::extent_read::arrive": "rust/crates/log/src/unread/extent_read.rs",
+    "proof::extent_read::open_next": "rust/crates/log/src/unread/extent_read.rs",
+    "proof::extent_read::prove_next": "rust/crates/log/src/unread/extent_read.rs",
+    "proof::extent_read::ExtentRead::step": "rust/crates/log/src/unread/extent_read.rs",
+    "proof::laws::an_extent_answers_the_walk": "verification/verus/uncovered_extent/laws.rs",
+    "proof::laws::a_given_up_position_is_served_by_nobody": "verification/verus/uncovered_extent/laws.rs"
+  },
+  "controls": {
+    "a_closed_segment_is_forgotten": {
+      "defect": "A segment on record that doesn't open is left out of the proof that nothing is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "find": "                        unopened.push_back(Unopened::Closed(Kept { id, keepers }));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_segment_that_reaches_the_position_is_passed_over": {
+      "defect": "The newest segment that opens below the lost one is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "find": "        if at <= held.place.end { return arrive",
+          "replace": "        if false { return arrive"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "function": "open_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lost_segment_reaches_one_position_too_far": {
+      "defect": "The positions given up below a lost segment include its first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "find": "through: place.base - 1, evidence }",
+          "replace": "through: place.base, evidence }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "function": "arrive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_own_history_starts_anywhere": {
+      "defect": "The position counts as older than the log's own history without a look at where that starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "find": "Next::Done(if at <= through {",
+          "replace": "Next::Done(if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

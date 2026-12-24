@@ -16,12 +16,15 @@ pub(crate) mod accounting;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod asked;
 mod descent;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod extent_read;
 mod nowhere;
 mod segment_read;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod walk;
 
 pub use asked::Asked;
+use extent_read::Place;
 use walk::{GivenEnd, HeadEnd, SegmentAccount};
 
 /// The observation that proves a range can never be read again. A keeper or key home that does not answer proves nothing,
@@ -49,6 +52,8 @@ pub type UnreadableRange = walk::UnreadableRange<UnreadableEvidence>;
 pub type UncoveredHistory = walk::UncoveredHistory<UnreadableEvidence>;
 
 type Extent = walk::Extent<SegmentRef, UnreadableEvidence>;
+type Link = extent_read::Link<SegmentRef, SegmentKeepers, UnreadableEvidence>;
+type Opened = extent_read::Opened<SegmentRef, SegmentKeepers, UnreadableEvidence>;
 
 /// The operator's permanent records of keeper stores that no longer exist.
 pub trait DestroyedStores: Send + Sync {
@@ -102,11 +107,6 @@ fn head_end(head: &Head) -> Option<HeadEnd> {
     }
 }
 
-/// The positions of `segment` from its base through `end`.
-fn held_through(segment: SegmentRef, end: Lsn) -> Extent {
-    Extent::Segment { base: segment.genesis.base.0, end: end.0, segment }
-}
-
 /// Why a walk stopped before the end of its ranges.
 enum Stop {
     Undecided(UndecidedSegment),
@@ -117,6 +117,7 @@ enum Stop {
 impl MayStop<Stop> for walk::Ask<SegmentRef> {}
 impl MayStop<Stop> for segment_read::Ask {}
 impl MayStop<Stop> for nowhere::Ask<'_, Member> {}
+impl MayStop<Stop> for extent_read::Ask<SegmentRef, SegmentKeepers> {}
 
 impl From<walk::Refusal> for Stop {
     fn from(refusal: walk::Refusal) -> Self {
@@ -125,6 +126,10 @@ impl From<walk::Refusal> for Stop {
             walk::Refusal::Stuck | walk::Refusal::Stray => Refusal::Corrupted,
         }))
     }
+}
+
+impl From<extent_read::Refusal> for Stop {
+    fn from(_: extent_read::Refusal) -> Self { Self::Failed(log_error(Refusal::Corrupted)) }
 }
 
 impl From<Anomaly> for Stop {
@@ -151,32 +156,6 @@ struct Named<'a> {
     end: Lsn,
 }
 
-/// What one link of the chain leads to.
-enum Below {
-    Segment { segment: SegmentRef, end: Lsn },
-    Lost(LostSegment),
-    /// The log's own history starts after this position. An ancestor or an import holds what is below.
-    BeforeOwn { through: Lsn },
-}
-
-/// A segment proven unreadable for good, through the bounds that the link to it names. It held the chain's only link to
-/// the older segments, and says nothing about them.
-struct LostSegment {
-    id: SegmentId,
-    base: Lsn,
-    end: Lsn,
-    evidence: UnreadableEvidence,
-}
-
-/// What the keepers on record for one segment say about it.
-enum Recorded {
-    /// It opens and ends here. An empty one ends below its base.
-    Opens(SegmentRef, Lsn),
-    KeyRetired,
-    /// Neither. Only the keepers themselves can prove that it is gone.
-    Closed,
-}
-
 /// What one read of the chain or of a batch established.
 enum Answer<T> {
     Held(T),
@@ -190,6 +169,18 @@ fn chain_answer(read: std::result::Result<HistoryRead<SegmentRef>, Refusal>) -> 
         Ok(HistoryRead::Held(segment)) => Answer::Held(segment),
         Ok(HistoryRead::Released(HistoryRelease::Dropped { .. })) => Answer::KeyRetired,
         Ok(HistoryRead::Released(_) | HistoryRead::Uncommitted | HistoryRead::Lost(_)) | Err(_) => Answer::Undecided,
+    }
+}
+
+/// The link to the segment that `named` names. Its keepers are asked where the chain does not settle it.
+fn link_to(answer: Answer<SegmentRef>, named: &Named<'_>) -> Link {
+    let place = Place { id: named.id.0, base: named.base.0, end: named.end.0 };
+    match answer {
+        Answer::Held(segment) => Link::Segment { place, segment },
+        Answer::KeyRetired => Link::Retired { place, evidence: UnreadableEvidence::KeyRetired { segment: named.id } },
+        Answer::Undecided => Link::Closed { place, keepers: SegmentKeepers {
+            db: named.db.clone(), segment: named.id, members: named.members.to_vec(), issued_by_ms: named.issued_by_ms,
+        } },
     }
 }
 
@@ -273,141 +264,90 @@ impl DatabaseLog {
     /// Descends from the checked end to what holds `at`. Unlike [`DatabaseLog::segment_holding_from`], it passes through
     /// the log's own checkpoints, because a checkpoint does not say that the frames below it are gone. A lost segment ends
     /// the chain, but not the descent: the older segments on record are asked for themselves.
-    async fn uncovered_extent(&self, head: &Head, at: Lsn, destroyed: &dyn DestroyedStores) -> std::result::Result<Extent, Stop> {
-        let mut below = match head {
-            Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } =>
-                Below::Segment { segment: SegmentRef::new((**last).clone()), end: *end },
-            parked => {
-                let checkpoint = parked.checkpoint().filter(|checkpoint| checkpoint.db.same_database(&self.db))
-                    .ok_or_else(|| log_error(Refusal::InvalidBasis))?;
-                self.below_checkpoint(checkpoint, at, destroyed).await?
-            }
-        };
-        let (mut walked, mut above) = (Vec::new(), None::<Lsn>);
-        loop {
-            let (segment, end) = match below {
-                Below::Segment { segment, end } => (segment, end),
-                Below::BeforeOwn { through } => return Ok(Extent::BeforeOwn { through: through.0 }),
-                Below::Lost(lost) if at >= lost.base =>
-                    return Ok(Extent::Unreadable { through: lost.end.0, evidence: vec![lost.evidence] }),
-                Below::Lost(lost) => {
-                    walked.push(lost.id);
-                    match self.below_lost(lost, at, &walked, destroyed).await? {
-                        Extent::Segment { segment, end, .. } => (segment, Lsn(end)),
-                        extent => return Ok(extent),
-                    }
-                }
-            };
-            match descent::descend(above.map(|above| above.0), segment.genesis.base.0, end.0, at.0) {
-                descent::Descent::Holds => return Ok(held_through(segment, end)),
-                descent::Descent::Broken => return Err(log_error(Refusal::Corrupted).into()),
-                descent::Descent::Older => walked.push(segment.id),
-            }
-            above = Some(segment.genesis.base);
-            below = match &segment.genesis.predecessor {
-                Predecessor::Segment { id, base, members, end, .. } => {
-                    let named = Named {
-                        db: segment.db(), id: *id, members: members.as_slice(),
-                        issued_by_ms: predecessor_issued_by_ms(&segment.genesis), base: *base, end: *end,
-                    };
-                    let answer = match self.predecessor_evidence(&segment).await {
-                        Ok(HistoryHolding::Segment { segment, .. }) => Answer::Held(segment),
-                        // A checkpoint covers the empty predecessor only once its key is tombstoned.
-                        Ok(HistoryHolding::Released(HistoryRelease::Dropped { .. } | HistoryRelease::BeforeChain { .. })) =>
-                            Answer::KeyRetired,
-                        Ok(HistoryHolding::Released(HistoryRelease::Trimmed { .. }) | HistoryHolding::Lost(_)) | Err(_) =>
-                            Answer::Undecided,
-                    };
-                    self.judge(answer, named, at, destroyed).await?
-                }
-                Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) =>
-                    self.below_checkpoint(checkpoint, at, destroyed).await?,
-                _ => Below::BeforeOwn { through: segment.genesis.predecessor_end() },
-            };
-        }
-    }
-
-    /// What holds `at`, which lies below the lost segment. The newest older segment that opens carries the chain on. Above
-    /// it, the position is lost only if every other segment on record is itself proven lost: a silent keeper of one of them
-    /// may hold it.
     ///
     /// The record names every segment that a head installed, except those the collection ledger took over. It takes one over
     /// only to destroy it, below a published root or after this decision.
-    async fn below_lost(
-        &self, lost: LostSegment, at: Lsn, walked: &[SegmentId], destroyed: &dyn DestroyedStores,
-    ) -> std::result::Result<Extent, Stop> {
-        let mut newest: Option<(SegmentRef, Lsn)> = None;
-        let mut closed = Vec::new();
-        for kept in self.installed_keepers().await.map_err(log_error)? {
-            if walked.contains(&kept.segment) { continue; }
-            match self.open_recorded(&kept).await? {
-                Recorded::Opens(segment, end) => match descent::beside_lost(segment.genesis.base.0, end.0, lost.base.0) {
-                    descent::BesideLost::Newer => {}
-                    descent::BesideLost::Overlaps => return Err(log_error(Refusal::Corrupted).into()),
-                    descent::BesideLost::Older => {
-                        if descent::carries_on(newest.as_ref().map(|(_, held)| held.0), end.0) { newest = Some((segment, end)); }
-                    }
-                },
-                Recorded::KeyRetired => closed.push((kept, true)),
-                Recorded::Closed => closed.push((kept, false)),
-            }
+    async fn uncovered_extent(&self, head: &Head, at: Lsn, destroyed: &dyn DestroyedStores) -> std::result::Result<Extent, Stop> {
+        let read = |ask: extent_read::Ask<SegmentRef, SegmentKeepers>| async move {
+            Ok::<_, Stop>(match ask {
+                extent_read::Ask::End => extent_read::Told::Leads(self.end_link(head, at).await?),
+                extent_read::Ask::Below { segment } => extent_read::Told::Leads(self.link_below(&segment, at).await),
+                extent_read::Ask::Record => extent_read::Told::Record(
+                    self.installed_keepers().await.map_err(log_error)?.into_iter()
+                        .map(|keepers| extent_read::Kept { id: keepers.segment.0, keepers }).collect(),
+                ),
+                extent_read::Ask::Open { kept } => extent_read::Told::Opened(self.open_recorded(kept.keepers).await?),
+                extent_read::Ask::Gone { kept: extent_read::Kept { keepers, .. }, from } => {
+                    // The record doesn't say where a segment begins or ends. Its keepers are asked for all of it.
+                    let named = Named {
+                        db: &keepers.db, id: keepers.segment, members: &keepers.members, issued_by_ms: keepers.issued_by_ms,
+                        base: Lsn(from), end: Lsn(from),
+                    };
+                    extent_read::Told::Gone(self.stored_nowhere(&named, from, destroyed).await?)
+                }
+            })
+        };
+        Ok(drive(extent_read::begin(at.0), read).await??)
+    }
+
+    async fn end_link(&self, head: &Head, at: Lsn) -> Result<Link> {
+        if let Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } = head {
+            let segment = SegmentRef::new((**last).clone());
+            let place = Place { id: segment.id.0, base: segment.genesis.base.0, end: end.0 };
+            return Ok(Link::Segment { place, segment });
         }
-        if let Some((segment, end)) = newest.filter(|(_, end)| at <= *end) {
-            return Ok(held_through(segment, end));
-        }
-        let through = Lsn(lost.base.0.checked_sub(1).ok_or_else(|| log_error(Refusal::Corrupted))?);
-        let mut evidence = Vec::with_capacity(closed.len());
-        for (kept, retired) in closed {
-            evidence.push(if retired {
-                UnreadableEvidence::KeyRetired { segment: kept.segment }
-            } else {
-                let named = Named {
-                    db: &kept.db, id: kept.segment, members: &kept.members, issued_by_ms: kept.issued_by_ms, base: at, end: through,
+        let checkpoint = head.checkpoint().filter(|checkpoint| checkpoint.db.same_database(&self.db))
+            .ok_or_else(|| log_error(Refusal::InvalidBasis))?;
+        Ok(self.link_to_checkpoint(checkpoint, at).await)
+    }
+
+    async fn link_below(&self, segment: &SegmentRef, at: Lsn) -> Link {
+        match &segment.genesis.predecessor {
+            Predecessor::Segment { id, base, members, end, .. } => {
+                let answer = match self.predecessor_evidence(segment).await {
+                    Ok(HistoryHolding::Segment { segment, .. }) => Answer::Held(segment),
+                    // A checkpoint covers the empty predecessor only once its key is tombstoned.
+                    Ok(HistoryHolding::Released(HistoryRelease::Dropped { .. } | HistoryRelease::BeforeChain { .. })) =>
+                        Answer::KeyRetired,
+                    Ok(HistoryHolding::Released(HistoryRelease::Trimmed { .. }) | HistoryHolding::Lost(_)) | Err(_) =>
+                        Answer::Undecided,
                 };
-                self.stored_nowhere(&named, at.0, destroyed).await?
-            });
+                link_to(answer, &Named {
+                    db: segment.db(), id: *id, members: members.as_slice(),
+                    issued_by_ms: predecessor_issued_by_ms(&segment.genesis), base: *base, end: *end,
+                })
+            }
+            Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) =>
+                self.link_to_checkpoint(checkpoint, at).await,
+            _ => Link::BeforeOwn { through: segment.genesis.predecessor_end().0 },
         }
-        // The ledger took over whatever else lay here, or it was never this log's own. The lost segment held the only link.
-        if evidence.is_empty() { evidence.push(lost.evidence); }
-        Ok(Extent::Unreadable { through: through.0, evidence })
+    }
+
+    async fn link_to_checkpoint(&self, checkpoint: &Checkpoint, at: Lsn) -> Link {
+        let header = checkpoint.genesis();
+        link_to(chain_answer(self.checkpoint_genesis(checkpoint, at).await), &Named {
+            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
+            base: header.base, end: checkpoint.through,
+        })
     }
 
     /// Opens a segment on record. It has a successor, so a fence recorded its end, and its last seal is there.
-    async fn open_recorded(&self, kept: &SegmentKeepers) -> std::result::Result<Recorded, Stop> {
+    async fn open_recorded(&self, kept: SegmentKeepers) -> std::result::Result<Opened, Stop> {
+        let retired = Opened::Retired(UnreadableEvidence::KeyRetired { segment: kept.segment });
         let segment = match self.segments.genesis(&kept.db, kept.segment, &kept.members).await {
             Ok(segment) if segment.id == kept.segment => segment,
             Ok(_) => return Err(log_error(Refusal::Corrupted).into()),
-            Err(Refusal::Punctured) => return Ok(Recorded::KeyRetired),
-            Err(_) => return Ok(Recorded::Closed),
+            Err(Refusal::Punctured) => return Ok(retired),
+            Err(_) => return Ok(Opened::Closed(kept)),
         };
         Ok(match self.segments.latest_seal(&segment).await {
             Ok(seal) => {
                 let end = seal.map_or_else(|| segment.genesis.predecessor_end(), |seal| seal.last);
-                Recorded::Opens(segment, end)
+                Opened::Opens { base: segment.genesis.base.0, end: end.0, segment }
             }
-            Err(Refusal::Punctured) => Recorded::KeyRetired,
-            Err(_) => Recorded::Closed,
+            Err(Refusal::Punctured) => retired,
+            Err(_) => Opened::Closed(kept),
         })
-    }
-
-    async fn below_checkpoint(&self, checkpoint: &Checkpoint, at: Lsn, destroyed: &dyn DestroyedStores) -> std::result::Result<Below, Stop> {
-        let header = checkpoint.genesis();
-        let named = Named {
-            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
-            base: header.base, end: checkpoint.through,
-        };
-        self.judge(chain_answer(self.checkpoint_genesis(checkpoint, at).await), named, at, destroyed).await
-    }
-
-    async fn judge(
-        &self, answer: Answer<SegmentRef>, named: Named<'_>, at: Lsn, destroyed: &dyn DestroyedStores,
-    ) -> std::result::Result<Below, Stop> {
-        let evidence = match answer {
-            Answer::Held(segment) => return Ok(Below::Segment { segment, end: named.end }),
-            Answer::KeyRetired => UnreadableEvidence::KeyRetired { segment: named.id },
-            Answer::Undecided => self.stored_nowhere(&named, at.0, destroyed).await?,
-        };
-        Ok(Below::Lost(LostSegment { id: named.id, base: named.base, end: named.end, evidence }))
     }
 
     /// Whether the segment that `hot` replaced is stored nowhere any more, so that a declared loss of `hot` can give up its
