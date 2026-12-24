@@ -14,6 +14,23 @@
     "proof::laws::an_enrollment_moves_no_other": "verification/verus/reaction_enrolled/laws.rs"
   },
   "controls": {
+    "an_empty_enrollment_names_a_reaction": {
+      "defect": "An enrollment of nobody is promised to hold somebody.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+          "find": "ensures out.stands(), out.at() == Map::<UuidKey, Version>::empty()",
+          "replace": "ensures out.stands(), out.at() != Map::<UuidKey, Version>::empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_enrolling_frame_is_seen": {
       "defect": "An interest sees the frame that enrolled it.",
       "mutate": [

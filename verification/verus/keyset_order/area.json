@@ -22,6 +22,23 @@
     "proof::keyset::absent_last": "rust/crates/typed/src/ordered_merge/keyset.rs"
   },
   "controls": {
+    "two_lists_of_keys_never_differ": {
+      "defect": "Two lists of keys count as equal, whatever they hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/keyset.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; Ordering::Equal }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/keyset.rs",
+          "function": "componentwise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_shorter_position_ties": {
       "defect": "A position ties with a longer one that begins with it, so a page can stop between them and tell one of them twice.",
       "mutate": [

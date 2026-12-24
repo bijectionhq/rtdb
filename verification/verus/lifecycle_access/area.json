@@ -28,6 +28,40 @@
     "proof::laws::the_right_to_decide_about_a_loss_gives_nothing_else": "verification/verus/lifecycle_access/laws.rs"
   },
   "controls": {
+    "the_right_to_retire_a_pool_orders_databases": {
+      "defect": "The right to retire a pool orders something of a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "rights & !RETIRE_POOL != 0",
+          "replace": "rights != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "orders_databases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_counts_as_an_act": {
+      "defect": "A fork counts as an act of the lifecycle.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "AccessVerb::Create | AccessVerb::Fork => false,",
+          "replace": "AccessVerb::Create | AccessVerb::Fork => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "is_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_name_that_only_ends_like_the_owner": {
       "defect": "The bytes of the owner are not compared, so a chain over one database binds a name that belongs to another.",
       "mutate": [

@@ -28,6 +28,74 @@
     "proof::laws::one_uuid_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs"
   },
   "controls": {
+    "a_key_that_is_held_is_not_found": {
+      "defect": "The key of the law is held and told as missing.",
+      "mutate": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "find": "proof { assert(map@.contains_key(held)); }\n    match at(&map, key) {\n        Some(value) => Some(*value),",
+          "replace": "proof { assert(map@.contains_key(held)); }\n    match at(&map, key) {\n        Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "function": "one_key_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_value_of_one_uuid_is_lost": {
+      "defect": "The UUID of the law is held with the value 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "find": "uuids_are_ordered(); }\n    one_key_is_found_and_no_other(held, value, key)",
+          "replace": "uuids_are_ordered(); }\n    one_key_is_found_and_no_other(held, 0, key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "function": "one_uuid_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_value_of_one_unit_is_lost": {
+      "defect": "The erasure unit of the law is held with the value 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "find": "units_are_ordered(); }\n    one_key_is_found_and_no_other(held, value, key)",
+          "replace": "units_are_ordered(); }\n    one_key_is_found_and_no_other(held, 0, key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "function": "one_unit_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_value_of_one_database_is_lost": {
+      "defect": "The database of the law is held with the value 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "find": "databases_are_ordered(); }\n    one_key_is_found_and_no_other(held, value, key)",
+          "replace": "databases_are_ordered(); }\n    one_key_is_found_and_no_other(held, 0, key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "function": "one_database_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tables_of_one_schema_are_one": {
       "defect": "Two tables of one schema compare as equal.",
       "mutate": [

@@ -918,6 +918,114 @@
         "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs"
       },
       "controls": {
+        "a_page_shows_no_items": {
+          "function": "rtdb_value::page::Page::as_slice",
+          "file": "rust/crates/value/src/page.rs",
+          "find": "{ self.items.as_slice() }",
+          "replace": "{ &[] }"
+        },
+        "an_amount_that_is_held_is_told_as_none": {
+          "function": "rtdb_value::tally::held_at",
+          "file": "rust/crates/value/src/tally.rs",
+          "find": "Some(amount) => *amount,\n        None => 0,",
+          "replace": "Some(_) => 0,\n        None => 0,"
+        },
+        "a_shared_place_is_not_found": {
+          "function": "rtdb_value::place::selector::share_a_place",
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "if held {\n            return true;",
+          "replace": "if held {\n            return false;"
+        },
+        "a_member_of_a_family_is_not_found": {
+          "function": "rtdb_value::place::selector::has_a_member",
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "if member {\n            return true;",
+          "replace": "if member {\n            return false;"
+        },
+        "a_listing_without_a_stop_leaves_all_behind": {
+          "function": "rtdb_value::page_merge::is_behind",
+          "file": "rust/crates/value/src/page_merge.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        },
+        "two_keys_come_in_the_other_order": {
+          "function": "rtdb_value::page_merge::comes_first",
+          "file": "rust/crates/value/src/page_merge.rs",
+          "find": "proof! { assert(before.ensures((a, b), out)); }\n    out\n",
+          "replace": "proof! { assert(before.ensures((a, b), out)); }\n    !out\n"
+        },
+        "a_page_asks_for_no_more_than_it_shows": {
+          "function": "rtdb_value::page::PageSize::ask",
+          "file": "rust/crates/value/src/page.rs",
+          "find": "{ self.most() + 1 }",
+          "replace": "{ self.most() }"
+        },
+        "the_items_of_a_page_are_lost": {
+          "function": "rtdb_value::page::Page::into_items",
+          "file": "rust/crates/value/src/page.rs",
+          "find": "pub fn into_items(self) -> Vec<T> { self.items }",
+          "replace": "pub fn into_items(self) -> Vec<T> { let _ = self; Vec::new() }"
+        },
+        "two_TableRef_compare_backwards": {
+          "function": "rtdb_value::id::table::TableRef::partial_cmp",
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(table_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(table_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+        },
+        "two_UuidKey_compare_backwards": {
+          "function": "rtdb_value::lawful_keys::UuidKey::partial_cmp",
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialOrd for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "impl PartialOrd for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+        },
+        "two_UnitDigest_compare_backwards": {
+          "function": "rtdb_value::unit_digest::stored::UnitDigest::partial_cmp",
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialOrd for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "impl PartialOrd for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+        },
+        "two_DatabaseId_compare_backwards": {
+          "function": "rtdb_value::coord::cut::DatabaseId::partial_cmp",
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+        },
+        "two_other_UuidKey_are_equal": {
+          "function": "rtdb_value::lawful_keys::UuidKey::eq",
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialEq for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
+          "replace": "impl PartialEq for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+        },
+        "two_other_UnitDigest_are_equal": {
+          "function": "rtdb_value::unit_digest::stored::UnitDigest::eq",
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialEq for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
+          "replace": "impl PartialEq for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+        },
+        "two_other_DatabaseId_are_equal": {
+          "function": "rtdb_value::coord::cut::DatabaseId::eq",
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
+          "replace": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+        },
+        "two_iids_compare_backwards": {
+          "function": "rtdb_value::id::iid::Iid::partial_cmp",
+          "file": "rust/crates/value/src/iid_order.rs",
+          "find": "{ Some(self.cmp(other)) }",
+          "replace": "{ Some(other.cmp(self)) }"
+        },
+        "two_other_iids_are_equal": {
+          "function": "rtdb_value::id::iid::Iid::eq",
+          "file": "rust/crates/value/src/iid_order.rs",
+          "find": "assert(self.0@ =~= other.0@); } }\n        same\n",
+          "replace": "assert(self.0@ =~= other.0@); } }\n        !same\n"
+        },
+        "two_bytes_of_a_word_change_places": {
+          "function": "rtdb_value::big_endian::word32",
+          "file": "rust/crates/value/src/big_endian.rs",
+          "find": "(data[0] as u32) << 24 | (data[1] as u32) << 16",
+          "replace": "(data[1] as u32) << 24 | (data[0] as u32) << 16"
+        },
         "a_negative_number_keeps_its_distance": {
           "function": "rtdb_value::decimal_order::magnitude",
           "file": "rust/crates/value/src/decimal_order.rs",
@@ -1167,6 +1275,186 @@
         "rtdb_domain::tenant::renaming::the_same_members_are_admitted": "rust/crates/domain/src/tenant/renaming.rs"
       },
       "controls": {
+        "a_revocation_names_nobody": {
+          "function": "rtdb_domain::principal_revocation::TerminalPrincipalRevocation::principal",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "pub fn principal(&self) -> Digest { self.principal }",
+          "replace": "pub fn principal(&self) -> Digest { [0; 32] }"
+        },
+        "an_unreadable_snapshot_is_refused_for_good": {
+          "function": "rtdb_domain::principal_revocation::unavailable",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "    Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), message)\n",
+          "replace": "    Anomaly::from_code(rtdb_value::errors::INVALID_ROOT_ID, message)\n"
+        },
+        "an_identified_revocation_counts_as_unidentified": {
+          "function": "rtdb_domain::principal_revocation::TerminalPrincipalRevocation::unidentified",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "        self.revocation_id == zero\n",
+          "replace": "        !(self.revocation_id == zero)\n"
+        },
+        "new_rows_promise_a_revocation": {
+          "function": "rtdb_domain::principal_revocation::RevocationRows::new",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "ensures out.stands(), forall|p: Digest| !(#[trigger] out.holds(p))))]\n    pub fn new()",
+          "replace": "ensures out.stands(), exists|p: Digest| #[trigger] out.holds(p)))]\n    pub fn new()"
+        },
+        "a_list_is_empty_when_it_holds_one": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::is_empty",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "{ self.rows.is_empty() }",
+          "replace": "{ !self.rows.is_empty() }"
+        },
+        "an_empty_list_forgets_its_cell": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::empty",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Self { cell, rows: RevocationRows::new() }",
+          "replace": "{ let _ = cell; Self { cell: String::new(), rows: RevocationRows::new() } }"
+        },
+        "a_TerminalPrincipalRevocation_names_no_cell": {
+          "function": "rtdb_domain::principal_revocation::TerminalPrincipalRevocation::cell",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.of_cell()))]\n    pub fn cell(&self) -> &str { self.cell.as_str() }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.of_cell()))]\n    pub fn cell(&self) -> &str { \"\" }"
+        },
+        "a_PrincipalRevocations_names_no_cell": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::cell",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.cell_text()))]\n    pub fn cell(&self) -> &str { self.cell.as_str() }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.cell_text()))]\n    pub fn cell(&self) -> &str { \"\" }"
+        },
+        "every_text_but_hex_is_hex": {
+          "function": "rtdb_domain::names::all_hex",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "run(Alphabet::Hex, bytes, 0) == bytes.len()",
+          "replace": "run(Alphabet::Hex, bytes, 0) != bytes.len()"
+        },
+        "every_text_but_digits_is_digits": {
+          "function": "rtdb_domain::names::all_digits",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "run(Alphabet::Digits, bytes, 0) == bytes.len()",
+          "replace": "run(Alphabet::Digits, bytes, 0) != bytes.len()"
+        },
+        "a_RootId_forgets_its_text": {
+          "function": "rtdb_domain::names::RootId::admitted",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "\"A root id requires 1 to 128 ASCII letters, digits, '-', '_' or '.'\"));\n        }\n        Ok(Self(name))",
+          "replace": "\"A root id requires 1 to 128 ASCII letters, digits, '-', '_' or '.'\"));\n        }\n        { let _ = name; Ok(Self(String::new())) }"
+        },
+        "a_DomainName_forgets_its_text": {
+          "function": "rtdb_domain::names::DomainName::admitted",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "\"A domain name requires 1 to 63 bytes of [a-z0-9-]\"));\n        }\n        Ok(Self(name))",
+          "replace": "\"A domain name requires 1 to 63 bytes of [a-z0-9-]\"));\n        }\n        { let _ = name; Ok(Self(String::new())) }"
+        },
+        "a_zone_forgets_its_name": {
+          "function": "rtdb_domain::names::AvailabilityZoneId::parse",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "Some(Self(value.to_owned()))",
+          "replace": "Some(Self(String::new()))"
+        },
+        "a_RootId_has_no_text": {
+          "function": "rtdb_domain::names::RootId::as_str",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_ROOT_ID, \"A root id requires 1 to 128 ASCII letters, digits, '-', '_' or '.'\"));\n        }\n        Ok(Self(name))\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]\n    pub fn as_str(&self) -> &str { self.0.as_str() }",
+          "replace": "            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_ROOT_ID, \"A root id requires 1 to 128 ASCII letters, digits, '-', '_' or '.'\"));\n        }\n        Ok(Self(name))\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]\n    pub fn as_str(&self) -> &str { \"\" }"
+        },
+        "a_DomainName_has_no_text": {
+          "function": "rtdb_domain::names::DomainName::as_str",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_DOMAIN_NAME, \"A domain name requires 1 to 63 bytes of [a-z0-9-]\"));\n        }\n        Ok(Self(name))\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]\n    pub fn as_str(&self) -> &str { self.0.as_str() }",
+          "replace": "            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_DOMAIN_NAME, \"A domain name requires 1 to 63 bytes of [a-z0-9-]\"));\n        }\n        Ok(Self(name))\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]\n    pub fn as_str(&self) -> &str { \"\" }"
+        },
+        "a_PoolName_has_no_text": {
+          "function": "rtdb_domain::names::PoolName::as_str",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, \"A data pool requires 1 to 63 bytes of [a-z0-9-] and a non-reserved name\"));\n        }\n        Ok(Self(name))\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]\n    pub fn as_str(&self) -> &str { self.0.as_str() }",
+          "replace": "            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, \"A data pool requires 1 to 63 bytes of [a-z0-9-] and a non-reserved name\"));\n        }\n        Ok(Self(name))\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]\n    pub fn as_str(&self) -> &str { \"\" }"
+        },
+        "a_CellName_has_no_text": {
+          "function": "rtdb_domain::names::CellName::as_str",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_NAME, \"A cell name requires 1 to 63 bytes of [a-z0-9-]\"));\n        }\n        Ok(Self(name))\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]\n    pub fn as_str(&self) -> &str { self.0.as_str() }",
+          "replace": "            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_NAME, \"A cell name requires 1 to 63 bytes of [a-z0-9-]\"));\n        }\n        Ok(Self(name))\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]\n    pub fn as_str(&self) -> &str { \"\" }"
+        },
+        "a_AvailabilityZoneId_has_no_text": {
+          "function": "rtdb_domain::names::AvailabilityZoneId::as_str",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "        if is_zone_id(value.as_bytes()) { Some(Self(value.to_owned())) } else { None }\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]\n    pub fn as_str(&self) -> &str { self.0.as_str() }",
+          "replace": "        if is_zone_id(value.as_bytes()) { Some(Self(value.to_owned())) } else { None }\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]\n    pub fn as_str(&self) -> &str { \"\" }"
+        },
+        "an_account_has_no_name": {
+          "function": "rtdb_domain::cell_account::AccountId::as_str",
+          "file": "rust/crates/domain/src/cell_account.rs",
+          "find": "{ self.0.as_str() }",
+          "replace": "{ \"\" }"
+        },
+        "a_range_of_hashes_starts_at_the_first": {
+          "function": "rtdb_domain::cell::hash_range::KeyHashRange::start",
+          "file": "rust/crates/domain/src/cell/hash_range.rs",
+          "find": "-> u32 { self.start }",
+          "replace": "-> u32 { 0 }"
+        },
+        "an_empty_range_of_hashes_is_taken": {
+          "function": "rtdb_domain::cell::hash_range::KeyHashRange::new",
+          "file": "rust/crates/domain/src/cell/hash_range.rs",
+          "find": "if u64::from(start) < end",
+          "replace": "if u64::from(start) <= end"
+        },
+        "a_range_of_hashes_ends_at_once": {
+          "function": "rtdb_domain::cell::hash_range::KeyHashRange::end",
+          "file": "rust/crates/domain/src/cell/hash_range.rs",
+          "find": "-> u64 { self.end }",
+          "replace": "-> u64 { 0 }"
+        },
+        "a_range_leaves_its_first_hash_out": {
+          "function": "rtdb_domain::cell::hash_range::KeyHashRange::contains",
+          "file": "rust/crates/domain/src/cell/hash_range.rs",
+          "find": "{ self.start <= coordinate &&",
+          "replace": "{ self.start < coordinate &&"
+        },
+        "an_empty_range_is_taken": {
+          "function": "rtdb_domain::cell::CellRange::wide",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "if start < end && end <= TOP",
+          "replace": "if start <= end && end <= TOP"
+        },
+        "the_top_is_narrowed_to_a_cell": {
+          "function": "rtdb_domain::cell::CellRange::narrow",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "{ if end < TOP {",
+          "replace": "{ if end <= TOP {"
+        },
+        "a_range_that_ends_in_a_place_is_aligned": {
+          "function": "rtdb_domain::cell::CellRange::is_place_aligned",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "self.start % PLACE_CELLS == 0 && self.end_wide() % u128::from(PLACE_CELLS) == 0",
+          "replace": "self.start % PLACE_CELLS == 0"
+        },
+        "an_open_range_ends_at_once": {
+          "function": "rtdb_domain::cell::CellRange::end_wide",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "            None => TOP,",
+          "replace": "            None => 0,"
+        },
+        "the_end_of_a_range_loses_its_low_part": {
+          "function": "rtdb_domain::cell::CellRange::end_parts",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "(end % u128::from(PLACE_CELLS)) as u32)",
+          "replace": "0)"
+        },
+        "a_range_covers_all_that_starts_in_it": {
+          "function": "rtdb_domain::cell::CellRange::covers",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "self.start <= other.start && other.end_wide() <= self.end_wide()",
+          "replace": "self.start <= other.start"
+        },
+        "the_home_cell_lies_in_every_range": {
+          "function": "rtdb_domain::cell::CellRange::contains",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "        match cell {\n            Cell::Home => false,",
+          "replace": "        match cell {\n            Cell::Home => true,"
+        },
         "a_caller_without_identity_is_admitted": {
           "function": "rtdb_domain::audience_step::admits",
           "file": "rust/crates/domain/src/audience_step.rs",

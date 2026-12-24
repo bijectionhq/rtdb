@@ -19,6 +19,57 @@
     "proof::laws::a_row_that_moved_is_read_again": "verification/verus/lease_edit_run/laws.rs"
   },
   "controls": {
+    "a_row_that_moved_counts_as_stored": {
+      "defect": "The row of the law was stored.",
+      "mutate": [
+        {
+          "file": "verification/verus/lease_edit_run/laws.rs",
+          "find": "other => other,\n    };\n    match asked {\n        Next::Ask(_, run) => run.on(Told::Moved),",
+          "replace": "other => other,\n    };\n    match asked {\n        Next::Ask(_, run) => run.on(Told::Stored),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lease_edit_run/laws.rs",
+          "function": "a_row_that_moved_is_read_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hint_that_was_lost_counts_as_the_same": {
+      "defect": "The hint of the law hears that the row stays as it is.",
+      "mutate": [
+        {
+          "file": "verification/verus/lease_edit_run/laws.rs",
+          "find": "Told::Changed { first: true, row });\n    match asked {\n        Next::Ask(_, run) => run.on(Told::Moved),",
+          "replace": "Told::Changed { first: true, row });\n    match asked {\n        Next::Ask(_, run) => run.on(Told::Same),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lease_edit_run/laws.rs",
+          "function": "a_lost_hint_stores_no_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_first_read_waits_for_a_store": {
+      "defect": "The run asks for the row and waits for the answer of the store.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "    Next::Ask(Act::Read, LeaseEditRun { stage: Stage::Reading })\n",
+          "replace": "    Next::Ask(Act::Read, LeaseEditRun { stage: Stage::Storing })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_first_segment_has_no_hint": {
       "defect": "A segment waits for collection in a row that no collector finds.",
       "mutate": [

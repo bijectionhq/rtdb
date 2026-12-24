@@ -21,6 +21,40 @@
     "proof::laws::an_unknown_swap_keeps_its_uploads": "verification/verus/upload_discard_run/laws.rs"
   },
   "controls": {
+    "an_unknown_swap_counts_as_known": {
+      "defect": "The outcome of the swap of the law is known.",
+      "mutate": [
+        {
+          "file": "verification/verus/upload_discard_run/laws.rs",
+          "find": "fate(landed, true)",
+          "replace": "fate(landed, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/upload_discard_run/laws.rs",
+          "function": "an_unknown_swap_keeps_its_uploads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_open_uploads_are_forgotten": {
+      "defect": "The run starts without the uploads that are still open.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "rings, shared, closed: unsealed, took_key: false })",
+          "replace": "rings, shared, closed: { let _ = unsealed; Vec::new() }, took_key: false })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_key_goes_without_a_lease": {
       "defect": "A crash after the key went leaves no word of its readers, and the receipt is given while one of them can still open a copy.",
       "mutate": [

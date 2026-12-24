@@ -39,6 +39,210 @@
     "proof::laws::a_peek_shows_the_next_byte": "verification/verus/byte_reader/laws.rs"
   },
   "controls": {
+    "the_byte_of_u8_is_lost": {
+      "defect": "The byte is taken from the reader and told as 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "Ok(part[0])",
+          "replace": "Ok(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "u8",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_byte_of_u32_be_is_lost": {
+      "defect": "The last byte of a number is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "<< 8u32) | part[3] as u32)",
+          "replace": "<< 8u32))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "u32_be",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_number_of_u64_le_is_lost": {
+      "defect": "The number is taken from the reader and told as 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "assert(spec_u64_to_le_bytes(spec_u64_from_le_bytes(part)) == part);\n                }\n                Ok(n)",
+          "replace": "assert(spec_u64_to_le_bytes(spec_u64_from_le_bytes(part)) == part);\n                }\n                { let _ = n; Ok(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "u64_le",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_number_of_u32_le_is_lost": {
+      "defect": "The number is taken from the reader and told as 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "assert(bytes32(number32(part)) == part);\n                }\n                Ok(n)",
+          "replace": "assert(bytes32(number32(part)) == part);\n                }\n                { let _ = n; Ok(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "u32_le",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_number_of_u16_le_is_lost": {
+      "defect": "The number is taken from the reader and told as 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "assert(bytes16(number16(part)) == part);\n                }\n                Ok(n)",
+          "replace": "assert(bytes16(number16(part)) == part);\n                }\n                { let _ = n; Ok(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "u16_le",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_part_of_prefixed64_be_is_lost": {
+      "defect": "The part is taken from the reader and told as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "proof! { assert(old(self).rest() =~= big_endian::bytes(length) + part@ + self.rest()); }\n        Ok(part)",
+          "replace": "proof! { assert(old(self).rest() =~= big_endian::bytes(length) + part@ + self.rest()); }\n        { let _ = part; Ok(&[]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "prefixed64_be",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_part_of_prefixed32_be_is_lost": {
+      "defect": "The part is taken from the reader and told as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "proof! { assert(old(self).rest() =~= big_endian::bytes32(length) + part@ + self.rest()); }\n        Ok(part)",
+          "replace": "proof! { assert(old(self).rest() =~= big_endian::bytes32(length) + part@ + self.rest()); }\n        { let _ = part; Ok(&[]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "prefixed32_be",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_part_of_prefixed16_le_is_lost": {
+      "defect": "The part is taken from the reader and told as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "proof! { assert(old(self).rest() =~= bytes16(length) + part@ + self.rest()); }\n        Ok(part)",
+          "replace": "proof! { assert(old(self).rest() =~= bytes16(length) + part@ + self.rest()); }\n        { let _ = part; Ok(&[]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "prefixed16_le",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_part_of_prefixed16_be_is_lost": {
+      "defect": "The part is taken from the reader and told as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "proof! { assert(old(self).rest() =~= bytes16_be(length) + part@ + self.rest()); }\n        Ok(part)",
+          "replace": "proof! { assert(old(self).rest() =~= bytes16_be(length) + part@ + self.rest()); }\n        { let _ = part; Ok(&[]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "prefixed16_be",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_reader_has_nothing_to_read": {
+      "defect": "A new reader starts without its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "{ Self { left: bytes } }",
+          "replace": "{ let _ = bytes; Self { left: &[] } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_shows_nothing_left": {
+      "defect": "A reader says that no bytes are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "-> &'a [u8] { self.left }",
+          "replace": "-> &'a [u8] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_that_fits_is_refused": {
+      "defect": "Bytes that are there are refused as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "a_take_splits(old(self).rest(), N as int); }\n                Ok(part)",
+          "replace": "a_take_splits(old(self).rest(), N as int); }\n                { let _ = part; Err(Misread::Truncated) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "array",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_take_claims_no_bytes": {
       "defect": "A take that is refused answers an empty part.",
       "mutate": [

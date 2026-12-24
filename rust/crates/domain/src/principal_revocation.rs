@@ -557,7 +557,10 @@ impl PrincipalRevocations {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.message is Some))]
+/// The snapshot can't be read. It is no statement about any principal, and a later attempt may read it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.kind == Kind::Unavailable(UnavailableKind::Unavailable), out.message is Some,
+))]
 fn unavailable(message: &'static str) -> Anomaly {
     Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), message)
 }

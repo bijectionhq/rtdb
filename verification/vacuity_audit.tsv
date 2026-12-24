@@ -16,7 +16,7 @@ control	rust/crates/cell/src/control/balancer/attach_turns.rs	owed	AttachTurns::
 control	rust/crates/cell/src/lifecycle/tenure.rs	owed	SealedTenure::epoch Tenure::epoch		No negative control breaks the promise yet.
 control	rust/crates/cell/src/peer/relay_admission.rs	owed	RelayAdmission::released		No negative control breaks the promise yet.
 control	rust/crates/columnar/src/probe_rows.rs	owed	ProbeRows::contiguous ProbeRows::first_run ProbeRows::input_row ProbeRows::new ProbeRows::push ProbeRows::rows ProbeRows::run_at		No negative control breaks the promise yet.
-control	rust/crates/columnar/src/row_runs.rs	owed	RowRuns::at RowRuns::count RowRuns::end RowRuns::item RowRuns::lengthen RowRuns::new RowRuns::push RowRuns::rows RowRuns::start		No negative control breaks the promise yet.
+control	rust/crates/columnar/src/row_runs.rs	owed	RowRuns::at RowRuns::count RowRuns::end RowRuns::item RowRuns::lengthen RowRuns::new RowRuns::push RowRuns::rows		No negative control breaks the promise yet.
 control	rust/crates/database/src/attached/tenant_access.rs	owed	TenantAccess::restricted		No negative control breaks the promise yet.
 control	rust/crates/database/src/read/bound.rs	owed	ReplicaRead::cut ReplicaRead::from_read_index		No negative control breaks the promise yet.
 control	rust/crates/database/src/read_selector.rs	owed	ReadSelector::as_of ReadSelector::latest ReadSelector::with_floor		No negative control breaks the promise yet.
@@ -79,7 +79,7 @@ control	rust/crates/pool-feed/src/head_read.rs	owed	HeadSweeps::new OwnerWord::n
 control	rust/crates/query-operators/src/row_chains.rs	owed	Chains::new Runs::finish Runs::new Runs::reserve Runs::rows		No negative control breaks the promise yet.
 control	rust/crates/query-operators/src/slot_table.rs	owed	SlotTable::new		No negative control breaks the promise yet.
 control	rust/crates/query-operators/src/sort/stable.rs	owed	merge sort		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/collection/basis.rs	owed	RootRegister::select Selected::basis		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/collection/basis.rs	owed	Selected::basis		No negative control breaks the promise yet.
 control	rust/crates/reclaim-ledger/src/collection/codec.rs	owed	RootRegister::to_bytes array put_root take_entries take_root take_roots		No negative control breaks the promise yet.
 control	rust/crates/reclaim-ledger/src/collection/edit.rs	owed	Edited::answer Edited::register ParkAdmission::belongs_to StagedRoot::database StagedRoot::epoch StagedRoot::root		No negative control breaks the promise yet.
 control	rust/crates/reclaim-ledger/src/collection/readback.rs	owed	same_bytes		No negative control breaks the promise yet.
@@ -192,10 +192,9 @@ control	verification/verus/civil_date/laws.rs	owed	a_day_has_one_date		No negati
 control	verification/verus/codec/read_back.rs	owed	sections_open		No negative control breaks the promise yet.
 control	verification/verus/cold_offload/laws.rs	owed	a_run_that_nothing_owes_leaves no_owed_rewrite_leaves_the_plans		No negative control breaks the promise yet.
 control	verification/verus/cold_skip/laws.rs	owed	a_skipped_manifest_shows_nothing a_skipped_summary_hides_no_run a_summary_above_a_floor_owes_it_nothing a_summary_speaks_for_each_run		No negative control breaks the promise yet.
-control	verification/verus/compaction_heap/laws.rs	owed	a_run_holds_each_row_once_in_order		No negative control breaks the promise yet.
 control	verification/verus/compaction_step/laws.rs	owed	a_dated_output_bounds_its_rows a_merged_row_goes_only_where_no_read_finds_it a_same_time_row_goes_only_without_a_part the_counts_are_those_of_the_fates		No negative control breaks the promise yet.
 control	verification/verus/compaction_step/merge_order.rs	owed	asked the_outputs_hold_exactly_the_kept_rows		No negative control breaks the promise yet.
-control	verification/verus/compaction_step/visit_cells.rs	owed	a_merge_keeps_what_a_read_can_show a_visit_tells_what_the_newer_events_ended opened shown taken		No negative control breaks the promise yet.
+control	verification/verus/compaction_step/visit_cells.rs	owed	a_merge_keeps_what_a_read_can_show opened shown taken		No negative control breaks the promise yet.
 control	verification/verus/contributor_page/proof.rs	owed	clock_witness expiry_agrees expiry_transition same_charge		No negative control breaks the promise yet.
 control	verification/verus/counter/laws.rs	owed	a_line_with_room_goes_on no_number_is_given_twice		No negative control breaks the promise yet.
 control	verification/verus/covered_drop/laws.rs	owed	a_pass_may_stop_after_any_drop		No negative control breaks the promise yet.
@@ -233,7 +232,6 @@ control	verification/verus/fresh_cut/laws.rs	owed	a_leased_answer_holds_every_ea
 control	verification/verus/group_budget/laws.rs	owed	a_group_ends		No negative control breaks the promise yet.
 control	verification/verus/head_round/laws.rs	owed	only_another_writer_fences_the_seat		No negative control breaks the promise yet.
 control	verification/verus/header_commitment/laws.rs	owed	header_commits_record names_what_its_body_reads sealed_header written_opens		No negative control breaks the promise yet.
-control	verification/verus/header_image/proof.rs	accepted	ClockBounds::is_valid		A copy of `ClockBounds::is_valid` of Logkeeper with the same rule and the same body. Logkeeper controls the original, in `law/src/clock_bounds.rs`, in its area `append_claim`.
 control	verification/verus/held_seat/laws.rs	owed	an_answer_is_final		No negative control breaks the promise yet.
 control	verification/verus/held_tail/laws.rs	owed	a_certified_walk_leaves_no_gap		No negative control breaks the promise yet.
 control	verification/verus/history_floor/laws.rs	owed	a_pin_at_the_cap_stays a_raise_keeps_no_more a_renewed_cursor_keeps_its_origin		No negative control breaks the promise yet.
@@ -317,7 +315,7 @@ control	verification/verus/settled_run/laws.rs	owed	a_packed_block_is_within_the
 control	verification/verus/shared_plans/laws.rs	owed	a_hit_is_the_entry_of_an_equal_key a_replayed_plan_saw_every_recorded_answer admitting_keeps_one_bounded_entry_per_key eviction_releases_the_oldest_entry using_a_plan_keeps_every_entry		No negative control breaks the promise yet.
 control	verification/verus/slot_table/laws.rs	owed	a_stored_cell_is_found growth_forgets_nothing		No negative control breaks the promise yet.
 control	verification/verus/sql_key_order/laws.rs	owed	a_float_walk_is_in_sql_order from_native		No negative control breaks the promise yet.
-control	verification/verus/sql_resolution_candidate/proof.rs	owed	bounded_add_projects selected_puts		No negative control breaks the promise yet.
+control	verification/verus/sql_resolution_candidate/proof.rs	owed	bounded_add_projects		No negative control breaks the promise yet.
 control	verification/verus/staged_payload/proof.rs	owed	visit		No negative control breaks the promise yet.
 control	verification/verus/stale_nomination/laws.rs	owed	a_gap_is_told_only_of_what_it_reaches		No negative control breaks the promise yet.
 control	verification/verus/standing_discharge/laws.rs	owed	a_yes_rests_on_the_named_job no_later_pass_withdraws_a_discharge		No negative control breaks the promise yet.

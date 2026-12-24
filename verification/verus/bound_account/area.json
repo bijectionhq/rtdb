@@ -51,6 +51,329 @@
     "proof::laws::a_credit_after_a_debt_pays_the_parent": "verification/verus/bound_account/laws.rs"
   },
   "controls": {
+    "a_lease_holds_at_its_end": {
+      "defect": "The headroom still counts at the end of the lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "pub const fn live_headroom(&self, max: u64, now: i64) -> u64 {\n        if now <",
+          "replace": "pub const fn live_headroom(&self, max: u64, now: i64) -> u64 {\n        if now <="
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "live_headroom",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_is_not_told": {
+      "defect": "The refusal of the law is not told.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_account/laws.rs",
+          "find": "    assert(refused is Some);\n    refused\n",
+          "replace": "    assert(refused is Some);\n    { let _ = refused; None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_account/laws.rs",
+          "function": "a_refused_spend_does_not_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_loan_of_the_law_stays_out": {
+      "defect": "The loan of the law is never folded back.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_account/laws.rs",
+          "find": "    let _ = parent.fold(owner, block);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_account/laws.rs",
+          "function": "a_loan_folds_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_amount_is_one_too_small": {
+      "defect": "The size of a negative amount is one less than it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "(-(delta + 1)) as u64 + 1 }",
+          "replace": "(-(delta + 1)) as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lease_at_the_end_of_time_ends_at_once": {
+      "defect": "A lease that would end after the last instant ends now.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "{ now + LEASE_MICROS } else { i64::MAX }",
+          "replace": "{ now + LEASE_MICROS } else { now }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "lease_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_at_its_maximum_is_not_full": {
+      "defect": "A bound of which all is spent does not count as full.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "{ self.spent >= self.max }",
+          "replace": "{ self.spent > self.max }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_comes_back_is_lost": {
+      "defect": "An amount that a block gives back does not become free.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "pool::returned(self.free, self.debt, amount);\n        self.free = free;\n        self.debt = debt;\n        #[cfg(verus_keep_ghost)]\n        proof! { a_key_leaves(old(self).blocks@, owner); }",
+          "replace": "pool::returned(self.free, self.debt, 0);\n        self.free = free;\n        self.debt = debt;\n        #[cfg(verus_keep_ghost)]\n        proof! { a_key_leaves(old(self).blocks@, owner); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "take_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_compared_without_its_headroom": {
+      "defect": "A stored row is compared without the headroom that it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "pool::stored(block.spent, block.headroom, self.granted(owner))",
+          "replace": "pool::stored(block.spent, 0, self.granted(owner))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "stores",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_maximum_is_not_kept": {
+      "defect": "The maximum of a bound stays what it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "        self.max = max;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "set_max",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_bound_has_nothing_free": {
+      "defect": "A new bound has nothing to lend.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "max, free: max, debt: 0",
+          "replace": "max, free: 0, debt: 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_grant_is_read_from_the_credits": {
+      "defect": "What an owner was granted is read from the credits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "{ tally::held_at(&self.blocks, &owner) }",
+          "replace": "{ tally::held_at(&self.credits, &owner) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "BoundRow::granted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exposure_is_never_told": {
+      "defect": "The exposure of a bound is never told.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "a_sum_is_the_total(self.credits@, past);\n                }\n            }\n        }\n        net\n",
+          "replace": "a_sum_is_the_total(self.credits@, past);\n                }\n            }\n        }\n        { let _ = net; None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "exposure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copied_bound_loses_its_debt": {
+      "defect": "The copy of a bound owes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "Self { mode: self.mode, max: self.max, free: self.free, debt: self.debt, blocks, credits }",
+          "replace": "Self { mode: self.mode, max: self.max, free: self.free, debt: 0, blocks, credits }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "clone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_parent_is_told_as_no_end": {
+      "defect": "A parent that has no more to lend says that the lease has no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "return Loan::Full; }",
+          "replace": "return Loan::NoEnd; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "borrow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_free_amount_is_told_as_the_debt": {
+      "defect": "The free amount and the debt of a bound change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "Some(Accounts { max: self.max, blocks, free: self.free, debt: self.debt })",
+          "replace": "Some(Accounts { max: self.max, blocks, free: self.debt, debt: self.free })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "accounts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_spend_names_no_amount": {
+      "defect": "A refused spend says that nothing is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "Err(missing) => Err(Short { missing }),",
+          "replace": "Err(_) => Err(Short { missing: 0 }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "spend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_headroom_is_not_granted": {
+      "defect": "What a block was granted leaves its headroom out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "{ self.spent.saturating_add(self.headroom) }",
+          "replace": "{ self.spent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "BlockRow::granted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_with_a_lease_credits_its_parent": {
+      "defect": "A block that has a lease pays into its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "delta < 0 && self.spent != 0 && self.lease_until == i64::MIN",
+          "replace": "delta < 0 && self.spent != 0 && self.lease_until != i64::MIN"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "credits_the_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_account_is_told_without_its_debt": {
+      "defect": "The amounts of a bound count as kept, whatever the debt is.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "pool::conserved(self.max, self.blocks, self.free, self.debt)",
+          "replace": "pool::conserved(self.max, self.blocks, self.free, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "conserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lapsed_lease_still_lives": {
       "defect": "A block that lapses at the cut of a debt may still spend its headroom at that moment.",
       "mutate": [

@@ -19,6 +19,57 @@
     "proof::laws::a_sent_reservation_is_read_again": "verification/verus/name_bind_run/laws.rs"
   },
   "controls": {
+    "a_reservation_that_was_sent_is_told_as_moved": {
+      "defect": "The reservation of the law hears the answer about a binding.",
+      "mutate": [
+        {
+          "file": "verification/verus/name_bind_run/laws.rs",
+          "find": "run.on(Told::Sent)",
+          "replace": "run.on(Told::Moved)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/name_bind_run/laws.rs",
+          "function": "a_sent_reservation_is_read_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_binding_that_moved_is_told_as_sent": {
+      "defect": "The binding of the law hears the answer about a reservation.",
+      "mutate": [
+        {
+          "file": "verification/verus/name_bind_run/laws.rs",
+          "find": "run.on(Told::Moved)",
+          "replace": "run.on(Told::Sent)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/name_bind_run/laws.rs",
+          "function": "a_lost_binding_is_not_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_first_read_waits_for_a_binding": {
+      "defect": "The run asks for the name and waits for the answer of the binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "find": "    Next::Ask(Act::Read, BindRun { stage: Stage::Reading })\n",
+          "replace": "    Next::Ask(Act::Read, BindRun { stage: Stage::Binding })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_free_name_is_claimed_unreserved": {
       "defect": "Two databases get their routes for one name, and the caller of the loser is told that it serves.",
       "mutate": [

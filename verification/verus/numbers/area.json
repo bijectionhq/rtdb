@@ -33,6 +33,125 @@
     "proof::laws::a_window_keeps_what_it_covers": "verification/verus/numbers/laws.rs"
   },
   "controls": {
+    "the_end_below_is_the_position": {
+      "defect": "The end below a position is the position.",
+      "mutate": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "find": "    previous_or_first(at)\n",
+          "replace": "    at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "function": "the_end_below_leaves_the_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_other_number_follows": {
+      "defect": "The law turns round whether a number follows.",
+      "mutate": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "find": "    follows_it\n}",
+          "replace": "    !follows_it\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "function": "one_number_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joined_pack_leaves_its_positions_out": {
+      "defect": "The law turns the answer of the joined pack round.",
+      "mutate": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "find": "Some(both) => Some(both.contains(at)),",
+          "replace": "Some(both) => Some(!both.contains(at)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "function": "joined_packs_have_no_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chunk_is_taken_twice": {
+      "defect": "The law takes the first chunk as the rest too.",
+      "mutate": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "find": "    all.cut(size)\n",
+          "replace": "    { let (first, _) = all.cut(size); (first, first) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "function": "chunks_lose_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_lets_its_first_instant_go": {
+      "defect": "The window of the law leaves out its first instant.",
+      "mutate": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "find": "kept.0 < now.before_at_the_earliest(micros).0",
+          "replace": "kept.0 <= now.before_at_the_earliest(micros).0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "function": "a_window_keeps_what_it_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_comes_an_instant_late": {
+      "defect": "The deadline of the law has not come at its own instant.",
+      "mutate": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "find": "at.0 <= seen.0",
+          "replace": "at.0 < seen.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "function": "a_deadline_never_comes_early",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_above_admits_the_next_version": {
+      "defect": "The law admits the version above the bound.",
+      "mutate": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "find": "asked.0 < version.next_or_last().0",
+          "replace": "asked.0 <= version.next_or_last().0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/numbers/laws.rs",
+          "function": "a_bound_above_admits_no_later_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_number_follows_itself": {
       "defect": "A number counts as the one right after itself.",
       "mutate": [

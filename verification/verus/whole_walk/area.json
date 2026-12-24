@@ -64,6 +64,40 @@
     "proof::page::Page::as_slice": "rust/crates/value/src/page.rs"
   },
   "controls": {
+    "a_sweep_ends_before_the_last_page": {
+      "defect": "The sweep of the law ends with its first page.",
+      "mutate": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "find": "if walk.is_last() { return Some(done); }",
+          "replace": "if walk.is_last() || true { return Some(done); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "function": "a_sweep_that_saves_its_place_leaves_no_key_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_forgets_where_it_ended": {
+      "defect": "A walk that goes on starts from the first key again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "find": "pub fn into_place(self) -> Option<String> { self.last }",
+          "replace": "pub fn into_place(self) -> Option<String> { let _ = self; None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "function": "into_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_walk_ends_where_its_reader_stopped": {
       "defect": "The walk of the law ends with positions left.",
       "mutate": [

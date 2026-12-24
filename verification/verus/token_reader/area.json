@@ -17,6 +17,91 @@
     "proof::token_reader::TokenReader::go_to": "rust/crates/sql-syntax/src/token_reader.rs"
   },
   "controls": {
+    "the_token_before_is_kept_back": {
+      "defect": "A reader says that nothing came before.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "find": "{ None } else { Some(&self.tokens[self.at - 1]) }",
+          "replace": "{ None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "function": "previous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_tells_no_place": {
+      "defect": "A reader says that it stands at the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "find": "-> usize { self.at }",
+          "replace": "-> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_sees_only_the_end": {
+      "defect": "A reader shows the end in place of the next token.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "find": "{ &self.tokens[self.at + offset] } else",
+          "replace": "{ &self.end } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "function": "peek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_starts_at_the_end": {
+      "defect": "A new reader has read everything.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "find": "{ Self { tokens, end, at: 0 } }",
+          "replace": "{ let at = tokens.len(); Self { tokens, end, at } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_goes_back_to_the_start": {
+      "defect": "A reader that is told where to go starts over.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "find": "self.at = if place <= self.tokens.len() { place }",
+          "replace": "self.at = if place <= self.tokens.len() { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "function": "go_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_last_token_is_never_passed": {
       "defect": "The last token of a text without an end token is read again and again.",
       "mutate": [
