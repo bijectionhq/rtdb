@@ -4,6 +4,9 @@
 //! and label that it reaches is reached above, and if it takes no further right, access or time ([`super::narrowing`]). So
 //! a chain gives no more than its narrowest link. The Verus area `capability_chain` proves that for a chain of any length.
 //!
+//! [`delegations_join`] and [`chain_joins`] walk a whole chain and compare each link with the one directly above it. They
+//! take links whose signatures stand, which is the caller's fact.
+//!
 //! Pools and labels come as lists of bytes. An answer that a list holds a name is right for every list. That a refusal is
 //! right needs the lists in ascending order, as an ordered set gives them.
 
@@ -56,6 +59,29 @@ pub(super) struct Place<'a> {
     pub(super) signer: Signer<'a>,
     pub(super) root_version: u64,
     pub(super) parent: &'a [u8],
+}
+
+/// A delegation whose signature stands: where it says that it hangs, the digest of its own content, and what it passes on.
+#[derive(Clone, Copy)]
+pub(super) struct Link<'a> {
+    pub(super) at: Place<'a>,
+    pub(super) digest: &'a [u8],
+    pub(super) grant: Grant<'a>,
+}
+
+/// The root of a chain: where a link directly under it hangs, and what the root passes on.
+#[derive(Clone, Copy)]
+pub(super) struct Root<'a> {
+    pub(super) at: Place<'a>,
+    pub(super) grant: Grant<'a>,
+}
+
+/// A leaf whose signature stands: where it says that it hangs, the key that it names, and what it grants.
+#[derive(Clone, Copy)]
+pub(super) struct Leaf<'a> {
+    pub(super) at: Place<'a>,
+    pub(super) holder: &'a [u8],
+    pub(super) grant: Grant<'a>,
 }
 
 /// Who can answer for a root here.
@@ -128,6 +154,41 @@ pub(super) open spec fn one_place(a: Place<'_>, b: Place<'_>) -> bool {
 }
 
 pub(super) open spec fn some_set(bytes: Seq<u8>) -> bool { exists|i: int| 0 <= i < bytes.len() && #[trigger] bytes[i] != 0 }
+
+/// Where the link number `i` has to hang: under the root if it is the first, and else under the link directly above.
+pub(super) open spec fn place_under(root: Root<'_>, links: Seq<Link<'_>>, i: int) -> Place<'_> {
+    if i == 0 { root.at } else { Place { parent: links[i - 1].digest, ..root.at } }
+}
+
+/// What is passed on to the link number `i`, by the root or by the link directly above.
+pub(super) open spec fn grant_over(root: Root<'_>, links: Seq<Link<'_>>, i: int) -> Grant<'_> {
+    if i == 0 { root.grant } else { links[i - 1].grant }
+}
+
+/// The link number `i` hangs under the one directly above, gives nothing that this one does not give, and has not ended.
+pub(super) open spec fn joined(assigned: bool, root: Root<'_>, links: Seq<Link<'_>>, i: int, now: int) -> bool {
+    &&& one_place(place_under(root, links, i), links[i].at)
+    &&& within(assigned, grant_over(root, links, i), links[i].grant)
+    &&& now < links[i].grant.passed.expires_at
+}
+
+/// All that the link number `i` is asked for.
+pub(super) open spec fn fits(assigned: bool, root: Root<'_>, links: Seq<Link<'_>>, i: int, now: int) -> bool {
+    let above = grant_over(root, links, i);
+    let link = links[i].grant;
+    &&& one_place(place_under(root, links, i), links[i].at)
+    &&& reach_within(above, link)
+    &&& above.passed.rights.covers(link.passed.rights)
+    &&& link.passed.expires_at <= above.passed.expires_at
+    &&& access_kept(assigned, above.passed.access, link.passed.access)
+    &&& now < link.passed.expires_at
+}
+
+pub(super) open spec fn grant_rises(grant: Grant<'_>) -> bool { names_rise(grant.pools) && labels_rise(grant.labels) }
+
+pub(super) open spec fn all_rise(root: Root<'_>, links: Seq<Link<'_>>) -> bool {
+    grant_rises(root.grant) && forall|i: int| 0 <= i < links.len() ==> grant_rises((#[trigger] links[i]).grant)
+}
 
 /// A name that lies between two neighbours of a rising list is not in it.
 proof fn a_name_in_a_gap_is_absent(held: Seq<&[u8]>, at: int, name: Seq<u8>)
@@ -294,7 +355,7 @@ fn same_place(a: Place<'_>, b: Place<'_>) -> bool {
                 && link.passed.expires_at <= above.passed.expires_at
                 && access_kept(assigned, above.passed.access, link.passed.access) && now < link.passed.expires_at),
 ))]
-pub(super) fn delegation_joins(
+fn delegation_joins(
     assigned: bool, expected: Place<'_>, at: Place<'_>, above: Grant<'_>, link: Grant<'_>, now: i64,
 ) -> bool {
     same_place(expected, at) && reaches(above, link)
@@ -314,12 +375,85 @@ pub(super) fn delegation_joins(
         },
 ))]
 #[allow(clippy::too_many_arguments)]
-pub(super) fn leaf_joins(
+fn leaf_joins(
     assigned: bool, expected: Place<'_>, at: Place<'_>, holder: &[u8], proved: &[u8], above: Grant<'_>, leaf: Grant<'_>,
     now: i64, issuer: Issuer,
 ) -> bool {
     same_place(expected, at) && same(holder, proved) && reaches(above, leaf)
         && narrowing::leaf_stands(assigned, above.passed, leaf.passed, now, issuer)
+}
+
+/// Where the link number `i` has to hang and what it is compared with.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires i <= links@.len(),
+    ensures out.0 == place_under(root, links@, i as int), out.1 == grant_over(root, links@, i as int),
+))]
+fn directly_above<'a>(root: Root<'a>, links: &[Link<'a>], i: usize) -> (Place<'a>, Grant<'a>) {
+    if i == 0 { return (root.at, root.grant); }
+    let above = links[i - 1];
+    let at = Place { cell: root.at.cell, signer: root.at.signer, root_version: root.at.root_version, parent: above.digest };
+    (at, above.grant)
+}
+
+/// Whether `links` hang together at `now`: the first is compared with the root and each later one with the link directly
+/// above, and none is left out. That each signature stands, under the root's rule or the key of the link above, is the
+/// caller's fact: `Delegations::signed`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out ==> forall|i: int| 0 <= i < links@.len() ==> #[trigger] joined(assigned, root, links@, i, now as int),
+        all_rise(root, links@) ==>
+            out == (forall|i: int| 0 <= i < links@.len() ==> #[trigger] fits(assigned, root, links@, i, now as int)),
+))]
+pub(super) fn delegations_join<'a>(assigned: bool, root: Root<'a>, links: &[Link<'a>], now: i64) -> bool {
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= links@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] joined(assigned, root, links@, j, now as int),
+            all_rise(root, links@) ==> forall|j: int| 0 <= j < i ==> #[trigger] fits(assigned, root, links@, j, now as int),
+        decreases links@.len() - i,
+    ))]
+    while i < links.len() {
+        let (at, above) = directly_above(root, links, i);
+        let link = links[i];
+        let joins = delegation_joins(assigned, at, link.at, above, link.grant, now);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if all_rise(root, links@) {
+                assert(grant_rises(links@[i as int].grant));
+                if i > 0 { assert(grant_rises(links@[i as int - 1].grant)); }
+            }
+        }
+        if !joins {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(all_rise(root, links@) ==> !fits(assigned, root, links@, i as int, now as int)); }
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether the whole chain stands at `now` for the caller that proved the key `proved`: its delegations hang together, and
+/// its leaf joins the last of them, or the root where there is none. The signatures are the caller's fact here too.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out ==> forall|i: int| 0 <= i < links@.len() ==> #[trigger] joined(assigned, root, links@, i, now as int),
+        out ==> one_place(place_under(root, links@, links@.len() as int), leaf.at) && leaf.holder@ == proved@,
+        out ==> within(assigned, grant_over(root, links@, links@.len() as int), leaf.grant),
+        out ==> now < leaf.grant.passed.expires_at && leaf.grant.passed.expires_at - now <= MAX_LEAF_MICROS,
+        out ==> match issuer {
+            Issuer::Operator => true,
+            Issuer::PoolSigner { direct, one_database } =>
+                direct && one_database && leaf.grant.passed.expires_at - now <= DUE_TICKET_MICROS,
+        },
+))]
+pub(super) fn chain_joins<'a>(
+    assigned: bool, root: Root<'a>, links: &[Link<'a>], leaf: Leaf<'a>, proved: &[u8], now: i64, issuer: Issuer,
+) -> bool {
+    let (at, above) = directly_above(root, links, links.len());
+    delegations_join(assigned, root, links, now)
+        && leaf_joins(assigned, at, leaf.at, leaf.holder, proved, above, leaf.grant, now, issuer)
 }
 
 /// Who answers for the root `signer` in `pool`. The signer of another pool is known to nobody here.
@@ -438,5 +572,28 @@ mod tests {
         assert!(names_cover(None, None) && names_cover(None, Some(one)) && names_cover(Some(one), Some(&[])));
         assert!(!names_cover(Some(one), None) && !names_cover(Some(&[]), Some(one)));
         assert!(names_admit(None, b"b") && names_admit(Some(one), b"a") && !names_admit(Some(one), b"b"));
+    }
+
+    #[test]
+    fn each_link_is_compared_with_the_one_directly_above() {
+        let place = |parent: &'static [u8]| Place { cell: b"cell", signer: Signer::Operator(b"root"), root_version: 1, parent };
+        let grant = |expires_at| Grant {
+            pools: None, extent: Extent::Cell, labels: None,
+            passed: Passed { rights: RightSet::only(Right::Read), access: None, expires_at },
+        };
+        let joins = |links: [(&'static [u8], i64); 3]| {
+            let digests: [&[u8]; 3] = [b"1", b"2", b"3"];
+            let links: Vec<Link<'_>> = links.into_iter().zip(digests)
+                .map(|((parent, expires_at), digest)| Link { at: place(parent), digest, grant: grant(expires_at) }).collect();
+            delegations_join(false, Root { at: place(b"0"), grant: grant(100) }, &links, 5)
+        };
+        assert!(joins([(b"0", 90), (b"1", 80), (b"2", 70)]));
+        assert!(!joins([(b"0", 101), (b"1", 80), (b"2", 70)]), "the first is wider than the root");
+        assert!(!joins([(b"0", 80), (b"1", 90), (b"2", 70)]), "the second fits the root and not the first");
+        assert!(!joins([(b"0", 90), (b"1", 70), (b"2", 80)]), "the last fits the first and not the second");
+        assert!(!joins([(b"0", 90), (b"1", 80), (b"1", 70)]), "the last names the first as the one above it");
+        assert!(!joins([(b"0", 90), (b"2", 80), (b"2", 70)]), "the second names itself");
+        assert!(!joins([(b"0", 90), (b"1", 80), (b"2", 5)]), "the last has ended");
+        assert!(delegations_join(false, Root { at: place(b"0"), grant: grant(100) }, &[], 5));
     }
 }

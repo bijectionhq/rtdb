@@ -1,5 +1,5 @@
 {
-  "summary": "A capability chain gives no more than its narrowest link. A link joins the one above only if it names the same cell, root, version and digest, if its pools, databases, ranges and labels all lie within those above, and if it takes no further right, access or time. What the leaf then gives, the root and each link give at the same instant, for a chain of any length. A right of the leaf that waits for no birth is in the ceiling of the root. The signer of another pool answers for nothing here. It also covers what a well-formed grant is, the most bytes of a chain, and the versions of the two registers. The shell keeps the signatures, the digests, the decoding, the loop over the links, the ascending order of the lists that come from an ordered set, and the lookup of a root by its name.",
+  "summary": "A capability chain gives no more than its narrowest link. A link joins the one above only if it names the same cell, root, version and digest, if its pools, databases, ranges and labels all lie within those above, and if it takes no further right, access or time. What the leaf then gives, the root and each link give at the same instant, for a chain of any length. The walk over the links is part of the proof: it compares the first link with the root and each later one with the link directly above, leaves none out, and refuses otherwise. A right of the leaf that waits for no birth is in the ceiling of the root. The signer of another pool answers for nothing here. It also covers what a well-formed grant is, the most bytes of a chain, and the versions of the two registers. The shell keeps the signatures, each under the key of the link above, the digests, the decoding, the ascending order of the lists that come from an ordered set, and the lookup of a root by its name.",
   "caller_sources": [
     "rust/crates/trust/src/capability.rs"
   ],
@@ -17,6 +17,9 @@
     "proof::chain_step::same_place": "rust/crates/trust/src/capability/chain_step.rs",
     "proof::chain_step::delegation_joins": "rust/crates/trust/src/capability/chain_step.rs",
     "proof::chain_step::leaf_joins": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::directly_above": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::delegations_join": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::chain_joins": "rust/crates/trust/src/capability/chain_step.rs",
     "proof::chain_step::answers_for": "rust/crates/trust/src/capability/chain_step.rs",
     "proof::chain_step::waits_for_birth": "rust/crates/trust/src/capability/chain_step.rs",
     "proof::chain_step::extent_valid": "rust/crates/trust/src/capability/chain_step.rs",
@@ -31,6 +34,7 @@
     "proof::laws::within_chains": "verification/verus/capability_chain/laws.rs",
     "proof::laws::a_link_gives_what_the_one_above_gives": "verification/verus/capability_chain/laws.rs",
     "proof::laws::a_chain_gives_no_more_than_any_link": "verification/verus/capability_chain/laws.rs",
+    "proof::laws::a_chain_that_stands_gives_no_more_than_any_link": "verification/verus/capability_chain/laws.rs",
     "proof::laws::a_right_that_waits_for_no_birth_is_in_the_ceiling": "verification/verus/capability_chain/laws.rs",
     "proof::laws::a_joined_demand_is_both": "verification/verus/capability_chain/laws.rs"
   },
@@ -474,6 +478,125 @@
           "file": "verification/verus/capability_chain/laws.rs",
           "function": "a_joined_demand_is_both",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_is_left_out": {
+      "defect": "The walk passes over the second link without a comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "        if !joins {\n",
+          "replace": "        if !joins && i != 1 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "delegations_join",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_link_is_compared_with_the_root": {
+      "defect": "A link is compared with the root instead of the link directly above, so it takes back what that one gave up.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "(at, above.grant)\n",
+          "replace": "(at, root.grant)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "directly_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_names_the_root_as_its_parent": {
+      "defect": "A later link has to name the root as its parent, so nothing ties it to the link above.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "parent: above.digest };\n",
+          "replace": "parent: root.at.parent };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "directly_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_link_is_not_compared": {
+      "defect": "The walk ends before the last link.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "while i < links.len() {\n        let (at, above)",
+          "replace": "while links.len() - i > 1 {\n        let (at, above)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "delegations_join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_is_compared_with_itself": {
+      "defect": "The grant of a link is compared with itself, so every link fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "link.at, above, link.grant, now)",
+          "replace": "link.at, link.grant, link.grant, now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "delegations_join",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_chain_stands_by_its_leaf_alone": {
+      "defect": "Only the leaf is compared, so delegations that do not hang together admit it.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "    delegations_join(assigned, root, links, now)\n        && leaf_joins(",
+          "replace": "    leaf_joins("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "chain_joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_does_not_tell_what_bounds_the_leaf": {
+      "defect": "The walk no longer states that the leaf lies within the last link, so nothing ties the leaf to its chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "        out ==> within(assigned, grant_over(root, links@, links@.len() as int), leaf.grant),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/capability_chain/laws.rs",
+          "function": "a_chain_that_stands_gives_no_more_than_any_link",
+          "category": "assertion failed"
         }
       ]
     }

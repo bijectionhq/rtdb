@@ -1133,39 +1133,27 @@ impl Coordinates {
         verified.map_err(|error| self.root.refused(error, self.root_version, Some(observed_version)))
     }
 
-    fn verify_delegations(
-        &self, delegations: &Delegations, ceiling: &RootCeiling, root_rule: &RootRule, now: Timestamp,
-    ) -> Result<(KeyDigest, Delegation)> {
-        let mut link = root_rule.verify(&delegations.first).ok_or_else(invalid_capability)?;
-        self.admit_delegation(&link, Parent::root(ceiling, self.assigned()), now)?;
-        let member = link.delegate.digest();
-        for signed in &delegations.rest {
-            let child = signed.verify(&link.delegate).map_err(|_| invalid_capability())?;
-            self.admit_delegation(&child, Parent::delegation(&link), now)?;
-            link = child;
-        }
-        Ok((member, link))
-    }
-
-    /// Where a link under the parent of digest `parent` has to hang.
-    fn place<'a>(&'a self, parent: &'a [u8; 32]) -> Place<'a> {
-        Place { cell: self.cell.as_str().as_bytes(), signer: self.root.signer(), root_version: self.root_version, parent }
-    }
-
-    fn admit_delegation(&self, link: &Delegation, parent: Parent<'_>, now: Timestamp) -> Result<()> {
-        let named = Place {
-            cell: link.cell.as_str().as_bytes(), signer: link.root.signer(), root_version: link.root_version, parent: &link.parent_digest,
-        };
-        let above = Listed::new(parent.pool_ceiling, parent.coverage, parent.passed);
-        let below = Listed::new(&link.pool_ceiling, &link.coverage, link.passed());
-        if !chain_step::delegation_joins(
-            self.assigned(), self.place(&parent.digest), named, above.grant(), below.grant(), now.0,
-        ) {
+    /// Whether the `links`, whose signatures stand, hang together under a root with this ceiling.
+    fn join_delegations(&self, links: &[Delegation], ceiling: &RootCeiling, now: Timestamp) -> Result<()> {
+        let bounds = Listed::root(ceiling, self.assigned());
+        let checked = Checked::every(links);
+        let checked: Vec<chain_step::Link<'_>> = checked.iter().map(Checked::link).collect();
+        if !chain_step::delegations_join(self.assigned(), self.under_root(&bounds), &checked, now.0) {
             return Err(invalid_capability());
         }
         Ok(())
     }
+
+    fn under_root<'a>(&'a self, bounds: &'a Listed<'_>) -> chain_step::Root<'a> {
+        let at = Place {
+            cell: self.cell.as_str().as_bytes(), signer: self.root.signer(), root_version: self.root_version, parent: &NO_PARENT,
+        };
+        chain_step::Root { at, grant: bounds.grant() }
+    }
 }
+
+/// What a link directly under the root names as the digest of its parent.
+static NO_PARENT: [u8; 32] = [0; 32];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Delegations {
@@ -1183,6 +1171,19 @@ impl Delegations {
 
     fn len(&self) -> usize {
         1 + self.rest.len()
+    }
+
+    /// Every link in order, once its signature stands: the first under the root's rule, each later one under the key of the
+    /// link directly above. What the links say is not compared here.
+    fn signed(&self, root_rule: &RootRule) -> Result<Vec<Delegation>> {
+        let mut links = Vec::with_capacity(self.len());
+        let mut link = root_rule.verify(&self.first).ok_or_else(invalid_capability)?;
+        for signed in &self.rest {
+            let child = signed.verify(&link.delegate).map_err(|_| invalid_capability())?;
+            links.push(std::mem::replace(&mut link, child));
+        }
+        links.push(link);
+        Ok(links)
     }
 
     fn encode(&self, encoder: &mut Writer) {
@@ -1206,13 +1207,10 @@ impl Delegations {
     }
 }
 
-/// What admission carries from one link to the next: the parent's content digest, ceiling, expiry and access.
-struct Parent<'a> {
-    digest: [u8; 32],
-    pool_ceiling: &'a PoolCeiling,
-    coverage: &'a Coverage,
-    passed: Passed,
-}
+/// The rights a chain under the assignment root may carry beyond its ceiling. Each applies at a database only where
+/// that exact birth extends it to the chain's stable assigned key ([`Chain::birth_gated`]); the ceiling never grants
+/// either, and no aggregate includes them.
+pub const BIRTH_GATED: RightSet = RightSet::only(Right::Erase).with(Right::Export);
 
 /// All that a root or a link passes on, with its pools and labels as lists.
 struct Listed<'a> {
@@ -1223,6 +1221,12 @@ struct Listed<'a> {
 }
 
 impl<'a> Listed<'a> {
+    /// What a root passes on: under the assignment root a link may also carry the birth-gated rights.
+    fn root(ceiling: &'a RootCeiling, assigned: bool) -> Self {
+        let rights = if assigned { ceiling.rights.union(BIRTH_GATED) } else { ceiling.rights };
+        Self::new(&ceiling.pool_ceiling, &ceiling.coverage, Passed { rights, access: None, expires_at: i64::MAX })
+    }
+
     fn new(pool_ceiling: &'a PoolCeiling, coverage: &'a Coverage, passed: Passed) -> Self {
         Self { pools: pool_ceiling.names(), extent: coverage.extent(), labels: coverage.labels().listed(), passed }
     }
@@ -1234,25 +1238,31 @@ impl<'a> Listed<'a> {
     }
 }
 
-/// The rights a chain under the assignment root may carry beyond its ceiling. Each applies at a database only where
-/// that exact birth extends it to the chain's stable assigned key ([`Chain::birth_gated`]); the ceiling never grants
-/// either, and no aggregate includes them.
-pub const BIRTH_GATED: RightSet = RightSet::only(Right::Erase).with(Right::Export);
+/// A delegation whose signature stands, with the digest that the link under it has to name.
+struct Checked<'a> {
+    digest: [u8; 32],
+    at: Place<'a>,
+    bounds: Listed<'a>,
+}
 
-impl<'a> Parent<'a> {
-    /// The root as a parent: under the assignment root a link may also carry the birth-gated rights.
-    fn root(ceiling: &'a RootCeiling, assigned: bool) -> Self {
-        let rights = if assigned { ceiling.rights.union(BIRTH_GATED) } else { ceiling.rights };
-        Self { digest: [0; 32], pool_ceiling: &ceiling.pool_ceiling, coverage: &ceiling.coverage, passed: Passed { rights, access: None, expires_at: i64::MAX } }
-    }
-
+impl<'a> Checked<'a> {
     fn delegation(link: &'a Delegation) -> Self {
         Self {
             digest: Chain::link_digest(link),
-            pool_ceiling: &link.pool_ceiling,
-            coverage: &link.coverage,
-            passed: link.passed(),
+            at: Place {
+                cell: link.cell.as_str().as_bytes(), signer: link.root.signer(), root_version: link.root_version, parent: &link.parent_digest,
+            },
+            bounds: Listed::new(&link.pool_ceiling, &link.coverage, link.passed()),
         }
+    }
+
+    /// All links, in their order.
+    fn every(links: &'a [Delegation]) -> Vec<Self> {
+        links.iter().map(Self::delegation).collect()
+    }
+
+    fn link(&self) -> chain_step::Link<'_> {
+        chain_step::Link { at: self.at, digest: &self.digest, grant: self.bounds.grant() }
     }
 }
 
@@ -1361,7 +1371,9 @@ impl Prefix {
     /// Verifies the prefix against the current roots and returns its last delegation.
     pub fn verify(&self, roots: &PoolRoots, now: Timestamp) -> Result<Delegation> {
         self.coordinates.verify_at_root(roots, |ceiling, root_rule| {
-            let (_, last) = self.coordinates.verify_delegations(&self.delegations, &ceiling, &root_rule, now)?;
+            let mut links = self.delegations.signed(&root_rule)?;
+            self.coordinates.join_delegations(&links, &ceiling, now)?;
+            let last = links.pop().ok_or_else(invalid_capability)?;
             last.pool_ceiling.admits(roots.pool()).then_some(last).ok_or_else(invalid_capability)
         })
     }
@@ -1515,21 +1527,13 @@ impl Chain {
     fn verify_links(
         &self, ceiling: RootCeiling, root_rule: RootRule, proved_key: KeyDigest, now: Timestamp,
     ) -> Result<(Leaf, Option<KeyDigest>)> {
-        let last;
-        let (leaf, parent, member) = match &self.links {
-            Links::Leaf(leaf) => (
-                root_rule.verify(leaf).ok_or_else(invalid_capability)?,
-                Parent::root(&ceiling, self.coordinates.assigned()),
-                proved_key,
-            ),
+        let (links, leaf) = match &self.links {
+            Links::Leaf(leaf) => (Vec::new(), root_rule.verify(leaf).ok_or_else(invalid_capability)?),
             Links::Delegated { delegations, leaf } => {
-                let (member, delegation) = self.coordinates.verify_delegations(delegations, &ceiling, &root_rule, now)?;
-                last = delegation;
-                (
-                    leaf.verify(&last.delegate).map_err(|_| invalid_capability())?,
-                    Parent::delegation(&last),
-                    member,
-                )
+                let links = delegations.signed(&root_rule)?;
+                let last = links.last().ok_or_else(invalid_capability)?;
+                let leaf = leaf.verify(&last.delegate).map_err(|_| invalid_capability())?;
+                (links, leaf)
             }
         };
 
@@ -1540,20 +1544,22 @@ impl Chain {
                 one_database: matches!(leaf.coverage, Coverage::Database { .. }),
             },
         };
+        let assigned = self.coordinates.assigned();
+        let root = Listed::root(&ceiling, assigned);
+        let checked = Checked::every(&links);
+        let checked: Vec<chain_step::Link<'_>> = checked.iter().map(Checked::link).collect();
+        let bounds = Listed::new(&leaf.pool_ceiling, &leaf.coverage, leaf.passed());
         let named = Place {
             cell: leaf.cell.as_str().as_bytes(), signer: leaf.root.signer(), root_version: leaf.root_version, parent: &leaf.parent_digest,
         };
-        let above = Listed::new(parent.pool_ceiling, parent.coverage, parent.passed);
-        let below = Listed::new(&leaf.pool_ceiling, &leaf.coverage, leaf.passed());
-        if !chain_step::leaf_joins(
-            self.coordinates.assigned(), self.coordinates.place(&parent.digest), named, &leaf.subject_key, &proved_key,
-            above.grant(), below.grant(), now.0, issuer,
-        ) {
+        let last = chain_step::Leaf { at: named, holder: &leaf.subject_key, grant: bounds.grant() };
+        if !chain_step::chain_joins(assigned, self.coordinates.under_root(&root), &checked, last, &proved_key, now.0, issuer) {
             return Err(invalid_capability());
         }
 
+        // The first delegate is the tenant, or the holder of a leaf directly under the root.
         let member = match self.root() {
-            RootRef::Operator(_) => Some(member),
+            RootRef::Operator(_) => Some(links.first().map_or(proved_key, |first| first.delegate.digest())),
             RootRef::PoolSigner { .. } => None,
         };
         Ok((leaf, member))

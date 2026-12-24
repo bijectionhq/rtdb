@@ -246,6 +246,7 @@ A leaf admits only while it expires within `MAX_LEAF_MICROS` (5 minutes) of the 
 `capability/narrowing.rs` decides whether a link narrows its parent and whether a leaf admits a target, with one function for both, because a target is the coverage that it needs.
 The Verus area `capability_narrowing` states that a leaf admits nothing that a link above it does not admit, for a chain of any length.
 `capability/chain_step.rs` decides the whole of a link: its cell, root, version and parent digest, its pools and labels, and what `narrowing.rs` decides.
+It also walks the links in order and compares each with the one directly above; the signatures are checked before, in `Delegations::signed`.
 The Verus area `capability_chain` states that a chain gives no more than its narrowest link.
 `policy_step.rs` in `rtdb-auth` decides which configured entry holds for a database and who is the root account, and the area `configured_grant` states that nothing is granted without an entry that holds the right.
 A link names its cell and signs a logical pool ceiling in signing domains `capability-delegation/v3` and `capability-leaf/v3`.

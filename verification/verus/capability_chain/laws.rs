@@ -3,8 +3,10 @@
 use vstd::prelude::*;
 
 use crate::{
-    chain_step::{Grant, all_named, labels_within, named, names_within, waits_for_birth, within},
-    narrowing::{access_kept, narrowed}, narrowing_laws::{a_covered_extent_reaches_no_more, covering_chains},
+    chain_step::{
+        Grant, Leaf, Link, Root, all_named, chain_joins, grant_over, joined, labels_within, named, names_within, waits_for_birth, within,
+    },
+    narrowing::{Issuer, access_kept, narrowed}, narrowing_laws::{a_covered_extent_reaches_no_more, covering_chains},
     rights::{Right, RightSet}, versions::RootVersions,
 };
 
@@ -104,6 +106,38 @@ proof fn a_chain_gives_no_more_than_any_link<'a>(
         a_chain_gives_no_more_than_any_link(assigned, chain, at + 1, now, ask, writes);
         a_link_gives_what_the_one_above_gives(assigned, chain[at], chain[at + 1], now, ask, writes);
     }
+}
+
+/// CHAIN-5: of a chain that the walk of production lets stand, the root and each delegation give what the leaf gives. The
+/// law needs no premise that the links were compared: the walk did it.
+fn a_chain_that_stands_gives_no_more_than_any_link<'a>(
+    assigned: bool, root: Root<'a>, links: &[Link<'a>], leaf: Leaf<'a>, proved: &[u8], now: i64, issuer: Issuer,
+    at: Ghost<int>, then: Ghost<int>, ask: Ghost<Ask>, writes: Ghost<bool>,
+) -> (out: bool)
+    ensures
+        out && gives(leaf.grant, then@, ask@, writes@) ==> {
+            &&& gives(root.grant, then@, ask@, writes@)
+            &&& 0 <= at@ < links@.len() ==> gives(links@[at@].grant, then@, ask@, writes@)
+        },
+{
+    let out = chain_joins(assigned, root, links, leaf, proved, now, issuer);
+    proof {
+        if out && gives(leaf.grant, then@, ask@, writes@) {
+            let count = links@.len();
+            let chain = Seq::new((count + 2) as nat, |i: int| if i <= count { grant_over(root, links@, i) } else { leaf.grant });
+            assert forall|i: int| 0 <= i < chain.len() - 1 implies within(assigned, #[trigger] chain[i], chain[i + 1]) by {
+                if i < count { assert(joined(assigned, root, links@, i, now as int)); }
+            }
+            assert(chain.last() == leaf.grant);
+            a_chain_gives_no_more_than_any_link(assigned, chain, 0, then@, ask@, writes@);
+            assert(chain[0] == root.grant);
+            if 0 <= at@ < count {
+                a_chain_gives_no_more_than_any_link(assigned, chain, at@ + 1, then@, ask@, writes@);
+                assert(chain[at@ + 1] == links@[at@].grant);
+            }
+        }
+    }
+    out
 }
 
 /// CHAIN-3: a right of the leaf that waits for no birth is a right of the root's own ceiling. The assignment root passes
