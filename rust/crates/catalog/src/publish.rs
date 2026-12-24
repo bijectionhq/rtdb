@@ -8,7 +8,6 @@ use crate::{PublishRecord, proto::publication};
 use crate::{Decision, account::{Grants, agrees}};
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
-use rtdb_domain::cell::{CellMask, CellRange};
 
 use rtdb_fold_core::publish::{attaches_tail, can_close_below, covers_cut, erase_standing, input_available, EraseStanding};
 
@@ -93,36 +92,6 @@ impl Life {
     pub fn capped_at(&self, own: SpaceId, file: &LiveFile) -> Version { if self.producer == own { self.admitted } else { file.through() } }
 }
 
-/// The owned-cells mask of a live file (SHARD-v2 R60 P1 §5): the cells of the file's span whose rows this catalog is
-/// authoritative for, and the version it last changed at. A file is masked where a composition admitted it at
-/// fewer cells than its span; every read, index lookup and compaction input then drops its rows outside `owned`. A file
-/// with no mask reads its whole span, and so does a stored one whose `owned` is `None`, which keeps its `mask_at` for the
-/// publications planned before (`InputMaskChanged`). Kept only for live files, in a leaf's mask page, never in its
-/// lifetime; a never-placed database holds none.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnedCells {
-    /// The cells of the file's span it is read at; `None` for all of them.
-    pub owned: Option<CellMask>,
-    /// The version of the composition that last changed the mask.
-    pub mask_at: Version,
-}
-
-/// The cells a file of the trie partition `part` may hold rows of: the cells whose iids start with the partition's base-4
-/// digits (two bits each), so a level-0 file, of the empty partition, spans every cell, and a partition deeper than a cell's
-/// 64 bits lies within one cell.
-#[allow(clippy::expect_used, reason = "At most 32 base-4 digits leave a span of at least one cell, and it ends at or below the last cell.")]
-pub fn file_span(part: &[u8]) -> CellRange {
-    let depth = part.len().min(32);
-    let start = part.iter().take(depth).enumerate().fold(0u128, |cell, (depth, digit)| cell | (u128::from(*digit & 3) << (62 - 2 * depth)));
-    let width = 1u128 << (64 - 2 * depth);
-    CellRange::wide(start, start + width).expect("a partition's span is a nonempty range of cells")
-}
-
-/// The cells of `span` a file with mask `owned` is read at.
-pub fn owned_cells(owned: Option<&OwnedCells>, span: &CellRange) -> CellMask {
-    owned.and_then(|owned| owned.owned.as_ref()).map_or_else(|| CellMask::of([*span]), |mask| mask.within(span))
-}
-
 /// A live file: the descriptor it was published with, and the catalog's view of it, projected from that descriptor.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveFile {
@@ -141,14 +110,11 @@ impl LiveFile {
     pub fn descriptor(&self) -> &Arc<publication::File> { &self.descriptor }
 }
 
-/// The `live` and `life` entries of one IID partition prefix of a table: the unit a catalog leaf page holds, and the
-/// masks of its masked live files, which the leaf's mask page holds (SHARD-v2 R60 P1 §5).
+/// The `live` and `life` entries of one IID partition prefix of a table: the unit a catalog leaf page holds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Leaf {
     pub live: OrdMap<ObjectName, LiveFile>,
     pub life: OrdMap<ObjectName, Life>,
-    /// The mask of each live file a merge's composition masked; never a file that is not live.
-    pub masks: OrdMap<ObjectName, OwnedCells>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,10 +148,6 @@ impl TableLeaves {
                 return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_TABLE_CATALOG,
                     "A live file requires a lifetime in the partition named by its descriptor"));
             }
-            if leaf.masks.keys().any(|name| !leaf.live.contains_key(name)) {
-                return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_TABLE_CATALOG,
-                    "A file mask requires a live file in the same partition"));
-            }
         }
         Ok(Self { by_prefix, by_name })
     }
@@ -203,7 +165,6 @@ impl TableLeaves {
             self.edit(&name, |leaf| {
                 leaf.life.remove(&name);
                 leaf.live.remove(&name);
-                leaf.masks.remove(&name);
             });
         }
         self.by_name.insert(name, prefix.clone());
@@ -276,12 +237,6 @@ impl TableCat {
     pub fn live_file(&self, name: &ObjectName) -> Option<&FileMeta> { self.live_entry(name).map(LiveFile::meta) }
     pub fn live_entry(&self, name: &ObjectName) -> Option<&LiveFile> { self.leaves.of(name)?.live.get(name) }
     pub fn life_of(&self, name: &ObjectName) -> Option<&Life> { self.leaves.of(name)?.life.get(name) }
-    /// The owned-cells mask of the live file `name`, `None` for a file read whole that no composition ever masked.
-    pub fn owned_of(&self, name: &ObjectName) -> Option<&OwnedCells> { self.leaves.of(name)?.masks.get(name) }
-    /// How many live files are read at fewer cells than their span: what materialization rewrites, and zero at N = 1.
-    pub fn masked_files(&self) -> usize {
-        self.leaves.by_prefix.values().map(|leaf| leaf.masks.values().filter(|owned| owned.owned.is_some()).count()).sum()
-    }
     pub fn l0_count(&self) -> u32 {
         self.live().filter(|file| file.class == FileClass::L0).count().try_into().unwrap_or(u32::MAX)
     }
@@ -296,13 +251,6 @@ impl TableCat {
     /// `decide_derived`, any other's by `decide_files`.
     pub fn decide(&self, at: Version, own: SpaceId, record: &PublishRecord) -> Decision {
         if record.is_derived() { self.decide_derived(at, own, record) } else { self.decide_files(at, own, record) }
-    }
-
-    /// The refusal of a publication planned at `base` that reads an input whose mask changed after `base`, narrowed or
-    /// widened: an output would carry rows the catalog no longer reads, or miss rows it now does. A flush has no input.
-    fn mask_refusal(&self, base: Lsn, inputs: &[ObjectName]) -> Option<Decision> {
-        inputs.iter().find(|input| self.owned_of(input).is_some_and(|owned| owned.mask_at.0 > base.0))
-            .map(|input| Decision::InputMaskChanged(*input))
     }
 
     fn invalid_witness(&self, at: Version, p: &Publication) -> Option<Decision> {
@@ -334,7 +282,7 @@ impl TableCat {
         if self.retired.is_some() { return Decision::TableRetired; }
         let p = record.publication();
         let retired = |file: &publication::DerivedFile| record.retirements().iter().any(|retirement| retirement.matches(file));
-        // The mask check covers every extended trie. Only tries adding objects must clear the erase gate.
+        // Only tries adding objects must clear the erase gate.
         let mut tries = Vec::with_capacity(record.derivations().len());
         let mut additions = Vec::new();
         let mut names = std::collections::BTreeSet::new();
@@ -370,7 +318,6 @@ impl TableCat {
         if additions.is_empty() && !retiring { return Decision::AlreadyApplied; }
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
         if at <= p.base_version() { return Decision::BaseNotBeforePublication; }
-        if let Some(refusal) = self.mask_refusal(p.base, &tries) { return refusal; }
         if let Some(refusal) = self.invalid_witness(at, p) { return refusal; }
         if !additions.is_empty() && let Some(refusal) = self.erase_refusal(at, own, p, &additions) { return refusal; }
         if !names.is_empty() {
@@ -386,7 +333,6 @@ impl TableCat {
     fn matches_cold_input(&self, name: ObjectName, own: SpaceId, cold: &crate::ColdReplacement) -> bool {
         let (Some(file), Some(life)) = (self.live_entry(&name), self.life_of(&name)) else { return false; };
         if file.meta().class != FileClass::Historical || file.meta().level == 0
-            || self.owned_of(&name).is_some_and(|mask| mask.owned.is_some())
             || cold.summary.erase_settled_through != self.last_erase.unwrap_or(Version(0))
         {
             return false;
@@ -436,7 +382,6 @@ impl TableCat {
         }) {
             return Decision::InputNotLive(*input);
         }
-        if let Some(refusal) = self.mask_refusal(p.base, &p.inputs) { return refusal; }
         let mut seen = std::collections::BTreeSet::new();
         if let Some(output) = p.outputs.iter().find(|output| self.life_of(&output.name).is_some() || !seen.insert(output.name)) {
             return Decision::OutputNotFresh(output.name);
@@ -482,7 +427,6 @@ impl TableCat {
             };
             let recorded = super::publish_record::held_rows(file.descriptor());
             let known = Grants {
-                cells: self.owned_of(&name).is_some_and(|mask| mask.owned.is_some()),
                 level_zero: file.meta().level == 0,
                 retry_floor: record.retry_floor().is_some(),
                 horizon: record.publication().horizon.is_some(),
@@ -495,7 +439,6 @@ impl TableCat {
     }
 
     /// Applies `record` at `at` in the catalog of `own`, whose files' bytes use the version line of `source_catalog`.
-    /// An output carries no mask: a masked input's rows outside its mask were dropped as it was read (SHARD-v2 R60 P1).
     pub fn publish(&self, at: Version, own: SpaceId, source_catalog: SpaceId, record: &PublishRecord) -> std::result::Result<Self, CatalogRefusal> {
         let p = record.publication();
         match self.decide(at, own, record) {
@@ -512,7 +455,6 @@ impl TableCat {
         for input in &p.inputs {
             next.leaves.edit(input, |leaf| {
                 leaf.live.remove(input);
-                leaf.masks.remove(input);
                 if let Some(life) = leaf.life.get_mut(input) && life.removed.is_none() { life.removed = Some(at); }
             });
         }
@@ -521,19 +463,6 @@ impl TableCat {
         }
         if let Some((_, hi)) = p.tail { next.flushed = hi; }
         Ok(next)
-    }
-
-    /// This table with each live file that reaches past `cells` read at them alone, as a stored mask page would list it.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn masked_to(&self, cells: &CellMask, at: Version) -> Self {
-        let mut next = self.clone();
-        for file in self.live_files() {
-            let (name, span) = (file.meta().object.name, file_span(&file.meta().part));
-            let owned = cells.within(&span);
-            if owned.covers(&span) { continue; }
-            next.leaves.edit(&name, |leaf| { leaf.masks.insert(name, OwnedCells { owned: Some(owned), mask_at: at }); });
-        }
-        next
     }
 
     /// Drops every derived file each retirement names from every live trie, rewriting only the leaves that held one, then
@@ -610,7 +539,6 @@ impl TableCat {
         for (prefix, leaf) in &self.leaves.by_prefix {
             let mut updated = Leaf::clone(leaf);
             updated.live.clear();
-            updated.masks.clear();
             for (name, life) in &leaf.life {
                 if life.removed.is_none() {
                     updated.life.insert(*name, Life { removed: Some(retirement.at), ..*life });
@@ -783,7 +711,6 @@ mod tests {
         let whole = Tally { read: 5, kept: 5, ..Tally::default() };
         assert!(decide(&catalog, 1, compact(6, &[1], 2), whole, None));
         assert!(!decide(&catalog, 1, compact(6, &[1], 2), Tally { read: 4, kept: 4, ..whole }, None), "a page the builder did not read");
-        assert!(!decide(&catalog, 1, compact(6, &[1], 2), Tally { kept: 4, unowned: 1, ..whole }, None), "no cell is another file's");
         assert!(!decide(&catalog, 1, compact(6, &[1], 2), Tally { kept: 4, superseded: 1, ..whole }, None), "the record names no horizon");
         let pruning = Publication { horizon: Some(Timestamp(3)), ..compact(6, &[1], 2) };
         assert!(decide(&catalog, 1, pruning, Tally { kept: 4, superseded: 1, ..whole }, None));
@@ -901,28 +828,6 @@ mod tests {
         assert_eq!(inherited.life_of(&name(1)).unwrap().admitted_in(PRODUCER), Version(0), "another catalog's file is inherited");
         assert_eq!(inherited.decide(Version(12), PRODUCER, &record(compact(11, &[1], 2))), Decision::TaintedInput { name: name(1), erase: Version(8) },
             "an inherited file is tainted by an erase of this catalog that holds none of its rows");
-    }
-
-    #[test]
-    fn a_publication_over_an_input_whose_mask_changed_after_its_plan_is_refused() {
-        let home = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1))).unwrap();
-        let lower = CellMask::of([CellRange::new(0, Some(1 << 63)).unwrap()]);
-        let masked = home.masked_to(&lower, Version(10));
-        assert_eq!(masked.owned_of(&name(1)), Some(&OwnedCells { owned: Some(lower), mask_at: Version(10) }));
-        assert_eq!(masked.decide(Version(12), PRODUCER, &record(compact(9, &[1], 2))), Decision::InputMaskChanged(name(1)),
-            "a job planned before the mask would write the rows that it now drops");
-        let compacted = masked.publish(Version(12), PRODUCER, PRODUCER, &record(compact(10, &[1], 2))).unwrap();
-        assert_eq!((compacted.owned_of(&name(1)), compacted.owned_of(&name(2))), (None, None), "an output carries no mask");
-    }
-
-    #[test]
-    fn a_file_s_span_is_the_cells_its_partition_digits_name() {
-        assert_eq!(file_span(&[]), CellRange::ALL, "a level-0 file spans every cell");
-        assert_eq!(file_span(&[2]), CellRange::new(1 << 63, Some(3 << 62)).unwrap());
-        assert_eq!(file_span(&[3, 3]), CellRange::new(15 << 60, None).unwrap());
-        let deep = [1u8; 40];
-        let cell = file_span(&deep);
-        assert_eq!(cell.end_wide() - u128::from(cell.start), 1, "a partition deeper than a cell lies within one");
     }
 
     /// One input `1` replaced under each job kind's publication shape, planned at `base`.

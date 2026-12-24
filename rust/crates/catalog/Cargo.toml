@@ -11,7 +11,6 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
-rtdb-domain.workspace = true
 arrow-array.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

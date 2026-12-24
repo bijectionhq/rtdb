@@ -336,10 +336,10 @@ impl TryFrom<&publication::RowAccount> for Tally {
     type Error = Anomaly;
 
     fn try_from(wire: &publication::RowAccount) -> Result<Self> {
-        let publication::RowAccount { read, split, kept, capped, unowned, overwritten, expired, masked, marked, superseded, dropped } = *wire;
+        let publication::RowAccount { read, split, kept, capped, overwritten, expired, masked, marked, superseded, dropped } = *wire;
         let count = |rows: Option<u64>| rows.ok_or_else(|| missing("count of a source's rows"));
         Ok(Self {
-            read: count(read)?, split: count(split)?, kept: count(kept)?, capped: count(capped)?, unowned: count(unowned)?,
+            read: count(read)?, split: count(split)?, kept: count(kept)?, capped: count(capped)?,
             overwritten: count(overwritten)?, expired: count(expired)?, masked: count(masked)?, marked: count(marked)?,
             superseded: count(superseded)?, dropped: count(dropped)?,
         })
@@ -348,9 +348,9 @@ impl TryFrom<&publication::RowAccount> for Tally {
 
 impl From<Tally> for publication::RowAccount {
     fn from(tally: Tally) -> Self {
-        let Tally { read, split, kept, capped, unowned, overwritten, expired, masked, marked, superseded, dropped } = tally;
+        let Tally { read, split, kept, capped, overwritten, expired, masked, marked, superseded, dropped } = tally;
         Self {
-            read: Some(read), split: Some(split), kept: Some(kept), capped: Some(capped), unowned: Some(unowned),
+            read: Some(read), split: Some(split), kept: Some(kept), capped: Some(capped),
             overwritten: Some(overwritten), expired: Some(expired), masked: Some(masked), marked: Some(marked),
             superseded: Some(superseded), dropped: Some(dropped),
         }

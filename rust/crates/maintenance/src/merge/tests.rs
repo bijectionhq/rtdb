@@ -141,7 +141,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         (TableRef::new("public", "docs"), RecencyMode::Partition),
     ] {
         let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-        let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None, units: Default::default() }];
+        let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, data_digest: [0; 32], rows: None, units: Default::default() }];
         let job = CompactionJob {
             table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
@@ -251,7 +251,7 @@ async fn merged_recording(
         source_precedence: vec![0],
     };
     let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32], rows: Some(recorded), units: Default::default() }];
+    let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap, data_digest: [0; 32], rows: Some(recorded), units: Default::default() }];
     let mut job = CompactionJob {
         table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -359,7 +359,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
 
     // Pass 1: erasure redacts both receipts while floor < 100; bounded row keeps its `_retry_horizon`.
     let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [7; 32], rows: None, units: Default::default() }];
+    let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, data_digest: [7; 32], rows: None, units: Default::default() }];
     let job = CompactionJob {
         table: table.clone(), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -385,7 +385,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
 
     // Pass 2: once witnessed floor reaches 100, the redacted bounded receipt reclaims while the redacted perpetual stays.
     let data2 = PrimaryReader { published: false, _opening: memory.reserve(redacted_bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&redacted_bytes), None)?) };
-    let mut inputs2 = vec![InputSegment { name: input_name(1), data_key: input_key(1), data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, owned: None, data_digest: [8; 32], rows: None, units: Default::default() }];
+    let mut inputs2 = vec![InputSegment { name: input_name(1), data_key: input_key(1), data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, data_digest: [8; 32], rows: None, units: Default::default() }];
     let job2 = CompactionJob {
         table: table.clone(), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: inputs2[0].key.clone().after_epoch(0).unwrap(), recency_mode: RecencyMode::Preserve,
@@ -463,7 +463,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
     let erased = Arc::new(erased);
     let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None, units: Default::default() }];
+    let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, data_digest: [0; 32], rows: None, units: Default::default() }];
     let job = CompactionJob {
         table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -552,7 +552,7 @@ async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()>
     let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
     assert!(input.admitted() < Version(5), "the input is tainted by the erase");
     let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None, units: Default::default() }];
+    let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, data_digest: [0; 32], rows: None, units: Default::default() }];
     let job = CompactionJob {
         table: TableRef::new("public", "docs"), base: Version(5), inputs: vec![input], part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -619,7 +619,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
     assert!(input.admitted() < Version(5), "the input is tainted by the erase");
     let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None, units: Default::default() }];
+    let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, data_digest: [0; 32], rows: None, units: Default::default() }];
     let job = CompactionJob {
         table, base: Version(5), inputs: vec![input], part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -2232,7 +2232,6 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
             reader: EventFile::open_with_format(Arc::clone(&parquet_bytes), DataFormat::Parquet)?,
         },
         cap: None,
-        owned: None,
         data_digest: [1; 32],
         rows: None,
         units: Default::default(),
@@ -2246,7 +2245,6 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
             reader: EventFile::open_with_format(Arc::clone(&arrow_bytes), DataFormat::ArrowIpc)?,
         },
         cap: None,
-        owned: None,
         data_digest: [2; 32],
         rows: None,
         units: Default::default(),

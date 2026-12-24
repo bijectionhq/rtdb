@@ -157,7 +157,7 @@
 -- A publication that leaves every leaf and mask reference of its table unchanged keeps the table page and issues no page name for it.
 -- A cold manifest's successor is such a publication, since only the head's archive changes.
 -- A residency change has no persisted effect and a scalar change alone remains on the top page.
--- The top page repeats how many level-zero files, retiring files and masked files the leaves of each table hold.
+-- The top page repeats how many level-zero files and retiring files the leaves of each table hold.
 -- A table whose leaves disagree with one of those counts is a corrupt page when its leaves load, and a cached copy of the leaves is held to the same counts.
 -- Retirement compares the current top page and its reachable pages, files and staging objects with the previous image.
 -- Unchanged staging roots contribute no difference and require no traversal of their directory.

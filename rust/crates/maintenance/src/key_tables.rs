@@ -193,7 +193,7 @@ impl SegmentCompactor {
                 match file_section(input.trie(), &key) {
                     FileSection::Predates | FileSection::Missing => continue,
                     FileSection::Advertised(objects) => for object in objects {
-                        let Some(section) = read_section(&self.store, object, &key, input.cap(), input.trie().owned.as_deref(), &self.memory).await?
+                        let Some(section) = read_section(&self.store, object, &key, input.cap(), &self.memory).await?
                             else { continue 'keys };
                         let mut opened = Admission::read(&self.memory)?;
                         opened.charge(section.read_bytes())?;

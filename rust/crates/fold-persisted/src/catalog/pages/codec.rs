@@ -97,7 +97,7 @@ impl TopPage {
     pub(super) fn require_distinct_table_oids(&self) -> Result<()> {
         let oids: BTreeSet<_> = self.tables.iter().map(|table| table.oid).collect();
         if oids.len() != self.tables.len() {
-            return Err(corrupt("The catalog repeats a table or names masks for an absent table"));
+            return Err(corrupt("The catalog repeats a table"));
         }
         Ok(())
     }
@@ -190,15 +190,6 @@ pub(super) struct TablePage {
 impl TablePage {
     pub(super) fn of(leaves: &OrdMap<Vec<u8>, PageRef>) -> Self {
         Self { leaves: leaves.iter().map(|(prefix, page)| (prefix.clone(), *page)).collect() }
-    }
-
-    pub(super) fn require_masks(&self, masks: &BTreeMap<Vec<u8>, ObjectRef>) -> Result<()> {
-        for prefix in masks.keys() {
-            if self.leaves.binary_search_by(|(leaf, _)| leaf.cmp(prefix)).is_err() {
-                return Err(corrupt("A catalog mask names a prefix absent from its table page"));
-            }
-        }
-        Ok(())
     }
 }
 

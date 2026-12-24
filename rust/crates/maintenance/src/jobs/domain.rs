@@ -636,8 +636,7 @@ impl DomainJobs {
                 tainted: file.tainted,
                 closed_unit: hits.get(&file.meta.object.name).is_some(),
                 dropped: hidden.is_some_and(|below| file.first < below),
-                masked: file.serving_cells.is_some()
-                    || head.meta.inherited_file_cap(table, file.capped_at).is_some()
+                masked: head.meta.inherited_file_cap(table, file.capped_at).is_some()
                     || (head.meta.fork_edge().is_some() && file.admitted == rtdb_value::coord::Version(0)),
                 below_floor: raised.is_some_and(|raised| !starts.is_some_and(|start| rtdb_catalog::holds_none_below(start, raised.time.0))),
                 lapsing: super::file_horizon(file).is_some(),

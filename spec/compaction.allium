@@ -110,14 +110,14 @@ entity Compactor {
 
 rule PlanAvailableJob {
     -- Unit purge jobs run first, earliest rewrite deadline first, followed by other erasure rewrites.
-    -- Masked file rewrites run next at a bounded rate, followed by the cap rewrites that go first, L0/L1/Ln compactions, horizon rewrites, and other cap rewrites.
+    -- The cap rewrites that go first run next, followed by L0/L1/Ln compactions, horizon rewrites, and other cap rewrites.
     -- A cap rewrite goes first for an indexed table, and for unit index entries once a restore in place undid versions, since every erase by unit reads each such capped file whole.
     -- Without an L0 roll-up or current split, standard compaction may take one contiguous window of four historical files in full scan precedence per table.
     -- No file may have been filtered out for taint.
     -- Inputs agree on level, recency date and IID partition, and the largest data length is at most twice the smallest.
     -- Turn zero prefers fewest missing metadata lengths, then least known data and metadata bytes, then earliest scan order.
     -- For N files rotate through that cost winner and the N-3 contiguous raw windows, falling back to the cost winner for an ineligible nomination.
-    -- Mask, fork, receipt and graduation quotas scan cyclically from the compaction turn modulo the table file count before filtering.
+    -- Fork, receipt and graduation quotas scan cyclically from the compaction turn modulo the table file count before filtering.
     -- Section and offload phases have independent ordinals on the same seat.
     -- Offload alternates a packed offer with an isolated run at each starting ordinal.
     -- A worker replans from the request turn at the named root with all eligibility checks intact.
@@ -128,9 +128,9 @@ rule PlanAvailableJob {
     -- That rewrite takes an epoch above its planning base, so no archived run of the slot shares its trie key, and the writer admits it as a cap rewrite.
     -- An ancestor's erase ledger with entries and no masking mark refuses the plan and the publication with rtdb.erasure/masking-mark-missing, as it refuses a read.
     -- A rewrite publishes only when it accounts for every row its inputs record: each is in an output or left out for a reason the job was granted.
-    -- The reasons are a cap, the cells another file is read for, a same-time write in a level-0 file, a passed retry horizon, an erasure mask, an erase the rewrite keeps, the horizon, and a drop of the table.
+    -- The reasons are a cap, a same-time write in a level-0 file, a passed retry horizon, an erasure mask, an erase the rewrite keeps, the horizon, and a drop of the table.
     -- One function decides the fate of a row at each step of a rewrite and counts it by that fate, so no count comes from elsewhere.
-    -- An erase is left out only behind a newer erase of its entity, where its cell is another file's, or with every row it covers behind a drop of the table.
+    -- An erase is left out only behind a newer erase of its entity, or with every row it covers behind a drop of the table.
     -- A row lost for no reason, a page not read or an input not counted refuses the rewrite with rtdb.maintenance/unaccounted-row, and its inputs stay live.
     -- The publication takes the inputs it retires from the evidence of that account, which names the database, and never from the job.
     -- A flush publishes a table only when its file records every frozen row, because the log may end below its tail. No reason excuses a row there.

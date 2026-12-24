@@ -1,5 +1,5 @@
 {
-  "summary": "When a head may drop the caps of the forks and restores behind it. The decision returns its token only when nothing the head can open, a file of the catalog or a manifest of the cold archive, lies at or below the highest cap, belongs to the parent of an unsettled birth edge or is read masked, and the token's marker is at or above every cap and the edge. RTDB.System.Compose.CapSettlement: dropping the caps then changes no read.",
+  "summary": "When a head may drop the caps of the forks and restores behind it. The decision returns its token only when nothing the head can open, a file of the catalog or a manifest of the cold archive, lies at or below the highest cap or belongs to the parent of an unsettled birth edge, and the token's marker is at or above every cap and the edge. RTDB.System.Compose.CapSettlement: dropping the caps then changes no read.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -50,23 +50,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
           "function": "waits_for",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "masked_files_do_not_wait": {
-      "defect": "The caps go while a file is still read masked.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-          "find": "    if masked { return Settlement::Waiting; }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-          "function": "decide",
           "category": "postcondition not satisfied"
         }
       ]

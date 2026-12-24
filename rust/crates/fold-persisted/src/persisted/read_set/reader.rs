@@ -302,7 +302,6 @@ impl<'a> Reader<'a> {
     ) -> std::result::Result<StoredEvent, RebuildReason> {
         let event = match trie {
             None => event,
-            Some(trie) if !trie.owns(&event.iid) => return Err(RebuildReason::Unowned),
             Some(trie) => trie.clip_event(event).ok_or(RebuildReason::Capped)?,
         };
         let event = masked_stored_event(erased, table, event).ok_or(RebuildReason::Masked)?;
@@ -321,11 +320,7 @@ impl<'a> Reader<'a> {
         self.visit_source_rows(table, selected, columns, Some(cold), None, None, None, |batch, row, trie| {
             self.storage.record_feed_visit(nominating);
             let header = batch.header(row)?;
-            if !self.admits_header(header)
-                || trie.is_some_and(|source| !source.owns(&header.iid))
-            {
-                return Ok(());
-            }
+            if !self.admits_header(header) { return Ok(()); }
             if nominating && header.op != EventOp::Put { return Ok(()); }
             let open = |names: Option<&[String]>| {
                 let lease = batch.reserve_event_read(row, names, &self.memory)?;

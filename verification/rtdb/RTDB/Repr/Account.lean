@@ -6,7 +6,7 @@ set_option autoImplicit false
 A rewrite that accounts for every row it read loses none without a recorded reason.
 
 A rewrite retires its inputs, so what it does not write is gone. The merge says of
-each row what became of it: kept, or left out for one of eight reasons. It
+each row what became of it: kept, or left out for one of seven reasons. It
 publishes only counts, and the publication checks three things on them (`account.rs`):
 
 * what was read, with the rows a split added, is what was kept and what was left
@@ -33,7 +33,7 @@ row, or no retained read can ask for it. The merge step's theorems
 namespace RTDB.Repr.Account
 
 inductive Reason where
-  | capped | unowned | overwritten | expired | masked | marked | superseded | dropped
+  | capped | overwritten | expired | masked | marked | superseded | dropped
 deriving DecidableEq
 
 /-- What a merge does with one row it read. -/
@@ -43,8 +43,8 @@ inductive Fate where
 deriving DecidableEq
 
 /-- The count `account.rs` checks. The Rust spec `balanced` has the same body. -/
-def balanced (read split kept capped unowned overwritten expired masked marked superseded dropped : Int) : Prop :=
-  read + split = kept + capped + unowned + overwritten + expired + masked + marked + superseded + dropped
+def balanced (read split kept capped overwritten expired masked marked superseded dropped : Int) : Prop :=
+  read + split = kept + capped + overwritten + expired + masked + marked + superseded + dropped
 
 variable {α : Type}
 
@@ -212,7 +212,7 @@ theorem a_lost_row_is_seen :
   decide
 
 /-- Without its reason a row left out does not balance. -/
-theorem an_unexplained_row_is_seen : ¬ balanced 2 0 1 0 0 0 0 0 0 0 0 := by
+theorem an_unexplained_row_is_seen : ¬ balanced 2 0 1 0 0 0 0 0 0 0 := by
   unfold balanced
   omega
 

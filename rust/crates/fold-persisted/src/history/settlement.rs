@@ -58,7 +58,7 @@ impl HeadState {
     pub async fn settlement(&self) -> Result<Settlement> {
         let (caps, edge) = (self.caps(), self.birth());
         if caps.is_empty() && edge.is_none() { return Ok(Settlement::Free); }
-        Ok(decision::decide(&caps, edge, self.catalog().holds_masked_files(), &self.held().await?))
+        Ok(decision::decide(&caps, edge, &self.held().await?))
     }
 
     /// Whether offloading a run that reaches `through` should wait for the caps to be dropped. A rewritten file needs no

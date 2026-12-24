@@ -38,9 +38,9 @@ theorem link_precedes (leftIid : Nat) (leftSystem : Int) (leftOrdinal : Nat) (le
     eq_comm (a := rightSystem), and_or_left, and_assoc, or_assoc] <;> rfl
 
 /-- `account::balanced`, the count `Accounted::settle` checks, is `Account.balanced`. -/
-theorem link_balanced (read split kept capped unowned overwritten expired masked marked superseded dropped : Int) :
-    balanced read split kept capped unowned overwritten expired masked marked superseded dropped ↔
-      RTDB.Repr.Account.balanced read split kept capped unowned overwritten expired masked marked superseded dropped := by
+theorem link_balanced (read split kept capped overwritten expired masked marked superseded dropped : Int) :
+    balanced read split kept capped overwritten expired masked marked superseded dropped ↔
+      RTDB.Repr.Account.balanced read split kept capped overwritten expired masked marked superseded dropped := by
   rfl
 
 /-- `merge_order::in_merge_order`, which Verus concludes of the outputs of a merge, is `Account.inMergeOrder`. -/

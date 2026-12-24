@@ -8,8 +8,6 @@ use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::object::ObjectName;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
-use rtdb_domain::cell::{CellMask};
-use rtdb_value::cell::{Cell};
 
 impl ForkCap {
     /// The valid-time window `[Timestamp::MIN, valid_time]` admitted by this cap, if bitemporally capped.
@@ -75,10 +73,6 @@ pub struct CatalogTrie {
     /// For a fork ancestor's file, the fork's cap: its events above this cut belong to no state of the fork, and
     /// every read and merge skips them, its erases apart.
     pub fork_cap: Option<ForkCap>,
-    /// For a masked file, the cells its catalog reads it at (SHARD-v2 R60 P1 §5): its events at any other cell, erases
-    /// included, belong to another file's state, and every read, index lookup and compaction input skips them. `None` for
-    /// a file read whole, as every file of a database never placed is.
-    pub owned: Option<Arc<CellMask>>,
     /// The `iid` prefixes the file's published summary records, `None` when it records none.
     pub iids: Option<IidPrefixRange>,
     /// The erases whose patches this view reads the file through.
@@ -231,7 +225,7 @@ impl CatalogTrie {
         Ok(Self {
             key, data_file_size, data_format, metadata,
             metadata_file_size, run_index, data, metadata_file, owner_view, derived, sections, unit_filter, unit_set,
-            first: None, fork_cap: None, owned: None, iids, patched_by: crate::PatchedBy::new(),
+            first: None, fork_cap: None, iids, patched_by: crate::PatchedBy::new(),
         })
     }
 
@@ -304,7 +298,6 @@ impl CatalogTrie {
             unit_set: None,
             first: entry.first,
             fork_cap,
-            owned: None,
             iids: entry.iids,
             patched_by: crate::PatchedBy::new(),
         })
@@ -354,9 +347,9 @@ impl CatalogTrie {
     pub fn bounding_recency(&self) -> Option<Timestamp> { self.fork_cap.is_none().then(|| self.key.current_until()) }
 
     /// The last position whose rows this file holds in the history that reads it. Unknown for a file that a fork or a
-    /// restore reads under a cap, and for one read at some cells only: its key counts the positions of another history.
+    /// restore reads under a cap: its key counts the positions of another history.
     pub fn written_through(&self) -> Option<Version> {
-        (self.fork_cap.is_none() && self.owned.is_none()).then(|| self.key.through())
+        self.fork_cap.is_none().then(|| self.key.through())
     }
 
     /// This trie read under a fork's cap.
@@ -365,44 +358,23 @@ impl CatalogTrie {
         self
     }
 
-    /// This trie read at the cells `owned`, `None` for its whole span (SHARD-v2 R60 P1 §5).
-    pub fn with_owned(mut self, owned: Option<CellMask>) -> Self {
-        self.owned = owned.map(Arc::new);
-        self
-    }
+    /// Whether a read of this trie skips `header`: an assertion above the fork's cap, whose erases still reach the fork.
+    pub fn hides(&self, header: &rtdb_value::time::EventHeader) -> bool { self.fork_cap.is_some_and(|cap| cap.hides(header)) }
 
-    /// Whether a read of this trie skips `header`: an assertion above the fork's cap, whose erases still reach the fork,
-    /// or any event of a row at a cell outside the file's mask, its erases included, since that cell's rows are another
-    /// file's (SHARD-v2 R60 P1 §5).
-    pub fn hides(&self, header: &rtdb_value::time::EventHeader) -> bool {
-        self.fork_cap.is_some_and(|cap| cap.hides(header)) || !self.owns(&header.iid)
-    }
-
-    /// Clips `header` under this trie's ownership mask and bitemporal fork cap, returning `None` if hidden.
+    /// Clips `header` under this trie's bitemporal fork cap, returning `None` if hidden.
     pub fn clip_header(&self, header: rtdb_value::time::EventHeader) -> Option<rtdb_value::time::EventHeader> {
-        if !self.owns(&header.iid) {
-            return None;
-        }
         match self.fork_cap {
             Some(cap) => cap.clip_header(header),
             None => Some(header),
         }
     }
 
-    /// Clips `event` under this trie's ownership mask and bitemporal fork cap, returning `None` if hidden.
+    /// Clips `event` under this trie's bitemporal fork cap, returning `None` if hidden.
     pub fn clip_event(&self, event: rtdb_format::event::StoredEvent) -> Option<rtdb_format::event::StoredEvent> {
-        if !self.owns(&event.iid) {
-            return None;
-        }
         match self.fork_cap {
             Some(cap) => cap.clip_event(event),
             None => Some(event),
         }
-    }
-
-    /// Whether the file's catalog reads the row `iid` from it: always for a file read whole.
-    pub fn owns(&self, iid: &rtdb_value::id::Iid) -> bool {
-        self.owned.as_ref().is_none_or(|owned| owned.holds(Cell::At(iid.cell())))
     }
 
     /// Whether the file may hold rows of a position in the nonempty interval `(after, upper]`.

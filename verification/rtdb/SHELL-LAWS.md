@@ -615,6 +615,11 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | Seven laws of `owned-mask`, three of `merge-readmission`, and one each of `birth-compose` and `sealed-changes` | Nothing: only tests made a merge pending, no stored image can hold one, and the code is deleted. `decode_top` refuses the retired image formats that did. |
 | Five laws of `birth-compose` on a split and on a birth from several listings, and the split part of its law on `top_page`, of `floor-reads` and of `answer-owners` | Nothing: only tests split a catalog or composed several listings, a split was never encoded, and the code is deleted. A fork is born from one image. |
 
+| Prior law of `owned-mask` | What enforces it now |
+| --- | --- |
+| The settling decision asks the live head's masks and everything it can open, and that includes the cold archive | `birth-root-coordinates`, without the masks. |
+| Every other law of the shell, also where a later section names it as a binding | Nothing: no code wrote a mask, and the code that read one is deleted. A split child holds only its own rows from birth. |
+
 | Prior law of `cross-fold` | What enforces it now |
 | --- | --- |
 | The share a participant folds is decoded by the share decoder. | The type. `share_transaction` is gone, and `TransactionRecord::from_carried` is the one decoder of a carried payload. |

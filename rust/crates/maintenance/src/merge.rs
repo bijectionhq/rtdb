@@ -334,7 +334,7 @@ impl SegmentCompactor {
             metadata.push(opened);
             let units = HeldUnits::of(RecordedUnits::read(&job.table, input.trie(), &self.store, &self.memory).await?);
             inputs.push(InputSegment {
-                name: input.name(), data_key, key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
+                name: input.name(), data_key, key, data, cap: input.cap(), data_digest: input.data_digest(),
                 rows: input.recorded_rows(), units,
             });
         }
@@ -457,11 +457,6 @@ impl SegmentCompactor {
                 let clipped = cap.clip_page_event(event);
                 stays(Found::Cap { erase, shown: clipped.is_some() }).then_some(clipped).flatten()
             }).collect();
-        }
-        // A masked input's rows outside its mask are another file's (SHARD-v2 R60 P1 §5): dropped before every
-        // other rule, erases included, so the output carries no mask and no masked-out row needs an erase witness.
-        if let Some(owned) = &input.owned {
-            events.retain(|event| stays(Found::Cell { owned: owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())) }));
         }
         // Rows that a drop of the table hides. A row without a recorded transaction has no version to judge it by.
         if let Some(below) = job.dropped_below {
@@ -655,7 +650,7 @@ impl SegmentCompactor {
         let (mut accounted, mut refused, mut found) = (Accounted::none(self.database), Vec::new(), Vec::new());
         for (input, tally) in inputs.iter().zip(tallies) {
             let grants = Grants {
-                cap: input.cap.is_some(), cells: input.owned.is_some(), level_zero: input.key.level() == 0,
+                cap: input.cap.is_some(), level_zero: input.key.level() == 0,
                 retry_floor: job.retry_floor.is_some(), mask: job.mask.is_some(), marker, horizon: job.horizon.is_some(),
                 generation: job.dropped_below.is_some(),
             };

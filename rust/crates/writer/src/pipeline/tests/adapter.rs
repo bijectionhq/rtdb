@@ -2592,19 +2592,92 @@ async fn all_index_entries(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<
     entries
 }
 
-/// Opens a writer over a child of the parked parent that holds what `filter` selects at `cut`.
+/// Opens a writer over [`CHILD`], born of the parked parent with what `filter` selects at `cut`.
 async fn filtered_child(cell: &Cell, cut: rtdb_value::coord::TimedCut, filter: &rtdb_history::fork_filter::ForkFilter) -> WriterCore {
+    split_child(cell, CHILD, cut, filter).await
+}
+
+/// Opens a writer over `child`, born of the parked parent with what `filter` selects at `cut`.
+async fn split_child(
+    cell: &Cell, child: Uuid, cut: rtdb_value::coord::TimedCut, filter: &rtdb_history::fork_filter::ForkFilter,
+) -> WriterCore {
     use rtdb_fold_persisted::{durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
     use rtdb_history::lineage::{Audience, BirthStatement};
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     parked.forks().load_newest_root().await.unwrap();
-    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
+    let origin = parked.forks().cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
-    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None, terms).await.unwrap();
-    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
-    cell.writer(CHILD, 1).await
+    let birth = parked.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None, terms).await.unwrap();
+    put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
+    cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
+    cell.writer(child, 1).await
+}
+
+/// Unrun. The parent holds rows of both halves in one place, in one file, and one unit has a row in each half. Each child
+/// scans, counts, exports and erases its own rows alone, though no reader of it filters.
+#[tokio::test]
+async fn each_child_of_a_split_scans_counts_exports_and_erases_only_its_own_rows() {
+    use rtdb_history::fork_filter::ForkFilter;
+    use rtdb_value::coord::TimedCut;
+
+    const UPPER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut parent, epoch) = writer_with_history(&cell).await;
+    let written = submission(&cell, &parent, 1, vec![], vec![
+        put_value(b"a/kept", b"low"), adapter_put(b"b/subject", b"low", &[UNIT]),
+        put_value(b"x/kept", b"high"), adapter_put(b"y/subject", b"high", &[UNIT]),
+    ]);
+    let written = submit(&mut parent, epoch, written).await;
+    parent.flush_writer().park().await.unwrap();
+    let table = adapter_table().table_ref();
+    let parents = table_files(parent.head().catalog(), &table).await;
+    assert!(!parents.is_empty());
+
+    let cut = TimedCut { basis: written.basis, system_time: written.system_time };
+    let half = |start: &[u8], end: Option<&[u8]>| {
+        ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((start, end)))]).unwrap()
+    };
+    let mut lower = split_child(&cell, CHILD, cut, &half(b"a", Some(b"m"))).await;
+    let mut upper = split_child(&cell, UPPER, cut, &half(b"m", None)).await;
+    let row = |id: &[u8], value: &[u8]| (id.to_vec(), value.to_vec());
+    let held = [
+        [row(b"a/kept", b"low"), row(b"b/subject", b"low")], [row(b"x/kept", b"high"), row(b"y/subject", b"high")],
+    ];
+
+    let mut files = Vec::new();
+    for (child, held) in [&mut lower, &mut upper].into_iter().zip(&held) {
+        assert_eq!(adapter_rows(child).await, held, "the scan");
+        let head = child.head();
+        let rows = stored_rows(child).await;
+        let registry = stored_table_rows_at(child, rtdb_tx::typed::cells::definitions(), head.cut()).await;
+        assert_eq!(
+            head.meta.census_aggregate().ungrouped(),
+            recount(rows.iter().chain(&registry).chain(&all_index_entries(child).await)), "the count",
+        );
+        child.flush_writer().park().await.unwrap();
+        files.push(table_files(child.head().catalog(), &table).await);
+    }
+    for (at, id) in [CHILD, UPPER].into_iter().enumerate() {
+        let log = cell.logs.observer(id);
+        let head = log.head().await.unwrap();
+        let through = cell.storage.committed_cut(cell.logs.observer(id), head.clone()).await.unwrap();
+        let exported = cell.storage.export_image(log, head, through).await.unwrap();
+        let named = |file: &rtdb_blob::key::ObjectKey| exported.base.units.iter().any(|unit| unit.name == file.as_str());
+        assert!(!files[at].is_empty() && files[at].iter().all(named), "the export has each file of the child");
+        assert!(!parents.iter().chain(&files[1 - at]).any(named), "the export has no file of the parent or of the other child");
+    }
+
+    let epoch = lower.writes().adapter_writer().await.unwrap().epoch;
+    let erase = submission(&cell, &lower, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut lower, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(adapter_rows(&lower).await, held[0][..1], "the erase takes the row of its own half");
+    assert_eq!(adapter_rows(&upper).await, held[1], "the other child keeps its row of the unit");
+    let epoch = upper.writes().adapter_writer().await.unwrap().epoch;
+    let erase = submission(&cell, &upper, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut upper, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(adapter_rows(&upper).await, held[1][..1], "and loses it by an erase of its own");
 }
 
 /// Unrun. A filter names the data table alone. The child finds its inherited rows by family, by expiry and by unit all the

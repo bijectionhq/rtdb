@@ -16,7 +16,7 @@ use serde::Serialize;
 use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, HeadMemory, LeafPage, head, PAGE_FORMAT, PageCache,
     PageRef, PageStore, RootSection, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
-    masks::MaskPage, section_sizes::SectionSizes,
+    section_sizes::SectionSizes,
     TopMeta, TopPage, TopSalt, decode_table,
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encoded, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
@@ -449,29 +449,17 @@ impl BoundedCatalog {
                 loop {
                     if let Some(file) = walk.files.pop() { return Ok(Some((file, walk))); }
                     if let Some(table) = &mut walk.leaf_walk {
-                        if let Some((prefix, page)) = table.leaves.next() {
+                        if let Some((_, page)) = table.leaves.next() {
                             let leaf: LeafPage = decode(&store.fetch(page).await?)?;
-                            let mut leaf = leaf.into_leaf(&table.table)?;
-                            if let Some(mask) = table.masks.get(&prefix) {
-                                let mask: MaskPage = decode(&store.fetch(PageRef::from(*mask)).await?)?;
-                                mask.restore(&mut leaf)?;
-                                table.masked += leaf.masks.len() as u64;
-                            }
+                            let leaf = leaf.into_leaf(&table.table)?;
                             walk.files.extend(leaf.live.values().rev().map(|file| Arc::clone(file.descriptor())));
                             continue;
-                        }
-                        if table.masked != table.expected_masked {
-                            return Err(corrupt("A table's mask pages disagree with its masked file count"));
                         }
                         walk.leaf_walk = None;
                     }
                     if let Some((table, slot)) = walk.tables.pop() {
                         let page = decode_table(slot.page, &store.fetch(slot.page).await?)?;
-                        page.require_masks(&slot.masks)?;
-                        walk.leaf_walk = Some(TableFileWalk {
-                            table, leaves: page.leaves.into_iter(), masks: slot.masks,
-                            masked: 0, expected_masked: slot.scalars.counts.masked,
-                        });
+                        walk.leaf_walk = Some(TableFileWalk { table, leaves: page.leaves.into_iter() });
                         continue;
                     }
                     let Some(root) = walk.root.take() else { return Ok(None); };
@@ -525,7 +513,7 @@ impl BoundedCatalog {
         for table in self.tables() {
             let Some(body) = self.load_resident(table).await? else { continue };
             let slot = next.tables.get_mut(table).ok_or_else(|| corrupt("A loaded table is absent from its catalog"))?;
-            if slot.page.name.space == own && body.leaves.values().chain(body.masks.values()).all(|page| page.name.space == own) {
+            if slot.page.name.space == own && body.leaves.values().all(|page| page.name.space == own) {
                 continue;
             }
             let mut localized = |pages: &imbl::OrdMap<Vec<u8>, PageRef>| pages.iter().map(|(prefix, page)| {
@@ -533,10 +521,8 @@ impl BoundedCatalog {
                 Ok((prefix.clone(), page))
             }).collect::<PageAllocation<imbl::OrdMap<_, _>>>();
             let leaves = localized(&body.leaves)?;
-            let masks = localized(&body.masks)?;
             slot.page = root.name_bytes(&encode_table(&TablePage::of(&leaves)))?;
-            slot.masks = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
-            slot.body = Some(Arc::new(TableBody { objects: body.objects.clone(), counts: body.counts, cat: body.cat.clone(), leaves, masks }));
+            slot.body = Some(Arc::new(TableBody { objects: body.objects.clone(), counts: body.counts, cat: body.cat.clone(), leaves }));
         }
         if let Some(page) = root.schema_page.page.filter(|page| page.name.space != own) {
             root.schema_page.page = Some(root.rename(page.digest)?);
@@ -791,9 +777,6 @@ impl BoundedCatalog {
 
 
     fn top_page(&self, through: Lsn) -> Result<(Bytes, Digest)> {
-        if self.holds_masked_files() {
-            return Err(missing_admission());
-        }
         if self.root.head.pages.len() != head::count(self.root.head.bytes.len()) {
             return Err(corrupt("The checkpoint register entry has the wrong number of children"));
         }
@@ -829,9 +812,6 @@ struct CatalogFileWalk {
 struct TableFileWalk {
     table: TableRef,
     leaves: std::vec::IntoIter<(Vec<u8>, PageRef)>,
-    masks: Arc<BTreeMap<Vec<u8>, ObjectRef>>,
-    masked: u64,
-    expected_masked: u64,
 }
 
 #[cfg(test)]

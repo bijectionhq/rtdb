@@ -35,10 +35,10 @@ pub use driver::{CycleDriver, CycleHandle, CycleWorker};
 pub use failure::{CompactionFailure, CompactionObserver, EvidenceRewrite, LoggingCompactionObserver, MissedUnits, OutsideBounds, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL, LateJob, Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, RemovalBehind, RemovalState, StarvedJob, UnaccountedFile};
 pub use held_units::HeldUnits;
 pub use job::{
-    CapRewrite, CompactionInput, CompactionJob, FORK_CAP_REWRITES_PER_PLAN, JobRank, MASK_REWRITES_PER_PLAN,
+    CapRewrite, CompactionInput, CompactionJob, FORK_CAP_REWRITES_PER_PLAN, JobRank,
     RECEIPT_RECLAMATION_REWRITES_PER_PLAN, RecencyMode, available_jobs, available_jobs_erasing, available_jobs_purging,
     cap_rewrite, plan_compaction_jobs,
-    plan_fork_cap_jobs, plan_mask_jobs, plan_purge_jobs, plan_receipt_reclamation_jobs,
+    plan_fork_cap_jobs, plan_purge_jobs, plan_receipt_reclamation_jobs,
 };
 pub use merge::{FULL_MERGE_BYTES, MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
 

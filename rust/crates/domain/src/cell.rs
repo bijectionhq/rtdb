@@ -215,70 +215,6 @@ impl CellRange {
     fn narrow(end: u128) -> Option<u64> { if end < TOP { Some(end as u64) } else { None } }
 }
 
-impl CellRange {
-    /// Sorts `ranges` and joins every pair that touches or overlaps: the maximal runs they cover.
-    pub fn coalesce(mut ranges: Vec<Self>) -> Vec<Self> {
-        ranges.sort();
-        let mut runs: Vec<Self> = Vec::with_capacity(ranges.len());
-        for range in ranges {
-            match runs.last_mut() {
-                Some(last) if u128::from(range.start) <= last.end_wide() => {
-                    let end = last.end_wide().max(range.end_wide());
-                    last.end = Self::narrow(end);
-                }
-                _ => runs.push(range),
-            }
-        }
-        runs
-    }
-}
-
-/// A set of cells (SHARD-v2 R60 P1): its ranges sorted, disjoint and never touching, so two masks over the same cells are
-/// equal as values. A file's **owned-cells mask** is the cells whose rows its catalog is authoritative for; the empty mask
-/// holds no cell. It never holds `Cell::Home`: a table placed at `Home` has no cells, and no mask names one.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct CellMask(Vec<CellRange>);
-
-impl CellMask {
-    /// Every cell of the 64-bit cell space.
-    pub fn all() -> Self { Self(vec![CellRange::ALL]) }
-
-    /// The cells `ranges` hold, coalesced into maximal runs.
-    pub fn of(ranges: impl IntoIterator<Item = CellRange>) -> Self { Self(CellRange::coalesce(ranges.into_iter().collect())) }
-
-    /// The mask whose maximal runs are `runs`, refused unless they are sorted, disjoint and apart: the one spelling a
-    /// decoded mask may have.
-    pub fn from_runs(runs: Vec<CellRange>) -> Result<Self> {
-        if !runs.is_sorted_by(|run, next| run.end_wide() < u128::from(next.start)) {
-            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell mask's runs are out of order, overlap or touch"));
-        }
-        Ok(Self(runs))
-    }
-
-    /// Its maximal runs, in cell order.
-    pub fn runs(&self) -> &[CellRange] { &self.0 }
-
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
-
-    /// Whether the mask holds `cell`; never `Cell::Home`.
-    pub fn holds(&self, cell: Cell) -> bool {
-        let Cell::At(cell) = cell else { return false };
-        let after = self.0.partition_point(|run| run.start <= cell);
-        after.checked_sub(1).and_then(|index| self.0.get(index)).is_some_and(|run| u128::from(cell) < run.end_wide())
-    }
-
-    /// Whether every cell of `range` lies in the mask.
-    pub fn covers(&self, range: &CellRange) -> bool { self.0.iter().any(|run| run.covers(range)) }
-
-    /// The cells in both masks.
-    pub fn intersect(&self, other: &Self) -> Self {
-        Self::of(self.0.iter().flat_map(|left| other.0.iter().filter_map(move |right| left.intersect(right))))
-    }
-
-    /// The cells of the mask that lie in `range`.
-    pub fn within(&self, range: &CellRange) -> Self { self.intersect(&Self(vec![*range])) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,25 +249,9 @@ mod tests {
     }
 
     #[test]
-    fn ranges_coalesce_into_maximal_runs_and_a_common_part_is_a_range_or_none() {
+    fn a_common_part_is_a_range_or_none() {
         let r = |start, end: Option<u64>| CellRange { start, end };
-        assert_eq!(CellRange::coalesce(vec![r(10, Some(20)), r(0, Some(10)), r(30, None), r(15, Some(25))]), vec![r(0, Some(25)), r(30, None)]);
         assert_eq!(r(0, Some(10)).intersect(&r(5, None)), Some(r(5, Some(10))));
         assert_eq!(r(0, Some(5)).intersect(&r(5, None)), None);
-    }
-
-    #[test]
-    fn a_cell_mask_is_canonical_and_the_common_part_of_two_is_too() {
-        let r = |start, end| CellRange::new(start, end).unwrap();
-        let mask = CellMask::of([r(10, Some(20)), r(0, Some(10)), r(30, Some(40))]);
-        assert_eq!(mask.runs(), [r(0, Some(20)), r(30, Some(40))], "touching ranges join");
-        assert!(mask.holds(Cell::At(0)) && mask.holds(Cell::At(19)) && !mask.holds(Cell::At(20)) && mask.holds(Cell::At(39)));
-        assert!(!mask.holds(Cell::Home), "a mask never holds Home");
-        assert!(mask.covers(&r(5, Some(15))) && !mask.covers(&r(15, Some(35))));
-        let moved = CellMask::of([r(15, Some(35))]);
-        assert_eq!(mask.intersect(&moved).runs(), [r(15, Some(20)), r(30, Some(35))]);
-        assert_eq!(mask.within(&r(18, None)).runs(), [r(18, Some(20)), r(30, Some(40))]);
-        assert!(CellMask::from_runs(vec![r(0, Some(10)), r(10, Some(20))]).is_err(), "touching runs are not canonical");
-        assert_eq!(CellMask::from_runs(mask.runs().to_vec()).unwrap(), mask);
     }
 }

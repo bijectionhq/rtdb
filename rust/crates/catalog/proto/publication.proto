@@ -188,7 +188,6 @@ message Publication {
         optional uint64 split = 2;
         optional uint64 kept = 3;
         optional uint64 capped = 4;
-        optional uint64 unowned = 5;
         optional uint64 overwritten = 6;
         optional uint64 expired = 7;
         optional uint64 masked = 8;

@@ -312,7 +312,6 @@ fn section_cache_fingerprint(
     key: &SectionKey,
     expected_sha256: &[u8; 32],
     cap: Option<ForkCap>,
-    owned: Option<&rtdb_domain::cell::CellMask>,
 ) -> [u8; 32] {
     use sha2::{Digest, Sha256};
 
@@ -339,17 +338,6 @@ fn section_cache_fingerprint(
                     hasher.update(ts.0.to_le_bytes());
                 }
                 None => hasher.update([0]),
-            }
-        }
-        None => hasher.update([0]),
-    }
-    match owned {
-        Some(mask) => {
-            hasher.update([1]);
-            hasher.update((mask.runs().len() as u64).to_le_bytes());
-            for run in mask.runs() {
-                hasher.update(run.start.to_le_bytes());
-                hasher.update(run.end_wide().to_le_bytes());
             }
         }
         None => hasher.update([0]),
@@ -405,18 +393,18 @@ fn cached_run(
 
 /// The front of each of `ranges` in one stored run, or `None` where the run is missing or damaged. A run that the cache holds is
 /// walked there. A large one is read piece by piece, unless a fork clips the valid time in its keys.
-#[expect(clippy::too_many_arguments, reason = "one run, what a fork and a mask leave of it, and what the page asks")]
+#[expect(clippy::too_many_arguments, reason = "one run, what a fork leaves of it, and what the page asks")]
 async fn run_fronts(
-    storage: &BufferPool, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>, owned: Option<&rtdb_domain::cell::CellMask>,
+    storage: &BufferPool, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>,
     memory: &Arc<MemoryBudget>, ranges: &[KeyRange], cut: u64, reading: Reading,
 ) -> Result<Option<Vec<RangeFront<Section>>>> {
     let Some(expected) = object.expected.as_ref() else { return Ok(None); };
     let fronts = |section: &Section| ranges.iter().map(|range| section.front(range, cut, reading)).collect();
-    let identity = section_cache_fingerprint(key, &expected.sha256, cap, owned);
+    let identity = section_cache_fingerprint(key, &expected.sha256, cap);
     if let Some((cached, _credit)) = cached_run(storage, object, expected.sha256, identity) { return Ok(Some(fronts(&cached.section))); }
     if let Some(length) = expected.length.filter(|_| cap.is_none_or(|cap| cap.valid_time.is_none())) {
         let run = paged::StoredRun { storage, key: &object.key, digest: expected.sha256, length, memory };
-        let shows = |entry: &SignedEntry| owns(owned, entry) && cap.is_none_or(|cap| cap.includes(Timestamp(entry.time), Some(entry.at)));
+        let shows = |entry: &SignedEntry| cap.is_none_or(|cap| cap.includes(Timestamp(entry.time), Some(entry.at)));
         match run.fronts(ranges, cut, reading, shows).await {
             Ok(Some(fronts)) => return Ok(Some(fronts)),
             Ok(None) => {}
@@ -425,7 +413,7 @@ async fn run_fronts(
         }
     }
     let selected = KeyRanges::of(ranges);
-    let run = read_section_cached(storage, object, key, cap, owned, memory, Some(&selected)).await?;
+    let run = read_section_cached(storage, object, key, cap, memory, Some(&selected)).await?;
     Ok(run.map(|run| fronts(&run.section)))
 }
 
@@ -437,12 +425,11 @@ async fn read_section_cached(
     object: &PublishedObject,
     key: &SectionKey,
     cap: Option<ForkCap>,
-    owned: Option<&rtdb_domain::cell::CellMask>,
     memory: &Arc<MemoryBudget>,
     ranges: Option<&KeyRanges>,
 ) -> Result<Option<OpenedRun>> {
     let Some(expected) = object.expected.as_ref() else { return Ok(None); };
-    let identity = section_cache_fingerprint(key, &expected.sha256, cap, owned);
+    let identity = section_cache_fingerprint(key, &expected.sha256, cap);
     if let Some((cached, resident)) = cached_run(storage, object, expected.sha256, identity) {
         return Ok(Some(OpenedRun::viewing(&cached.section, ranges, resident)));
     }
@@ -459,7 +446,7 @@ async fn read_section_cached(
     if let Some(ranges) = ranges.filter(|_| cap.is_none()) {
         let run = paged::StoredRun { storage, key: &object.key, digest: expected.sha256, length: size, memory };
         match run.read(ranges).await {
-            Ok(Some(section)) => return Ok(Some(OpenedRun { section: owned_only(section, owned), resident: None })),
+            Ok(Some(section)) => return Ok(Some(OpenedRun { section, resident: None })),
             Ok(None) => {}
             Err(paged::Stop::Repair) => return Ok(None),
             Err(paged::Stop::Failed(error)) => return Err(failed_read(storage, object, error)),
@@ -483,7 +470,7 @@ async fn read_section_cached(
         };
         match full_decoded {
             Ok(raw_section) => {
-                let section = cap_run(owned_only(raw_section, owned), key, cap)?;
+                let section = cap_run(raw_section, key, cap)?;
                 storage.budget().record_section_decode();
                 let size_bytes = usize::try_from(section.read_bytes())
                     .unwrap_or(usize::MAX)
@@ -531,7 +518,7 @@ async fn read_section_cached(
     match decoded {
         Ok(section) => {
             storage.budget().record_section_decode();
-            let section = cap_run(owned_only(section, owned), key, cap)?;
+            let section = cap_run(section, key, cap)?;
             Ok(Some(OpenedRun::owning(section, ranges)))
         }
         Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => Ok(None),
@@ -540,10 +527,8 @@ async fn read_section_cached(
 }
 
 /// Opens a run after the unit store verifies its catalog digest over the sealed object.
-/// A masked file's section answers only for the rows at its owned cells (SHARD-v2 R60 P1 §5): every entry of another
-/// cell is dropped as it is read, as every read of the file's rows drops them.
 pub async fn read_section(
-    store: &UnitStore, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>, owned: Option<&rtdb_domain::cell::CellMask>, memory: &Arc<MemoryBudget>,
+    store: &UnitStore, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Section>> {
     let Some(expected) = object.expected.as_ref() else { return Ok(None); };
     let size = match expected.length {
@@ -558,21 +543,13 @@ pub async fn read_section(
     admission.charge(size)?;
     match store.read_object(&object.key, ObjectRead::Sealed(expected)).await {
         Ok(bytes) => match Section::decode_charging(&bytes, |extra| admission.charge(extra)) {
-            Ok(section) => cap_run(owned_only(section, owned), key, cap).map(Some),
+            Ok(section) => cap_run(section, key, cap).map(Some),
             Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => Ok(None),
             Err(error) => Err(error),
         },
         Err(error) if repairable(&error) => Ok(None),
         Err(error) => Err(error.into()),
     }
-}
-
-fn owns(owned: Option<&rtdb_domain::cell::CellMask>, entry: &SignedEntry) -> bool {
-    owned.is_none_or(|owned| owned.holds(rtdb_value::cell::Cell::At(Iid(entry.version.iid).cell())))
-}
-
-fn owned_only(section: Section, owned: Option<&rtdb_domain::cell::CellMask>) -> Section {
-    if owned.is_none() { section } else { section.retaining(|entry| owns(owned, entry)) }
 }
 
 fn cap_run(section: Section, key: &SectionKey, cap: Option<ForkCap>) -> Result<Section> {
@@ -684,7 +661,7 @@ pub async fn visit_occupancy_runs(
             FileSection::Predates => {}
             FileSection::Missing => return Err(uncovered()),
             FileSection::Advertised(runs) => for object in runs {
-                let section = read_section(storage.object_store(), object, &key, trie.fork_cap, trie.owned.as_deref(), budget).await?
+                let section = read_section(storage.object_store(), object, &key, trie.fork_cap, budget).await?
                     .ok_or_else(uncovered)?;
                 let mut memory = Admission::read(budget)?;
                 memory.charge(section.read_bytes())?;
@@ -798,7 +775,7 @@ async fn file_fronts(
             let mut intact = true;
             for object in objects {
                 let fronts = run_fronts(
-                    storage, object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, ranges, cut, reading,
+                    storage, object, key, trie.fork_cap, repair.memory, ranges, cut, reading,
                 ).await?;
                 let Some(fronts) = fronts else {
                     intact = false;
@@ -942,7 +919,7 @@ async fn file_sections(
             let mut intact = true;
             for object in objects {
                 let run = read_section_cached(
-                    storage, object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, Some(ranges),
+                    storage, object, key, trie.fork_cap, repair.memory, Some(ranges),
                 ).await?;
                 let Some(run) = run else {
                     intact = false;
@@ -1173,17 +1150,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_masked_file_s_section_keeps_only_the_entries_of_its_owned_cells() {
-        // SHARD-v2 R60 P1 §5: iid [0x10; 16] lies in the lower half of the cell space, [0xf0; 16] in the upper.
-        let low = entry(b"low", 0x10, 1, Sign::Plus);
-        let high = entry(b"high", 0xf0, 1, Sign::Plus);
-        let section = Section::new(vec![low.clone(), high.clone()]);
-        let lower = rtdb_domain::cell::CellMask::of([rtdb_domain::cell::CellRange::new(0, Some(1 << 63)).unwrap()]);
-        assert_eq!(owned_only(section.clone(), Some(&lower)).entries(), &[low]);
-        assert_eq!(owned_only(section.clone(), None).entries(), section.entries(), "a file read whole keeps every entry");
-    }
-
     #[tokio::test]
     async fn a_unit_mask_excludes_both_signs_of_only_the_matching_version() {
         use crate::live::{IndexBatch, LiveIndex, LiveTable, TableWrite};
@@ -1314,10 +1280,10 @@ mod tests {
         };
 
         let unbound = PublishedObject { expected: None, ..object.clone() };
-        assert!(read_section_cached(&storage, &unbound, &key, None, None, &memory, None).await.unwrap().is_none());
-        assert!(read_section(&store, &unbound, &key, None, None, &memory).await.unwrap().is_none());
+        assert!(read_section_cached(&storage, &unbound, &key, None, &memory, None).await.unwrap().is_none());
+        assert!(read_section(&store, &unbound, &key, None, &memory).await.unwrap().is_none());
 
-        let cold = read_section_cached(&storage, &object, &key, None, None, &memory, None)
+        let cold = read_section_cached(&storage, &object, &key, None, &memory, None)
             .await
             .unwrap()
             .expect("section decodes on cold miss");
@@ -1328,7 +1294,7 @@ mod tests {
         assert!(stats_cold.resident_bytes > 0);
         let misses_after_cold = storage.budget().misses();
 
-        let warm = read_section_cached(&storage, &object, &key, None, None, &memory, None)
+        let warm = read_section_cached(&storage, &object, &key, None, &memory, None)
             .await
             .unwrap()
             .expect("section serves from decoded cache");
@@ -1343,7 +1309,7 @@ mod tests {
         assert_eq!(stats_purged.entry_count, 0);
         assert_eq!(stats_purged.resident_bytes, 0);
 
-        let reloaded = read_section_cached(&storage, &object, &key, None, None, &memory, None)
+        let reloaded = read_section_cached(&storage, &object, &key, None, &memory, None)
             .await
             .unwrap()
             .expect("section reloads cleanly after invalidation");
@@ -1397,13 +1363,13 @@ mod tests {
         // Cached: the cold read and the warm read both view the range, and each holds the run's credit.
         let storage = pool(8 << 20);
         for _ in 0..2 {
-            let run = read_section_cached(&storage, &object, &key, None, None, &memory, Some(&range)).await.unwrap().unwrap();
+            let run = read_section_cached(&storage, &object, &key, None, &memory, Some(&range)).await.unwrap().unwrap();
             assert_eq!(run.section, selected);
             assert!(run.resident.is_some());
             assert_eq!(storage.budget().section_decodes(), 1);
         }
-        let held = read_section_cached(&storage, &object, &key, None, None, &memory, Some(&range)).await.unwrap().unwrap();
-        let copied = read_section_cached(&storage, &object, &key, None, None, &memory, Some(&several)).await.unwrap().unwrap();
+        let held = read_section_cached(&storage, &object, &key, None, &memory, Some(&range)).await.unwrap().unwrap();
+        let copied = read_section_cached(&storage, &object, &key, None, &memory, Some(&several)).await.unwrap().unwrap();
         assert_eq!(copied.section, apart);
         assert!(copied.resident.is_none(), "several ranges are a copy, which needs the run no longer");
         drop(copied);
@@ -1416,22 +1382,22 @@ mod tests {
 
         // Decoded whole but too large to cache: the read keeps a copy of its range alone.
         let storage = pool(usize::try_from(stored.length).unwrap());
-        let run = read_section_cached(&storage, &object, &key, None, None, &memory, Some(&range)).await.unwrap().unwrap();
+        let run = read_section_cached(&storage, &object, &key, None, &memory, Some(&range)).await.unwrap().unwrap();
         assert_eq!(run.section, selected);
         assert!(run.resident.is_none());
         assert_eq!(storage.budget().decoded_cache_stats().entry_count, 0);
-        let run = read_section_cached(&storage, &object, &key, None, None, &memory, Some(&several)).await.unwrap().unwrap();
+        let run = read_section_cached(&storage, &object, &key, None, &memory, Some(&several)).await.unwrap().unwrap();
         assert_eq!(run.section, apart);
 
         // A run larger than the cache is decoded in the ranges alone.
         let storage = pool(usize::try_from(stored.length / 2).unwrap());
-        let run = read_section_cached(&storage, &object, &key, None, None, &memory, Some(&several)).await.unwrap().unwrap();
+        let run = read_section_cached(&storage, &object, &key, None, &memory, Some(&several)).await.unwrap().unwrap();
         assert_eq!(run.section, apart);
 
         // A budget for the stored run and its expansion alone admits a whole read, which cannot also fund a cacheable copy.
         let storage = pool(8 << 20);
         let tight = MemoryBudget::new(usize::try_from(stored.length + expansion).unwrap());
-        let run = read_section_cached(&storage, &object, &key, None, None, &tight, None).await.unwrap().unwrap();
+        let run = read_section_cached(&storage, &object, &key, None, &tight, None).await.unwrap().unwrap();
         assert_eq!(run.section, whole);
         assert!(run.resident.is_none());
         assert_eq!(tight.used_bytes(), 0);
@@ -1470,7 +1436,7 @@ mod tests {
         let memory = MemoryBudget::new(256 << 20);
         let read = async |storage: &BufferPool, ranges: &KeyRanges| {
             let (observed, io) = storage.observe_io();
-            let run = read_section_cached(&observed, &object, &key, None, None, &memory, Some(ranges)).await.unwrap().unwrap();
+            let run = read_section_cached(&observed, &object, &key, None, &memory, Some(ranges)).await.unwrap().unwrap();
             assert_eq!(run.section, whole.selecting(ranges));
             (io.transferred_bytes(), run.resident.is_some())
         };
@@ -1572,7 +1538,7 @@ mod tests {
                 let (mut rest, mut found, mut steps) = (range, Vec::new(), 0);
                 loop {
                     let reading = Reading { direction, keys, sliced: true };
-                    let fronts = run_fronts(&storage, &object, &key, cap, None, &memory, std::slice::from_ref(&rest), cut, reading).await;
+                    let fronts = run_fronts(&storage, &object, &key, cap, &memory, std::slice::from_ref(&rest), cut, reading).await;
                     let front = fronts.unwrap().unwrap().pop().unwrap();
                     steps += 1;
                     let (looked_at, left) = match (&front.stop, direction) {
@@ -1617,7 +1583,7 @@ mod tests {
         let memory = MemoryBudget::new(12 << 20);
         for (direction, cut) in [(ScanDirection::Forward, WRITES), (ScanDirection::Forward, 1_000), (ScanDirection::Reverse, WRITES)] {
             let reading = Reading { direction, keys: 3, sliced: false };
-            let fronts = run_fronts(&storage, &object, &key, None, None, &memory, &ranges, cut, reading).await.unwrap().unwrap();
+            let fronts = run_fronts(&storage, &object, &key, None, &memory, &ranges, cut, reading).await.unwrap().unwrap();
             let [front] = fronts.as_slice() else { panic!("one range") };
             let expected = whole.front(&ranges[0], cut, reading);
             assert_eq!((front.held.entries().len(), &front.held, &front.stop), (3, &expected.held, &expected.stop));

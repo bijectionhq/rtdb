@@ -843,20 +843,6 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                         broken.push(format!("frame at {position}: a SchemaAdmitted for the placed-only family {family} at N = 1"));
                     }
                 }
-                if let Some(rtdb_fold_persisted::sections::RootPublish(publish)) = sections.decode_section()? {
-                    let root = rtdb_fold_persisted::catalog::roots::root(DATABASE, &publish);
-                    let head = rtdb_fold_persisted::head::HeadState::install(
-                        root, storage.store(), Arc::clone(storage.page_cache()),
-                        rtdb_fold_persisted::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default()), lineage_keys.clone(),
-                    ).await?;
-                    // BYTES (SHARD-v2 R60 P1 §8): a never-placed database never masks, so every file is read whole.
-                    let catalog = head.catalog();
-                    for table in catalog.tables().cloned().collect::<Vec<_>>() {
-                        if catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.files().iter().any(|file| file.serving_cells.is_some()) {
-                            broken.push(format!("frame at {position}: its root reads a file of {table} masked at N = 1"));
-                        }
-                    }
-                }
             }
             // Genesis frames carry the Beacon as their record (SHARD-v1 §11; `rtdb_tx::log_entry::decode_body`).
             OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) | OpenedBody::Imported(_, sections)

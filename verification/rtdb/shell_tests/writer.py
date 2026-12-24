@@ -1057,6 +1057,8 @@ class WriterShellTests(ShellCase):
              "self.birth_root_version() == Some(version)", "self.birth_root_lsn() == Some(Lsn(version.0))"),
             ("materialization closes a birth edge at the version of its root", "edge.frontier.0 <= at", "edge.through.0 <= at"),
             ("a settlement drops a birth edge at the version of its root", "edge.frontier.0)", "edge.through.0)"),
+            ("the settling decision asks everything the live head can open", "&self.held().await?", "&[]"),
+            ("everything a head can open includes its cold archive", "self.held_archive().collect()", "Vec::new()"),
             ("replay localizes a fork's pages once the version of its root is settled",
              "edge.frontier <= materialized.at", "edge.through.0 <= materialized.at.0"),
             ("a fork genesis stands right after the version its root covers",
@@ -2808,8 +2810,8 @@ class WriterShellTests(ShellCase):
              'if !account.closes(u64::from(rows.row_count())) {',
              ('if false {',)),
             ('a read and a count of what it leaves out share one decision',
-             'return Err(RebuildReason::Unowned)',
-             ('return Err(RebuildReason::Capped)',)),
+             'trie.clip_event(event).ok_or(RebuildReason::Capped)?',
+             ('trie.clip_event(event).ok_or(RebuildReason::Above)?',)),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, mutants)
 

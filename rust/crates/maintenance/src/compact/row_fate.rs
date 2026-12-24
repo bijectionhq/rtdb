@@ -1,13 +1,13 @@
 //! What becomes of each row a rewrite read.
 //!
-//! A rewrite asks up to seven questions of a row, in the order of [`Found`]. The answer to one can show that no read of the
+//! A rewrite asks up to six questions of a row, in the order of [`Found`]. The answer to one can show that no read of the
 //! rewritten files needs the row, and the row then goes for that reason. [`fate`] decides every one of them, and [`judge`]
 //! counts the row from that decision. No other code counts one, so the numbers a rewrite publishes by are those of the
 //! decisions.
 //!
-//! What a caller finds is a premise here: that the cap, the mask of cells, the table's last drop, the receipt's horizon and the erasure mask
-//! were read right, and that a row which goes is not written. A row dropped or written against its fate leaves the counts
-//! open, and the rewrite is refused.
+//! What a caller finds is a premise here: that the cap, the table's last drop, the receipt's horizon and the erasure
+//! mask were read right, and that a row which goes is not written. A row dropped or written against its fate leaves the
+//! counts open, and the rewrite is refused.
 //!
 //! `verification/verus/compaction_step` mounts this file. Its law `a_rewrite_keeps_every_row` says what the reads get.
 
@@ -27,8 +27,6 @@ use super::decision_step::{Disposition, emission};
 pub(crate) enum Found {
     /// Under a fork ancestor's cap, whether some of the row's valid time is `shown`. An erase applies through every cap.
     Cap { erase: bool, shown: bool },
-    /// In a file read for some cells only, whether the row's cell is one of them.
-    Cell { owned: bool },
     /// In a table that was dropped, whether the row is `dead`: written before a drop that every retained read comes after.
     /// An erase there goes too, because each row that it covers is older and goes with it.
     Generation { dead: bool },
@@ -62,7 +60,6 @@ verus! {
 pub(crate) open spec fn excuses(why: Reason, found: Found) -> bool {
     match (why, found) {
         (Reason::Capped, Found::Cap { erase, shown }) => !erase && !shown,
-        (Reason::Unowned, Found::Cell { owned }) => !owned,
         (Reason::Dropped, Found::Generation { dead }) => dead,
         (Reason::Marked, Found::SameTime { behind, whole, parts }) => behind,
         (Reason::Overwritten, Found::SameTime { behind, whole, parts }) => !behind && !whole && parts == 0,
@@ -104,7 +101,6 @@ pub(crate) open spec fn fits(out: Fate, found: Found) -> bool {
 fn fate(found: &Found) -> Fate {
     match *found {
         Found::Cap { erase, shown } => if erase || shown { Fate::Stays } else { Fate::Left(Reason::Capped) },
-        Found::Cell { owned } => if owned { Fate::Stays } else { Fate::Left(Reason::Unowned) },
         Found::Generation { dead } => if dead { Fate::Left(Reason::Dropped) } else { Fate::Stays },
         Found::SameTime { behind, whole, parts } => if behind {
             Fate::Left(Reason::Marked)
@@ -177,7 +173,6 @@ mod tests {
     fn each_row_is_counted_once_under_the_reason_it_went_for() {
         let found = [
             Found::Cap { erase: false, shown: false },
-            Found::Cell { owned: false },
             Found::Generation { dead: true },
             Found::SameTime { behind: false, whole: false, parts: 0 },
             Found::SameTime { behind: true, whole: false, parts: 0 },
@@ -192,9 +187,9 @@ mod tests {
             Found::Merged { behind: false, erase: false, until: Some(3) },
             Found::Merged { behind: false, erase: false, until: Some(3) },
         ];
-        let tally = found.into_iter().fold(Tally::default().reading(11), |tally, found| judge(tally, &found).0);
+        let tally = found.into_iter().fold(Tally::default().reading(10), |tally, found| judge(tally, &found).0);
         assert_eq!(tally, Tally {
-            read: 11, split: 2, kept: 4, capped: 1, unowned: 1, overwritten: 1, expired: 1, masked: 1, marked: 2, superseded: 1,
+            read: 10, split: 2, kept: 4, capped: 1, overwritten: 1, expired: 1, masked: 1, marked: 2, superseded: 1,
             dropped: 1,
         });
         assert!(rtdb_catalog::account::closes(&[tally], 4));

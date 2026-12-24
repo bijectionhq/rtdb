@@ -14,8 +14,6 @@ use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEP
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_fold_persisted::{erasure::{masked_event_op, unit_mask_columns}, snapshot::Snapshot};
 use rtdb_catalog::ForkCap;
-use rtdb_domain::cell::{CellMask};
-use rtdb_value::cell::{Cell};
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
 use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
@@ -188,23 +186,19 @@ impl FileDescriptors {
     }
 }
 
-/// A file page carries its trie's fork cap, if the file is a fork ancestor's: the scan skips its events above it; and its
-/// trie's owned-cells mask, if the file is masked: the scan skips every event at a cell outside it (SHARD-v2 R60 P1 §5).
+/// A file page carries its trie's fork cap, if the file is a fork ancestor's: the scan skips its events above it.
 pub enum PageSource {
     Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> },
-    File { file: usize, page: usize, rows: Option<i64>, trie: Arc<TrieKey>, cap: Option<ForkCap>, owned: Option<Arc<CellMask>> },
+    File { file: usize, page: usize, rows: Option<i64>, trie: Arc<TrieKey>, cap: Option<ForkCap> },
 }
 
-/// What a page's events are read under: its file's fork cap and owned-cells mask, none for a live page.
-#[derive(Clone, Default)]
-struct PageHide { cap: Option<ForkCap>, owned: Option<Arc<CellMask>> }
+/// What a page's events are read under: its file's fork cap, none for a live page.
+#[derive(Clone, Copy, Default)]
+struct PageHide { cap: Option<ForkCap> }
 
 impl PageHide {
-    /// The cell mask excludes even erases. Within owned cells, ancestral erases survive the fork cut.
+    /// Ancestral erases survive the fork cut.
     fn clip_header(&self, header: EventHeader) -> Option<EventHeader> {
-        if self.owned.as_ref().is_some_and(|owned| !owned.holds(Cell::At(header.iid.cell()))) {
-            return None;
-        }
         match self.cap {
             Some(cap) => cap.clip_header(header),
             None => Some(header),
@@ -694,7 +688,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         let content_matches = self.leaf_matches(columns, &predicate_test, visibility, zone_map_matches)?;
                         let temporal = TemporalSummary::of_leaf(&columns.times());
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches,
-                            source: PageSource::File { file, page: *data_page_index, rows: columns.rows(), trie: Arc::clone(&trie_key), cap: trie.fork_cap, owned: trie.owned.clone() },
+                            source: PageSource::File { file, page: *data_page_index, rows: columns.rows(), trie: Arc::clone(&trie_key), cap: trie.fork_cap },
                             summary: PageSummary { page_index: 0, temporal,
                                 recency: trie_bound.map(|_| visit.recency), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.evaluator.memory())?
                     }
@@ -900,7 +894,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if row == rows.len() { return Ok(()); }
         let anchor = rows.header(row)?;
         let anchor = match self.pages.page(index).source {
-            PageSource::File { cap, ref owned, .. } => PageHide { cap, owned: owned.clone() }.clip_header(anchor),
+            PageSource::File { cap, .. } => PageHide { cap }.clip_header(anchor),
             PageSource::Live { .. } => Some(anchor),
         };
         let Some(anchor) = anchor else { return Ok(()); };
@@ -1098,7 +1092,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let erasures = Arc::clone(self.read.snapshot.lineage_erasures());
         let table = &self.read.scan.table.name.table;
         let caps: Vec<PageHide> = selected.iter().map(|index| match self.pages.page(*index).source {
-            PageSource::File { cap, ref owned, .. } => PageHide { cap, owned: owned.clone() },
+            PageSource::File { cap, .. } => PageHide { cap },
             PageSource::Live { .. } => PageHide::default(),
         }).collect();
         // Resolved rows name their batch by its place here, so a row costs no handle on its batch.
@@ -1408,7 +1402,6 @@ mod worker_tests {
         use rtdb_value::time::Interval;
         let page = PageHide {
             cap: Some(ForkCap { at: 9, position: 7, system_time: Timestamp(100), valid_time: Some(Timestamp(500)) }),
-            owned: None,
         };
         let put = EventHeader {
             iid: Iid([1; 16]), position: None, commit_position: 0, system_from: Timestamp(90),
@@ -1430,8 +1423,6 @@ mod worker_tests {
         let erase = EventHeader { op: EventOp::Erase, ..put };
         assert_eq!(page.clip_header(erase), Some(erase));
         assert_eq!(PageHide::default().clip_header(put), Some(put));
-        let outside = PageHide { owned: Some(Arc::new(CellMask::of([]))), ..page };
-        assert_eq!(outside.clip_header(erase), None);
     }
 
     #[tokio::test]

@@ -28,7 +28,7 @@ pub struct Settled {
 pub enum Settlement {
     /// The head has no cap and no unsettled birth edge.
     Free,
-    /// Something is still read under a cap or a mask, or is still the parent's.
+    /// Something is still read under a cap, or is still the parent's.
     Waiting,
     Settled(Settled),
 }
@@ -120,14 +120,14 @@ pub fn top(caps: &[u64]) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     exists|top: Option<u64>| #[trigger] highest(top, caps@, caps@.len() as int) && match out {
         Settlement::Free => top is None && edge is None,
-        Settlement::Waiting => (top is Some || edge is Some) && (masked || !clear(held@, held@.len() as int, top, edge)),
-        Settlement::Settled(settled) => !masked && clear(held@, held@.len() as int, top, edge)
+        Settlement::Waiting => (top is Some || edge is Some) && !clear(held@, held@.len() as int, top, edge),
+        Settlement::Settled(settled) => clear(held@, held@.len() as int, top, edge)
             && (top matches Some(cap) ==> cap <= settled.marker())
             && (edge matches Some(birth) ==> birth <= settled.marker())
             && (top == Some(settled.marker()) || edge == Some(settled.marker())),
     },
 ))]
-pub fn decide(caps: &[u64], edge: Option<u64>, masked: bool, held: &[Held]) -> Settlement {
+pub fn decide(caps: &[u64], edge: Option<u64>, held: &[Held]) -> Settlement {
     let top = top(caps);
     let at = match (top, edge) {
         (None, None) => return Settlement::Free,
@@ -135,7 +135,6 @@ pub fn decide(caps: &[u64], edge: Option<u64>, masked: bool, held: &[Held]) -> S
         (None, Some(birth)) => birth,
         (Some(cap), Some(birth)) => if cap < birth { birth } else { cap },
     };
-    if masked { return Settlement::Waiting; }
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -168,20 +167,19 @@ mod tests {
 
     #[test]
     fn caps_wait_for_everything_at_or_below_the_highest() {
-        assert_eq!(decide(&[], None, false, &[own(1)]), Settlement::Free);
+        assert_eq!(decide(&[], None, &[own(1)]), Settlement::Free);
         for caps in [[9, 5], [5, 9]] {
-            assert_eq!(decide(&caps, None, false, &[own(12), own(9)]), Settlement::Waiting);
-            assert_eq!(decide(&caps, None, false, &[own(12), own(10)]), Settlement::Settled(Settled { at: 9 }));
+            assert_eq!(decide(&caps, None, &[own(12), own(9)]), Settlement::Waiting);
+            assert_eq!(decide(&caps, None, &[own(12), own(10)]), Settlement::Settled(Settled { at: 9 }));
         }
-        assert_eq!(decide(&[9], None, true, &[]), Settlement::Waiting, "a masked file");
     }
 
     #[test]
     fn a_birth_edge_waits_for_what_is_the_parents_with_or_without_a_cap() {
         let parents = Held { capped_at: 4, inherited: true };
-        assert_eq!(decide(&[], Some(7), false, &[parents]), Settlement::Waiting);
-        assert_eq!(decide(&[], Some(7), false, &[own(8)]), Settlement::Settled(Settled { at: 7 }));
-        assert_eq!(decide(&[4], Some(7), false, &[own(8)]), Settlement::Settled(Settled { at: 7 }));
-        assert_eq!(decide(&[9], Some(7), false, &[own(10)]), Settlement::Settled(Settled { at: 9 }));
+        assert_eq!(decide(&[], Some(7), &[parents]), Settlement::Waiting);
+        assert_eq!(decide(&[], Some(7), &[own(8)]), Settlement::Settled(Settled { at: 7 }));
+        assert_eq!(decide(&[4], Some(7), &[own(8)]), Settlement::Settled(Settled { at: 7 }));
+        assert_eq!(decide(&[9], Some(7), &[own(10)]), Settlement::Settled(Settled { at: 9 }));
     }
 }

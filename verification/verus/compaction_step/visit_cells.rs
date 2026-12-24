@@ -328,7 +328,7 @@ fn a_merge_keeps_what_a_read_can_show(
         decreases versions@.len() - index,
     {
         let tally = Tally {
-            read: 0, split: 0, kept: 0, capped: 0, unowned: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
+            read: 0, split: 0, kept: 0, capped: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
             dropped: 0,
         };
         let own = if placed { Some(times[index]) } else { None };

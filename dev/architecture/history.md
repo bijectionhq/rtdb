@@ -340,6 +340,13 @@ The single-owner writer resolves the cursor on its retained version line and sta
 The enrollment is admitted through the same writer ordering as a transition to multiple owners.
 A live single-owner enrollment prevents that transition until expiry, so the floor cannot be transferred ahead of an outstanding consumer.
 A range split (a terminal seal over filtered fork children) never waits for a hold, and carries none to a child: a fork child starts with no pins (`DbHead::fork_child`).
+A split child holds only its own rows from birth, and no reader filters.
+Its catalog starts empty (`TableCatalog::for_filtered_fork`) and has no parent root behind it (`inherited_parent_root`).
+`Projection::rebuild` writes into it the rows that the `ForkFilter` selects and no other, with their index entries, and `MaterializedCensus` counts those rows.
+So a scan, a count, an erase, a compaction and the export of an image (`image_export.rs`) take every row of a child's files as the child's.
+`SPLIT_CHILD_WRONG_FILTER` refuses a seal whose child was born under another filter than the one that the seal names.
+Two limits. A child knows the names and definitions of tables that it holds no row of, which stays inside the installation.
+And a fork without a filter is a whole copy, which reads its parent's files under a cap.
 A filtered child is born with the index entries of the rows it takes (`read_set/selection.rs`), so it sweeps their expiries, erases them by unit and finds them by family.
 Its root records that (`IndexRows`). A filtered child of an earlier build lacks the entries and records nothing, and `DbHead::require_index_rows` refuses an erase by unit there and in every fork of it.
 The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays fixed at the seal (`SealedHold::pinned_floor`) whatever its holds' expiries, it takes, renews and releases no pin, and it stays readable from that floor through its terminal cut for its terminal retention hold (`retain_for`, which the sealing request names, at most the deployment's maximum history window), after which it is disposed; its holds never extend that.

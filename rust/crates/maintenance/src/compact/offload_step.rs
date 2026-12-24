@@ -21,7 +21,7 @@ pub(crate) struct Run {
     pub(crate) closed_unit: bool,
     /// A drop of the table hides rows of it, or will once the history window has passed.
     pub(crate) dropped: bool,
-    /// A cap or a cell mask hides rows of it, or a birth handed it down and no publication here admitted it.
+    /// A cap hides rows of it, or a birth handed it down and no publication here admitted it.
     pub(crate) masked: bool,
     /// It can hold a version that ended before the history floor that the database was told to raise.
     pub(crate) below_floor: bool,

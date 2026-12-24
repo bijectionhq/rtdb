@@ -418,40 +418,6 @@ async fn a_forks_own_files_are_never_capped() {
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1]]);
 }
 
-/// A catalog that reads each of `files` at part of its cells: all but the top quarter of every partition of two bits.
-fn masked_catalog(files: Vec<publication::File>) -> BoundedCatalog {
-    let kept = (0..4u64).map(|part| rtdb_domain::cell::CellRange::new(part << 62, Some((part << 62) + (3 << 60))).unwrap());
-    catalog(files).reading_only(&rtdb_domain::cell::CellMask::of(kept)).unwrap()
-}
-
-#[tokio::test]
-async fn masked_files_are_rewritten_alone_at_a_bounded_rate_ahead_of_compaction() {
-    let table = TableRef::new("public", "foo");
-    // File 1 spans every cell; files 2 to 7 lie in the upper half, three per partition so no level split takes them.
-    let part = |seq: u64| -> &'static [u8] { if seq < 5 { &[2] } else { &[3] } };
-    let files = std::iter::once(file(1, 1, &[])).chain((2..8).map(|seq| file(seq, 2, part(seq)))).collect();
-    let masked = masked_catalog(files);
-    assert_eq!(masked.masked_files(&table), 7, "every file is read at part of its cells");
-    assert!(masked.holds_masked_files(), "ForkMaterialized waits on them");
-    let jobs = available_jobs(&masked).await.unwrap();
-    assert_eq!(jobs.len(), crate::MASK_REWRITES_PER_PLAN, "materialization runs at a bounded rate");
-    for job in &jobs {
-        assert_eq!(job.rank(false), crate::JobRank::Unmask);
-        assert!(job.is_mask_rewrite() && job.inputs()[0].trie().owned.is_some(), "the input is read at its mask");
-        assert_eq!(job.output().epoch(), job.inputs()[0].trie().key.epoch() + 1, "the rewrite replaces the file in place");
-        assert_eq!(job.recency_mode(), RecencyMode::Preserve);
-    }
-    assert!(crate::JobRank::Erasure < crate::JobRank::Unmask && crate::JobRank::Unmask < crate::JobRank::Compaction,
-        "below K11's removals, above every compaction");
-}
-
-#[tokio::test]
-async fn a_never_placed_catalog_holds_no_masked_file_and_plans_no_materialization() {
-    let plain = catalog(vec![file(1, 1, &[]), file(2, 2, &[2])]);
-    assert!(!plain.holds_masked_files());
-    assert!(available_jobs(&plain).await.unwrap().iter().all(|job| !job.is_mask_rewrite()));
-}
-
 /// The files each job takes, by sequence.
 fn taken(jobs: &[crate::CompactionJob]) -> Vec<Vec<u64>> {
     jobs.iter().map(|job| job.names().map(|name| name.seq).collect()).collect()

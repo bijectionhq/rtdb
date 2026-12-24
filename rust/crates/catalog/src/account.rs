@@ -37,8 +37,6 @@ pub struct Tally {
     pub kept: u64,
     /// A fork ancestor's cap hides the row.
     pub capped: u64,
-    /// The row belongs to a cell another file is read for.
-    pub unowned: u64,
     /// Rows of the same level-0 file and time cover it whole, or its valid time is empty.
     pub overwritten: u64,
     /// Its retry horizon has passed.
@@ -55,13 +53,12 @@ pub struct Tally {
 
 /// Why a rewrite leaves out a row. Each has its count in [`Tally`].
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
-pub enum Reason { Capped, Unowned, Overwritten, Expired, Masked, Marked, Superseded, Dropped }
+pub enum Reason { Capped, Overwritten, Expired, Masked, Marked, Superseded, Dropped }
 
 /// The reasons for which a rewrite may leave out a row of one input.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, Default, PartialEq, Eq))]
 pub struct Grants {
     pub cap: bool,
-    pub cells: bool,
     pub level_zero: bool,
     pub retry_floor: bool,
     pub mask: bool,
@@ -103,15 +100,14 @@ verus! {
 /// Every row read, and every row a split added, was kept or left out for one reason.
 // lean-link: compaction_step = RTDB.Repr.Account.balanced
 pub open spec fn balanced(
-    read: int, split: int, kept: int, capped: int, unowned: int, overwritten: int, expired: int, masked: int, marked: int,
+    read: int, split: int, kept: int, capped: int, overwritten: int, expired: int, masked: int, marked: int,
     superseded: int, dropped: int,
 ) -> bool {
-    read + split == kept + capped + unowned + overwritten + expired + masked + marked + superseded + dropped
+    read + split == kept + capped + overwritten + expired + masked + marked + superseded + dropped
 }
 
 pub open spec fn granted(tally: Tally, grants: Grants) -> bool {
     &&& tally.capped > 0 ==> grants.cap
-    &&& tally.unowned > 0 ==> grants.cells
     &&& (tally.overwritten > 0 || tally.split > 0) ==> grants.level_zero
     &&& tally.expired > 0 ==> grants.retry_floor
     &&& tally.masked > 0 ==> grants.mask
@@ -124,7 +120,6 @@ pub open spec fn granted(tally: Tally, grants: Grants) -> bool {
 pub open spec fn count_of(tally: Tally, why: Reason) -> u64 {
     match why {
         Reason::Capped => tally.capped,
-        Reason::Unowned => tally.unowned,
         Reason::Overwritten => tally.overwritten,
         Reason::Expired => tally.expired,
         Reason::Masked => tally.masked,
@@ -139,7 +134,7 @@ pub open spec fn one_more(count: u64) -> u64 { if count < u64::MAX { (count + 1)
 
 /// The counts of one source close.
 pub open spec fn whole(tally: Tally) -> bool {
-    balanced(tally.read as int, tally.split as int, tally.kept as int, tally.capped as int, tally.unowned as int,
+    balanced(tally.read as int, tally.split as int, tally.kept as int, tally.capped as int,
         tally.overwritten as int, tally.expired as int, tally.masked as int, tally.marked as int, tally.superseded as int,
         tally.dropped as int)
 }
@@ -240,7 +235,6 @@ impl Tally {
         let mut out = self;
         match *why {
             Reason::Capped => out.capped = more(out.capped),
-            Reason::Unowned => out.unowned = more(out.unowned),
             Reason::Overwritten => out.overwritten = more(out.overwritten),
             Reason::Expired => out.expired = more(out.expired),
             Reason::Masked => out.masked = more(out.masked),
@@ -256,7 +250,7 @@ impl Tally {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == whole(*tally)))]
 fn adds_up(tally: &Tally) -> bool {
     let met = tally.read as u128 + tally.split as u128;
-    let left = tally.capped as u128 + tally.unowned as u128 + tally.overwritten as u128 + tally.expired as u128
+    let left = tally.capped as u128 + tally.overwritten as u128 + tally.expired as u128
         + tally.masked as u128 + tally.marked as u128 + tally.superseded as u128 + tally.dropped as u128;
     met == tally.kept as u128 + left
 }
@@ -267,7 +261,6 @@ fn adds_up(tally: &Tally) -> bool {
 pub fn agrees(tally: &Tally, grants: &Grants, held: Option<u64>) -> bool {
     let read = match held { Some(rows) => rows == tally.read, None => true };
     let allowed = (tally.capped == 0 || grants.cap)
-        && (tally.unowned == 0 || grants.cells)
         && ((tally.overwritten == 0 && tally.split == 0) || grants.level_zero)
         && (tally.expired == 0 || grants.retry_floor)
         && (tally.masked == 0 || grants.mask)
@@ -305,22 +298,22 @@ pub fn closes(tallies: &[Tally], recorded: u64) -> bool {
 impl Grants {
     /// No row may be left out.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        !out.cap, !out.cells, !out.level_zero, !out.retry_floor, !out.mask, !out.marker, !out.horizon, !out.generation,
+        !out.cap, !out.level_zero, !out.retry_floor, !out.mask, !out.marker, !out.horizon, !out.generation,
     ))]
     pub fn none() -> Grants {
         Grants {
-            cap: false, cells: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,
+            cap: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,
             generation: false,
         }
     }
 
     /// Every reason is open.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.cap, out.cells, out.level_zero, out.retry_floor, out.mask, out.marker, out.horizon, out.generation,
+        out.cap, out.level_zero, out.retry_floor, out.mask, out.marker, out.horizon, out.generation,
     ))]
     pub fn every() -> Grants {
         Grants {
-            cap: true, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true,
+            cap: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true,
             generation: true,
         }
     }
@@ -331,7 +324,7 @@ impl Grants {
     ))]
     pub fn and(self, other: Grants) -> Grants {
         Grants {
-            cap: self.cap && other.cap, cells: self.cells && other.cells, level_zero: self.level_zero && other.level_zero,
+            cap: self.cap && other.cap, level_zero: self.level_zero && other.level_zero,
             retry_floor: self.retry_floor && other.retry_floor, mask: self.mask && other.mask,
             marker: self.marker && other.marker, horizon: self.horizon && other.horizon,
             generation: self.generation && other.generation,
@@ -341,12 +334,12 @@ impl Grants {
     /// What a rewrite of `rtdb$receipts` may do. A receipt is the evidence that its key was decided. An erase redacts it in
     /// place and never drops it, so neither the mask nor a marker excuses a missing one. No definition drops the table.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        !out.mask, !out.marker, !out.generation, out.cap == self.cap, out.cells == self.cells, out.level_zero == self.level_zero,
+        !out.mask, !out.marker, !out.generation, out.cap == self.cap, out.level_zero == self.level_zero,
         out.retry_floor == self.retry_floor, out.horizon == self.horizon,
     ))]
     pub fn of_receipts(self) -> Grants {
         Grants {
-            cap: self.cap, cells: self.cells, level_zero: self.level_zero, retry_floor: self.retry_floor, mask: false,
+            cap: self.cap, level_zero: self.level_zero, retry_floor: self.retry_floor, mask: false,
             marker: false, horizon: self.horizon, generation: false,
         }
     }
@@ -412,7 +405,7 @@ impl<S> Written<S> {
     ))]
     pub fn of_flush(database: DatabaseId, source: S, frozen: u64, rows: u64) -> Option<Self> {
         let tally = Tally {
-            read: rows, split: 0, kept: rows, capped: 0, unowned: 0, overwritten: 0, expired: 0, masked: 0, marked: 0,
+            read: rows, split: 0, kept: rows, capped: 0, overwritten: 0, expired: 0, masked: 0, marked: 0,
             superseded: 0, dropped: 0,
         };
         match Accounted::none(database).settle(source, tally, Grants::none(), Some(frozen)) {
@@ -453,9 +446,8 @@ mod tests {
     #[test]
     fn a_row_left_out_needs_its_own_grant() {
         type Case = (fn(&mut Tally), fn(&mut Grants));
-        let cases: [Case; 8] = [
+        let cases: [Case; 7] = [
             (|tally| tally.capped = 1, |grants| grants.cap = true),
-            (|tally| tally.unowned = 1, |grants| grants.cells = true),
             (|tally| tally.overwritten = 1, |grants| grants.level_zero = true),
             (|tally| tally.expired = 1, |grants| grants.retry_floor = true),
             (|tally| tally.masked = 1, |grants| grants.mask = true),

@@ -2012,7 +2012,7 @@ class HistoryShellTests(ShellCase):
             (shell, "both scan and covered-page pruning respect the selected position",
              " && self.read.snapshot.admits_event_position(&anchor)", ""),
             (shell, "both scan and covered-page pruning respect the selected position",
-             "PageHide { cap, owned: owned.clone() }.clip_header(anchor)", "Some(anchor)"),
+             "PageHide { cap }.clip_header(anchor)", "Some(anchor)"),
             (shell, "both scan and covered-page pruning respect the selected position",
              "caps[head.active].clip_header(head.header)", "Some(head.header)"),
             (shell, "both scan and covered-page pruning respect the selected position",
@@ -2139,83 +2139,12 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_birth_caps_over_every_table_and_a_masked_image_is_not_written(self):
+    def test_a_birth_caps_over_every_table(self):
         shell = "birth-compose"
         for law, original, replacement in (
             ("a birth derives its cap from every active table of the stationary image",
              "let mut cap_floor = Version(0);\n        for table in self.tables() {",
              "let mut cap_floor = Version(0);\n        for table in self.tables().skip(1) {"),
-            ("a catalog with a masked file writes no top page",
-             "if self.holds_masked_files() {\n            return Err(missing_admission());", "if false {\n            return Err(missing_admission());"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_owned_masks_refuse_stale_plans_and_hide_masked_rows(self):
-        """SHARD-v2 R60 P1: T2, the masked format and the reads that honour masks."""
-        shell = "owned-mask"
-        for law, original, replacement in (
-            ("a publication over an input whose mask changed after its plan is refused, narrowing or widening (SHARD-v2 R60 P1 T2)",
-             "owned.mask_at.0 > base.0", "owned.mask_at.0 > base.0 && owned.owned.is_some()"),
-            ("both file and derived publications are refused over an input whose mask changed (SHARD-v2 R60 P1 T2)",
-             "if let Some(refusal) = self.mask_refusal(p.base, &p.inputs) { return refusal; }", ""),
-            ("a publication's inputs lose their masks and its outputs carry none (SHARD-v2 R60 P1 §5)",
-             "                leaf.masks.remove(input);\n", ""),
-            ("every read of a masked file skips each event at a cell outside its mask, erases included (SHARD-v2 R60 P1 §5)",
-             "self.fork_cap.is_some_and(|cap| cap.hides(header)) || !self.owns(&header.iid)",
-             "self.fork_cap.is_some_and(|cap| cap.hides(header)) || (header.op != rtdb_value::time::EventOp::Erase && !self.owns(&header.iid))"),
-            ("every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)",
-             ".with_owned(file.serving_cells.clone())", ".with_owned(None)"),
-            ("every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)",
-             "meta.inherited_file_cap(tries.table(), file.capped_at)", "meta.inherited_file_cap(tries.table(), file.admitted)"),
-            ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
-             "cap_run(owned_only(raw_section, owned), key, cap)", "cap_run(raw_section, key, cap)"),
-            ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
-             "let section = cap_run(owned_only(section, owned), key, cap)?;", "let section = cap_run(section, key, cap)?;"),
-            ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
-             "cap_run(owned_only(section, owned), key, cap).map(Some)", "cap_run(section, key, cap).map(Some)"),
-            ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
-             "|entry: &SignedEntry| owns(owned, entry) && ", "|entry: &SignedEntry| "),
-            ("a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)",
-             "events.retain(|event| stays(Found::Cell { owned: owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())) }));", "let _ = owned;"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_owned_masks_materialize_at_a_bounded_rate(self):
-        """SHARD-v2 R60 P1 §5: the materialization job class, and ForkMaterialized after it."""
-        shell = "owned-mask"
-        planned = "materialization rewrites each masked file above level 0 alone, read at its mask, at most MASK_REWRITES_PER_PLAN per plan (SHARD-v2 R60 P1 §5)"
-        for law, original, replacement in (
-            (planned, ".take(MASK_REWRITES_PER_PLAN)", ""),
-            (planned, "fold.inherited_file_cap(table, file.capped_at)", "fold.inherited_file_cap(table, file.admitted)"),
-            (planned, "input.with_owned(file.serving_cells.clone())", "input.with_owned(None)"),
-            (planned, "file.serving_cells.is_some() && file.meta.level >= 1 && !taken.contains(&file.meta.object.name)",
-             "file.meta.level >= 1 && !taken.contains(&file.meta.object.name)"),
-            ("every table's plan offers its masked files' rewrites (SHARD-v2 R60 P1 §5)", "    jobs.extend(unmasked);\n", "    drop(unmasked);\n"),
-            ("a masked file's rewrite ranks below K11's removals and above every compaction (SHARD-v2 R60 P1 §5)",
-             "else if self.is_mask_rewrite() { JobRank::Unmask }", "else if false { JobRank::Unmask }"),
-            ("ForkMaterialized waits until no live file is read masked (SHARD-v2 R60 P1 §5)",
-             "if masked { return Settlement::Waiting; }", "if false { return Settlement::Waiting; }"),
-            ("everything a head can open includes its cold archive",
-             "self.held_archive().collect()", "Vec::new()"),
-            ("the masked count a ForkMaterialized waits on is every table's masked scalar (SHARD-v2 R60 P1 §5)",
-             "any(|slot| slot.scalars.counts.masked > 0) }", "any(|slot| slot.scalars.counts.masked > 1) }"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_the_table_load_restores_each_leafs_masks(self):
-        self.check_rejected_replacements(
-            "owned-mask",
-            "a table read from the store restores each leaf's masks from the mask page beside it (SHARD-v2 R60 P1 §5)",
-            "            mask.restore(Arc::make_mut(leaf))?;\n",
-            ("            let _ = (mask, leaf);\n",),
-        )
-
-    def test_a_never_placed_database_never_composes_or_masks(self):
-        """SHARD-v2 R60 P1 §8, BYTES: the N = 1 structural law covers the masked format, merges and masks."""
-        shell = "owned-mask"
-        law = "the aligned baseline rejects reads of masked files"
-        for original, replacement in (
-            ("catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.files().iter().any(|file| file.serving_cells.is_some())", "catalog.masked_files(&table) != 0"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3251,8 +3180,8 @@ class HistoryShellTests(ShellCase):
              "match file_section(trie, key) {\n        FileSection::Predates => return Ok(runs),",
              ("match file_section(trie, &other_key) {\n        FileSection::Predates => return Ok(runs),",)),
             ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
-             "(\n                    storage, object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, Some(ranges),\n                ).await?",
-             ("(\n                    storage, object, key, None, trie.owned.as_deref(), repair.memory, Some(ranges),\n                ).await?",)),
+             "(\n                    storage, object, key, trie.fork_cap, repair.memory, Some(ranges),\n                ).await?",
+             ("(\n                    storage, object, key, None, repair.memory, Some(ranges),\n                ).await?",)),
             ("each file run matches the requested projection identity and table generation",
              "let key = (key.identity, key.generation);",
              ("let key = (key.identity, 0);", "let key = ([0; 32], key.generation);")),

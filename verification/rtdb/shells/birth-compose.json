@@ -5,13 +5,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
       ],
       "require": {
-        "a birth derives its cap from every active table of the stationary image": "let\\s*catalog\\s*=\\s*self\\.reincarnate\\(child,\\s*basis\\)\\?;\\s*let\\s*mut\\s*cap_floor\\s*=\\s*Version\\(0\\);\\s*for\\s*table\\s*in\\s*self\\.tables\\(\\)\\s*\\{\\s*if\\s*self\\.retirement\\(table\\)\\.is_some\\(\\)\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*listing\\s*=\\s*self\\.loaded_cat\\(table\\)\\.await\\?;\\s*cap_floor\\s*=\\s*cap_floor\\.max\\(contributed_through\\(&listing,\\s*&CellMask::all\\(\\)\\)\\);"
-      }
-    },
-    {
-      "paths": ["rust/crates/fold-persisted/src/catalog/pages/root.rs"],
-      "require": {
-        "a catalog with a masked file writes no top page": "fn top_page\\([^\\n]*\\{\\s*if self\\.holds_masked_files\\(\\) \\{\\s*return Err\\(missing_admission\\(\\)\\);"
+        "a birth derives its cap from every active table of the stationary image": "let\\s*catalog\\s*=\\s*self\\.reincarnate\\(child,\\s*basis\\)\\?;\\s*let\\s*mut\\s*cap_floor\\s*=\\s*Version\\(0\\);\\s*for\\s*table\\s*in\\s*self\\.tables\\(\\)\\s*\\{\\s*if\\s*self\\.retirement\\(table\\)\\.is_some\\(\\)\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*listing\\s*=\\s*self\\.loaded_cat\\(table\\)\\.await\\?;\\s*cap_floor\\s*=\\s*cap_floor\\.max\\(contributed_through\\(&listing\\)\\);"
       }
     }
   ]

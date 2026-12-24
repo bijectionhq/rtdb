@@ -394,7 +394,7 @@ impl Forks<'_> {
         Ok((publish, cap))
     }
 
-    /// Appends `ForkMaterialized` once the live head's files need no cap, mask or parent any more
+    /// Appends `ForkMaterialized` once the live head's files need no cap or parent any more
     /// ([`HeadState::settlement`](rtdb_fold_persisted::HeadState::settlement)): the database has rewritten what its caps
     /// named, and its reads have nothing left to skip. Answers whether any such file remains.
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {

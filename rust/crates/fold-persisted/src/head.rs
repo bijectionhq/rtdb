@@ -1081,7 +1081,7 @@ fn with_registry(catalog: BoundedCatalog, registry: TableCatalog) -> Result<Boun
 fn scan_tries(tries: &TableTries, meta: &DbHead) -> Result<Vec<CatalogTrie>> {
     tries.files().iter().map(|file| {
         let trie = CatalogTrie::published(&file.descriptor)?.with_first(file.first)
-            .with_fork_cap(meta.inherited_file_cap(tries.table(), file.capped_at)).with_owned(file.serving_cells.clone())
+            .with_fork_cap(meta.inherited_file_cap(tries.table(), file.capped_at))
             .with_patched_by(file.patched_by.clone());
         Ok(if file.metadata_followed { trie.with_followed_metadata() } else { trie })
     })

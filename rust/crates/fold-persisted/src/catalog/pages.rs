@@ -49,8 +49,7 @@ use rtdb_catalog::{Decision, NoSuccessors, Successors};
 use super::{BoundedCatalogDecision, CatalogRefusal};
 use crate::history::HeadWitness;
 
-use rtdb_catalog::publish::{CatalogEvent, Leaf, Life, LiveFile, OwnedCells, TableCat, TableLeaves, TableRetirement};
-use rtdb_domain::cell::CellMask;
+use rtdb_catalog::publish::{CatalogEvent, Leaf, Life, LiveFile, TableCat, TableLeaves, TableRetirement};
 use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
@@ -72,7 +71,6 @@ mod census_pages;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod census_shape;
 mod kept_page;
-mod masks;
 mod section_sizes;
 mod sketch_images;
 mod tables;
@@ -85,7 +83,6 @@ use walk::TopDependencies;
 use sketch_images::{SketchImages, TopSketch};
 #[cfg(any(test, feature = "test-support"))]
 use sketch_images::SketchPage;
-use masks::MaskPage;
 pub use head_memory::HeadMemory;
 pub use section_sizes::{RootPage, RootSection, SectionSizes};
 pub use tables::PublicationPages;
@@ -169,10 +166,10 @@ pub struct CatalogChanges {
     pub added_objects: BTreeSet<ObjectName>,
 }
 
-/// A table's page, its leaf pages and its mask pages.
+/// A table's page and its leaf pages.
 fn table_pages(slot: Option<&TableSlot>, body: Option<&TableBody>) -> BTreeSet<PageRef> {
     slot.map(|slot| slot.page).into_iter()
-        .chain(body.into_iter().flat_map(|body| body.leaves.values().chain(body.masks.values()).copied()))
+        .chain(body.into_iter().flat_map(|body| body.leaves.values().copied()))
         .collect()
 }
 
@@ -447,8 +444,6 @@ pub struct CatalogFile {
     pub producer: SpaceId,
     /// The coordinate an inherited cut compares with the file.
     pub capped_at: Version,
-    /// The cells this catalog reads, or the whole file when no mask is required.
-    pub serving_cells: Option<CellMask>,
     /// Whether this admission predates the table's latest erase.
     pub tainted: bool,
 }
@@ -473,7 +468,6 @@ impl TableTries {
                     metadata_followed: false, patched_by: rtdb_catalog::PatchedBy::new(),
                     first: life.first, admitted, source_catalog: life.source_catalog, producer: life.producer,
                     capped_at: life.capped_at(own, file),
-                    serving_cells: leaf.masks.get(name).and_then(|mask| mask.owned.clone()),
                     tainted: last_erase.is_some_and(|erase| admitted < erase),
                 }
             })
@@ -564,7 +558,7 @@ impl BoundedCatalog {
         let name = file.meta().object.name;
         let at = self.at();
         let life = Life { admitted: at, removed: None, first: Version(1), producer: self.database_id(), source_catalog: self.root.version_line };
-        let leaf = Leaf { live: OrdMap::unit(name, file), life: OrdMap::unit(name, life), masks: OrdMap::new() };
+        let leaf = Leaf { live: OrdMap::unit(name, file), life: OrdMap::unit(name, life) };
         let cat = TableCat { leaves: TableLeaves::from_pages(OrdMap::unit(Vec::new(), Arc::new(leaf)))?, flushed: at, ..TableCat::default() };
         next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache)?;
         Ok(next)

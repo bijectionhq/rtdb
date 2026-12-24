@@ -1231,8 +1231,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/account.rs",
-          "find": "cap: false, cells: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,",
-          "replace": "cap: true, cells: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,"
+          "find": "cap: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,",
+          "replace": "cap: true, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,"
         }
       ],
       "expect": [
@@ -1248,8 +1248,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/account.rs",
-          "find": "cap: true, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true,",
-          "replace": "cap: false, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true,"
+          "find": "cap: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true,",
+          "replace": "cap: false, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true,"
         }
       ],
       "expect": [

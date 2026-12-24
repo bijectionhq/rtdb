@@ -1,5 +1,5 @@
 {
-  "summary": "When a catalog page keeps the name that it is stored under. A leaf, a mask page or a table page whose content is the stored one keeps the stored page, and every other page takes the name that the caller gives it.",
+  "summary": "When a catalog page keeps the name that it is stored under. A leaf or a table page whose content is the stored one keeps the stored page, and every other page takes the name that the caller gives it.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages/tables.rs"
   ],

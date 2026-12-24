@@ -24,7 +24,6 @@ pub struct RebuildTally {
     pub read: u64,
     pub kept: u64,
     pub capped: u64,
-    pub unowned: u64,
     pub masked: u64,
     pub above: u64,
     pub unselected: u64,
@@ -36,8 +35,6 @@ pub struct RebuildTally {
 pub enum RebuildReason {
     /// The cap of a fork or a restore hides the row.
     Capped,
-    /// The row belongs to a cell that another file is read for.
-    Unowned,
     /// The erasure mask of the lineage erases it.
     Masked,
     /// It was written after the cut.
@@ -73,7 +70,6 @@ verus! {
 pub open spec fn left_for(tally: RebuildTally, why: RebuildReason) -> u64 {
     match why {
         RebuildReason::Capped => tally.capped,
-        RebuildReason::Unowned => tally.unowned,
         RebuildReason::Masked => tally.masked,
         RebuildReason::Above => tally.above,
         RebuildReason::Unselected => tally.unselected,
@@ -83,7 +79,7 @@ pub open spec fn left_for(tally: RebuildTally, why: RebuildReason) -> u64 {
 
 /// The rows left out for any reason.
 pub open spec fn left_out(tally: RebuildTally) -> int {
-    tally.capped + tally.unowned + tally.masked + tally.above + tally.unselected + tally.live
+    tally.capped + tally.masked + tally.above + tally.unselected + tally.live
 }
 
 pub open spec fn excused(tally: RebuildTally, scope: RebuildScope) -> bool {
@@ -136,7 +132,6 @@ impl RebuildTally {
         out.read = count_up(out.read);
         match *why {
             RebuildReason::Capped => out.capped = count_up(out.capped),
-            RebuildReason::Unowned => out.unowned = count_up(out.unowned),
             RebuildReason::Masked => out.masked = count_up(out.masked),
             RebuildReason::Above => out.above = count_up(out.above),
             RebuildReason::Unselected => out.unselected = count_up(out.unselected),
@@ -149,7 +144,7 @@ impl RebuildTally {
 /// Whether a source that records `held` rows is accounted for by `tally`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == accounted(*tally, *scope, held)))]
 fn accounts_for(tally: &RebuildTally, scope: &RebuildScope, held: u64) -> bool {
-    let fates = tally.kept as u128 + tally.capped as u128 + tally.unowned as u128 + tally.masked as u128
+    let fates = tally.kept as u128 + tally.capped as u128 + tally.masked as u128
         + tally.above as u128 + tally.unselected as u128 + tally.live as u128;
     tally.read == held && tally.read as u128 == fates
         && (tally.unselected == 0 || scope.filtered)

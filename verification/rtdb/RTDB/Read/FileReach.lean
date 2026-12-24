@@ -8,7 +8,7 @@ set_option autoImplicit false
 A read that leaves files unread answers as a read of all of them.
 
 The events of a table are the rows of its live files and of its live index, as
-the caps, the cell masks and the erasures leave them. At a valid time and a cut
+the caps and the erasures leave them. At a valid time and a cut
 an entity shows the greatest event that covers both (`Current`). A read opens
 some of the files and resolves what they hold.
 

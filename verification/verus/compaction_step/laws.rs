@@ -76,7 +76,7 @@ fn an_admitted_publication_drops_nothing_readable(horizon: i64, kept: i64, base:
 pub open spec fn within(valid: int, system: int, system_to: int) -> bool { system < system_to }
 
 /// A rewrite of the receipt register settles only when it dropped no receipt for an erase. What is left out is past a
-/// recorded floor, hidden by a birth's cut, read from another file, or replaced by a later receipt of the same key.
+/// recorded floor, hidden by a birth's cut, or replaced by a later receipt of the same key.
 pub fn no_erase_drops_a_receipt<S>(account: Accounted<S>, source: S, tally: Tally, grants: Grants, held: Option<u64>) {
     let ghost counted = tally;
     let settled = account.settle(source, tally, grants.of_receipts(), held);
@@ -109,7 +109,7 @@ pub open spec fn net(tallies: Seq<Tally>, held: Seq<u64>, n: int) -> int
         0
     } else {
         let tally = tallies[n - 1];
-        net(tallies, held, n - 1) + held[n - 1] + tally.split - (tally.capped + tally.unowned + tally.overwritten
+        net(tallies, held, n - 1) + held[n - 1] + tally.split - (tally.capped + tally.overwritten
             + tally.expired + tally.masked + tally.marked + tally.superseded + tally.dropped)
     }
 }
@@ -563,7 +563,7 @@ fn the_counts_are_those_of_the_fates(found: &[Found], read: u64) -> (out: Tally)
         forall|why: Reason| #[trigger] count_of(out, why) == left_for(found@, why, found@.len() as int),
 {
     let mut tally = Tally {
-        read, split: 0, kept: 0, capped: 0, unowned: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
+        read, split: 0, kept: 0, capped: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
         dropped: 0,
     };
     let mut count: usize = 0;

@@ -29,8 +29,6 @@ pub enum Decision {
     HorizonInputMissing(ObjectName),
     /// A `Removed` record names a file that is still live.
     RemovedLive(ObjectName),
-    /// SHARD-v2 R60 P1 (T2): an input's owned-cells mask changed after the publication's planning cut.
-    InputMaskChanged(ObjectName),
 }
 
 

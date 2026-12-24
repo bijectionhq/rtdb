@@ -53,7 +53,6 @@ impl CompactionInput {
     fn from_file(file: &CatalogFile, table: &TableRef, fold: Option<&DbHead>) -> Result<Self> {
         let cap = fold.and_then(|fold| fold.inherited_file_cap(table, file.capped_at));
         Self::from_descriptor(&file.meta, &file.descriptor, file.admitted, cap)
-            .map(|input| input.with_owned(file.serving_cells.clone()))
     }
 
     pub(crate) fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, admitted: Version, cap: Option<ForkCap>) -> Result<Self> {
@@ -91,13 +90,6 @@ impl CompactionInput {
     /// The rows the file records that it holds.
     pub(crate) fn recorded_rows(&self) -> Option<u64> {
         self.trie.metadata.as_ref().and_then(|metadata| metadata.row_count).and_then(|rows| u64::try_from(rows).ok())
-    }
-
-    /// This input read at the cells its catalog masks it to (SHARD-v2 R60 P1 §5): its rows outside them are dropped as it
-    /// is read, as every read drops them, so the output carries no mask.
-    fn with_owned(mut self, owned: Option<rtdb_domain::cell::CellMask>) -> Self {
-        self.trie = self.trie.with_owned(owned);
-        self
     }
 
     /// The stored data unit's digest, also used to identify legacy events in a page view of that unit.
@@ -183,12 +175,6 @@ impl CompactionJob {
         }
     }
 
-    /// Whether this job rewrites one masked file alone (SHARD-v2 R60 P1 §5): its output holds only the rows of the cells the
-    /// file is read at and carries no mask, which materializes the composition that masked it.
-    pub fn is_mask_rewrite(&self) -> bool {
-        self.absorbs_erase.is_none() && matches!(self.inputs.as_slice(), [input] if input.trie.owned.is_some())
-    }
-
     /// Whether this job rewrites one quiet `rtdb$receipts` file alone to reclaim expired bounded receipts.
     pub fn is_receipt_reclamation_rewrite(&self) -> bool {
         self.table == rtdb_fold_core::temporal::time_map::receipts_table()
@@ -196,7 +182,6 @@ impl CompactionJob {
             && self.absorbs_erase.is_none()
             && self.purge.is_none()
             && self.horizon.is_none()
-            && !self.is_mask_rewrite()
             && !self.is_cap_rewrite()
             && matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1)
     }
@@ -207,7 +192,6 @@ impl CompactionJob {
             && self.absorbs_erase.is_none()
             && self.purge.is_none()
             && self.horizon.is_none()
-            && !self.is_mask_rewrite()
             && !self.is_cap_rewrite()
             && matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1)
     }
@@ -220,7 +204,6 @@ impl CompactionJob {
             && self.horizon.is_none()
             && !self.certifies_pruning
             && self.retry_floor.is_none()
-            && !self.is_mask_rewrite()
             && !self.is_cap_rewrite()
             && matches!(
                 self.inputs.as_slice(),
@@ -234,7 +217,6 @@ impl CompactionJob {
     /// Where the planner orders this job, `first` saying whether its table is rid of its caps before ordinary compaction.
     pub fn rank(&self, first: bool) -> JobRank {
         if self.absorbs_erase.is_some() || self.purge.is_some() { JobRank::Erasure }
-        else if self.is_mask_rewrite() { JobRank::Unmask }
         else if self.is_cap_rewrite() { if first { JobRank::RestoreIndexes } else { JobRank::Materialize } }
         else if self.is_horizon_rewrite() { JobRank::Horizon }
         else if self.is_receipt_reclamation_rewrite() { JobRank::ReceiptReclamation }
@@ -277,9 +259,6 @@ impl CompactionJob {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum JobRank {
     Erasure,
-    /// A rewrite of one masked file (SHARD-v2 R60 P1 §5): below K11's removals, above every compaction, at a bounded rate
-    /// ([`MASK_REWRITES_PER_PLAN`]).
-    Unmask,
     /// A cap rewrite that goes before ordinary compaction ([`DbHead::uncaps_first`]): of a table whose accelerators stand
     /// aside until its last capped file is gone, or of unit index entries under a restore, which every erase by unit reads.
     RestoreIndexes,
@@ -621,9 +600,6 @@ fn table_jobs(
     let trials = plan_trial_jobs(tries, base, held, &jobs, witness.is_some(), fold, turn)?;
     jobs.extend(trials);
     let taken = taken(&jobs, &idle);
-    let unmasked = plan_mask_jobs(tries, base, &taken, witness.is_some(), fold, turn)?;
-    let taken: BTreeSet<ObjectName> = taken.into_iter().chain(unmasked.iter().flat_map(CompactionJob::names)).collect();
-    jobs.extend(unmasked);
     jobs.extend(plan_fork_cap_jobs(tries, base, &taken, witness.is_some(), fold, turn)?);
     if let Some(witness) = witness {
         for job in &mut jobs {
@@ -890,33 +866,6 @@ pub fn plan_cold_graduation_jobs(
                 dropped_below: None,
                 mask: mask.cloned(),
                 purge: None,
-            })
-        })
-        .collect()
-}
-
-/// The most masked files of one table that materialization rewrites alone per plan (SHARD-v2 R60 P1 §5): the bound on its
-/// rate, so a composition's masks drain without crowding out the database's own compaction.
-pub const MASK_REWRITES_PER_PLAN: usize = 4;
-
-/// Pure planner for materialization (SHARD-v2 R60 P1 §5): the masked files not already in `taken`, at most
-/// [`MASK_REWRITES_PER_PLAN`] of them, each rewritten alone at its own level and partition under the next epoch of its trie
-/// key, read at its mask, so the output holds only the cells the catalog reads it at and carries no mask. A file of level 0
-/// is left to the roll-up, which takes every level-0 file. A tainted file is rewritten only by a planner with a covering
-/// erasure mask, as every other job is. At N = 1 no file is masked and nothing is planned.
-pub fn plan_mask_jobs(
-    tries: &TableTries, base: Version, taken: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>, turn: u64,
-) -> Result<Vec<CompactionJob>> {
-    planning_order(tries.files(), turn)
-        .filter(|file| file.serving_cells.is_some() && file.meta.level >= 1 && !taken.contains(&file.meta.object.name) && (masked || !file.tainted))
-        .take(MASK_REWRITES_PER_PLAN)
-        .map(|file| {
-            let meta = &file.meta;
-            let input = CompactionInput::from_file(file, tries.table(), fold)?;
-            let output = input.trie.key.renewed()?;
-            Ok(CompactionJob {
-                table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
             })
         })
         .collect()

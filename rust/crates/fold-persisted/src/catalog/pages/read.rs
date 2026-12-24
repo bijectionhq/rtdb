@@ -14,7 +14,7 @@ use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, lru::Lru}, rtdb_va
 use crate::HeadExtension;
 
 use super::{HeadMemory, LeafPage, PageRef, TableCat, TopPage,
-    census_pages::CensusPage, corrupt, decode, decode_table, decode_top_at, masks::MaskPage, root::InstalledImage, stored_key,
+    census_pages::CensusPage, corrupt, decode, decode_table, decode_top_at, root::InstalledImage, stored_key,
     tables::{TableBody, TableSlot}, walk::{self, Task}};
 
 /// The store pages are read from, with the key of the lineage whose top pages it names.
@@ -49,7 +49,6 @@ impl PageStore {
         let bytes = self.fetch(slot.page).await?;
         let mut weight = bytes.len();
         let page = decode_table(slot.page, &bytes)?;
-        page.require_masks(&slot.masks)?;
         let mut partitions = OrdMap::new();
         let mut leaves = OrdMap::new();
         for (prefix, reference) in page.leaves {
@@ -59,22 +58,12 @@ impl PageStore {
             partitions.insert(prefix.clone(), Arc::new(leaf.into_leaf(table)?));
             leaves.insert(prefix, reference);
         }
-        let mut masks = OrdMap::new();
-        for (prefix, reference) in slot.masks.iter() {
-            let reference = PageRef::from(*reference);
-            let raw = self.fetch(reference).await?;
-            weight = weight.saturating_add(raw.len());
-            let mask: MaskPage = decode(&raw)?;
-            let leaf = partitions.get_mut(prefix).ok_or_else(|| corrupt("A table page names a mask page of no leaf"))?;
-            mask.restore(Arc::make_mut(leaf))?;
-            masks.insert(prefix.clone(), reference);
-        }
         let cat = TableCat {
             leaves: super::TableLeaves::from_pages(partitions)?,
             flushed: slot.scalars.flushed, last_erase: slot.scalars.last_erase,
             floor: slot.scalars.floor, retired: slot.scalars.retired,
         };
-        let body = Arc::new(TableBody::indexed(cat, leaves, masks, None));
+        let body = Arc::new(TableBody::indexed(cat, leaves, None));
         if body.counts != slot.scalars.counts {
             return Err(corrupt("A table's leaves disagree with the counts on its top page"));
         }
@@ -136,10 +125,10 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
                     }
                 }
                 Task::Table => match cache.table(&store.cache_key(page)) {
-                    Some(body) if body.masks.is_empty() => {
+                    Some(body) => {
                         pending.extend(body.leaves.values().map(|leaf| (Task::Page, *leaf)));
                     }
-                    _ => {
+                    None => {
                         let table = decode_table(page, &store.fetch(page).await?)?;
                         if !walk::descend(&mut pending, &table.leaves, task) {
                             return Err(corrupt("A catalog table cannot schedule its leaves"));

@@ -384,7 +384,7 @@ fn cached_pages_are_charged_to_the_budget_and_a_full_budget_evicts_instead_of_re
         let page = output(seq);
         read::CacheKey::new(PageRef { name: page.name, digest: page.digest }, [0; 32], &crate::BaseHead)
     };
-    let body = || Arc::new(TableBody { objects: OrdMap::new(), counts: Default::default(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
+    let body = || Arc::new(TableBody { objects: OrdMap::new(), counts: Default::default(), cat: TableCat::default(), leaves: OrdMap::new() });
     cache.insert_table(page(1), &body(), 4);
     assert_eq!((cache.retained_bytes(), budget.used_bytes()), (4, 4), "the cache's bytes are the budget's");
 
@@ -407,7 +407,7 @@ fn a_cached_page_leaves_at_its_age_however_often_it_is_used() {
     let output = output(1);
     let key = read::CacheKey::new(PageRef { name: output.name, digest: output.digest }, [0; 32], &crate::BaseHead);
     let insert = || cache.insert_table(
-        key, &Arc::new(TableBody { objects: OrdMap::new(), counts: Default::default(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() }), 4,
+        key, &Arc::new(TableBody { objects: OrdMap::new(), counts: Default::default(), cat: TableCat::default(), leaves: OrdMap::new() }), 4,
     );
     insert();
     cache.turn_over();
@@ -427,7 +427,7 @@ fn page_cache_entries_are_scoped_to_the_lineage_and_page_reference() {
     let original = read::CacheKey::new(page, [1; 32], &crate::BaseHead);
     let other_lineage = read::CacheKey::new(page, [2; 32], &crate::BaseHead);
     let other_digest = read::CacheKey::new(PageRef { digest: [9; 32], ..page }, [1; 32], &crate::BaseHead);
-    let make_body = || Arc::new(TableBody { objects: OrdMap::new(), counts: Default::default(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
+    let make_body = || Arc::new(TableBody { objects: OrdMap::new(), counts: Default::default(), cat: TableCat::default(), leaves: OrdMap::new() });
     let body = make_body();
     cache.insert_table(original, &body, 1);
 
@@ -1292,7 +1292,7 @@ fn the_first_publication_spends_one_name_per_stored_child() -> Result<()> {
     assert_eq!(empty.root.next_page, full - 2);
     assert_eq!(empty.tables().count(), 0);
 
-    // Registry, one unmasked leaf, and the table containing that leaf.
+    // Registry, one leaf, and the table containing that leaf.
     empty.root.next_page = full - 3;
     let ready = empty.step(Version(2), &publish).unwrap();
     assert_eq!(ready.root.next_page, full);
@@ -1626,7 +1626,7 @@ async fn a_birth_takes_its_cap_from_the_files_of_its_source() {
 }
 
 #[tokio::test]
-async fn a_never_placed_catalog_writes_the_unmasked_format() {
+async fn a_catalog_writes_the_current_page_format() {
     let empty = BoundedCatalog::empty(
         database_id(), registry(), rtdb_unit_store::memory::writer(),
         rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)),
@@ -1634,7 +1634,7 @@ async fn a_never_placed_catalog_writes_the_unmasked_format() {
     let flushed = empty.step(Version(2), &flush(0, 1, 101)).unwrap();
     let delta = flushed.write_delta(&empty, Lsn(2)).unwrap();
     let (_, top) = delta.pages.last().unwrap();
-    assert_eq!(decode_top(top).unwrap().format, PAGE_FORMAT, "N = 1 writes the bytes it wrote before masks");
+    assert_eq!(decode_top(top).unwrap().format, PAGE_FORMAT);
 }
 
 

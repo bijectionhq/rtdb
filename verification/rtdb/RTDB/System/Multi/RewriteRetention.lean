@@ -6,7 +6,6 @@ import RTDB.Reclaim.Compaction
 import RTDB.Reclaim.ReaderRetention
 import RTDB.Reclaim.PhysicalRetirement
 import RTDB.Erase.KeyringLease
-import RTDB.Repr.Catalog.InputMask
 
 set_option autoImplicit false
 
@@ -209,23 +208,14 @@ theorem checkpoint_blocks_delete (db old tail digest : Nat) (s : Sweep) (head : 
   rw [TableCommit.l0_live] at input
   exact input
 
-open Repr.Catalog.InputMask
-
-/-- On the same plan, a newly stamped input and an intervening erase
-independently defeat admission. The scalar catalog decision does not
-inspect the placement mask. -/
-theorem fences {Cell : Type} (entry : Listing Cell)
-    (mask : Cell → Bool) (changed : mask ≠ entry.owned)
-    (old tail digest mark : Nat)
+/-- An erase that the table recorded after the plan defeats the admission of the same publication. -/
+theorem fences (old tail digest mark : Nat)
     (later : (job digest).base < mark) (early : mark < 58) :
     Repr.Catalog.publish (TableCommit.l0Hot old tail) 58 (job digest) =
       (after old tail digest, .applied) ∧
-    publicationRefusal (job digest).base (withMask entry mask mark) =
-      some .inputMaskChanged ∧
     Repr.Catalog.decide { TableCommit.l0Hot old tail with erased := [mark] } 58
       (job digest) ≠ .applied := by
-  refine ⟨ExplicitCompaction.published old tail digest,
-    changed_mask_refuses_stale_input changed later, ?_⟩
+  refine ⟨ExplicitCompaction.published old tail digest, ?_⟩
   intro applied
   obtain ⟨covered, witness, _⟩ := Repr.Catalog.applied_requires_erasure_cover applied
     (erase := mark) (by simp) later early

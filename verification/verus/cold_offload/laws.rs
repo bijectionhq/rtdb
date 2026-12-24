@@ -11,7 +11,7 @@ enum Rewrite {
     Purge,
     /// Of the rows that a drop hides.
     Drop,
-    /// To the rows that a cap, a cell mask or a birth leaves.
+    /// To the rows that a cap or a birth leaves.
     Materialize,
     /// Of the versions that ended before a raised floor. It takes every live file of the table.
     Prune,
