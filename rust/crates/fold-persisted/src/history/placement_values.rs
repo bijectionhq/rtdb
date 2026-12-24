@@ -36,14 +36,6 @@ impl PlacedRange {
     /// The cells of this range as a [`CellRange`], `None` for `Home` and for an empty range.
     pub fn cells(&self) -> Option<CellRange> { self.bounds().and_then(|(start, end)| CellRange::wide(u128::from(start), end)) }
 
-    /// The ranges `ranges` hold, coalesced into maximal runs in cell order, each in its canonical form: what two sets of
-    /// ranges are compared by (SHARD-v2 R57 §2), so a range written as `Prefixes` and the same cells written as `Cells`, or two
-    /// adjacent ranges and the one they make, are equal. `Home` holds no cell and is dropped.
-    pub fn coalesced(ranges: &[Self]) -> Vec<Self> {
-        let cells = ranges.iter().filter_map(Self::cells).collect::<Vec<_>>();
-        CellRange::coalesce(cells).into_iter().map(|run| Self::of_cells(run.start, run.end_wide())).collect()
-    }
-
     /// Whether some cell lies in both `left` and `right`.
     pub fn overlaps(&self, other: &Self) -> bool {
         matches!((self.cells(), other.cells()), (Some(left), Some(right)) if left.overlaps(&right))
