@@ -1,0 +1,277 @@
+{
+  "summary": "The order in which a writer publishes the files of a derived job. The database's own erases are resolved first, the catalog judges the record where the log then stands, the objects are stored and claimed, and the erase ledgers are read last. Only then is the record appended.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "required_functions": {
+    "proof::derived_run::begin": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+    "proof::derived_run::DerivedRun::step": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+    "proof::derived_run::only_a_publishable_job_is_appended": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+    "proof::derived_run::the_ledgers_are_read_last": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+    "proof::laws::a_published_job_was_publishable": "verification/verus/derived_run/laws.rs"
+  },
+  "controls": {
+    "the_first_step_waits_for_another_answer": {
+      "defect": "The position is asked for, and the run waits for a judgement.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Next::Ask(Ask::Place, DerivedRun { stage: Stage::Placing })",
+          "replace": "Next::Ask(Ask::Place, DerivedRun { stage: Stage::Losing })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resolution_that_moved_the_log_is_overlooked": {
+      "defect": "The record is judged at the old position although an erase was resolved meanwhile.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Told::Placed(now)) => if now == at {",
+          "replace": "Told::Placed(now)) => if true || now == at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erases_are_not_resolved": {
+      "defect": "The run goes on to the judgement without resolving the erases that are owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Next::Ask(Ask::Resolve { at }, DerivedRun { stage: Stage::Resolving { at } })",
+          "replace": "Next::Ask(Ask::Confirm { at }, DerivedRun { stage: Stage::Confirming { at } })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_record_is_published": {
+      "defect": "The files go on to the log whatever the catalog says.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "match derived_step(applied, lacks_sketches, root) {",
+          "replace": "match derived_step(true, lacks_sketches, root) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_sketches_are_overlooked": {
+      "defect": "An erase rewrite goes on without the sketches of its output.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "match derived_step(applied, lacks_sketches, root) {",
+          "replace": "match derived_step(applied, false, root) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_object_is_published": {
+      "defect": "The record names an object that is no longer stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "(Stage::Checking { at, answer }, Told::Stored(true)) =>",
+          "replace": "(Stage::Checking { at, answer }, Told::Stored(_)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_tail_claims_nothing": {
+      "defect": "The lease is asked before the log's tail claims the objects.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Next::Ask(Ask::Claim { at }, DerivedRun { stage: Stage::Claiming { at, answer } })",
+          "replace": "Next::Ask(Ask::Lease { at }, DerivedRun { stage: Stage::Leasing { at, answer } })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lapsing_claim_is_enough": {
+      "defect": "The files are published although the claim on them could end before the append.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "(Stage::Leasing { at, answer }, Told::Outlasts(true)) =>",
+          "replace": "(Stage::Leasing { at, answer }, Told::Outlasts(_)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overtaken_job_is_published": {
+      "defect": "The files are published although a ledger holds an erase that the job was not planned under.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "(Stage::Reading { at, answer }, Told::Overtaken(false)) =>",
+          "replace": "(Stage::Reading { at, answer }, Told::Overtaken(_)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ledgers_are_not_read_again": {
+      "defect": "The record is appended without the last read of the ledgers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Next::Ask(Ask::Ledgers { at }, DerivedRun { stage: Stage::Reading { at, answer } })",
+          "replace": "Next::Ask(Ask::Append { at }, DerivedRun { stage: Stage::Appending { at, answer } })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_job_is_told_published_before_its_append": {
+      "defect": "The writer answers that the files are published and appends nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Next::Ask(Ask::Append { at }, DerivedRun { stage: Stage::Appending { at, answer } })",
+          "replace": "Next::Done(Ok(answer))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_place_is_asked_for_ever": {
+      "defect": "A moved log starts the run anew, without a bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "                Next::Done(Err(Refusal::Overtaken))\n            },",
+          "replace": "                begin()\n            },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_append_rests_on_no_ledger": {
+      "defect": "An append no longer rests on the last read of the ledgers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "(Stage::Appending { at, .. }, Ask::Append { at: place }) => place == at && publishable(at),",
+          "replace": "(Stage::Appending { at, .. }, Ask::Append { at: place }) =>\n                place == at && settled(at) && judged(at) && sound(at) && claimed(at) && leased(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "only_a_publishable_job_is_appended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ledgers_are_read_before_the_lease": {
+      "defect": "The ledgers may be read before the claim on the uploads is asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "place == at && settled(at) && judged(at) && sound(at) && claimed(at) && leased(at),\n            (Stage::Appending",
+          "replace": "place == at && settled(at) && judged(at) && sound(at) && claimed(at),\n            (Stage::Appending"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "the_ledgers_are_read_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publishable_forgets_the_objects": {
+      "defect": "What stands before an append no longer says that the objects are stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "    settled(at) && judged(at) && sound(at) && claimed(at) && leased(at) && planned_under_all(at)\n",
+          "replace": "    settled(at) && judged(at) && claimed(at) && leased(at) && planned_under_all(at)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/derived_run/laws.rs",
+          "function": "a_published_job_was_publishable",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

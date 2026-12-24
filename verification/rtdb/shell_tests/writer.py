@@ -391,13 +391,17 @@ class WriterShellTests(ShellCase):
             ('k12-refreeze-after-clear', "E.9 K12 flush requires the member's resolution", 'erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()', ('erasure.resolve_family_erasures().await?;\n        Ok(())',)),
             # The separating history: the rewrite is published first, and the resolution after it finds no row.
             ('k12-refreeze-after-clear', "a derived file is published only after the member's resolution, and a job that met one is planned again",
-             "        self.database.erasure_work().hold_family_closure().await?;\n        self.database.erasure_work().require_family_resolved()?;\n        if self",
-             ("        if self", "        self.database.erasure_work().hold_family_closure().await?;\n        if self",
-              "        self.database.erasure_work().require_family_resolved()?;\n        if self")),
+             "                self.writer.database.erasure_work().hold_family_closure().await?;\n                self.writer.database.erasure_work().require_family_resolved()?;\n",
+             ("", "                self.writer.database.erasure_work().hold_family_closure().await?;\n",
+              "                self.writer.database.erasure_work().require_family_resolved()?;\n")),
+            # The separating history: the resolution moves the log, and the record is judged where it does not go.
+            ('k12-refreeze-after-clear', "a derived file is published only after the member's resolution, and a job that met one is planned again",
+             "Ask::Confirm { .. } => Told::Placed(self.writer.database.flush_read().publication_order()?.1.0),",
+             ("Ask::Confirm { at } => Told::Placed(at),",)),
             # The separating history: a merge drops a version under an erase below no mark, and a follower counts its retraction.
             ('k12-refreeze-after-clear', "a derived file is published only after the member's resolution, and a job that met one is planned again",
-             "        self.database.erasure_work().finish_owed_erasure().await?;\n        self.database.erasure_work().hold_family_closure().await?;\n",
-             ("        self.database.erasure_work().hold_family_closure().await?;\n",)),
+             "                self.writer.database.erasure_work().finish_owed_erasure().await?;\n",
+             ("",)),
             # The separating history: a mask without a resolution proves clean a recovered root that still holds the row.
             ('k12-refreeze-after-clear', "an inherited mask is recorded only for family erases that the same capture shows resolved",
              "        self.erasure_work().hold_family_closure().await?;\n        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };\n        if read.erasures().has_unresolved() { return Ok(false); }\n",

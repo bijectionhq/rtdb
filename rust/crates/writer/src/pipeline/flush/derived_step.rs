@@ -10,7 +10,7 @@ use vstd::prelude::*;
 /// The root that the job was planned at, against the newest published one.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum PlanningRoot {
+pub enum PlanningRoot {
     /// The record stays valid across roots.
     Unbound,
     /// This writer knows no root to plan at.

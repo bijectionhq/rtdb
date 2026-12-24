@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
       "require": {
-        "live admission checks the cold manifest and planning ledger before append": "InStore::find\\(self\\.store\\.as_ref\\(\\), &self\\.memory, &record\\)[\\s\\S]*?ledger_overtaken[\\s\\S]*?append_files\\(writer_epoch, files\\)"
+        "live admission checks the cold manifest and planning ledger before append": "InStore::find\\(self\\.store\\.as_ref\\(\\), &self\\.memory, &record\\)[\\s\\S]*?resident\\.check_cold_archive\\(cold\\)\\?;[\\s\\S]*?resident\\.check_cold_successor\\(cold\\)\\?;[\\s\\S]*?append_files\\(writer_epoch, files\\)"
       }
     },
     {

@@ -1024,7 +1024,7 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("page-successors", law, original, replacements)
 
     def test_old_artefacts_cannot_escape_the_mark_or_the_union_of_subtree_views(self):
-        final_check = "if self.database.ledger_overtaken(descent, &planned).await? {"
+        final_check = "Told::Overtaken(self.writer.database.ledger_overtaken(descent, &self.judged()?.planned).await?)"
         for law, original, replacements in (
             ("one confirmed head supplies the builder view and its planned ledger mark",
              "                    seat.confirmed_head(read)\n",
@@ -1074,12 +1074,13 @@ class ReclamationShellTests(ShellCase):
             ("a publication stamps the record with the held planning mark before releasing both to the writer",
              "(self.record, self.planned)", ("(self.record, LedgerMark::default())",)),
             ("the writer stamps every job and checks every ledger as its last pre-append await",
-             "self.database.flush_read().publishable(files).await?",
+             "self.writer.database.flush_read().publishable(files).await?",
              ("files.outlasting(-1)",)),
             ("the writer stamps every job and checks every ledger as its last pre-append await",
-             "claim_log_tail(self.database.options.database, successor, &keys)", ("claim_log_tail(self.database.options.database, Lsn(at.0), &keys)",)),
+             "claim_log_tail(database.options.database, Lsn(at), &self.judged()?.keys)",
+             ("claim_log_tail(database.options.database, Lsn(at + 1), &self.judged()?.keys)", "claim_log_tail(database.options.database, Lsn(at), &[])")),
             ("the writer stamps every job and checks every ledger as its last pre-append await",
-             final_check, (final_check.replace(".await? {", ".await? && later.await? {"),)),
+             final_check, (final_check.replace(".await?)", ".await? && later.await?)"), "Told::Overtaken(false)")),
             ("the writer stamps every job and checks every ledger as its last pre-append await",
              "request.witnessing_erase(erase)?", ("request",)),
             ("the writer stamps every job and checks every ledger as its last pre-append await",
@@ -1087,8 +1088,16 @@ class ReclamationShellTests(ShellCase):
             ("the writer stamps every job and checks every ledger as its last pre-append await",
              "InStore::find(self.store.as_ref(), &self.memory, &record).await", ("Ok::<_, Anomaly>(InStore::default())",)),
             ("the writer stamps every job and checks every ledger as its last pre-append await",
-             "self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;",
-             ("later.await?; self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;",)),
+             "        database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;",
+             ("        later.await?;\n        database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;",)),
+            ("the writer stamps every job and checks every ledger as its last pre-append await",
+             "NotFoundKind::MissingObject)) => return Ok(false),", ("NotFoundKind::MissingObject)) => return Ok(true),",)),
+            ("the writer stamps every job and checks every ledger as its last pre-append await",
+             "Told::Judged { applied: decision == Decision::Applied,", ("Told::Judged { applied: true,",)),
+            ("each refusal of a derived publication is told as what it was",
+             "derived_run::Refusal::Late => late_job(),", ("derived_run::Refusal::Late => return Ok(Decision::Applied),",)),
+            ("each refusal of a derived publication is told as what it was",
+             "if decision != Decision::Applied { return Ok(decision); }", ("",)),
             ("the prepared verdict needs the same predecessor and current horizon",
              "keeps_judgement(exact, horizon.0, compaction_horizon.0)", ("exact", "horizon.0 == compaction_horizon.0")),
             ("the prepared verdict needs the same predecessor and current horizon",

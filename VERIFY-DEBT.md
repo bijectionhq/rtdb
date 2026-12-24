@@ -8824,3 +8824,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the new area `topology_matrix` with its 11 controls, and the build and tests of `rtdb-geometry`.
   Not proved: that the matrix is that of the shapes. An edge away from the other shape names a point of the interior beside it.
 - **`key_bound::may_hold_row` is gone (format, 2026-12-25, by reading).** The exact point route holds its pages against `page_choice::Looks::opens`, and the law PAGE-CHOICE-6 says of it what PRIMARY-WALK-13 needs. Owes the areas `primary_walk` and `page_choice`, and the build and tests of `rtdb-format`.
+- **A writer publishes the files of a derived job by one plan (writer, 2026-12-25, by reading).** `flush/derived_run.rs` decides the order that `publish_derived` had between its calls, and `DerivedPort` carries each step out. The order and every refusal are the same as before.
+  Owes the new Verus area `derived_run` with fifteen controls and the area `derived_step`, the shells `page-successors`, `k12-refreeze-after-clear`, `owner-catalog-maintenance` and `fold-subfolds` with their planted errors, and the build and tests of `rtdb-writer` (`pipeline::tests`, `publish_derived`).
+  Read, not proved: that `DerivedPort::answer` tells what it read, and that an entry which lands after the last read of the ledgers is covered by the writer's next root.

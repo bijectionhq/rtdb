@@ -18,7 +18,7 @@ use rtdb_catalog::PublishRecord;
 use rtdb_effects::plan::{Next, drive, lent};
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
-use self::derived_step::{DerivedStep, PlanningRoot, derived_step, keeps_judgement};
+use self::derived_step::{PlanningRoot, keeps_judgement};
 use self::root_run::{Ask, Named, Refusal, RootRun, Told};
 use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs, parks_as_it_is};
 use self::drop_scope::{Boundary, JournalledDrop, JournalledKey, drop_end, drop_through, owed_outside, withheld};
@@ -54,6 +54,7 @@ use rtdb_log::segment_log::next;
 
 mod commit_step;
 mod cut_root;
+mod derived_run;
 mod derived_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drop_scope;
@@ -1831,102 +1832,28 @@ impl FlushWriter<'_> {
     /// asked again, so it costs a job at most one refusal. An erase of this database that left its rows to later records is
     /// resolved here for the same reason.
     pub(super) async fn publish_derived(&mut self, prepared: PreparedPublication) -> Result<Decision> {
-        self.database.refresh().await?;
-        let (writer_epoch, successor) = self.database.flush_read().publication_order()?;
-        // A job applies its own database's ledger whole, so the mark has to reach the newest erase before its files do.
-        self.database.erasure_work().finish_owed_erasure().await?;
-        self.database.erasure_work().hold_family_closure().await?;
-        self.database.erasure_work().require_family_resolved()?;
-        if self.database.flush_read().publication_order()?.1 != successor {
-            return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
-        }
-        let state = self.database.require_prefix()?;
-        let at = state.stream.version(successor)?;
-        let compaction_horizon = self.database.flush_read().compaction_horizon()?;
-        let exact = prepared.predecessor.matches(state.transactions.head(), state.head, at);
-        let resident = prepared.resident(self.database, writer_epoch, exact)?;
-        let PreparedPublication { request, keys, files, planned, horizon, decision, checkpoint, upload_expires, .. } = prepared;
-        let cold = request.record().cold_replacement().cloned();
-        let sectioned = request.record().cold_successor().cloned();
-        let missing_sketches = request.record().absorbs_erase_rewrite()
-            && resident.catalog().absorbed_sketches(request.record()).is_none();
-        let decision = if keeps_judgement(exact, horizon.0, compaction_horizon.0)
-            && !rtdb_effects::buggify!("writer.flush.force_redecide_publication", 150_000)
-        {
-            decision?
-        } else {
-            self.redecide_publication(request.clone(), &resident, at, compaction_horizon)?
-        };
-        // The builder read the files under rows or reasons this catalog does not hold, so none of its files is published.
-        if let Decision::Unaccounted { name, recorded, read } = decision {
-            return Err(rtdb_maintenance::UnaccountedFile::refuse_record(resident.catalog(), request.record(), name, recorded, read));
-        }
-        let planning_root = match &cold {
-            None => PlanningRoot::Unbound,
-            Some(cold) => match self.database.flush_read().job_root() {
-                None => PlanningRoot::Unknown,
-                Some(root) if (root.digest, root.through, root.frontier()) == (cold.root, cold.through, cold.frontier) => PlanningRoot::Same,
-                Some(_) => PlanningRoot::Moved,
-            },
-        };
-        match derived_step(decision == Decision::Applied, missing_sketches, planning_root) {
-            DerivedStep::Publish => {}
-            DerivedStep::Answer => return Ok(decision),
-            DerivedStep::SketchesMoved => return Err(Anomaly::publication_moved(rtdb_value::error::PublicationMoveCause::Root,
-                "An erase rewrite needs its output sketches at the new ordered prefix")),
-            DerivedStep::NoWriter => return Err(no_writer()),
-            DerivedStep::RootMoved => {
-                return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Cold offload needs a fresh planning root"));
-            }
-        }
-        if let Some(cold) = cold {
-            resident.check_cold_archive(&cold)?;
-            // A raise ordered after the plan can reach the versions of these runs, and no rewrite takes them out of the archive.
-            if resident.meta.raised_floor().is_some_and(|raised| !cold.summary.holds_none_below(raised.time)) {
-                return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
-                    "The history floor was raised past a run of this cold offload. Replan at a fresh root"));
-            }
-        }
-        // Unlike an offload, a cold manifest's successor reads nothing at its planning root that the ordered head does
-        // not check again here: the exact predecessor summary and a restore after the root's frontier. Its sections
-        // were derived under the planning ledger, which `ledger_overtaken` checks below. It stays valid across roots.
-        if let Some(cold) = sectioned {
-            resident.check_cold_successor(&cold)?;
-        }
-        // A worker's object can be collected once its lease lapsed. Its record is then planned again, not appended.
-        let files = match files {
-            Ok(files) => files,
-            Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => {
-                return Err(if self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
-                    Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An object of the derived job is no longer stored. Replan at a fresh root")
-                } else {
-                    late_job()
-                });
-            }
-            Err(error) => return Err(error),
-        }.claimed(Claim {
-            database: self.database.db_log.database_id(), epoch: writer_epoch.epoch, expires: upload_expires,
-        });
-        // The prepared pages are pinned on this resident head. Check the
-        // actual encoded publication before the tail claim and final ledger read.
-        for sections in files.named().entries() {
-            resident.step(at, &prepared_publication(sections)?)?;
-        }
-        // Confirm the lease still covered every claim write. After this handoff the
-        // tail protects the objects even if the final ledger read stalls.
-        CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, successor, &keys).await?;
-        let Some(files) = self.database.flush_read().publishable(files).await?
-            .filter(|_| !(upload_expires > 0 && rtdb_effects::buggify!("writer.flush.short_upload_lease_margin", 40_000)))
-        else {
-            return Err(late_job());
-        };
-        let descent = self.database.require_prefix()?.transactions.head().meta.descent();
-        if self.database.ledger_overtaken(descent, &planned).await? {
-            return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
-        }
-        self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
-        self.database.writes().append_files(writer_epoch, files).await?;
-        self.database.erasure_work().masked_under(&planned);
+        let checkpoint = prepared.checkpoint;
+        let port = DerivedPort { writer: self, epoch: None, prepared: Some(prepared), judged: None, files: DerivedFiles::Unread };
+        let Ok((end, port)) = drive(lent(derived_run::begin(), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(derived_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        let decision = end.map_err(|refusal| match refusal {
+            derived_run::Refusal::Failed(error) => error,
+            derived_run::Refusal::Overtaken => rtdb_erase_ledger::erase_ledger::overtaken_refusal(),
+            derived_run::Refusal::SketchesMoved => Anomaly::publication_moved(rtdb_value::error::PublicationMoveCause::Root,
+                "An erase rewrite needs its output sketches at the new ordered prefix"),
+            derived_run::Refusal::NoWriter => no_writer(),
+            derived_run::Refusal::RootMoved =>
+                Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Cold offload needs a fresh planning root"),
+            derived_run::Refusal::ObjectGone =>
+                Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An object of the derived job is no longer stored. Replan at a fresh root"),
+            derived_run::Refusal::Late => late_job(),
+            derived_run::Refusal::Stray => misplaced_derived_step(),
+        })?;
+        let writer_epoch = port.epoch.ok_or_else(misplaced_derived_step)?;
+        drop(port);
+        if decision != Decision::Applied { return Ok(decision); }
         if matches!(checkpoint, CheckpointOwner::Writer)
             && !rtdb_effects::buggify!("writer.flush.skip_eager_catalog_publish", 100_000)
             && let Err(error) = self.publish_catalog(writer_epoch).await
@@ -2288,6 +2215,189 @@ impl DownwardWalk {
 fn misplaced_step() -> rtdb_log::segment_log::DropCoveredError {
     rtdb_log::segment_log::DropCoveredError::Evidence(
         Anomaly::from_code(crate::errors::FLUSH, "A step of the segment drops names a segment that nobody read"))
+}
+
+/// A step of a derived publication was asked before the one that it stands on.
+fn misplaced_derived_step() -> Anomaly {
+    Anomaly::from_code(crate::errors::FLUSH, "A step of the derived publication came before the one that it needs")
+}
+
+/// A job as the catalog judged it, on the head that its append starts from.
+struct JudgedJob {
+    resident: HeadState,
+    cold: Option<rtdb_catalog::ColdReplacement>,
+    sectioned: Option<rtdb_catalog::ColdSuccessor>,
+    keys: Vec<ObjectKey>,
+    planned: rtdb_fold_core::erasure::LedgerMark,
+    upload_expires: u64,
+}
+
+/// The files of a derived job on their way to the log.
+enum DerivedFiles {
+    Unread,
+    Prepared(Result<FileRecords>),
+    Stored(Stored<FileRecords>),
+    Leased(PublishableNow<FileRecords>),
+}
+
+/// Carries out the steps of [`derived_run`], which decides every one of them.
+struct DerivedPort<'a, 'w> {
+    writer: &'a mut FlushWriter<'w>,
+    epoch: Option<AppendAuthority>,
+    prepared: Option<PreparedPublication>,
+    judged: Option<JudgedJob>,
+    files: DerivedFiles,
+}
+
+impl DerivedPort<'_, '_> {
+    async fn answer(&mut self, ask: derived_run::Ask) -> Result<derived_run::Told<Decision, Anomaly>> {
+        use derived_run::{Ask, Told};
+        Ok(match ask {
+            Ask::Place => {
+                self.writer.database.refresh().await?;
+                let (writer_epoch, successor) = self.writer.database.flush_read().publication_order()?;
+                self.epoch = Some(writer_epoch);
+                Told::Placed(successor.0)
+            }
+            Ask::Resolve { .. } => {
+                // A job applies its own database's ledger whole, so the mark has to reach the newest erase before its files do.
+                self.writer.database.erasure_work().finish_owed_erasure().await?;
+                self.writer.database.erasure_work().hold_family_closure().await?;
+                self.writer.database.erasure_work().require_family_resolved()?;
+                Told::Done
+            }
+            Ask::Confirm { .. } => Told::Placed(self.writer.database.flush_read().publication_order()?.1.0),
+            Ask::Judge { at } => self.judge(at)?,
+            Ask::Check { at } => Told::Stored(self.check(at)?),
+            Ask::Lateness => {
+                let expires = self.judged()?.upload_expires;
+                Told::Outlasts(self.writer.database.flush_read().has_upload_lease_margin(expires).await?)
+            }
+            // Once the tail has the claim it protects the objects, even if the final ledger read stalls.
+            Ask::Claim { at } => {
+                let database = &*self.writer.database;
+                CollectionRecords::new(database.store.as_ref())
+                    .claim_log_tail(database.options.database, Lsn(at), &self.judged()?.keys).await?;
+                Told::Done
+            }
+            Ask::Lease { .. } => Told::Outlasts(self.lease().await?),
+            Ask::Ledgers { .. } => {
+                let descent = self.writer.database.require_prefix()?.transactions.head().meta.descent();
+                Told::Overtaken(self.writer.database.ledger_overtaken(descent, &self.judged()?.planned).await?)
+            }
+            Ask::Append { .. } => {
+                self.append().await?;
+                Told::Done
+            }
+        })
+    }
+
+    fn epoch(&self) -> Result<AppendAuthority> { self.epoch.ok_or_else(misplaced_derived_step) }
+
+    fn judged(&self) -> Result<&JudgedJob> { self.judged.as_ref().ok_or_else(misplaced_derived_step) }
+
+    fn judge(&mut self, at: u64) -> Result<derived_run::Told<Decision, Anomaly>> {
+        let writer_epoch = self.epoch()?;
+        let prepared = self.prepared.take().ok_or_else(misplaced_derived_step)?;
+        let database = &*self.writer.database;
+        let state = database.require_prefix()?;
+        let at = state.stream.version(Lsn(at))?;
+        let compaction_horizon = database.flush_read().compaction_horizon()?;
+        let exact = prepared.predecessor.matches(state.transactions.head(), state.head, at);
+        let resident = prepared.resident(database, writer_epoch, exact)?;
+        let PreparedPublication { request, keys, files, planned, horizon, decision, upload_expires, .. } = prepared;
+        let cold = request.record().cold_replacement().cloned();
+        let sectioned = request.record().cold_successor().cloned();
+        let lacks_sketches = request.record().absorbs_erase_rewrite()
+            && resident.catalog().absorbed_sketches(request.record()).is_none();
+        let decision = if keeps_judgement(exact, horizon.0, compaction_horizon.0)
+            && !rtdb_effects::buggify!("writer.flush.force_redecide_publication", 150_000)
+        {
+            decision?
+        } else {
+            self.writer.redecide_publication(request.clone(), &resident, at, compaction_horizon)?
+        };
+        // The builder read the files under rows or reasons this catalog does not hold, so none of its files is published.
+        if let Decision::Unaccounted { name, recorded, read } = decision {
+            return Err(rtdb_maintenance::UnaccountedFile::refuse_record(resident.catalog(), request.record(), name, recorded, read));
+        }
+        let root = match &cold {
+            None => PlanningRoot::Unbound,
+            Some(cold) => match self.writer.database.flush_read().job_root() {
+                None => PlanningRoot::Unknown,
+                Some(root) if (root.digest, root.through, root.frontier()) == (cold.root, cold.through, cold.frontier) => PlanningRoot::Same,
+                Some(_) => PlanningRoot::Moved,
+            },
+        };
+        self.judged = Some(JudgedJob { resident, cold, sectioned, keys, planned, upload_expires });
+        self.files = DerivedFiles::Prepared(files);
+        Ok(derived_run::Told::Judged { applied: decision == Decision::Applied, answer: decision, lacks_sketches, root })
+    }
+
+    /// Answers whether each object of the record is stored. The checks before that read the head and the record alone.
+    fn check(&mut self, at: u64) -> Result<bool> {
+        let writer_epoch = self.epoch()?;
+        let at = self.writer.database.require_prefix()?.stream.version(Lsn(at))?;
+        let database = self.writer.database.db_log.database_id();
+        let DerivedFiles::Prepared(files) = std::mem::replace(&mut self.files, DerivedFiles::Unread) else {
+            return Err(misplaced_derived_step());
+        };
+        let JudgedJob { resident, cold, sectioned, upload_expires, .. } = self.judged()?;
+        if let Some(cold) = cold {
+            resident.check_cold_archive(cold)?;
+            // A raise ordered after the plan can reach the versions of these runs, and no rewrite takes them out of the archive.
+            if resident.meta.raised_floor().is_some_and(|raised| !cold.summary.holds_none_below(raised.time)) {
+                return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
+                    "The history floor was raised past a run of this cold offload. Replan at a fresh root"));
+            }
+        }
+        // Unlike an offload, a cold manifest's successor reads nothing at its planning root that the ordered head does
+        // not check again here: the exact predecessor summary and a restore after the root's frontier. Its sections
+        // were derived under the planning ledger, which the last read of the ledgers checks. It stays valid across roots.
+        if let Some(cold) = sectioned {
+            resident.check_cold_successor(cold)?;
+        }
+        // A worker's object can be collected once its lease lapsed. Its record is then planned again, not appended.
+        let files = match files {
+            Ok(files) => files,
+            Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => return Ok(false),
+            Err(error) => return Err(error),
+        }.claimed(Claim { database, epoch: writer_epoch.epoch, expires: *upload_expires });
+        // The prepared pages are pinned on this resident head, and the append takes this very encoding.
+        for sections in files.named().entries() {
+            resident.step(at, &prepared_publication(sections)?)?;
+        }
+        self.files = DerivedFiles::Stored(files);
+        Ok(true)
+    }
+
+    /// Whether the claim on the uploads still outlasts an append, and covered every write of the tail's claim.
+    async fn lease(&mut self) -> Result<bool> {
+        let expires = self.judged()?.upload_expires;
+        let DerivedFiles::Stored(files) = std::mem::replace(&mut self.files, DerivedFiles::Unread) else {
+            return Err(misplaced_derived_step());
+        };
+        let Some(files) = self.writer.database.flush_read().publishable(files).await?
+            .filter(|_| !(expires > 0 && rtdb_effects::buggify!("writer.flush.short_upload_lease_margin", 40_000)))
+        else {
+            return Ok(false);
+        };
+        self.files = DerivedFiles::Leased(files);
+        Ok(true)
+    }
+
+    async fn append(&mut self) -> Result<()> {
+        let writer_epoch = self.epoch()?;
+        let JudgedJob { resident, planned, .. } = self.judged.take().ok_or_else(misplaced_derived_step)?;
+        let DerivedFiles::Leased(files) = std::mem::replace(&mut self.files, DerivedFiles::Unread) else {
+            return Err(misplaced_derived_step());
+        };
+        let database = &mut *self.writer.database;
+        database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
+        database.writes().append_files(writer_epoch, files).await?;
+        database.erasure_work().masked_under(&planned);
+        Ok(())
+    }
 }
 
 /// Carries out the steps of [`segment_sweep`], which decides every one of them.
