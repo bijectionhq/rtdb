@@ -250,6 +250,12 @@ class Register(unittest.TestCase):
         self.assertEqual(self.refused(owed, findings=[]), ([], [("control", PATH, "f")]))
         self.assertTrue(self.refused(owed[:2] + ("accepted",) + owed[3:], findings=[])[0])
 
+    def test_the_summary_counts_what_is_owed_as_refused(self):
+        rows = [dict(zip(audit.COLUMNS, row)) for row in (
+            ("control", PATH, "accepted", "f", "", "the law of its caller breaks"), ("control", PATH, "owed", "g paid", "", "no control yet"))]
+        self.assertEqual(audit.summed(self.findings, rows, ["the trust row"]), "2 refusals: 1 owed by a row, 1 that no row explains")
+        self.assertEqual(audit.summed(self.findings[1:], rows, []), "1 refusals: 1 owed by a row, 0 that no row explains")
+
 
 if __name__ == "__main__":
     unittest.main()

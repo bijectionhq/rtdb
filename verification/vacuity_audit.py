@@ -26,8 +26,9 @@ sources, compiles nothing and looks for five ways in which a green proof is holl
 `basis`, `reason`. The verdict is `accepted`, which stands for good, or `owed`,
 which is debt. A `trust` row needs a basis, `document#text`, and the text must stand in that
 document. `--check` refuses a finding without a row, a row whose basis is gone
-and an accepted item that is no longer found. An owed item that is no longer
-found was paid: `--prune` drops it. `--owe` writes the owed `control` rows anew, so
+and an accepted item that is no longer found. Its summary counts the owed
+items among the refusals, although they alone do not fail it. An owed item
+that is no longer found was paid: `--prune` drops it. `--owe` writes the owed `control` rows anew, so
 a function that lands without a control shows as debt in the diff. Every other
 hazard is judged by hand.
 
@@ -1104,6 +1105,13 @@ def refusals(findings, rows, root=ROOT):
     return refused, paid
 
 
+def summed(findings, rows, refused):
+    """What `--check` says first. An owed contract holds of every body like one without a row, so it is counted beside it."""
+    found = {(hazard, path, spelled(item)) for hazard, path, item, _, _ in findings}
+    owed = found & {(row["hazard"], row["path"], item) for row in rows if row["verdict"] == "owed" for item in row["items"].split(" ")}
+    return f"{len(refused) + len(owed)} refusals: {len(owed)} owed by a row, {len(refused)} that no row explains"
+
+
 def owe(findings, rows):
     """The rows with each `control` finding that none of them accepts or explains in its own words owed."""
     plain = "No negative control breaks the promise yet."
@@ -1162,12 +1170,9 @@ def main():
             print(f"{len(paid)} paid items were dropped")
         elif paid:
             print(f"{len(paid)} owed items were paid: run --prune")
-        if refused and arguments.check:
-            print(f"{len(refused)} refusals", *refused, sep="\n")
-            return 1
         if arguments.check:
-            print(f"every one of {len(findings)} findings has a row")
-        return 0
+            print(summed(findings, rows, refused), *refused, sep="\n")
+        return 1 if refused and arguments.check else 0
     verdicts = {(row["hazard"], row["path"], item): row["verdict"] for row in rows for item in row["items"].split(" ")}
     findings = [one for one in findings if one[1].startswith(arguments.path) and (not arguments.hazard or one[0] in arguments.hazard)]
     if arguments.json:
