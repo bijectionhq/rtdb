@@ -1804,6 +1804,7 @@ impl Reclamation<'_> {
         let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;
         if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
             let lost = self.read_loss(log.database(), log.surviving(head, lost).await)?;
+            self.settle_lost_issuer(lost).await?;
             let records = CollectionRecords::new(self.storage.store().as_ref());
             // A released loss owns its pending drops and sends them again below.
             if pending_keys != 0 && records.released_loss(lost).await?.is_none() {
@@ -3459,6 +3460,14 @@ impl Reclamation<'_> {
         Ok(retired)
     }
 
+    /// Frees the fence slot of the family from the lost database, whatever its release still waits for
+    /// ([`settle_lost_issuer`](super::owed_erase::settle_lost_issuer)). A birth attempt that expired is settled first, since an
+    /// open one hides who has to be flagged.
+    pub async fn settle_lost_issuer(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<()> {
+        self.settle_birth_attempts(lost.db()).await?;
+        super::owed_erase::settle_lost_issuer(self.storage, lost).await
+    }
+
     pub async fn release_lost(&self, lost: rtdb_log::lost_end::LostEnd) -> std::result::Result<Collected, LossReleaseRefusal> {
         let store = self.storage.store().as_ref();
         let db_id = lost.db();
@@ -3467,6 +3476,7 @@ impl Reclamation<'_> {
             Disposal::Disposing => return Ok(self.dispose_pass(db_id, None).await?.0),
             Disposal::Absent | Disposal::Undisposed => {}
         }
+        self.settle_lost_issuer(lost).await?;
         refuse_owner_references(store, db_id).await?;
         self.admit_loss(lost, None).await?;
         Ok(self.collect_after_head(db_id, true, None, None).await?)
@@ -3552,8 +3562,10 @@ impl Reclamation<'_> {
         match disposal(store, db_id).await? {
             Disposal::Absent if !lineage::exists(store, db_id).await? => Ok(()),
             Disposal::Disposing => Ok(()),
-            Disposal::Absent | Disposal::Undisposed => self.admit_loss(lost, Some(dropped)).await
-                .map_err(|error| error.into_anomaly(db_id)),
+            Disposal::Absent | Disposal::Undisposed => {
+                self.settle_lost_issuer(lost).await?;
+                self.admit_loss(lost, Some(dropped)).await.map_err(|error| error.into_anomaly(db_id))
+            }
         }
     }
 

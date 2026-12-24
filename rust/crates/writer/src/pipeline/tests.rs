@@ -5202,6 +5202,39 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert!(lineage.is_empty(), "{lineage:?}");
 }
 
+/// Unrun. The database is lost in the middle of a publication, whose fence instance gates every write of its descendants. A
+/// collection pass frees the slot before the successor has a root and before anybody decided about legal holds, and then the
+/// successor writes. The hold on the lost log stays where it was.
+#[tokio::test]
+async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_publication() {
+    use rtdb_lineage::lineage::{hold_fence::HoldFence, owed_erase::OwedErase};
+
+    let (cell, _lost, at) = a_lost_database_and_its_successor().await;
+    let store = cell.store.as_ref();
+    HoldFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
+    let mut early = cell.writer(CHILD, 1).await;
+    assert_eq!(early.writes().transact(&put(3, 3, "too early")).await.unwrap_err().code, Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code());
+    drop(early);
+
+    let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
+    for _ in 0..2 {
+        assert_eq!(
+            reclamation.release_lost(witness).await.unwrap_err(),
+            LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::SuccessorUnrooted { successor: CHILD }),
+        );
+        assert!(!HoldFence::stands(store, DATABASE, DATABASE).await.unwrap(), "the slot waits for no root of the successor");
+        assert!(OwedErase::of(store, DATABASE).await.unwrap().is_some_and(|owed| owed.relatives.contains(&CHILD)));
+        // A delayed writer of the lost database adds one more, and the next pass removes it.
+        HoldFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
+    }
+    reclamation.release_lost(witness).await.unwrap_err();
+
+    let mut successor = cell.writer(CHILD, 1).await;
+    successor.writes().transact(&put(4, 4, "after the loss")).await.unwrap();
+    assert!(!rtdb_reclaim_ledger::collection::CollectionRecords::new(store).has_final_retirement(DATABASE).await.unwrap());
+}
+
 /// Unrun. A fork of the lost database that is under way holds the release. The release closes the lost database first, so no
 /// other fork can begin, and once the attempt is gone its birth is refused.
 #[tokio::test]

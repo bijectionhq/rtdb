@@ -487,6 +487,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.arm_unborn_disposal(db).await
     }
 
+    async fn arm_lost_collection(&self, db: Db) -> Result<()> {
+        self.seats.arm_lost_collection(db).await
+    }
+
     async fn surviving_cut(&self, successor: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> {
         self.seats.surviving_cut(successor).await
     }

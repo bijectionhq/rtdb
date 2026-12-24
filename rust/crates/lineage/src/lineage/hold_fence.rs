@@ -11,7 +11,9 @@ use rtdb_store::register::DEFAULT_CAS_BUDGET;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{BusyKind, Kind};
 
+mod drain_step;
 mod gate;
+pub use drain_step::ReadMark;
 pub use gate::{Closes, GateCheck, GateTicket, HoldGate, HoldMarks, HOLD_LEASE, hold_poll};
 
 const SLOT_FORMAT: u8 = 5;
@@ -677,8 +679,8 @@ impl HoldFence {
         Ok(SlotRecord::current(store, family).await?.instances.iter().any(|instance| instance.identity.issuer == issuer))
     }
 
-    /// Removes every instance and queue entry of `issuer`, whose log has ended and whose masking mark is closed. The
-    /// erase ledger's `ClosedMark` is the one caller: the End alone proves nothing, because a delayed publisher can still
+    /// Removes every instance and queue entry of `issuer`, whose log has ended by a drop or a loss and whose masking mark is
+    /// closed. The erase ledger's `ClosedMark` is the one caller: the End alone proves nothing, because a delayed publisher can still
     /// raise an open mark. Another issuer's entries are never touched.
     pub async fn release_ended(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<()> {
         SlotRecord::update(store, family, SlotDuty::Settlement, |slot| {

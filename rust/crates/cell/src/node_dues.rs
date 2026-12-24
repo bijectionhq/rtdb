@@ -1090,14 +1090,18 @@ impl NodeDueExecutor {
     }
 
     /// §2.10-H.2.5: the issuer's Home runs its `HoldFenceClose` firing, woken for it under a transient erase-only seat where it is
-    /// parked. An unreachable Home is visited again after a delay. The disposal of an ended issuer
-    /// settles what it left (H.19 U7).
+    /// parked. An unreachable Home is visited again after a delay. The disposal of a dropped issuer
+    /// settles what it left (H.19 U7). A lost issuer has no writer to visit, and its collection pass settles it.
     async fn fire_hold_fence_close(&self, issuer: Db, due: HoldFenceClose) -> Result<FireOutcome> {
         if issuer != Db(due.0) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The hold close issuer differs from its due database"));
         }
         match self.classify_head(issuer).await? {
-            HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
+            HeadFireState::EndDropped | HeadFireState::EndMoved => return Ok(FireOutcome::Superseded),
+            HeadFireState::OtherEnd => {
+                self.work.collect(issuer).await?;
+                return Ok(FireOutcome::Done);
+            }
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
         }
         let work = Arc::clone(&self.work);

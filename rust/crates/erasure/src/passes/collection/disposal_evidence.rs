@@ -412,7 +412,8 @@ impl Reader<'_, '_> {
         Ok(evidence)
     }
 
-    /// Whether a fence instance the ended database issued still stands. A declared loss is outside this check.
+    /// Whether a fence instance the ended database issued still stands. A lost database is not asked: its slot is freed
+    /// before its release is admitted (`settle_lost_issuer`), and one without a masking mark can never free it.
     async fn issued_instance(&self, database: Uuid, admission: &DisposalAdmission) -> Result<bool> {
         let lost = matches!(self.ending, Ending::Loss { .. })
             || matches!(admission, DisposalAdmission::Retired(RecordedEnding::DeclaredLoss) | DisposalAdmission::Tombstoned(RecordedEnding::DeclaredLoss));

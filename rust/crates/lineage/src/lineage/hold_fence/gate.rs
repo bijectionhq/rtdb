@@ -14,6 +14,8 @@ use rtdb_value::outcome::Turn;
 
 
 use super::*;
+use super::drain_step::{ReadMark, drained};
+use crate::lineage::owed_erase::OwedErase;
 use logkeeper_contract::Lsn as KeeperLsn;
 
 /// L: the lease interval, one setting everywhere (H.15.11).
@@ -34,8 +36,8 @@ pub type Closes = Arc<dyn Fn(&[u8; 32]) -> bool + Send + Sync>;
 /// Every strict ancestor's erase-ledger mark and closures (H.19 G8), read without depending on the ledger's types.
 #[async_trait::async_trait]
 pub trait HoldMarks: Send + Sync {
-    /// The ancestor's published masking mark: one GET.
-    async fn mark(&self, ancestor: Uuid) -> Result<Option<u64>>;
+    /// The ancestor's published masking mark, and whether it is closed: one GET.
+    async fn mark(&self, ancestor: Uuid) -> Result<ReadMark>;
 
     /// The ancestor's closures through `mark`, read only once its mark moved.
     async fn closes(&self, ancestor: Uuid, mark: Option<u64>) -> Result<Closes>;
@@ -69,7 +71,8 @@ struct SeenFence {
 
 struct GateState {
     view: SlotView,
-    /// Removed publications keep every unit gated until the issuer's refreshed mark reaches theirs (H.19 U5).
+    /// Removed publications keep every unit gated until the issuer's refreshed mark reaches theirs (H.19 U5), or until the
+    /// issuer ended without publishing them and flagged this member ([`drained`]).
     draining: BTreeMap<Uuid, u64>,
     masks: BTreeMap<Uuid, AncestorMask>,
     read_at: Option<Tick>,
@@ -375,17 +378,19 @@ impl HoldGate {
                     SeenFence { identity: instance.identity, phase: instance.phase, held: instance.held.clone(), since, told }
                 }).collect(),
         };
-        let mut masks = BTreeMap::new();
+        let (mut masks, mut read) = (BTreeMap::new(), BTreeMap::new());
         for ancestor in &self.ancestors {
             let mark = self.marks.mark(*ancestor).await?;
             let closes = match state.masks.get(ancestor) {
-                Some(held) if held.mark == mark => Arc::clone(&held.closes),
-                _ => self.marks.closes(*ancestor, mark).await?,
+                Some(held) if held.mark == mark.erase => Arc::clone(&held.closes),
+                _ => self.marks.closes(*ancestor, mark.erase).await?,
             };
-            masks.insert(*ancestor, AncestorMask { mark, closes });
+            masks.insert(*ancestor, AncestorMask { mark: mark.erase, closes });
+            read.insert(*ancestor, mark);
         }
         // H.19 U5: a removed hold instance drops its units at once; a removed publication keeps every unit gated
-        // until its issuer's refreshed mark reaches the published one.
+        // until its issuer's refreshed mark reaches the published one. An issuer that was lost or dropped can have closed its mark
+        // below it. Its stored record then flags this member, or the ancestor that this member was born of since.
         let mut draining = state.draining.clone();
         for SeenFence { identity, phase, .. } in &state.view.applicable {
             if let FencePhase::Publishing { mark } = phase
@@ -395,7 +400,12 @@ impl HoldGate {
                 *held = (*held).max(*mark);
             }
         }
-        draining.retain(|issuer, mark| masks.get(issuer).and_then(|mask| mask.mark) < Some(*mark));
+        let mut waiting = BTreeMap::new();
+        for (issuer, published) in draining {
+            let mark = read.get(&issuer).copied().unwrap_or(ReadMark { erase: None, closed: false });
+            let flagged = mark.closed && OwedErase::of(&self.store, issuer).await?.is_some();
+            if !drained(mark, published, flagged) { waiting.insert(issuer, published); }
+        }
         let unseen = view.applicable.iter()
             .any(|fence| !state.view.applicable.iter().any(|seen| seen.identity == fence.identity));
         let (lease, _) = state.lease.held().ok_or_else(fenced)?;
@@ -414,7 +424,7 @@ impl HoldGate {
         }
         state.view = view;
         state.masks = masks;
-        state.draining = draining;
+        state.draining = waiting;
         state.read_at = Some(self.monotonic.now());
         Ok(())
     }
@@ -489,7 +499,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl HoldMarks for Unmarked {
-        async fn mark(&self, _: Uuid) -> Result<Option<u64>> { Ok(None) }
+        async fn mark(&self, _: Uuid) -> Result<ReadMark> { Ok(ReadMark { erase: None, closed: false }) }
         async fn closes(&self, _: Uuid, _: Option<u64>) -> Result<Closes> { Ok(Arc::new(|_| false)) }
         fn unit_erased(&self) -> Anomaly { fenced() }
     }
@@ -499,6 +509,47 @@ mod tests {
             Arc::new(rtdb_unit_store::memory::units()), FAMILY, Uuid::from_u128(2), vec![FAMILY], STREAM, 1, KeeperLsn(0),
             interval, Arc::new(Unmarked), rtdb_effects::system::monotonic(),
         ).unwrap()
+    }
+
+    /// A lost issuer whose mark stands at 4, open until the test closes it.
+    struct Lost(std::sync::atomic::AtomicBool);
+
+    #[async_trait::async_trait]
+    impl HoldMarks for Lost {
+        async fn mark(&self, _: Uuid) -> Result<ReadMark> { Ok(ReadMark { erase: Some(4), closed: self.0.load(Ordering::SeqCst) }) }
+        async fn closes(&self, _: Uuid, _: Option<u64>) -> Result<Closes> { Ok(Arc::new(|_| false)) }
+        fn unit_erased(&self) -> Anomaly { fenced() }
+    }
+
+    /// The erase at 7 never reached the mark. The instance is gone, and only the closed mark together with the stored flag
+    /// ends the wait.
+    #[tokio::test]
+    async fn a_removed_publication_of_a_lost_issuer_gates_until_its_mark_is_closed_and_the_member_is_flagged() {
+        let store = Arc::new(rtdb_unit_store::memory::units());
+        let (member, marks) = (Uuid::from_u128(2), Arc::new(Lost(std::sync::atomic::AtomicBool::new(false))));
+        let gate = HoldGate::descendant(
+            Arc::clone(&store), FAMILY, member, vec![FAMILY], STREAM, 1, KeeperLsn(0),
+            Duration::from_secs(3600), Arc::clone(&marks) as Arc<dyn HoldMarks>, rtdb_effects::system::monotonic(),
+        ).unwrap();
+        let opens = async || {
+            let mut state = gate.state.write().await;
+            state.read_at = None;
+            gate.renew_held(&mut state).await.unwrap();
+            let gating = state.gating();
+            !gating.all && gating.units.is_empty()
+        };
+        assert!(opens().await);
+        HoldFence::publication(FAMILY, FAMILY, 7).open_publication(&store, Vec::new()).await.unwrap();
+        assert!(!opens().await);
+        HoldFence::release_ended(&store, FAMILY, FAMILY).await.unwrap();
+        assert!(!opens().await, "the mark is open, so a late publisher can still raise it");
+        marks.0.store(true, Ordering::SeqCst);
+        assert!(!opens().await, "nobody told the member of the erase");
+        OwedErase {
+            database: FAMILY, end: 9, erased_through: Some(4), last_masking: 7, unreadable: Vec::new(), named: Vec::new(),
+            refusal: "declared-loss".into(), relatives: BTreeSet::from([member]),
+        }.record(&store).await.unwrap();
+        assert!(opens().await);
     }
 
     async fn stored(gate: &HoldGate) -> HoldLease {

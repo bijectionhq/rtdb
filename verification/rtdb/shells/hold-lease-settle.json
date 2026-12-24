@@ -16,7 +16,7 @@
       ],
       "require": {
         "HG3 lease ends only after its sent extent settles and no recovery is due (\u00a72.10-H.1.2, H.19 U8)": "if \\*self\\.settled\\.borrow\\(\\) < last \\|\\| \\*self\\.recovery_due\\.borrow\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let ended",
-        "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)": "draining\\.retain\\(\\|issuer, mark\\| masks\\.get\\(issuer\\)\\.and_then\\(\\|mask\\| mask\\.mark\\) < Some\\(\\*mark\\)\\);"
+        "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)": "for \\(issuer, published\\) in draining \\{\\s*let mark = read\\.get\\(&issuer\\)\\.copied\\(\\)\\.unwrap_or\\(ReadMark \\{ erase: None, closed: false \\}\\);\\s*let flagged = mark\\.closed && OwedErase::of\\(&self\\.store, issuer\\)\\.await\\?\\.is_some\\(\\);\\s*if !drained\\(mark, published, flagged\\) \\{ waiting\\.insert\\(issuer, published\\); \\}\\s*\\}[\\s\\S]*?state\\.draining = waiting;"
       }
     },
     {
@@ -53,6 +53,14 @@
       ],
       "require": {
         "HG3 the lease is read before the fresh keeper cut (\u00a72.10-H.1.2)": "let lease = HoldLease::read[\\s\\S]*?let fresh = probe\\.cut\\(\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/owed_erase.rs"
+      ],
+      "require": {
+        "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed": "pub\\(super\\) async fn settle_lost_issuer\\([\\s\\S]*?MarkStanding::Closed\\(closed\\) => closed,\\s*MarkStanding::Open\\(_\\) => \\{\\s*if !record_lost_erases\\(storage, lost\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*marks\\.close\\(store, lost\\)\\.await\\?\\s*\\}\\s*MarkStanding::Lost => \\{[\\s\\S]*?return Ok\\(\\(\\)\\);\\s*\\}\\s*\\};\\s*closed\\.settle_instances\\(store, family\\)\\.await"
       }
     }
   ]

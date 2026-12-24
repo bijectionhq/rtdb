@@ -1272,6 +1272,17 @@ So `record_lost_erases` closes the lost database in the same way before its rele
 Its record names the erases that the ledger still describes past the mark, and the range past the surviving position as `declared_lost`: nobody can name what stood there, and a caller may have got its answer.
 The release waits while a fork of the lost database is under way.
 
+A lost database can stop in the middle of a publication, and its instance in the family's fence slot then gates every write of its descendants, the successor's first of all.
+So `settle_lost_issuer` runs at the start of each collection pass over a lost database, before anything that the release waits for: it flags the relatives with `record_lost_erases`, closes the masking mark, and only then removes the instances and queue places of the lost database.
+Each step is stored, so a pass that stops between two of them is continued by the next. An instance that a delayed writer adds later is removed by the next pass.
+The instance is the fence of one erase. A legal hold is something else: the holds on rows and the decision about the log of the lost database stay as they are, and the log stays under its hold.
+A lost database that also lost its masking mark can never close it. Its instance stays, and `rtdb_erasure_disposal_waits_total` says so.
+
+A seated gate remembers a publication that it saw and that is gone since. It opens in two cases only (`drain_step::drained`, Verus area `closed_mark_gate`).
+Either the issuer's mark covers the erase, and the same renewal read what the erase closed.
+Or the mark is closed below it and `lineage/<issuer>/owed-erase` is stored, which follows the flag of every living relative.
+A database that was dropped over an unreadable tail closes its mark below an erase in the same way, and the same rule opens the gates of its forks.
+
 A pass that waits can replay the whole log. So each deferred pass in a row doubles the wait before the next, from 30 seconds to at most 15 minutes.
 Something that ends the wait, such as a keeper that answers again, is seen up to 15 minutes later.
 

@@ -2,7 +2,7 @@
 
 use rtdb_blob::Tag;
 use rtdb_lineage::lineage::hold_fence::HoldFence;
-use rtdb_log::{ended::LogEnded, terminal_register::{cas, component, place, read}};
+use rtdb_log::{ended::LogEnded, lost_end::LostEnd, terminal_register::{cas, component, place, read}};
 use rtdb_store::register::{Attempts, DEFAULT_CAS_BUDGET, Db, Exchanged, RegisterStore, Ruling, Tagged, unsettled};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -26,6 +26,23 @@ impl MarkRegister {
     fn mark(&self) -> MaskingMark { MaskingMark { erase: self.erase, entries: self.entries } }
 }
 
+/// A database whose log a checked End closed, by a drop or by a declared loss. Only such an End gives one, so no mark is closed,
+/// and no fence of its family's slot is freed, while the database can still commit.
+#[derive(Clone, Copy, Debug)]
+pub struct EndedIssuer(Uuid);
+
+impl EndedIssuer {
+    pub(crate) fn database(self) -> Uuid { self.0 }
+}
+
+impl From<LogEnded> for EndedIssuer {
+    fn from(ended: LogEnded) -> Self { Self(ended.db()) }
+}
+
+impl From<LostEnd> for EndedIssuer {
+    fn from(lost: LostEnd) -> Self { Self(lost.db()) }
+}
+
 /// Passive single-writer register codec for `masking-mark/<domain>/<db>`.
 pub struct MaskingMarkRegisters<'a> {
     store: &'a RegisterStore,
@@ -46,15 +63,21 @@ impl<'a> MaskingMarkRegisters<'a> {
             .map(|mark| Tagged { value: mark.value.mark(), tag: mark.tag }))
     }
 
+    /// The mark of `db` and whether it is closed, in one read. A closed mark never moves again.
+    pub async fn closing(&self, domain: &str, db: Db) -> Result<(MaskingMark, bool)> {
+        Ok(read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?
+            .map_or((MaskingMark::default(), false), |mark| (mark.value.mark(), mark.value.closed)))
+    }
+
     /// Closes the masking mark of the database that `ended`, by CAS from the mark as read, and answers the last erase it
     /// covers. A publisher delayed since before the End can then no longer raise it. Repeating it changes nothing.
-    pub async fn close(&self, domain: &str, ended: LogEnded) -> Result<ClosedMark> {
-        self.close_database(domain, Db(ended.db())).await
+    pub async fn close(&self, domain: &str, ended: EndedIssuer) -> Result<ClosedMark> {
+        self.close_database(domain, Db(ended.database())).await
     }
 
     /// The register of the database that `ended`, or `None` where it has none.
-    pub(crate) async fn standing(&self, domain: &str, ended: LogEnded) -> Result<Option<MarkStanding>> {
-        let db = Db(ended.db());
+    pub(crate) async fn standing(&self, domain: &str, ended: EndedIssuer) -> Result<Option<MarkStanding>> {
+        let db = Db(ended.database());
         Ok(read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?.map(|mark| {
             if mark.value.closed {
                 MarkStanding::Closed(ClosedMark { database: db.0, erase: mark.value.erase })
@@ -217,7 +240,9 @@ impl ClosedMark {
     pub fn erase(&self) -> Option<u64> { self.erase }
 
     /// Removes the fence instances the ended database left in its family's slot. An instance protects held units until
-    /// its mask lands: one at or below this mark has landed, and one above it never can.
+    /// its mask lands: one at or below this mark has landed, and one above it never can. Whoever closed the mark flagged each
+    /// living relative with such an erase first. This frees places in the slot and nothing else. A legal hold on rows, and
+    /// the one that keeps what is left of a lost log, are records of their own, and neither is read or changed here.
     pub async fn settle_instances(&self, store: &UnitStore, family: Uuid) -> Result<()> {
         HoldFence::release_ended(store, family, self.database).await
     }

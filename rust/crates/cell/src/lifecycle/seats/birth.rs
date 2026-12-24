@@ -177,6 +177,13 @@ impl Seats {
         self.arm_disposal(db).await
     }
 
+    /// Asks for a collection pass over the lost `db` at once. The pass frees the fence slot of its family, and until then its
+    /// successor may be refused every write. A loss derives no due of its own, so nothing else asks that early.
+    pub(crate) async fn arm_lost_collection(&self, db: Db) -> Result<()> {
+        let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Collect, db);
+        self.registers.timers().arm(&marker, self.node.as_str()).await
+    }
+
     pub(in crate::lifecycle) async fn arm_disposal(&self, db: Db) -> Result<()> {
         let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Dispose, db);
         self.registers.timers().arm(&marker, self.node.as_str()).await

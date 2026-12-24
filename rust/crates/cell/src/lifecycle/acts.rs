@@ -536,6 +536,8 @@ pub trait HeadAuthority: Send + Sync {
     /// Arms `DueKind::Dispose` for a database whose head slot is durably fenced `RetiredUnborn`, and `DueKind::LateBirth` for
     /// what an attempt that still runs writes after that disposal.
     async fn arm_unborn_disposal(&self, db: Db) -> Result<()>;
+    /// Asks for a collection pass over the lost `db` at once, which frees the fence slot of its family.
+    async fn arm_lost_collection(&self, db: Db) -> Result<()>;
     /// The declared-loss predecessor recorded in `db`'s lineage manifest, if any.
     async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>>;
     /// Whether `lost`'s committed head accepted `successor`, can still accept it at the version `seals_at`, or moved on

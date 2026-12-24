@@ -112,6 +112,7 @@ impl Seats {
                     tracing::warn!(target: "rtdb_multi::cell", %db, ?given_up,
                         "A declared loss gave up acknowledged records of the segment before the lost one");
                 }
+                self.arm_lost_collection(db).await?;
                 Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch.0 })
             }
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
