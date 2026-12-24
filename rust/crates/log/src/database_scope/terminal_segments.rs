@@ -116,7 +116,7 @@ impl DatabaseLog {
             let current = match link {
                 LocalLink::Opened(current) => current,
                 LocalLink::Named { db, id, members, base, issued_by_ms } => {
-                    if through.0.checked_add(1).is_none_or(|next| next < base.0) { return Err(Refusal::Corrupted); }
+                    if through.next().is_none_or(|next| next < base) { return Err(Refusal::Corrupted); }
                     local.push(TerminalSegment { link: LocalLink::Named { db, id, members, base, issued_by_ms }, end: through });
                     break;
                 }

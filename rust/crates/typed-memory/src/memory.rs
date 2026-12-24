@@ -1430,7 +1430,7 @@ impl MemoryDatabase {
             && !self.state.reactions.enrollments().any(|entry| {
                 entry.interest.table == selection.rows().table
                     && entry.interest.keyed().is_some_and(|keyed| keyed.key() == selection.key())
-                    && ChangeCursor::Commit(Version(entry.enrolled_at.0.saturating_sub(1))) <= after
+                    && ChangeCursor::Commit(entry.enrolled_at.previous_or_first()) <= after
             })
         {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),

@@ -163,7 +163,7 @@ impl<'a> Reader<'a> {
     /// Whether `page` of `trie` may hold a version that stands somewhere in the times this read shows. A version that ends
     /// at the instant of an earlier cut can still stand there: the one that closed it can have a later position.
     fn may_stand(&self, trie: &CatalogTrie, page: &KeyedPage) -> bool {
-        let floor = if self.at_head { self.floor() } else { Timestamp(self.floor().0.saturating_sub(1)) };
+        let floor = if self.at_head { self.floor() } else { self.floor().preceding_or_first() };
         let Some(until) = trie.bounding_recency() else { return true; };
         floor < page.current_until.map_or(until, |page| page.min(until))
     }

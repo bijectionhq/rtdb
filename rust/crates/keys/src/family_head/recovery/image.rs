@@ -30,6 +30,7 @@ use rtdb_domain::{
 };
 use rtdb_value::{
     coord::{Cut, Lsn, TimedCut},
+    counter::follows,
     error::Result,
     timestamp::Timestamp,
 };
@@ -667,7 +668,7 @@ impl RecoveryImageBuilder for CertifiedImageBuilder {
                 return Err(fault("Recovery image suffix disagrees with its certified inventory entry"));
             }
             for record in extent.records {
-                if physical.checked_add(1) != Some(record.position)
+                if !follows(record.position, physical)
                     || record.version <= logical.basis.version().0
                     || record.system_time < logical.system_time
                 {

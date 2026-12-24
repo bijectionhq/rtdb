@@ -12,6 +12,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_store::register::{Db, Pool};
+use rtdb_value::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::census::CensusRegister;
@@ -209,7 +210,7 @@ impl HeadAuthority for NodeHeads {
                     }
                 };
                 let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-                let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+                let successor = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
                 Ok(self.heads.drop_selected(db, version, evidence, ledgers).await?)
             }

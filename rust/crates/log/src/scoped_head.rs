@@ -1314,7 +1314,7 @@ impl ScopedHeadRegisters {
         let draw = draw.finalize().first_chunk::<16>().map(|bytes| u128::from_be_bytes(*bytes)).ok_or(Refusal::Corrupted)?;
         let record = HeadRecord {
             db: current.db.clone(), feed_key: current.feed_key.clone(),
-            version: HeadVersion(current.version.0.checked_add(1).ok_or(Refusal::Corrupted)?),
+            version: HeadVersion(rtdb_value::counter::next_u64(current.version.0, || Refusal::Corrupted)?),
             nonce: current.prepare_nonce(draw).ok_or(Refusal::Unreachable)?,
             head, annex: envelope.annex_over(&current.annex),
         };

@@ -649,8 +649,8 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "a fork child's birth segment starts one past its birth edge",
-            "edge.through.0.checked_add(1) == Some(segment.genesis.base.0)",
-            ("Some(edge.through.0) == Some(segment.genesis.base.0)",),
+            "rtdb_value::counter::follows(segment.genesis.base.0, edge.through.0)",
+            ("segment.genesis.base.0 == edge.through.0",),
         )
 
     def test_a_birth_after_an_empty_segment_is_found_and_a_pack_signed_again_resolves_to_the_kept_one(self):

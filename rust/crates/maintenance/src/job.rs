@@ -434,7 +434,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
         }
         // The files keep no row past the catalog's position, which is all that a dropped table needs.
         let dead_below = first_read.and_then(|first| meta.as_ref()?.dead_below(table, first))
-            .map(|below| below.min(Version(base.0.saturating_add(1))));
+            .map(|below| below.min(base.next_or_last()));
         if let Some(below) = dead_below {
             let taken = taken(&planned, &idle);
             planned.extend(plan_dropped_table_jobs(&tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), below, turn)?);

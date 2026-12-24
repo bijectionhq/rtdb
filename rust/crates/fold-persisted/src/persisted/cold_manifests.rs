@@ -86,7 +86,7 @@ pub async fn load_cold_tries_covering(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, after: Version, upper: Version,
 ) -> Result<Vec<CatalogTrie>> {
     let every = ColdReadWindow { from: Timestamp::MIN, to: Timestamp::MAX };
-    let written = Version(after.0.saturating_add(1));
+    let written = after.next_or_last();
     let mut tries = matching_cold_tries(snapshot, storage, memory, table, every, written, |_| Ok(true), None).await?;
     tries.retain(|trie| trie.covers(after, upper));
     Ok(tries)

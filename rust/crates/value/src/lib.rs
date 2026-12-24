@@ -125,6 +125,7 @@ pub mod settle;
 pub mod slice_bound;
 pub mod spatial_geometry;
 pub mod sql_time;
+pub mod stretch;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod submessage;
 pub mod sum_total;

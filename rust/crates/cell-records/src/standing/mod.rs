@@ -20,6 +20,7 @@ mod parked_step;
 
 use bytes::Bytes;
 use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_value::counter::follows;
 use rtdb_value::coord::{Lsn, SuspensionFence, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HeldScope, Result};
 use rtdb_writer::{ScopeRef, WriterAdmission};
@@ -760,7 +761,7 @@ impl Standing {
                 if successor_epoch != selected.successor_epoch {
                     return Err(StandingRefusal::InvalidState { expected: "the selected Resume successor" });
                 }
-                if successor_epoch.checked_add(1) != Some(completion_version) {
+                if !follows(completion_version, successor_epoch) {
                     return Err(StandingRefusal::InvalidState { expected: "the revision after the Resume seat" });
                 }
                 Ok(Self::Live {
@@ -954,7 +955,7 @@ impl Standing {
                 quarantine.is_none() && selected.ordered(identity, *retired_through),
             Self::Live { service: Service::Serving { resumed: Some(done), retired_through }, .. } =>
                 done.selected.ordered(&done.identity, *retired_through)
-                    && done.selected.successor_epoch.checked_add(1) == Some(done.completion_version),
+                    && follows(done.completion_version, done.selected.successor_epoch),
             _ => true,
         };
         if !ordered {

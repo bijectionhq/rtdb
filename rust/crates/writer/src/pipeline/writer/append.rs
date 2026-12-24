@@ -305,7 +305,7 @@ impl Authority {
         let before_next = self.next;
         let result = self.prepare_inner(writes).await;
         if result.is_err() && let Some(seat) = self.db_log.seat() {
-            seat.witnessed.discard_carried_above(Lsn(before_next.0.saturating_sub(1)));
+            seat.witnessed.discard_carried_above(Lsn(rtdb_value::counter::previous_or_first(before_next.0)));
         }
         result
     }

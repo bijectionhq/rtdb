@@ -28,6 +28,7 @@ use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, no_head};
 use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_value::counter::{follows, next_u64};
 use rtdb_value::coord::{DatabaseId, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
@@ -211,7 +212,7 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
     let prepared = serde_json::from_slice(bytes).map_err(|_| terminal_unsettled())?;
     match (prepared, root, last) {
         (PreparedTerminal::Drop { predecessor, database, cut, evidence, .. }, Some(_), None)
-            if selected.is_none() && database == db && predecessor.checked_add(1) == Some(head.version.0) && cut == end.0
+            if selected.is_none() && database == db && follows(head.version.0, predecessor) && cut == end.0
                 && !matches!(&evidence, DropEvidence::Named { scope: DropScope::Quarantined { version, .. }, .. }
                     if *version != predecessor) => Ok((evidence, None)),
         (PreparedTerminal::HeldDrop { predecessor, held, sent, evidence }, None, Some(last)) => {
@@ -223,7 +224,7 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
             let incident = rtdb_cell_records::records::QuarantineEvidenceRecord {
                 database: db, genesis: last.bytes(), held: Some(held), sent,
             };
-            if *version != predecessor || predecessor.checked_add(1) != Some(head.version.0)
+            if *version != predecessor || !follows(head.version.0, predecessor)
                 || incident.digest() != *evidence_digest || !head.value.matches_held_terminal(address, &batch)
             {
                 return Err(terminal_unsettled());
@@ -231,7 +232,7 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
             Ok((evidence, Some(batch)))
         }
         (PreparedTerminal::HotDrop { predecessor, database, cut, held, incident, evidence }, None, Some(last))
-            if database == db && predecessor.checked_add(1) == Some(head.version.0) && cut == end.0 =>
+            if database == db && follows(head.version.0, predecessor) && cut == end.0 =>
         {
             let selected_incident = match (&evidence, incident) {
                 (DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. }, Some(incident)) => {
@@ -292,7 +293,7 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
         .await.map_err(|_| terminal_unsettled())?;
     let prepared: PreparedTerminal = serde_json::from_slice(&envelope).map_err(|_| terminal_unsettled())?;
     let PreparedTerminal::Successor { predecessor, evidence } = prepared else { return Err(terminal_unsettled()); };
-    if predecessor.checked_add(1) != Some(head.version.0) { return Err(terminal_unsettled()); }
+    if !follows(head.version.0, predecessor) { return Err(terminal_unsettled()); }
     let cause = if evidence.is_split() {
         TerminalCause::Split { children: evidence.split_children.clone(), source: evidence.split_source }
     } else {
@@ -453,7 +454,7 @@ pub(in crate::lifecycle) async fn seal_end(
         let observed = log.observe_head().await.map_err(|_| end_unsettled(db, &next, Some(&unsettled)))?;
         rtdb_log::checked_head(log, &observed.head.value)?;
         let ended_next = matches!(&observed.head.value, Head::End { .. })
-            && expected.0.checked_add(1) == Some(observed.head.version.0);
+            && follows(observed.head.version.0, expected.0);
         match next.settle_unknown(expected, &observed.head, observed.last_seal) {
             SealSettlement::Resend | SealSettlement::Stale => {
                 tracing::debug!(target: "rtdb_multi::cell", %db, sent = ?unsettled,
@@ -590,7 +591,7 @@ impl PoolHeads {
         else {
             return Err(terminal_unsettled());
         };
-        if database != db || predecessor.checked_add(1) != Some(head.version.0)
+        if database != db || !follows(head.version.0, predecessor)
             || predecessor != cut.head_version || order.successor.0.as_u128() != successor.0 || pool != &head.pool
             || !order.evidence.is_complete()
         {
@@ -628,7 +629,7 @@ impl PoolHeads {
         let unparkable = unparkable(db, &committed, ledgers).await?;
         self.judge_drop(db, version, &committed, unparkable, evidence)?;
         if committed.standing.is_quarantined() || only_ends(&committed.head) { return Ok((version, committed.standing)); }
-        let next_version = version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        let next_version = next_u64(version, || log_error(Refusal::Exhausted))?;
         let Some(next) = committed.standing.relied_on_by(rtdb_cell_records::records::SuspensionOrder::Drop, next_version)? else {
             return Ok((version, committed.standing));
         };
@@ -1121,7 +1122,7 @@ impl PoolHeads {
         let current = Standing::read_live(&local, &observed.head).await?;
         let resuming = matches!(&current, Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { .. }, .. });
         let event = if resuming && matches!(&observed.head.value, Head::Cold(_)) {
-            let next_head_version = observed.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+            let next_head_version = next_u64(observed.head.version.0, || log_error(Refusal::Exhausted))?;
             StandingEvent::QuarantineUnseatedResume { mark, next_head_version }
         } else {
             StandingEvent::RecordQuarantine(mark)

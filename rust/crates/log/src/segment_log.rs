@@ -1030,7 +1030,7 @@ impl SegmentLog {
                     ends.push(ConsumedTo::of(&page, batch, at));
                 }
                 (page_step::Step::Stop, _) => break,
-                (page_step::Step::Pass, _) => left_from = Some(Lsn(at.0.saturating_add(1))),
+                (page_step::Step::Pass, _) => left_from = Some(Lsn(rtdb_value::counter::next_or_last(at.0))),
                 (page_step::Step::Take | page_step::Step::Refuse, opened) => {
                     return Err(opened.err().unwrap_or(SegmentLogError::Corrupted));
                 }

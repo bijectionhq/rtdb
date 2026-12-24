@@ -7,7 +7,7 @@ use logkeeper_contract::OnlineBounds;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
-use rtdb_value::{coord::{DatabaseId, Lsn, TimedCut, Version}, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Lsn, TimedCut, Version}, counter::follows, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -249,7 +249,7 @@ impl CertificateBody {
         }
         let mut through = self.base.last;
         for extent in &self.suffix {
-            if through.checked_add(1) != Some(extent.first) || extent.last < extent.first {
+            if !follows(extent.first, through) || extent.last < extent.first {
                 return Err(fault("Recovery certificate does not cover a contiguous suffix"));
             }
             through = extent.last;
@@ -645,7 +645,7 @@ impl RegionalFamilyRead {
         while current.identity().revision > certified.revision {
             let previous = current.predecessor().ok_or_else(|| fault("Recovery family chain ends before the certified revision"))?;
             let committed = self.witness.committed_at(&self.family, previous.revision).await?;
-            if committed != previous || committed.revision.checked_add(1) != Some(current.identity().revision) {
+            if committed != previous || !follows(current.identity().revision, committed.revision) {
                 return Err(fault("Recovery family chain disagrees with the committed journal"));
             }
             chain.push(current);

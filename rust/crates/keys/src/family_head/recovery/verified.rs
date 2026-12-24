@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_value::{
+    counter::{follows, next_u64},
     error::{Anomaly, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
@@ -132,9 +133,9 @@ pub fn verify_cell_cut<'a>(
         return Err(fault("Cell recovery certificate disagrees with the witnessed Cell"));
     }
     let position =
-        certificate.before.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
+        next_u64(certificate.before.position, || fault("Cell witness position exhausted"))?;
     let manifest_link = ClosureLink { before: certificate.before, position, effect: digest };
-    if certificate.successors.iter().any(|link| link.before.position.checked_add(1) != Some(link.position)) {
+    if certificate.successors.iter().any(|link| !follows(link.position, link.before.position)) {
         return Err(fault("Cell recovery witness suffix is not contiguous"));
     }
     verify_issuer_interval(manifest_link.after()?, view.head, &certificate.successors)?;

@@ -525,7 +525,7 @@ impl State {
 
     fn reaction_progress(&self, address: &ReactionAddress, enrollment: &AdmittedInterest) -> LaneProgress<ChangeCursor> {
         self.reaction_progress.get(address).cloned().unwrap_or_else(|| {
-            let first = self.reaction_lane_origin.initial_after(Version(enrollment.enrolled_at.0.saturating_sub(1)));
+            let first = self.reaction_lane_origin.initial_after(enrollment.enrolled_at.previous_or_first());
             LaneProgress::new(ChangeCursor::Commit(first))
         })
     }

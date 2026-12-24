@@ -44,6 +44,55 @@ impl Timestamp {
     pub fn following_or_last(self) -> Self {
         if self.0 == i64::MAX { self } else { Self(self.0 + 1) }
     }
+
+    /// The microsecond before this one. The first one is the unbounded start and stays itself.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.0 == if self.0 > i64::MIN { self.0 - 1 } else { i64::MIN as int },
+    ))]
+    pub fn preceding_or_first(self) -> Self {
+        if self.0 == i64::MIN { self } else { Self(self.0 - 1) }
+    }
+
+    /// `micros` after this instant, or none where the range holds no such instant. A claim with no end that can be told
+    /// never lapses.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Some) == (self.0 + micros <= i64::MAX),
+        out matches Some(at) ==> at.0 == self.0 + micros,
+    ))]
+    pub fn after_or_never(self, micros: u64) -> Option<Self> {
+        let at = self.0 as i128 + micros as i128;
+        if at > i64::MAX as i128 { None } else { Some(Self(at as i64)) }
+    }
+
+    /// `micros` after this instant, at the latest the last instant. For the time to look again, where too early only costs
+    /// a look. A deadline that protects something is [`Self::after_or_never`].
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.0 == if self.0 + micros <= i64::MAX { self.0 + micros } else { i64::MAX as int },
+    ))]
+    pub fn after_at_the_latest(self, micros: u64) -> Self {
+        let at = self.0 as i128 + micros as i128;
+        if at > i64::MAX as i128 { Self(i64::MAX) } else { Self(at as i64) }
+    }
+
+    /// `micros` before this instant, or none where the range holds no such instant.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Some) == (self.0 - micros >= i64::MIN),
+        out matches Some(at) ==> at.0 == self.0 - micros,
+    ))]
+    pub fn before_or_never(self, micros: u64) -> Option<Self> {
+        let at = self.0 as i128 - micros as i128;
+        if at < i64::MIN as i128 { None } else { Some(Self(at as i64)) }
+    }
+
+    /// `micros` before this instant, at the earliest the first instant. The start of a window that looks back: what is
+    /// kept can be older than asked, never younger.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.0 == if self.0 - micros >= i64::MIN { self.0 - micros } else { i64::MIN as int },
+    ))]
+    pub fn before_at_the_earliest(self, micros: u64) -> Self {
+        let at = self.0 as i128 - micros as i128;
+        if at < i64::MIN as i128 { Self(i64::MIN) } else { Self(at as i64) }
+    }
 }
 
 #[cfg(test)]
@@ -64,5 +113,16 @@ mod tests {
         assert_eq!(Timestamp::MAX.following(|| ()), Err(()));
         assert_eq!(Timestamp(-1).following_or_last(), Timestamp(0));
         assert_eq!(Timestamp::MAX.following_or_last(), Timestamp::MAX);
+    }
+
+    #[test]
+    fn the_caller_chooses_what_the_ends_of_time_answer() {
+        let (first, last) = (Timestamp(i64::MIN), Timestamp(i64::MAX));
+        assert_eq!((Timestamp(-2).after_or_never(5), last.after_or_never(0), last.after_or_never(1)), (Some(Timestamp(3)), Some(last), None));
+        assert_eq!((first.after_or_never(u64::MAX), Timestamp(-2).after_at_the_latest(5)), (Some(last), Timestamp(3)));
+        assert_eq!((last.after_at_the_latest(1), Timestamp(0).after_at_the_latest(u64::MAX)), (last, last));
+        assert_eq!((last.before_or_never(u64::MAX), first.before_or_never(1)), (Some(first), None));
+        assert_eq!((Timestamp(3).before_at_the_earliest(5), first.before_at_the_earliest(1)), (Timestamp(-2), first));
+        assert_eq!((Timestamp(3).preceding_or_first(), first.preceding_or_first()), (Timestamp(2), first));
     }
 }

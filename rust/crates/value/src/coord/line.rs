@@ -30,6 +30,21 @@ impl Version {
         if self.0 == 0 { return None; }
         Some(Self(self.0 - 1))
     }
+
+    /// The version after this one, and the last one for itself: a bound to compare with, never a version to give out.
+    /// A version that has a transaction id is not the last one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.0 == if self.0 < u64::MAX { self.0 + 1 } else { u64::MAX as int },
+    ))]
+    pub fn next_or_last(self) -> Self {
+        if self.0 == u64::MAX { self } else { Self(self.0 + 1) }
+    }
+
+    /// The version that ends what lies below this one, and 0 for itself. No commit has version 0.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == if self.0 > 0 { self.0 - 1 } else { 0 }))]
+    pub fn previous_or_first(self) -> Self {
+        Self(self.0.saturating_sub(1))
+    }
 }
 
 /// A record's place in its Logkeeper segment, as RTDB's foundation records carry it: physical. It is the number

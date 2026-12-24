@@ -1834,7 +1834,7 @@ impl Reclamation<'_> {
         // after its end while relatives still read its ledger.
         self.storage.active_erases(log.database()).await?;
         if self.storage.raise_silent_ledger(log.database()).await? {
-            let again = Timestamp(self.time.witness_scope().await?.upper().0.saturating_add(SILENT_LEDGER_REPEAT.as_micros() as i64));
+            let again = self.time.witness_scope().await?.upper().after_at_the_latest(SILENT_LEDGER_REPEAT.as_micros() as u64);
             collected.revisit = Some(collected.revisit.map_or(again, |at| at.min(again)));
         }
         if !matches!(head.value, Head::End { .. }) {
@@ -2150,7 +2150,7 @@ impl Reclamation<'_> {
                 database: db, segment: Uuid::from_u128(pack.segment), committed: pack.committed,
             }.raise(self.storage.incidents());
         }
-        Some(Timestamp(lower.0.saturating_add(SEGMENT_DROP_MARGIN.as_micros() as i64)))
+        Some(lower.after_at_the_latest(SEGMENT_DROP_MARGIN.as_micros() as u64))
     }
 
     /// A fresh keeper lower bound judges pin expiry without waking the database. `None` where the round fails:

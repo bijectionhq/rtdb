@@ -16,6 +16,7 @@ use crate::protocol::{
     status::{internal_status, limit_exceeded_status},
 };
 use crate::protocol::fields::*;
+use rtdb_value::counter::follows;
 
 pub(super) async fn attach_recovery_coverage(coverage: Option<&dyn CellCoverageRead>, replies: &mut [proto::ServingScopeReply]) {
     use proto::serving_scope_reply::Outcome;
@@ -164,7 +165,7 @@ pub(crate) fn sealed_registry_changed(
     let previous_cut = previous.cut.as_ref().ok_or_else(invalid)?;
     let pin = terminal.registry_pin.as_ref().ok_or_else(invalid)?;
     let cut = pin.cut.as_ref().ok_or_else(invalid)?;
-    if cut.database_id != previous_cut.database_id || previous_cut.position.checked_add(1) != Some(cut.position)
+    if cut.database_id != previous_cut.database_id || !follows(cut.position, previous_cut.position)
         || cut.time_micros.is_none() || pin.digest.len() != 32 || pin.digest == previous.digest
         || cut.position > request.after.saturating_add(rtdb_typed::interest::INDEXED_CHANGE_WINDOW)
         || request.through.is_some_and(|target| cut.position > target)

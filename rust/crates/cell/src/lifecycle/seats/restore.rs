@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::lifecycle::desk::HeadView;
+use rtdb_value::counter::next_u64;
 
 impl Seats {
     pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<RestoreFrontier> {
@@ -82,8 +83,8 @@ impl Seats {
             None => self.cut_time(db, Version(target.position)).await?,
         };
         let to = TerminalCut { time_micros, ..target };
-        let successor_epoch = version.checked_add(1)
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
+        let successor_epoch = next_u64(version,
+            || Anomaly::from_code(rtdb_cell_records::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
         let scope_change = RestoreScopeChange {
             database: db.0.into_bytes(),
             retry_digest,

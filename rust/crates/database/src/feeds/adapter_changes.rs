@@ -1971,7 +1971,7 @@ async fn floor_drops_a_version(
     };
     if storage.recorded_time(home, below).await?.is_none() { return Ok(false); }
     // A merge also takes an image that ended at the floor itself, so a version at that time counts as passed.
-    let later = storage.first_surviving_version_at_or_after(home, Timestamp(floor_time.0.saturating_add(1))).await?;
+    let later = storage.first_surviving_version_at_or_after(home, floor_time.following_or_last()).await?;
     Ok(shows(later.map_or(home.cut().basis.position(), |later| later.saturating_sub(1))))
 }
 

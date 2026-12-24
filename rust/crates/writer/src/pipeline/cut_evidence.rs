@@ -391,7 +391,7 @@ impl WriteView<'_> {
     fn birth_segment(&self, segment: &SegmentRef) -> Result<bool> {
         let meta = &self.database.require_prefix()?.transactions.head().meta;
         Ok(if let Some(edge) = meta.birth_edge() {
-            edge.through.0.checked_add(1) == Some(segment.genesis.base.0)
+            rtdb_value::counter::follows(segment.genesis.base.0, edge.through.0)
         } else {
             segment.genesis.base == Lsn(1)
         })
@@ -905,7 +905,7 @@ impl ArchiveFeed {
             if let Ok(kept) = packs::archived(span, missing) { return Ok(kept); }
             let first = missing.ok_or_else(invalid_evidence)?;
             let target = Lsn(first.0.saturating_add(PACK_RECORDS - 1));
-            let seals = pack_seals(log, segment, Lsn(first.0 - 1), target.min(through), through).await?;
+            let seals = pack_seals(log, segment, first.previous().ok_or_else(invalid_evidence)?, target.min(through), through).await?;
             let last = seals.last().ok_or_else(invalid_evidence)?.last;
             let mut at = first;
             let mut openings = Vec::new();

@@ -505,7 +505,7 @@ impl TableCat {
         if record.is_derived() { return Ok(self.derive(record)); }
         if record.cold_successor().is_some() { return Ok(self.clone()); }
         let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
-            .chain(p.tail.map(|(lo, _)| Version(lo.0.saturating_add(1)))).min().unwrap_or(at);
+            .chain(p.tail.map(|(lo, _)| lo.next_or_last())).min().unwrap_or(at);
         // The outputs hold no row below it, and a file that still said so would be rewritten again for ever.
         let first = record.dropped_below().map_or(first, |below| first.max(below));
         let mut next = self.clone();

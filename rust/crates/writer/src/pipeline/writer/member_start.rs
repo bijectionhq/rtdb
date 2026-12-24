@@ -82,9 +82,9 @@ impl WriterCore {
             return Ok(MemberStart::OwnCursor);
         };
         // The floor has passed the change itself, so a start before it promises a page that is expired.
-        let woke_at = Version(woken.quiet_through.0.saturating_add(1));
+        let woke_at = woken.quiet_through.next_or_last();
         if head.meta.check_retained_version(woke_at).is_err() { return Ok(MemberStart::OwnCursor); }
-        let complete = Version(wake.host.first_version().0.saturating_sub(1));
+        let complete = wake.host.first_version().previous_or_first();
         Ok(woken.start(complete, entry.enrolled_at, |after| {
             head.meta.idle_lane_goes_on_from(&row.table, after, woke_at)
         }))

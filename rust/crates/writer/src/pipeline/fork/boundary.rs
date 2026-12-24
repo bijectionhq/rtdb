@@ -80,7 +80,7 @@ impl WriterCore {
         }
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let stand = seat.stand();
-        if &stand.segment.genesis != hot || end.0.checked_add(1) != Some(hot.base.0) {
+        if &stand.segment.genesis != hot || end.next() != Some(hot.base) {
             return Err(ambiguous("The reader is not seated on the supplied boundary"));
         }
         if let Some(winner) = self.published_boundary(log, hot).await? {

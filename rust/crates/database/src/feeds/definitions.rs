@@ -68,7 +68,7 @@ pub(super) async fn add_schema_touches(
     let declared = |at| meta.definition_at_version(name, at)
         .map(|definition| (definition.generation, definition.dropped, definition.visibility.as_ref()));
     for at in commits {
-        let before = Version(at.0.saturating_sub(1));
+        let before = at.previous_or_first();
         let same_rows = match (registered.at(before.0), registered.at(at.0)) {
             (Some(before), Some(after)) => before.def.shows_rows_as(&after.def),
             _ => false,

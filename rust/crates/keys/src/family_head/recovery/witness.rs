@@ -28,6 +28,7 @@ use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds, ef
 use rtdb_value::{
     algebra::join::reaches,
     coord::Version,
+    counter::next_u64,
     error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
@@ -425,7 +426,7 @@ impl CellRecord {
     /// Append one non-publication change to the issuer chain and to the latest publication's successors.
     fn link(&mut self, change: &CellChange<'_>) -> Result<()> {
         let effect = Sha256::digest(canonical(CHANGE, change)?).into();
-        let position = self.head.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
+        let position = next_u64(self.head.position, || fault("Cell witness position exhausted"))?;
         let link = ClosureLink { before: self.head, position, effect };
         self.head = link.after()?;
         if let Some(latest) = &mut self.latest {
@@ -1083,7 +1084,7 @@ impl CoverageJournal for RecoveryWitness {
             let judged: Vec<_> = manifest.certified_here().map(|cut| live_end(cut, &live, now)).collect();
             one_lives(&judged)?;
             let before = record.head;
-            let position = before.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
+            let position = next_u64(before.position, || fault("Cell witness position exhausted"))?;
             record.head = ClosureLink { before, position, effect: digest }.after()?;
             record.latest = Some(PublicationRecord { digest, barrier: manifest.barrier, before, successors: Vec::new() });
             Ok(before)

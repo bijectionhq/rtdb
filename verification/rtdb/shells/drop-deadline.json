@@ -272,7 +272,7 @@
       ],
       "require": {
         "Drop selects its evidence at the exact keeper predecessor": "fn judge_drop\\([\\s\\S]*?if \\*scope != DropScope::observed\\(version, &committed\\.standing\\) \\{ return Err\\(rtdb_cell_records::standing::quarantined\\(db\\)\\); \\}[\\s\\S]*?async fn drop_selected\\([\\s\\S]*?self\\.judge_drop\\(db, version, &committed, unparkable, &evidence\\)\\?;\\s*let selected = DropScope::observed\\(version, &committed\\.standing\\);[\\s\\S]*?\\(through,\\s*PreparedTerminal::Drop\\s*\\{\\s*predecessor:\\s*version,\\s*database:\\s*db,\\s*cut:\\s*through\\.0,\\s*over_restore:\\s*None,\\s*evidence\\s*\\},\\s*None\\)[\\s\\S]*?\\(batch\\.last,\\s*PreparedTerminal::HeldDrop\\s*\\{\\s*predecessor:\\s*version,\\s*held,\\s*sent:\\s*incident\\.sent,\\s*evidence\\s*\\},\\s*Some\\(batch\\)\\)[\\s\\S]*?let\\s*envelope\\s*=\\s*encode_terminal\\(&prepared\\)\\?;\\s*let\\s*ended\\s*=\\s*self\\.seal\\(db,\\s*committed\\.head\\.version,\\s*rtdb_log::terminal::drop_seal\\(through\\),\\s*envelope,\\s*bound\\)\\.await\\?;",
-        "Drop opens evidence from the selected version and database": "database != db \\|\\| predecessor\\.checked_add\\(1\\) != Some\\(head\\.version\\.0\\)\\s*\\|\\|\\s*predecessor\\s*!=\\s*cut\\.head_version\\s*\\|\\|\\s*order\\.successor\\.0"
+        "Drop opens evidence from the selected version and database": "database != db \\|\\| !follows\\(head\\.version\\.0, predecessor\\)\\s*\\|\\|\\s*predecessor\\s*!=\\s*cut\\.head_version\\s*\\|\\|\\s*order\\.successor\\.0"
       }
     },
     {

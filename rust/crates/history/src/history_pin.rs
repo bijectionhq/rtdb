@@ -485,8 +485,8 @@ impl CursorPinWindow {
     }
 
     pub fn from_expiry(expires: Timestamp) -> Self {
-        const NOTICE_MICROS: i64 = CURSOR_PIN_NOTICE.as_micros() as i64;
-        Self { warn_at: Timestamp(expires.0.saturating_sub(NOTICE_MICROS)), expires }
+        const NOTICE_MICROS: u64 = CURSOR_PIN_NOTICE.as_micros() as u64;
+        Self { warn_at: expires.before_at_the_earliest(NOTICE_MICROS), expires }
     }
 }
 

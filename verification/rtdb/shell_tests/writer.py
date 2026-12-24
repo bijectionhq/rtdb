@@ -890,7 +890,7 @@ class WriterShellTests(ShellCase):
              "retire_through: retired_through.max(identity.writer_epoch).max(view.writer_epoch),",
              "retire_through: retired_through.max(identity.writer_epoch),"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
-             "let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;",
+             "let successor_epoch = next_u64(began, exhausted)?;",
              "let successor_epoch = began;"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
              "SealOp::Seat {\n                expected_version: over, permit: Permit::Own, writer_epoch: epoch, next_standing: resuming.clone(),",

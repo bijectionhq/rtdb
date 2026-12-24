@@ -234,7 +234,7 @@
         "rust/crates/fold-persisted/src/persisted/cold_manifests.rs"
       ],
       "require": {
-        "the archived runs of a feed page are chosen by position and never by time": "(?s)pub async fn load_cold_tries_covering\\((?:(?!\\n\\}).)*?ColdReadWindow \\{ from: Timestamp::MIN, to: Timestamp::MAX \\};\\s*let written = Version\\(after\\.0\\.saturating_add\\(1\\)\\);\\s*let mut tries = matching_cold_tries\\(snapshot, storage, memory, table, every, written, \\|_\\| Ok\\(true\\), None\\)\\.await\\?;\\s*tries\\.retain\\(\\|trie\\| trie\\.covers\\(after, upper\\)\\);"
+        "the archived runs of a feed page are chosen by position and never by time": "(?s)pub async fn load_cold_tries_covering\\((?:(?!\\n\\}).)*?ColdReadWindow \\{ from: Timestamp::MIN, to: Timestamp::MAX \\};\\s*let written = after\\.next_or_last\\(\\);\\s*let mut tries = matching_cold_tries\\(snapshot, storage, memory, table, every, written, \\|_\\| Ok\\(true\\), None\\)\\.await\\?;\\s*tries\\.retain\\(\\|trie\\| trie\\.covers\\(after, upper\\)\\);"
       }
     },
     {
