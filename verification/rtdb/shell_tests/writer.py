@@ -637,7 +637,7 @@ class WriterShellTests(ShellCase):
             ("AD1 ordered binding disclosure requires every selected write label",
              ".any(|binding| !judged.writes_label(Some(&binding.place)))", ".any(|_| false)"),
             ("AD1 every ordered creation runs the mint admission check",
-             "if !binding_time.admits_create(unit)", "if false"),
+             "attached, binding_time.admits_create(unit))", "attached, true)"),
             ("AD1 existing retirement heads activate the horizon when configuration is absent",
              "windows = Some(windows.map_or(frontier.windows, |current| current.join(frontier.windows)));",
              "windows = windows.map(|current| current.join(frontier.windows));"),

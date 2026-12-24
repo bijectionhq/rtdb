@@ -103,7 +103,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "submit work counts only reached guards and mutations": "(?s)fn guard_conflict<.*?if let Some\\(work\\) = view\\.work \\{ work\\.guard_checked\\(\\); \\}.*?fn materialize<.*?for \\(mutation, op\\) in ops\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*mutation_starts\\.push\\(\\(op, writes\\.len\\(\\)\\)\\);\\s*if\\ let\\ Materialization::MandatoryLocal\\(tables\\)\\ \\|\\ Materialization::ScopedCandidate\\(tables\\)\\ =\\ \\&materialization\\s*\\&\\&\\ !scoped_candidate_edit\\(op,\\ tables\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\ let\\ Some\\(work\\)\\ =\\ judged\\.work && !matches!\\(op, Mutation::Observe\\(_\\)\\)\\ \\{\\ work\\.mutation_checked\\(\\);\\ \\}"
+        "submit work counts only reached guards and mutations": "(?s)fn guard_conflict<.*?if let Some\\(work\\) = view\\.work \\{ work\\.guard_checked\\(\\); \\}.*?fn materialize<.*?for \\(mutation, op\\) in ops\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*mutation_starts\\.push\\(\\(op, writes\\.len\\(\\)\\)\\);\\s*if\\s*materialization\\.tables\\.is_some_and\\(\\|tables\\|\\s*!scoped_candidate_edit\\(op,\\s*tables\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\ let\\ Some\\(work\\)\\ =\\ judged\\.work && !matches!\\(op, Mutation::Observe\\(_\\)\\)\\ \\{\\ work\\.mutation_checked\\(\\);\\ \\}"
       }
     },
     {

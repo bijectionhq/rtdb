@@ -5,8 +5,8 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "LW the exact descendant witness precedes ordered closure and attachment": "\\.witness\\(binding, binding\\.intent\\.unit\\(\\), descendant\\)[\\s\\S]*?let witness = adoption_witness\\(overlay\\.view\\.view, binding, mutation, binding_ref_index\\)\\?;[\\s\\S]*?let evidence = overlay\\.view\\.view\\.unit_binding\\(binding, &carrier_key\\)\\?;[\\s\\S]*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(closed\\(\\)\\); \\}[\\s\\S]*?BindingIntent::Attach \\{ descendant, \\.\\. \\} => \\{\\s*if !attached \\{[\\s\\S]*?binding\\.put_attachment\\(descendant, issued\\)",
-        "LW adoption removes the corresponding subject record only when it creates a binding": "if append_binding \\{\\s*if !binding_time\\.admits_create\\(unit\\)[\\s\\S]*?binding\\.put_live\\(unit, issued_at\\)[\\s\\S]*?if attached \\{ emitted\\.push\\(binding\\.end_attachment\\(\\)\\); \\}"
+        "LW the exact descendant witness precedes ordered closure and attachment": "\\.witness\\(binding,\\s*binding\\.intent\\.unit\\(\\),\\s*descendant\\)[\\s\\S]*?let\\s*witness\\s*=\\s*adoption_witness\\(overlay\\.view\\.view,\\s*binding,\\s*mutation,\\s*binding_ref_index\\)\\?;[\\s\\S]*?let\\s*evidence\\s*=\\s*overlay\\.view\\.view\\.unit_binding\\(binding,\\s*\\&carrier_key\\)\\?;[\\s\\S]*?if\\s*closing\\.contains\\(\\&bytes\\)\\s*\\{\\s*return\\s*Err\\(closed\\(\\)\\);\\s*\\}[\\s\\S]*?\\(PointWrite::Attach,\\s*Some\\(descendant\\)\\)\\s*=>\\s*emitted\\.push\\(binding\\.put_attachment\\(descendant,\\s*issued_at\\(\\)\\?\\)\\),",
+        "LW adoption removes the corresponding subject record only when it creates a binding": "\\(PointWrite::Bind\\s*\\{\\s*ends_attachment\\s*\\},\\s*_\\)\\s*=>\\s*\\{[\\s\\S]*?emitted\\.push\\(binding\\.put_live\\(unit,\\s*issued_at\\)\\);\\s*if\\s*ends_attachment\\s*\\{\\s*emitted\\.push\\(binding\\.end_attachment\\(\\)\\);\\s*\\}"
       }
     },
     {

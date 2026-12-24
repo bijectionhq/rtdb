@@ -5,7 +5,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (\u00a72.10-H.19 G9, FINAL RULE)": "let mut units = held_attachments\\(&hold\\.id, image\\);\\s*units\\.retain\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_none\\(\\) \\|\\| !closing\\.contains\\(unit\\)\\);"
+        "G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (§2.10-H.19 G9, FINAL RULE)": "let\\s*mut\\s*units\\s*=\\s*held_attachments\\(\\&hold\\.id,\\s*image\\);\\s*units\\.retain\\(\\|unit\\|\\s*held_account::copy_carries\\(GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\),\\s*closing\\.contains\\(unit\\)\\)\\);"
       }
     }
   ]

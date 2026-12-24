@@ -282,10 +282,9 @@ class TransactionShellTests(ShellCase):
             # inline everything (TooLarge)
             # non-deterministic copy key (duplicate copies)
             (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
-             'if ahead { copies_ahead += 1; } else { copies.push(copy); }',
-             ('copies.push(copy);', 'if !ahead { copies.push(copy); }')),
+             'taken: copy.is_none(), ahead,', ('taken: copy.is_none(), ahead: false,',)),
             (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
-             'if first {\n                                    if ahead {', ('{\n                                    if ahead {',)),
+             'repeated: copy.as_ref().is_some_and(|copy| !held_keys.insert(copy.key())),', ('repeated: false,',)),
             (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
              'if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {',
              ('if true {',)),
@@ -298,7 +297,7 @@ class TransactionShellTests(ShellCase):
              'held_attachments(&hold.id, image)',
              ('image.units.clone()',)),
             (older, 'G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (\u00a72.10-H.19 G9, FINAL RULE)',
-             '    units.retain(|unit| GenerationUnit::from_unit(unit).is_none() || !closing.contains(unit));\n',
+             '    units.retain(|unit| held_account::copy_carries(GenerationUnit::from_unit(unit).is_some(), closing.contains(unit)));\n',
              ('',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -603,9 +602,9 @@ class TransactionShellTests(ShellCase):
     def test_held_erasure_preserves_subject_copies_and_masks_holds_and_exact_generations(self):
         for law, original, mutant in (
             ("a new held image drops only the generations its decision closes",
-             "units.retain(|unit| GenerationUnit::from_unit(unit).is_none() || !closing.contains(unit));", ""),
+             "units.retain(|unit| held_account::copy_carries(GenerationUnit::from_unit(unit).is_some(), closing.contains(unit)));", ""),
             ("a new held image drops only the generations its decision closes",
-             "GenerationUnit::from_unit(unit).is_none() || !closing", "!closing"),
+             "copy_carries(GenerationUnit::from_unit(unit).is_some(), ", "copy_carries(true, "),
             ("the erase writes the original image before applying source masks",
              "Value::Binary(held_image(image))", "Value::Binary(Vec::new())"),
             ("the erase writes the original image before applying source masks",
@@ -1508,9 +1507,9 @@ class TransactionShellTests(ShellCase):
     def test_lineage_attachment_mutants(self):
         for law, original, mutant in (
             ("LW the exact descendant witness precedes ordered closure and attachment",
-             "if !attached {", "if true {"),
+             "(PointWrite::Attach, Some(descendant)) => emitted.push(", "(PointWrite::Nothing, Some(descendant)) => emitted.push("),
             ("LW adoption removes the corresponding subject record only when it creates a binding",
-             "if attached { emitted.push(binding.end_attachment()); }",
+             "if ends_attachment { emitted.push(binding.end_attachment()); }",
              ""),
             ("LW replay requires the exact recorded anchor-owner verdict",
              "if recorded != expected { return Err(invalid_record()); }", "if false { return Err(invalid_record()); }"),
@@ -1582,20 +1581,20 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_owner_binding_refuses_closed_and_reuses_live_incarnation(self):
-        closed = "(_, BindingState::Closed) => Err(BindingRefusal::Closed)"
-        live = "(_, BindingState::Live(unit)) if unit == proposed => Ok(BindingDecision::Existing(unit))"
-        conflict = "(_, BindingState::Live(current)) => Err(BindingRefusal::Conflict { current })"
-        vacant = "(BindingIntent::Propose(unit), BindingState::Vacant) =>"
+        closed = "BindingState::Closed => Err(BindingRefusal::Closed)"
+        live = "if unit.same(proposed) {\n                Ok(BindingDecision::Existing(unit))"
+        conflict = "Err(BindingRefusal::Conflict { current: unit })"
+        vacant = "BindingIntent::Propose(unit) => Ok(BindingDecision::Create(unit)),"
         for law, original, mutant in (
             ("a binding never attaches a closed or nonmatching incarnation", closed,
-             "(_, BindingState::Closed) => Ok(BindingDecision::Create(proposed))"),
-            ("a binding never attaches a closed or nonmatching incarnation", live, live.replace("unit == proposed", "true")),
+             "BindingState::Closed => Ok(BindingDecision::Create(proposed))"),
+            ("a binding never attaches a closed or nonmatching incarnation", live, live.replace("unit.same(proposed)", "true")),
             ("a binding never attaches a closed or nonmatching incarnation", conflict,
-             conflict.replace("Err(BindingRefusal::Conflict { current })", "Ok(BindingDecision::Existing(current))")),
+             "Ok(BindingDecision::Existing(unit))"),
             ("a binding retry uses the live incumbent and creation requires vacancy", live,
              live.replace("Existing(unit)", "Create(unit)")),
             ("a binding retry uses the live incumbent and creation requires vacancy", vacant,
-             "(BindingIntent::Propose(unit), _) =>"),
+             "BindingIntent::Propose(unit) | BindingIntent::Existing(unit) => Ok(BindingDecision::Create(unit)),"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
@@ -3194,7 +3193,7 @@ class TransactionShellTests(ShellCase):
              "new_units(self.all_ops(), self.selected_adds(Branch::Primary))",
              "new_units(self.ops.iter(), &[])"),
             ("condition bounds read the predecessor and the resulting writes compose within each row",
-             "match accumulated.or(live) {", "match live {"),
+             "match edited {", "match live {"),
             ("the row that an add creates fills the gap between the live slices of the row, as the mutations before the add leave them",
              ".iter().filter(|row| row.live_at(self.time)).map(|row| row.valid)", ".iter().map(|row| row.valid)"),
             ("the row that an add creates fills the gap between the live slices of the row, as the mutations before the add leave them",
@@ -3283,7 +3282,7 @@ class TransactionShellTests(ShellCase):
             ("an add's expiry is admitted only in a table with a lifetime",
              "if add.expires.is_some() && !def.expires { return Err(Refusal::InvalidMutation { mutation }); }", ""),
             ("a missing opening tests each request before combining output deadlines and continues after false",
-             "passed &= live.is_some() || expiry_live_at(add.expires, view.time);\n", ""),
+             "unexpired: expiry_live_at(add.expires, view.time), accepted,", "unexpired: true, accepted,"),
             ("a put already expired at the commit refuses Expired",
              "if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
             ("an add whose row would be expired at the commit refuses Expired",
@@ -4292,18 +4291,16 @@ class TransactionShellTests(ShellCase):
         shell = "held-copy-subject-erase"
         law = "no copy is made of a version whose held unit an erase named, in its own batch or before it, and the erase goes on"
         self.check_rejected_replacements(
-            shell, law, "if closing.contains(unit) || view.is_erased(unit).map_err(|_| Refusal::EvidenceUnavailable)? { return Ok(None); }",
-            ("if closing.contains(unit) { return Ok(None); }",
-             "if view.is_erased(unit).map_err(|_| Refusal::EvidenceUnavailable)? { return Ok(None); }",
-             "if closing.contains(unit) || view.is_erased(unit).map_err(|_| Refusal::EvidenceUnavailable)? { return Err(Refusal::EvidenceUnavailable); }"))
+            shell, law, "if closing.contains(*unit) { Ok(true) } else { view.is_erased(unit) }",
+            ("Ok(closing.contains(*unit))", "view.is_erased(unit)"))
+        self.check_rejected_replacements(shell, law, "Err(Barred::Closed(_)) => true,", ("Err(Barred::Closed(_)) => false,",))
         self.check_rejected_replacements(
             shell, "both copying paths of an erase take their copy from the one function",
-            "match kept_copy(view, hold, source, image, &closing, database)? {",
-            ("match Some(held_copy(hold, source, image, &closing, database)) {",))
+            "let copy = kept_copy(view, hold, source, image, &closing, database)?;",
+            ("let copy = Some(held_copy(hold, source, image, &closing, database));",))
         self.check_rejected_replacements(
             shell, "both copying paths of an erase take their copy from the one function",
-            "                            }\n                            None => losses.add(LossKind::NotCopied, &hold.id),",
-            ("                            }\n                            None => {},",))
+            "for _ in 0..account.lost { losses.add(LossKind::NotCopied, &hold.id); }", ("",))
         self.check_rejected_replacements(
             shell, "the judge refuses an erase whose held units do not stand beside their own units",
             "|| !crate::erase::names_its_held_units(erase)", ("",))
@@ -4360,9 +4357,9 @@ class TransactionShellTests(ShellCase):
             ("the judge refuses a hold that names no unit or a unit of another kind",
              "!crate::erase::names_what_it_is_on(hold)", ("hold.id.is_empty()",)),
             ("an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written, and any other such unit is told by its place",
-             "                    if !standing.is_empty() { return Err(Refusal::HoldUnfound { mutation, places: standing }); }\n", ("",)),
+             ".map_err(|places| Refusal::HoldUnfound { mutation, places })?;", (".unwrap_or_default();",)),
             ("an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written, and any other such unit is told by its place",
-             "losses.unfound(unfound.into_iter().map(|(place, _)| place).collect());", ("",)),
+             "losses.unfound(unfound);", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -5380,26 +5377,25 @@ class TransactionShellTests(ShellCase):
             ("unique prefix counts require signed coverage from every owner at their decision basis",
              "if !coverage?.complete() {\n                        return Err(rtdb_fold_persisted::index::section_missing(&table));", "if false { unreachable!();"),
             ("unique conditions run on the selected arm after materializing its overlay",
-             "check_unique(&mut changed_holders, condition, mutation)", "Ok::<(), Refusal>(())"),
+             "check_unique(changed, condition, mutation)", "Ok::<(), Refusal>(())"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
              "require_observed_arm(judged, head, submit, Branch::Alternative)?;", ""),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "return Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition));", "return Ok(());"),
+             "Next::Moved => return Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition)),", "Next::Moved => {}"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "match check_unique(&mut changed_holders, tuple, 0) {", "match Ok::<(), Refusal>(()) {"),
+             "match arm::chosen(&unique.checks) {", "match arm::chosen(&[]) {"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "if !fits {", "if fits {"),
+             "arm::after_scope(materialization.pass, fits)", "arm::after_scope(materialization.pass, !fits)"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             ("if duplicate {\n"
-              "            return judge_arm(judged, submit, Candidate::Alternative, identity, reclaims).map(Some);"),
-             ("if duplicate {\n"
-              "            return judge_arm(judged, submit, Candidate::Primary, identity, reclaims).map(Some);")),
+             "Together::Duplicate => return judge_arm(judged, submit, Candidate::Alternative, identity, reclaims).map(Some),",
+             "Together::Duplicate => return judge_arm(judged, submit, Candidate::Primary, identity, reclaims).map(Some),"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "Err(cause) => return Err(cause.at(SubmitSite::Condition)),", "Err(cause) => return Err(cause),"),
+             "unique.cause.unwrap_or(Refusal::EvidenceUnavailable).at(SubmitSite::Condition)", "unique.cause.unwrap_or(Refusal::EvidenceUnavailable)"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "for tuple in condition.unique_conditions() {", "for tuple in condition.unique_conditions().iter().take(1) {"),
+             "condition.unique_conditions().iter().map(", "condition.unique_conditions().iter().take(1).map("),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "if !unread.is_empty() { return Err(Refusal::UniqueUnread(unread)); }", ""),
+             "Together::Unread => return Err(Refusal::UniqueUnread(unique.unread)),\n            Together::Duplicate =>",
+             "Together::Unread | Together::Duplicate =>"),
             ("unique conditions clear the whole tuple domain before reading its signed count",
              "overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;", ""),
             ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",

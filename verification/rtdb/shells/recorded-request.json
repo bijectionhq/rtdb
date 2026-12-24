@@ -41,9 +41,7 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/tx/src/family/request/recorded.rs"
-      ],
+      "paths": ["rust/crates/tx/src/family/request/recorded.rs"],
       "require": {
         "only an applied arm, or the arm a bound had no room for, is kept": "BatchOutcome::Writes\\s+\\{\\s+branch,\\s+\\.\\.\\s+\\}\\s+=>\\s+Self::Applied\\(\\*branch\\),\\s+BatchOutcome::Refused\\(cause\\)\\s+=>\\s+cause\\.bound_denial\\(\\)\\.map_or\\(Self::Refused,\\s+\\|\\(branch,\\s+_\\)\\|\\s+Self::Full\\(branch\\)\\),",
         "a record takes its operations from the kept arm alone and withholds every guard and the other arm": "let\\s+ops\\s+=\\s+match\\s+kept_arm::arm_of\\(answered,\\s+&submit\\.ops,\\s+submit\\.selected_ops\\(Branch::Alternative\\)\\)\\s+\\{\\s+KeptArm::Whole\\(ops\\)\\s+=>\\s+ops\\.to_vec\\(\\),\\s+KeptArm::Nothing\\s+=>\\s+Vec::new\\(\\),\\s+KeptArm::Missing\\s+=>\\s+return\\s+Err\\(invalid_record\\(\\)\\),\\s+\\};[\\s\\S]*?premises:\\s+commitments\\.premises,\\s+primary:\\s+\\(!primary\\)\\.then_some\\(commitments\\.primary\\),\\s+alternative:\\s+commitments\\.alternative\\.filter\\(\\|_\\|\\s+!alternative\\),\\s+blinding:\\s+submit\\.blinding\\.zip\\(kept\\)\\.map\\(\\|\\(blinding,\\s+branch\\)\\|\\s+blinding\\.of_part\\(branch\\.into\\(\\)\\)\\),[\\s\\S]*?blinding:\\s+None,[\\s\\S]*?guards:\\s+Vec::new\\(\\),\\s+ops,\\s+alternative:\\s+None,",
@@ -56,44 +54,34 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/tx/proto/outcome.proto"
-      ],
+      "paths": ["rust/crates/tx/proto/outcome.proto"],
       "require": {
         "a recorded submission has no field for a guard, a condition or an arm that was not answered": "message\\s+RecordedSubmission\\s+\\{\\s+optional\\s+bytes\\s+principal\\s+=\\s+1;\\s+optional\\s+bytes\\s+database_id\\s+=\\s+2;\\s+optional\\s+bytes\\s+retry_key\\s+=\\s+3;\\s+optional\\s+HistoryWindow\\s+within\\s+=\\s+4;\\s+optional\\s+bytes\\s+fence_actor\\s+=\\s+5;\\s+optional\\s+string\\s+fence_lineage\\s+=\\s+6;\\s+optional\\s+FencePremises\\s+fences\\s+=\\s+7;\\s+optional\\s+bytes\\s+publication_manifest\\s+=\\s+8;\\s+optional\\s+bytes\\s+publication_intent\\s+=\\s+9;\\s*(?://[^\\n]*\\n\\s*)*optional\\s+bytes\\s+premises\\s+=\\s+10;\\s*(?://[^\\n]*\\n\\s*)*optional\\s+bytes\\s+primary\\s+=\\s+11;\\s*(?://[^\\n]*\\n\\s*)*optional\\s+bytes\\s+alternative\\s+=\\s+12;\\s*(?://[^\\n]*\\n\\s*)*oneof\\s+kept\\s+\\{\\s+RequestArm\\s+applied_primary\\s+=\\s+13;\\s+RequestArm\\s+applied_alternative\\s+=\\s+14;\\s+RequestArm\\s+full_primary\\s+=\\s+15;\\s+RequestArm\\s+full_alternative\\s+=\\s+16;\\s+\\}\\s*(?://[^\\n]*\\n\\s*)*optional\\s+bytes\\s+blinding\\s+=\\s+17;\\s*(?://[^\\n]*\\n\\s*)*optional\\s+bool\\s+names_binding\\s+=\\s+18;\\s+\\}",
         "a transaction record carries no request": "reserved\\s+8;\\s+reserved\\s+\"request\";[\\s\\S]*?optional\\s+bytes\\s+recorded_request\\s+=\\s+17;"
       }
     },
     {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
-      ],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/judgment.rs"],
       "require": {
         "a decision's record is formed from its request and its own outcome": "let\\s+recorded\\s+=\\s+RecordedRequest::of_canonical\\(request,\\s+\\&input\\.canonical_request,\\s+Answered::of\\(batch\\.outcome\\(\\)\\)\\)\\?;[\\s\\S]*?request:\\s+Some\\(recorded\\),"
       }
     },
     {
-      "paths": [
-        "rust/crates/tx/src/transact/decide.rs"
-      ],
+      "paths": ["rust/crates/tx/src/transact/decide.rs"],
       "require": {
         "a native decision's record keeps no part of its request": "request:\\s+Some\\(RecordedRequest::of_canonical\\(request,\\s+\\&canonical_request,\\s+Answered::Refused\\)\\?\\),"
       }
     },
     {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
-      ],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
       "require": {
         "replay refuses a record that keeps another arm than its frame answered": "if\\s+adapter\\.answered\\s+!=\\s+Answered::of\\(frame\\.outcome\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(invalid_record\\(\\)\\);\\s+\\}"
       }
     },
     {
-      "paths": [
-        "rust/crates/typed/src/judge.rs"
-      ],
+      "paths": ["rust/crates/typed/src/judge.rs"],
       "require": {
-        "no arm is kept, named, disclosed or passed over before all its units and labels are judged": "fn\\s*require_open_bindings<V:\\s*Predecessor>\\([\\s\\S]*?if\\s*matches!\\(binding\\.intent,\\s*BindingIntent::Propose\\(_\\)\\)\\s*\\&\\&\\s*!view\\.binding_time\\(\\)\\.admits_proposal\\(unit\\)\\s*\\{[\\s\\S]*?adoption_witness\\(view,\\s*binding,\\s*mutation,\\s*binding_ref_index\\)\\?[\\s\\S]*?if\\s*closing\\.contains\\(\\&unit\\.bytes\\(\\)\\)\\s*\\{\\s*return\\s*Err\\(closed\\(\\)\\);\\s*\\}[\\s\\S]*?Ok\\(_\\)\\s*=>\\s*\\{\\}\\s*Err\\(BindingRefusal::Conflict\\s*\\{\\s*current\\s*\\}\\)\\s*if\\s*matches!\\(binding\\.intent,\\s*BindingIntent::Existing\\(_\\)\\)\\s*=>\\s*return\\s*Err\\(Refusal::BindingConflict\\s*\\{\\s*mutation,\\s*current,\\s*binding_ref_index,\\s*binding_ref:\\s*binding\\.clone\\(\\)\\s*\\}\\),\\s*Err\\(BindingRefusal::Conflict\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\}\\s*Err\\(BindingRefusal::Park\\)\\s*=>\\s*return\\s*Err\\(Refusal::BindingParked\\),\\s*Err\\(BindingRefusal::Closed\\)\\s*=>\\s*return\\s*Err\\(closed\\(\\)\\),\\s*Err\\(BindingRefusal::WrongCell\\)\\s*=>\\s*return\\s*Err\\(invalid\\(\\)\\),[\\s\\S]*?fn\\s+materialize[\\s\\S]*?if\\s*ops\\.iter\\(\\)\\.flat_map\\(Mutation::binding_refs\\)\\s*\\.any\\(\\|binding\\|\\s*!judged\\.writes_label\\(Some\\(\\&binding\\.place\\)\\)\\)(?:(?!judge_arm\\(|bounds::spend\\()[\\s\\S])*?if\\s*defer_bindings\\s*\\{\\s*require_open_bindings\\(judged,\\s*ops,\\s*\\&closing\\)\\?;\\s*\\}(?:(?!judge_arm\\(|bounds::spend\\()[\\s\\S])*?\\{\\s*bindings,\\s*\\.\\.\\s*\\}\\s*=\\s*op\\s*\\&\\&\\s*!defer_bindings\\s*\\{\\s*bind_carrier\\((?:(?!judge_arm\\(|bounds::spend\\()[\\s\\S])*?let\\s*bind\\s*=\\s*!add\\.bindings\\.is_empty\\(\\)\\s*\\&\\&\\s*!defer_bindings;[\\s\\S]*?if\\s+bind\\s+\\{\\s*bind_carrier\\([\\s\\S]*?if\\s*!fits\\s*\\{[\\s\\S]*?if\\s*duplicate\\s*\\{[\\s\\S]*?match\\s*bounds::spend\\(judged,\\s*\\&ordered,\\s*fit,\\s*reclaims\\)\\s*\\{\\s*Ok\\(bounds::Spend::DoesNotFit\\(failed\\)\\)\\s*=>[\\s\\S]*?Ok\\(bounds::Spend::Refused\\(cause\\)\\)\\s*=>",
+        "no arm is kept, named, disclosed or passed over before all its units and labels are judged": "fn\\s*require_open_bindings<V:\\s*Predecessor>\\([\\s\\S]*?if\\s*matches!\\(binding\\.intent,\\s*BindingIntent::Propose\\(_\\)\\)\\s*\\&\\&\\s*!view\\.binding_time\\(\\)\\.admits_proposal\\(unit\\)\\s*\\{[\\s\\S]*?adoption_witness\\(view,\\s*binding,\\s*mutation,\\s*binding_ref_index\\)\\?[\\s\\S]*?if\\s*closing\\.contains\\(\\&unit\\.bytes\\(\\)\\)\\s*\\{\\s*return\\s*Err\\(closed\\(\\)\\);\\s*\\}[\\s\\S]*?Ok\\(_\\)\\s*=>\\s*\\{\\}\\s*Err\\(BindingRefusal::Conflict\\s*\\{\\s*current\\s*\\}\\)\\s*if\\s*matches!\\(binding\\.intent,\\s*BindingIntent::Existing\\(_\\)\\)\\s*=>\\s*return\\s*Err\\(Refusal::BindingConflict\\s*\\{\\s*mutation,\\s*current,\\s*binding_ref_index,\\s*binding_ref:\\s*binding\\.clone\\(\\)\\s*\\}\\),\\s*Err\\(BindingRefusal::Conflict\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\}\\s*Err\\(BindingRefusal::Park\\)\\s*=>\\s*return\\s*Err\\(Refusal::BindingParked\\),\\s*Err\\(BindingRefusal::Closed\\)\\s*=>\\s*return\\s*Err\\(closed\\(\\)\\),\\s*Err\\(BindingRefusal::WrongCell\\)\\s*=>\\s*return\\s*Err\\(invalid\\(\\)\\),[\\s\\S]*?fn\\s+materialize[\\s\\S]*?if\\s*ops\\.iter\\(\\)\\.flat_map\\(Mutation::binding_refs\\)\\s*\\.any\\(\\|binding\\|\\s*!judged\\.writes_label\\(Some\\(\\&binding\\.place\\)\\)\\)(?:(?!judge_arm\\(|bounds::spend\\()[\\s\\S])*?if\\s*defer_bindings\\s*\\{\\s*require_open_bindings\\(judged,\\s*ops,\\s*\\&closing\\)\\?;\\s*\\}(?:(?!judge_arm\\(|bounds::spend\\()[\\s\\S])*?\\{\\s*bindings,\\s*\\.\\.\\s*\\}\\s*=\\s*op\\s*\\&\\&\\s*!defer_bindings\\s*\\{\\s*bind_carrier\\((?:(?!judge_arm\\(|bounds::spend\\()[\\s\\S])*?let\\s*bind\\s*=\\s*!add\\.bindings\\.is_empty\\(\\)\\s*\\&\\&\\s*!defer_bindings;[\\s\\S]*?if\\s+bind\\s+\\{\\s*bind_carrier\\([\\s\\S]*?match\\s*arm::after_scope\\(materialization\\.pass,\\s*fits\\)\\s*\\{[\\s\\S]*?match\\s*arm::chosen\\(\\&unique\\.checks\\)\\s*\\{[\\s\\S]*?match\\s*bounds::spend\\(judged,\\s*\\&ordered,\\s*fit,\\s*reclaims\\)\\s*\\{\\s*Ok\\(bounds::Spend::DoesNotFit\\(failed\\)\\)\\s*=>[\\s\\S]*?Ok\\(bounds::Spend::Refused\\(cause\\)\\)\\s*=>",
         "an arm's closed units are judged before the bounds it spends from": "for\\s+write\\s+in\\s+emitted\\s+\\{[\\s\\S]*?unerased\\(view,\\s+\\&closing,\\s+\\&write,\\s+mutation\\)\\?;[\\s\\S]*?let\\s+bounded\\s+=\\s+match\\s+bounds::spend\\(judged,\\s+\\&ordered,\\s+fit,\\s+reclaims\\)\\s+\\{"
       }
     }

@@ -19,11 +19,15 @@ mod probe;
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unit;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod verdict;
 
 pub use probe::{
     AdoptionBasis, AdoptionRefusal, BindingIntent, BindingRef, BindingState, DescendantBindingProbe, ProbeBatchError, check_probe_batch,
 };
 pub use unit::BoundUnit;
+pub use verdict::{BindingDecision, BindingEvidence, BindingPoint, BindingRefusal};
+pub(crate) use verdict::{AttachmentTable, PointWrite, asks_attachment, point_write, reads_attachment};
 
 impl BindingRef {
     pub fn key(&self) -> Vec<u8> { rtdb_value::place::row_key(&self.place, &self.subject) }
@@ -284,43 +288,6 @@ impl SubjectScan {
     }
 }
 
-/// The ordered owner's observation of this point and the exact proposed unit.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BindingEvidence {
-    Vacant { point: BindingPoint },
-    Live { point: BindingPoint, unit: BoundUnit },
-    Freezing,
-    Closed,
-}
-
-impl BindingEvidence {
-    pub fn point(self) -> Option<BindingPoint> {
-        match self {
-            Self::Vacant { point } | Self::Live { point, .. } => Some(point),
-            Self::Freezing | Self::Closed => None,
-        }
-    }
-
-    pub fn decide(self, intent: BindingIntent, issued: Option<BoundUnit>) -> Result<BindingDecision, BindingRefusal> {
-        match self {
-            Self::Vacant { point } => {
-                let state = issued.map_or(BindingState::Vacant, BindingState::Live);
-                point.decide(intent, state)
-            }
-            Self::Live { point, unit } => point.decide(intent, BindingState::Live(unit)),
-            Self::Freezing => Err(BindingRefusal::Park),
-            Self::Closed => Err(BindingRefusal::Closed),
-        }
-    }
-}
-
-/// One storage address in an owner's binding index.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
-pub struct BindingPoint {
-    pub cell: u64,
-    pub subject: Digest,
-}
-
 /// Retirement positions on the deciding database's lineage chain and the evidence for the named descendant.
 #[derive(Clone, Debug, Default)]
 pub struct AdoptionEvidence {
@@ -418,7 +385,8 @@ impl<'de> serde::Deserialize<'de> for BoundUnit {
 }
 
 /// The immutable mint-time allowance of the RTDBIND2 format.
-pub const MINT_SKEW: Duration = Duration::from_secs(5);
+pub const MINT_SKEW: Duration = Duration::from_micros(MINT_SKEW_MICROS);
+const MINT_SKEW_MICROS: u64 = 5_000_000;
 
 /// Time evidence at one ordered decision. The two bounds serve different checks.
 #[derive(Clone, Copy, Debug, Default)]
@@ -440,9 +408,7 @@ impl BindingTime {
     }
 
     pub fn admits_create(self, unit: BoundUnit) -> bool {
-        self.witnessed_lower.is_some_and(|lower| {
-            unit.mint_micros() <= i128::from(lower.0) + MINT_SKEW.as_micros() as i128
-        })
+        self.witnessed_lower.is_some_and(|lower| verdict::minted_by(unit.mint_micros(), lower.0, MINT_SKEW_MICROS))
     }
 }
 
@@ -473,35 +439,11 @@ impl BoundUnit {
     fn mint_micros(self) -> i128 { i128::from(self.mint_ms()) * 1_000 }
 
     pub fn minted_after(self, birth_upper: Timestamp) -> bool {
-        self.mint_micros() > i128::from(birth_upper.0) + MINT_SKEW.as_micros() as i128
+        !verdict::minted_by(self.mint_micros(), birth_upper.0, MINT_SKEW_MICROS)
     }
 
     pub fn anchor(self) -> UnitAnchorKey {
         UnitAnchorKey::from_parts(self.cell, UnitDigest::of(&self.bytes()))
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BindingRefusal {
-    Closed,
-    Conflict { current: BoundUnit },
-    WrongCell,
-    Park,
-}
-
-/// Both verdicts attach the unit to the carrier.
-/// A create additionally writes the live binding with a create-only premise at the same cut.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BindingDecision {
-    Existing(BoundUnit),
-    Create(BoundUnit),
-}
-
-impl BindingDecision {
-    pub fn unit(self) -> BoundUnit {
-        match self {
-            Self::Existing(unit) | Self::Create(unit) => unit,
-        }
     }
 }
 
@@ -524,23 +466,6 @@ impl CarrierBindingVerdict {
         match self {
             Self::Binding { decision, .. } => decision.unit(),
             Self::LineageAttach(verdict) => verdict.unit,
-        }
-    }
-}
-
-impl BindingPoint {
-    pub fn decide(self, intent: BindingIntent, state: BindingState) -> Result<BindingDecision, BindingRefusal> {
-        let proposed = intent.unit();
-        match (intent, state) {
-            (BindingIntent::Adopt { .. } | BindingIntent::Attach { .. }, _) => Err(BindingRefusal::Closed),
-            (_, BindingState::Freezing) => Err(BindingRefusal::Park),
-            (_, BindingState::Closed) => Err(BindingRefusal::Closed),
-            _ if proposed.cell != self.cell => Err(BindingRefusal::WrongCell),
-            (_, BindingState::Live(unit)) if unit.cell != self.cell => Err(BindingRefusal::WrongCell),
-            (_, BindingState::Live(unit)) if unit == proposed => Ok(BindingDecision::Existing(unit)),
-            (_, BindingState::Live(current)) => Err(BindingRefusal::Conflict { current }),
-            (BindingIntent::Propose(unit), BindingState::Vacant) => Ok(BindingDecision::Create(unit)),
-            (BindingIntent::Existing(_), BindingState::Vacant) => Err(BindingRefusal::Closed),
         }
     }
 }
