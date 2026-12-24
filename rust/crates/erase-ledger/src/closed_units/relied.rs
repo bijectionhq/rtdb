@@ -30,6 +30,16 @@ pub struct Relied {
     entries: u64,
 }
 
+/// Why a reading gives no count.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Uncounted {
+    /// The ledger moved on while it was read. The next reading can count.
+    Moved,
+    /// An entry that the mark counts is neither listed nor counted by the head.
+    Short,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -51,29 +61,32 @@ pub open spec fn accounts(positions: Seq<u64>, through: Option<u64>, entries: u6
 }
 
 /// What a reader of `issuer`'s ledger relies on, where its listing `positions`, the head of the retirement and the masking mark,
-/// which counts `entries` through its position, agree. `None` where an entry is missing, also where the head that counted it is.
+/// which counts `entries` through its position, agree. No count where an entry is missing, also where the head that counted it is.
+/// The mark was read before the ledger, and a lost mark is refused before this ([`crate::masking_mark::decision::is_whole`]).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
-        Some(relied) => relied.owner() == issuer && relied.last() == gone_of(retired)
+        Ok(relied) => relied.owner() == issuer && relied.last() == gone_of(retired)
             && accounts(positions@, through, entries, relied.last()),
-        None => true,
+        Err(Uncounted::Short) => through is Some,
+        Err(Uncounted::Moved) => through matches Some(through) ==> (retired matches Some(retired) && through < retired.through),
     },
 ))]
 pub(crate) fn relied_on(
     issuer: DatabaseId, positions: &[u64], through: Option<u64>, entries: u64, retired: Option<Retirement>,
-) -> Option<Relied> {
+) -> Result<Relied, Uncounted> {
     let gone = retirement::entries(retired);
     match through {
         Some(through) => match counted(positions, through, entries, retirement::through(retired), gone) {
             Counted::First(_) => {}
-            Counted::Retired | Counted::Missing => return None,
+            Counted::Retired => return Err(Uncounted::Moved),
+            Counted::Missing => return Err(Uncounted::Short),
         },
         None => match retired {
-            Some(_) => return None,
-            None => if positions.len() > 1 { return None; },
+            Some(_) => return Err(Uncounted::Moved),
+            None => if positions.len() > 1 { return Err(Uncounted::Moved); },
         },
     }
-    Some(Relied { issuer, entries: gone })
+    Ok(Relied { issuer, entries: gone })
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -96,12 +109,13 @@ mod tests {
     fn a_head_that_is_lost_does_not_say_that_nothing_was_retired() {
         let head = Some(Retirement { through: 20, floor: 21, digest: [0; 32], entries: 2 });
         let relied = |positions: &[u64], through, entries, retired| relied_on(ISSUER, positions, through, entries, retired).map(|relied| relied.entries);
-        assert_eq!(relied(&[30, 40], Some(40), 4, head), Some(2));
-        assert_eq!(relied(&[30, 40], Some(40), 4, None), None, "the mark counts two entries more");
-        assert_eq!(relied(&[], Some(40), 4, None), None);
-        assert_eq!(relied(&[10, 20, 50], Some(20), 2, None), Some(0), "the mark did not reach the last one");
-        assert_eq!((relied(&[], None, 0, None), relied(&[10], None, 0, None)), (Some(0), Some(0)));
-        assert_eq!((relied(&[], None, 0, head), relied(&[10, 20], None, 0, None)), (None, None), "the mark is lost");
+        assert_eq!(relied(&[30, 40], Some(40), 4, head), Ok(2));
+        assert_eq!(relied(&[30, 40], Some(40), 4, None), Err(Uncounted::Short), "the mark counts two entries more");
+        assert_eq!(relied(&[], Some(40), 4, None), Err(Uncounted::Short));
+        assert_eq!(relied(&[30, 40], Some(10), 1, head), Err(Uncounted::Moved), "entries behind the mark were retired after it was read");
+        assert_eq!(relied(&[10, 20, 50], Some(20), 2, None), Ok(0), "the mark did not reach the last one");
+        assert_eq!((relied(&[], None, 0, None), relied(&[10], None, 0, None)), (Ok(0), Ok(0)));
+        assert_eq!((relied(&[], None, 0, head), relied(&[10, 20], None, 0, None)), (Err(Uncounted::Moved), Err(Uncounted::Moved)));
     }
 
     /// Unrun.

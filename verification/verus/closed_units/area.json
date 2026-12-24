@@ -1,5 +1,5 @@
 {
-  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". The number of entries that a reader relies on is made only where the listing and the head of the retirement account together for each entry that the masking mark counts, so a lost head is not a ledger that retired nothing. Runs that were opened before an entry was retired refuse whoever relies on it. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers.",
+  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". The number of entries that a reader relies on is made only where the listing and the head of the retirement account together for each entry that the masking mark counts, so a lost head is not a ledger that retired nothing. Runs that were opened before an entry was retired refuse whoever relies on it. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers. Premise, by name \"a mark is not lost without a trace\": a mark at no position is refused where its only entry carries a later number or where a run or a settled marker stands, and a mark that counts fewer entries than a settled marker is refused too. A ledger that lost its mark, its head, its entries, its runs and its settled markers together reads as one that never erased, and only the log says otherwise.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/closed_units.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
@@ -361,8 +361,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
-          "find": "Counted::Retired | Counted::Missing => return None,",
-          "replace": "Counted::Retired | Counted::Missing => {}"
+          "find": "Counted::Missing => return Err(Uncounted::Short),",
+          "replace": "Counted::Missing => {}"
         }
       ],
       "expect": [
@@ -378,8 +378,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
-          "find": "Some(Relied { issuer, entries: gone })",
-          "replace": "Some(Relied { issuer, entries: 0 })"
+          "find": "Ok(Relied { issuer, entries: gone })",
+          "replace": "Ok(Relied { issuer, entries: 0 })"
         }
       ],
       "expect": [
@@ -395,7 +395,7 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
-          "find": "None => if positions.len() > 1 { return None; },",
+          "find": "None => if positions.len() > 1 { return Err(Uncounted::Moved); },",
           "replace": "None => {}"
         }
       ],
@@ -437,6 +437,23 @@
         {
           "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
           "function": "is_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_is_told_as_a_race": {
+      "defect": "A ledger that lost an entry is told as one that moved on while it was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "find": "Counted::Missing => return Err(Uncounted::Short),",
+          "replace": "Counted::Missing => return Err(Uncounted::Moved),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "function": "relied_on",
           "category": "postcondition not satisfied"
         }
       ]

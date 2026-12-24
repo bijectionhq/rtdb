@@ -23,7 +23,7 @@ use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
 use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter}, missing, skipped, unconfigured};
-use super::{finished, retirement, settled::{Kept, Root, RootPastErases, opening}};
+use super::{finished, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
 use rtdb_layout::FIXED;
@@ -41,7 +41,7 @@ use rtdb_keys::{
 };
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered_hex, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Kind, Result}, id::{Iid, TableRef}, ordered_hex, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -422,7 +422,33 @@ impl MaskingMarks {
         let (retired, positions) = retained_positions(store, &self.domain, issuer).await?;
         let (mark, positions) = self.whole(store, issuer, mark, retired, positions).await?;
         crate::closed_units::relied_on(rtdb_value::coord::DatabaseId(*issuer.as_bytes()), &positions, mark.erase, mark.entries, retired)
-            .ok_or_else(|| mark.erase.map_or_else(|| missing(Db(issuer)), |through| short_of(issuer, through)))
+            .map_err(|uncounted| match (uncounted, mark.erase) {
+                (crate::closed_units::Uncounted::Short, Some(through)) => short_of(issuer, through),
+                _ => retirement::erase_retired(),
+            })
+    }
+
+    /// Whether the ledger of `db`, which lists `positions` and has no mark at any position, shows that it once had one: its entry
+    /// carries a later number than the first, or a settled marker or a run stands. Those are written only over marked entries.
+    async fn had_a_mark(&self, store: &UnitStore, db: Uuid, positions: &[u64]) -> Result<bool> {
+        if let [position] = positions {
+            match entry(store, &self.domain, db, *position).await {
+                Ok(entry) if entry.number > 1 => return Ok(true),
+                Err(error) if matches!(error.kind, Kind::Unavailable(_) | Kind::Busy(_)) => return Err(error),
+                // The writer of a first entry may have stopped before it published the key, so an entry that does not open shows nothing.
+                Ok(_) | Err(_) => {}
+            }
+        }
+        Ok(crate::settled::frontier(store, &self.domain, db).await?.is_some()
+            || crate::closed_units::is_named(store, &self.domain, db).await?)
+    }
+
+    /// The mark of `db`, read afresh, for a reader that knows of `settled` entries. Refuses one that counts fewer: it was lost
+    /// and opened again.
+    async fn counting(&self, db: Uuid, retired: Option<retirement::Retirement>, settled: u64) -> Result<MaskingMark> {
+        let mark = self.fresh(db).await?;
+        if mark.over(retired).entries < settled { return Err(missing(Db(db))); }
+        Ok(mark)
     }
 
     /// Which of `issuer`'s erases through `through` have not settled: the entry stands and no receipt of it is published. A
@@ -480,7 +506,8 @@ impl MaskingMarks {
         &self, store: &UnitStore, db: Uuid, mark: MaskingMark, retired: Option<retirement::Retirement>, positions: Vec<u64>,
     ) -> Result<(MaskingMark, Vec<u64>)> {
         if mark.erase.is_some() || (positions.is_empty() && retired.is_none()) { return Ok((mark.over(retired), positions)); }
-        let read = self.reread(db, positions.len(), retired.is_some()).await?;
+        let told = retired.is_some() || self.had_a_mark(store, db, &positions).await?;
+        let read = self.reread(db, positions.len(), told).await?;
         let positions = positions_above(store, &self.domain, db, retirement::through(retired)).await?;
         require_frontier(store, &self.domain, db, retired).await?;
         Ok((read.over(retired), positions))
@@ -512,6 +539,7 @@ impl MaskingMarks {
     /// entry and was told, also where the ledger shows none.
     pub async fn lost(&self, store: &UnitStore, db: Uuid, told: bool) -> Result<Option<LostMark>> {
         let (retired, positions) = retained_positions(store, &self.domain, db).await?;
+        let told = told || self.had_a_mark(store, db, &positions).await?;
         let registers = MaskingMarkRegisters::new(self.registers.objects());
         let Some(lost) = registers.lost(&self.domain, Db(db), positions, retired, told).await? else { return Ok(None) };
         let mut numbers = Vec::with_capacity(lost.positions().len());
@@ -1682,7 +1710,7 @@ struct LedgerCache {
     birth_masks: LineageErasures,
     /// How far each ledger was settled when the first opening asked, and what its marker says of the roots of this database.
     /// It never changes afterwards.
-    settled: BTreeMap<Uuid, Option<(u64, Kept)>>,
+    settled: BTreeMap<Uuid, Option<(Settled, Kept)>>,
     /// The root that the database was opened from last, and what the markers say of it. An answer about another one is none.
     opened: Option<Root>,
     past: BTreeMap<Uuid, RootPastErases>,
@@ -1850,8 +1878,8 @@ impl ErasureReader {
             }
         };
         let past = settled.iter().filter_map(|(db, kept)| {
-            let (through, kept) = kept.as_ref()?;
-            Some((*db, RootPastErases::of(*self.own.as_bytes(), root, *through, kept, published)?))
+            let (settled, kept) = kept.as_ref()?;
+            Some((*db, RootPastErases::of(*self.own.as_bytes(), root, settled.through, kept, published)?))
         }).collect();
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         cache.opened = Some(root);
@@ -1859,9 +1887,15 @@ impl ErasureReader {
     }
 
     /// Through which entry the ledger of `issuer` is settled, and what its marker says of the roots of this database.
-    async fn kept_through(&self, issuer: Uuid) -> Result<Option<(u64, Kept)>> {
+    async fn kept_through(&self, issuer: Uuid) -> Result<Option<(Settled, Kept)>> {
         let Some(marked) = crate::settled::newest(self.store.as_ref(), &self.domain, issuer).await? else { return Ok(None) };
-        Ok(Some((marked.settled.through, marked.kept_of(self.store.as_ref(), self.own).await?)))
+        Ok(Some((marked.settled, marked.kept_of(self.store.as_ref(), self.own).await?)))
+    }
+
+    /// How many entries of the ledger of `db` the opening found settled. Its mark counts each of them.
+    fn settled_entries(&self, db: Uuid) -> u64 {
+        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.settled.get(&db).and_then(Option::as_ref).map_or(0, |(settled, _)| settled.entries)
     }
 
     /// Through which entry the rows of the ledger of `db` stay in the bucket.
@@ -2042,6 +2076,10 @@ impl ErasureReader {
                 && (retired.is_some() || cached.is_some_and(|ledger| ledger.newest().is_some()))
             {
                 mark = Some(marks.whole_over_a_told_erase(*db, read).await?);
+            }
+            let settled = self.settled_entries(*db);
+            if let (Some(marks), Some(read)) = (&self.marks, mark) && read.over(before).entries < settled {
+                mark = Some(marks.counting(*db, before, settled).await?);
             }
             if let (Some(mark), Some(ledger)) = (mark, cached)
                 && is_held(ledger.newest(), mark.erase, retired)
@@ -3514,6 +3552,46 @@ mod tests {
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), Uuid::from_u128(89), Some(marks));
         let refused = reader.refresh(line(&[Uuid::from_u128(89), retired]), AncestorMarks::Fresh).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING);
+    }
+
+    /// Unrun. A mark was lost and opened again at no position, over a ledger that had entries.
+    #[tokio::test]
+    async fn a_mark_that_was_opened_again_is_refused_by_what_is_left_of_its_ledger() {
+        use crate::settled::{NoOlderUploads, ReadRoots, Review, Step, raise};
+
+        let store = rtdb_unit_store::memory::writer();
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let register = MaskingMarkRegisters::new(marks.registers.objects());
+        let settle = async |issuer| {
+            for (position, number) in [(30, 1), (35, 2)] {
+                let review = [Step::Receipt, Step::Sources, Step::Deadlines, Step::Images, Step::Family].into_iter()
+                    .fold(Review::of(position, number), |review, step| review.passed(step, true).unwrap());
+                let family = vec![ReadRoots::of(issuer, Vec::new(), NoOlderUploads::of(false, &[], false).unwrap())];
+                assert!(raise(store.as_ref(), store.as_ref(), "test", issuer, review, family).await.unwrap().is_some());
+            }
+        };
+        let refresh = async |issuer: Uuid| {
+            let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), issuer, Some(marks.clone()));
+            reader.leave_settled(&[issuer], Some(Root { at: 50, digest: [0; 32] }), std::future::ready(Ok(false))).await;
+            reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.map(drop)
+        };
+        // A first entry whose writer stopped before the mark, and the same with a number that only a later entry carries.
+        let [first, later, empty, again] = [91, 92, 93, 94].map(Uuid::from_u128);
+        for issuer in [first, later, empty, again] { register.open_masking_mark("test", Db(issuer)).await.unwrap(); }
+        for (issuer, number) in [(first, 1), (later, 7)] { enter_units(store.as_ref(), "test", issuer, 40, number, &[[4; 32]]).await.unwrap(); }
+        assert!(refresh(first).await.is_ok() && refresh(empty).await.is_ok());
+        assert_eq!(refresh(later).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
+        assert!(marks.lost(store.as_ref(), later, false).await.unwrap().is_some() && marks.lost(store.as_ref(), first, false).await.unwrap().is_none());
+        for issuer in [first, empty] {
+            settle(issuer).await;
+            assert_eq!(refresh(issuer).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING, "a settled marker counts two entries");
+        }
+        // The next erase was entered over the new mark, which counts it as the first.
+        enter_units(store.as_ref(), "test", again, 40, 1, &[[4; 32]]).await.unwrap();
+        register.advance_masking_mark("test", Db(again), 40, None, 1).await.unwrap();
+        assert!(refresh(again).await.is_ok());
+        settle(again).await;
+        assert_eq!(refresh(again).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
     }
 
     /// Entries with no mark are a lost mark, for the database itself and for its forks. The first entry follows an open mark,

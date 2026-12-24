@@ -196,7 +196,7 @@ fn a_lost_head_and_a_lost_marker_give_no_answer(
         forall|i: int| 0 <= i < spans@.len() ==> !holds(#[trigger] spans@[i], gone),
 {
     let cover = runs::cover(spans);
-    if let Some(relied) = relied_on(issuer, positions, Some(through), entries, retired) {
+    if let Ok(relied) = relied_on(issuer, positions, Some(through), entries, retired) {
         let answers = relied.is_held(issuer, cover.entries);
         proof {
             let listed = choose|n: int| #[trigger] cuts(positions@, through, n) && numbers(entries as nat, relied.last() as nat, n as nat);

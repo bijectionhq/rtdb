@@ -31,7 +31,7 @@ use crate::{
 };
 use pages::{Answer, Said, answer, asks_for, dealt, filter_of, gather, is_in, page_with, pages_for};
 pub use relied::Relied;
-pub(crate) use relied::relied_on;
+pub(crate) use relied::{Uncounted, relied_on};
 use runs::{Cover, Span, cover, is_due, joined_from, reaches};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -141,6 +141,11 @@ async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Standin
     let chosen: Vec<Run> = runs.into_iter().filter_map(|at| named.get(at).copied()).collect();
     let reached = chosen.last().map(|last| Settled { through: last.span.through, entries });
     Ok(Standing { named, chosen, reached })
+}
+
+/// Whether a marker names a run of `issuer`. A run holds settled entries, so its ledger had a mark over them.
+pub(crate) async fn is_named(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<bool> {
+    Ok(!store.list(Some(markers(domain, issuer)?.key())).await?.is_empty())
 }
 
 /// The runs that stand, where they hold each of the first `through` entries, and [`crate::errors::CLOSED_UNITS_SHORT`] where they
