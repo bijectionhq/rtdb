@@ -104,7 +104,7 @@ fn escapes_its_end(pattern: &str, escape: Option<char>) -> bool {
     false
 }
 
-/// `first`, and then `next` for the rows that `first` passes. AND alone also asks `next` where `first` is unknown, so
+/// `first`, and then `next` for the rows that `first` passes. In an expression whose value is asked for, AND also asks `next` where `first` is unknown, so
 /// `first` is tested for true wherever `next` can fail.
 fn then(first: Expr, next: Expr) -> Expr {
     let first = if decides(&next) || matches!(first, Expr::Unary { op: UnaryOp::IsTrue, .. }) { first }

@@ -274,6 +274,16 @@ impl ExpressionExecution {
         self.with_invocation(scope, program, |run, ctx| run.eval_row(row, ctx))
     }
 
+    /// Whether `program` is true for `row`, as a WHERE and an ON ask it ([`ProgramRun::row_passes`]).
+    pub fn passes_invocation_row(
+        &self,
+        scope: &rtdb_budget::allocation::AllocationScope,
+        program: &Program,
+        row: ExpressionRow<'_>,
+    ) -> Result<bool> {
+        self.with_invocation(scope, program, |run, ctx| run.row_passes(row, ctx))
+    }
+
     fn with_invocation<T>(
         &self,
         scope: &rtdb_budget::allocation::AllocationScope,

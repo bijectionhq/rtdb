@@ -573,6 +573,10 @@ impl ProgramRun<'_> {
         if let Some(value) = unary_static_predicate(op, node) {
             return Ok(BatchValue::Scalar(Value::Bool(value)));
         }
+        if op == UnaryOp::IsTrue && conjuncts(node).is_some() {
+            let _scratch = bitmap_scratch(mask.len(), ctx)?;
+            return boolean_result(self.passing(node, batch, mask, ctx)?, ctx);
+        }
         let input = self.eval_vector(node, batch, mask, ctx)?;
         if let BatchValue::Scalar(value) = input {
             return self.eval_unary(op, bound, &value, ctx).map(BatchValue::Scalar);

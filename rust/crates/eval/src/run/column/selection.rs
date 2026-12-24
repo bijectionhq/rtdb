@@ -18,6 +18,11 @@ impl std::ops::Deref for ActiveRows<'_> {
     }
 }
 
+/// How two operands are joined: AND and OR give a truth value, and `Every` says whether both are true, where false and unknown
+/// are one answer.
+#[derive(Clone, Copy)]
+enum Connective { And, Or, Every }
+
 /// What a candidate is tested for against the operand of a selection.
 #[derive(Clone, Copy)]
 pub(super) enum Candidate {
@@ -241,8 +246,8 @@ impl ProgramRun<'_> {
                 merge_vectors(len, data_type, pieces, ctx)
             }
             SelectionNode::And { left, right, .. } | SelectionNode::Or { left, right, .. } => {
-                let and = matches!(node, SelectionNode::And { .. });
-                boolean_result(self.connective(and, left, right, batch, mask, ctx)?, ctx)
+                let connective = if matches!(node, SelectionNode::And { .. }) { Connective::And } else { Connective::Or };
+                boolean_result(self.connective(connective, left, right, batch, mask, ctx)?, ctx)
             }
             SelectionNode::In {
                 input,
@@ -299,11 +304,48 @@ impl ProgramRun<'_> {
         }
     }
 
-    /// AND (`and`) or OR of two operands. An operand that fails for a row fails the row only where the other one does not
-    /// absorb it, so the order in which the operands are written decides nothing (Lean `Query.Failures.both`).
+    /// The rows of `mask` that a predicate is true for, as a WHERE and an ON ask it: a conjunct that is false or unknown keeps
+    /// the failure of another one from the row (Lean `Query.Failures.every`).
+    pub(in crate::run) fn passing(
+        &mut self,
+        node: &ProgramNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BooleanArray> {
+        match conjuncts(node) {
+            Some((left, right)) => self.connective(Connective::Every, left, right, batch, mask, ctx),
+            None => self.operand(None, node, batch, mask, ctx),
+        }
+    }
+
+    /// The truths of one operand of `connective`, or of a whole predicate. Of a predicate only true counts.
+    fn operand(
+        &mut self,
+        connective: Option<Connective>,
+        node: &ProgramNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BooleanArray> {
+        let message = match connective {
+            Some(Connective::And) => "AND requires boolean operands",
+            Some(Connective::Or) => "OR requires boolean operands",
+            Some(Connective::Every) if conjuncts(node).is_some() => return crate::nested(|| self.passing(node, batch, mask, ctx)),
+            Some(Connective::Every) | None => "Predicate must evaluate to a boolean",
+        };
+        let truths = self.eval_vector(node, batch, mask, ctx)?.boolean(mask.len(), ctx, message)?;
+        Ok(match connective {
+            Some(Connective::And | Connective::Or) => truths,
+            Some(Connective::Every) | None => BooleanArray::new(tested_bits(&truths, Definite::IsTrue), None),
+        })
+    }
+
+    /// Two operands joined. An operand that fails for a row fails the row only where the other one does not decide alone, so
+    /// the order in which the operands are written decides nothing (Lean `Query.Failures.both`, `Query.Failures.every`).
     fn connective(
         &mut self,
-        and: bool,
+        connective: Connective,
         left: &ProgramNode,
         right: &ProgramNode,
         batch: &ColumnBatch,
@@ -311,14 +353,14 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<BooleanArray> {
         let len = mask.len();
-        let message = if and { "AND requires boolean operands" } else { "OR requires boolean operands" };
+        let and = !matches!(connective, Connective::Or);
         // The truth that decides alone (`truth::absorbs`): false for AND, true for OR.
         let absorbing = if and { Definite::IsFalse } else { Definite::IsTrue };
-        let first = match self.eval_vector(left, batch, mask, ctx).and_then(|value| value.boolean(len, ctx, message)) {
+        let first = match self.operand(Some(connective), left, batch, mask, ctx) {
             Err(error) if is_of_a_row(&error) => {
                 ctx.check_cancelled()?;
                 if len == 1 {
-                    return match self.eval_vector(right, batch, mask, ctx).and_then(|value| value.boolean(len, ctx, message)) {
+                    return match self.operand(Some(connective), right, batch, mask, ctx) {
                         Ok(right) if truth::connected(and, None, right.iter().next()).is_some() => Ok(right),
                         Err(other) if !is_of_a_row(&other) => Err(other),
                         _ => Err(error),
@@ -329,7 +371,7 @@ impl ProgramRun<'_> {
                 let mut truths = arrow_array::builder::BooleanBuilder::with_capacity(len);
                 for row in mask.iter() {
                     ctx.check_cancelled()?;
-                    let truth = self.connective(and, left, right, batch, &RowMask::One(row), ctx)?;
+                    let truth = self.connective(connective, left, right, batch, &RowMask::One(row), ctx)?;
                     truths.append_option(truth.iter().next().ok_or_else(row_missing)?);
                 }
                 return Ok(truths.finish());
@@ -342,7 +384,7 @@ impl ProgramRun<'_> {
         if active.is_empty() {
             return Ok(first);
         }
-        let second = self.eval_vector(right, batch, &active, ctx)?.boolean(active.len(), ctx, message)?;
+        let second = self.operand(Some(connective), right, batch, &active, ctx)?;
         let second = if active.len() == len { second } else { expand_boolean(&demand, &second)? };
         Ok(kleene(&first, &second, and))
     }

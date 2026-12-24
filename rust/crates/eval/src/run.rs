@@ -172,12 +172,39 @@ impl<'a> ProgramRun<'a> {
     ) -> Result<PredicateSelection> {
         let reservation = ctx.budget.reserve(PredicateSelection::bitmap_bound(batch.len))?;
         let _scratch = ctx.budget.reserve(PredicateSelection::bitmap_bound(batch.len) * 2)?;
-        let truths = self.evaluate_truth_page(batch, ctx)?;
+        let passes = self.passing(&self.program.root, batch, &RowMask::All(batch.len), ctx)?;
         let mut mask = BooleanBufferBuilder::new(batch.len);
-        for truth in truths.iter() {
-            mask.append(truth::tested(truth, Definite::IsTrue));
+        for passes in passes.iter() {
+            mask.append(truth::tested(passes, Definite::IsTrue));
         }
         PredicateSelection::settled(mask.finish(), reservation)
+    }
+
+    /// Whether the predicate is true for one row, as a WHERE and an ON ask it: a conjunct that is false or unknown keeps the
+    /// failure of another one from the row.
+    pub fn row_passes(&mut self, row: ExpressionRow<'_>, ctx: &EvalContext<'_>) -> Result<bool> {
+        self.passes(&self.program.root, EvalInput::Row(row), ctx)
+    }
+
+    fn passes(&mut self, node: &ProgramNode, input: EvalInput<'_>, ctx: &EvalContext<'_>) -> Result<bool> {
+        ctx.check_cancelled()?;
+        let Some((left, right)) = conjuncts(node) else {
+            let mut value = self.eval_node_masked(node, input, &RowMask::All(1), ctx)?;
+            return match value.pop().ok_or_else(row_missing)? {
+                Value::Bool(passes) => Ok(passes),
+                Value::Null | Value::Undefined => Ok(false),
+                _ => Err(no_truth_value()),
+            };
+        };
+        crate::nested(|| match self.passes(left, input, ctx) {
+            Ok(true) => self.passes(right, input, ctx),
+            Err(error) if is_of_a_row(&error) => match self.passes(right, input, ctx) {
+                Ok(false) => Ok(false),
+                Err(other) if !is_of_a_row(&other) => Err(other),
+                _ => Err(error),
+            },
+            result => result,
+        })
     }
 
     /// Evaluates the bound program over `batch` and returns the row values directly.
@@ -446,6 +473,7 @@ impl<'a> ProgramRun<'a> {
             LoweredNode::Unary { op, kernel, input, .. } => {
                 let predicate = unary_static_predicate(*op, input);
                 if let Some(value) = predicate { return Ok(vec![Value::Bool(value); mask.len()]); }
+                if *op == UnaryOp::IsTrue && conjuncts(input).is_some() { return Ok(vec![Value::Bool(self.passes(input, batch, ctx)?)]); }
                 let vals = self.eval_node_masked(input, batch, mask, ctx)?;
                 let mut out = Vec::with_capacity(vals.len());
                 for v in &vals {
@@ -1016,6 +1044,20 @@ fn spread(len: usize, positions: impl IntoIterator<Item = usize>, values: Vec<Va
 
 fn value_at(column: &[Value], row: usize) -> Result<Value> {
     column.get(row).cloned().ok_or_else(row_missing)
+}
+
+/// The two sides of a conjunction that is asked only for true, itself or through IS TRUE.
+fn conjuncts(node: &ProgramNode) -> Option<(&ProgramNode, &ProgramNode)> {
+    match node {
+        ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::And { left, right, .. })) => Some((left, right)),
+        ProgramNode::Lowered(LoweredNode::Unary { op: UnaryOp::IsTrue, input, .. }) => conjuncts(input),
+        ProgramNode::Lowered(LoweredNode::RunConst { inner, .. }) | ProgramNode::RowOnly(RowOnlyNode::RunConst { inner, .. }) => conjuncts(inner),
+        _ => None,
+    }
+}
+
+fn no_truth_value() -> Anomaly {
+    Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Predicate must evaluate to a boolean")
 }
 
 /// Whether `error` says that an expression has no value for a row, and not that the query stops, such as for want of memory.

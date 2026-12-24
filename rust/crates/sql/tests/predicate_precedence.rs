@@ -103,6 +103,13 @@ async fn a_false_operand_wins_over_a_failure_in_every_order() {
         let error = query(&format!("SELECT a FROM {rows} WHERE {predicate}"), vec![]).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.lang/division-by-zero", "{predicate}");
     }
+    // A WHERE and an IS TRUE ask only whether it is true, so an unknown conjunct excuses a failure. The value of an AND does not.
+    for predicate in ["1 / a > 0 AND 1 / (b - 1) > NULL", "1 / (b - 1) > NULL AND 1 / a > 0"] {
+        let sql = |select: &str| format!("SELECT {select} FROM (VALUES (0, 0)) AS t(a, b)");
+        assert!(query(&format!("{} WHERE {predicate}", sql("a")), vec![]).await.unwrap().is_empty(), "{predicate}");
+        assert_eq!(query(&sql(&format!("({predicate}) IS TRUE")), vec![]).await.unwrap(), [vec![V::Bool(false)]], "{predicate}");
+        assert_eq!(query(&sql(predicate), vec![]).await.unwrap_err().code.name, "rtdb.lang/division-by-zero", "{predicate}");
+    }
     // The correlated conjunct is false for the row that fails, so the subquery that runs as a join does not fail either.
     let sql = "SELECT l.k FROM (VALUES (1)) AS l(k) WHERE EXISTS (SELECT 1 FROM (VALUES (1, 1), (9, 0)) AS r(k, b) WHERE 1 / r.b > 0 AND r.k = l.k)";
     assert_eq!(query(sql, vec![]).await.unwrap(), [vec![V::I64(1)]]);
