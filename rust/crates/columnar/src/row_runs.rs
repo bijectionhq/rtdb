@@ -5,6 +5,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::ops::Range;
+
 use rtdb_value::algebra::cut;
 
 #[cfg(verus_keep_ghost)]
@@ -186,19 +188,22 @@ impl<T> RowRuns<T> {
         (run, row - self.start(run))
     }
 
-    /// The place of the row `start`, where the rows `start..end` have one place after another. `place` gives the place of a
-    /// run, which all its rows have. An empty run among the rows gives `None`.
+    /// The places of the rows `start..end`, where they lie one after another. `place` gives the place of a run, which all its
+    /// rows have. An empty run between the rows gives `None`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         with Ghost(placed): Ghost<spec_fn(T) -> int>
         requires
             self.well(),
             forall|item: &T| #[trigger] place.requires((item,)),
             forall|item: &T, said: usize| #[trigger] place.ensures((item,), said) ==> said == placed(*item),
-        ensures out matches Some(first) ==> start < end <= self.total()
-            && forall|run: int, row: int| start <= row < end && #[trigger] self.holds(run, row)
-                ==> placed(self.items()[run]) == first + (row - start),
+        ensures out matches Some(places) ==> {
+            &&& start < end <= self.total()
+            &&& places.end == places.start + (end - start)
+            &&& forall|run: int, row: int| start <= row < end && #[trigger] self.holds(run, row)
+                ==> placed(self.items()[run]) == places.start + (row - start)
+        },
     ))]
-    pub fn stepping<F: Fn(&T) -> usize>(&self, start: usize, end: usize, place: F) -> Option<usize> {
+    pub fn stepping<F: Fn(&T) -> usize>(&self, start: usize, end: usize, place: F) -> Option<Range<usize>> {
         if start >= end || end > self.rows() { return None; }
         let first = self.at(start);
         let from = place(self.item(first));
@@ -230,7 +235,10 @@ impl<T> RowRuns<T> {
             }
             row += 1;
         }
-        Some(from)
+        match from.checked_add(end - start) {
+            Some(to) => Some(from..to),
+            None => None,
+        }
     }
 
     /// Adds a run of `rows` rows. `false`, and no run, where the rows can no longer be counted.
@@ -342,10 +350,12 @@ mod tests {
             runs
         };
         let outer = |outer: &usize| *outer;
-        assert_eq!(runs(&[(1, 4), (1, 5), (1, 6)]).stepping(1, 3, outer), Some(5));
+        assert_eq!(runs(&[(1, 4), (1, 5), (1, 6)]).stepping(1, 3, outer), Some(5..7));
         assert_eq!(runs(&[(2, 0), (0, 1), (1, 2)]).stepping(0, 3, outer), None, "the rows are 0, 0 and 2");
         assert_eq!(runs(&[(1, 0), (1, 2)]).stepping(0, 2, outer), None);
-        assert_eq!(runs(&[(3, 7)]).stepping(1, 2, outer), Some(7));
+        assert_eq!(runs(&[(3, 7)]).stepping(1, 2, outer), Some(7..8));
+        assert_eq!(runs(&[(0, 9), (1, 4), (1, 5), (0, 9)]).stepping(0, 2, outer), Some(4..6), "an empty run at an end is no row");
+        assert_eq!(runs(&[(1, 0), (0, 1), (1, 1)]).stepping(0, 2, outer), None, "a copy is taken, though the places step");
         assert_eq!(runs(&[(1, 0)]).stepping(0, 2, outer), None);
         assert_eq!(runs(&[(1, 0)]).stepping(1, 1, outer), None);
     }

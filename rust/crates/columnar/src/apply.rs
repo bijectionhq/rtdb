@@ -40,7 +40,7 @@ impl ApplySpans {
     }
 
     pub(super) fn outer_range(&self, rows: Range<usize>) -> Option<Range<usize>> {
-        self.spans.stepping(rows.start, rows.end, |span| span.outer).map(|outer| outer..outer + rows.len())
+        self.spans.stepping(rows.start, rows.end, |span| span.outer)
     }
 }
 

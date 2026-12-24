@@ -8733,3 +8733,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - **A read of keys or histories holds each page against one question (fold-persisted, 2026-12-25, by reading).** `persisted/page_choice.rs` has the choices that lay spread over `reader.rs`, `seek.rs` and `believed.rs`: which files a seek opens, which pages nominate keys, which hold the versions of a row, and up to where a file shows batches. A page is left out only by a recorded bound.
   Owes the Verus area `page_choice` with 16 controls, the shell `version-time` with its planted errors, and the build and tests of `rtdb-fold-persisted` (`persisted::`).
   The zone maps, the bloom filters and the membership blocks of a page still choose beside this step.
+  Owes the area `row_runs` with three new controls, `probe_rows`, which mounts the same file, and the build and tests of `rtdb-columnar`.

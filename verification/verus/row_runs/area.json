@@ -322,6 +322,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_places_run_past_the_rows": {
+      "defect": "The places are given up to the end of the rows and not up to the end of the places.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "            Some(to) => Some(from..to),\n",
+          "replace": "            Some(_) => Some(from..end),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "stepping",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
