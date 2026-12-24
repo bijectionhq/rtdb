@@ -2,6 +2,7 @@
 //! Cartesian plane, on the predicates of `arcs`. Vertices stay binary64;
 //! crossings and samples are exact directions. Boundary pieces round new
 //! vertices to binary64 coordinates and report that rounding in metres.
+pub(crate) mod matrix;
 pub(crate) mod relation;
 
 use crate::{

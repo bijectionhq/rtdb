@@ -1469,6 +1469,7 @@ The table says what is registered. A run record says what passed.
 | [`told_end`](../verus/told_end/area.json) | 21 | 23 | `rust/crates/head-look/src/told_end.rs` |
 | [`told_erases`](../verus/told_erases/area.json) | 21 | 20 | `rust/crates/fold-persisted/src/history/erasure/open.rs` |
 | [`top_rows`](../verus/top_rows/area.json) | 3 | 3 | `rust/crates/query-operators/src/sort/top_rows.rs` |
+| [`topology_matrix`](../verus/topology_matrix/area.json) | 14 | 11 | `rust/crates/geometry/src/topology/matrix.rs` |
 | [`total_rule`](../verus/total_rule/area.json) | 6 | 8 | `rust/crates/typed/src/total_rule.rs` |
 | [`traffic_lanes`](../verus/traffic_lanes/area.json) | 17 | 14 | `rust/crates/budget/src/traffic_lane/lanes.rs`, `rust/crates/value/src/budget.rs` |
 | [`transaction_basis`](../verus/transaction_basis/area.json) | 30 | 20 | `rust/crates/session/src/key_births/settle_step.rs`, `rust/crates/session/src/txn/basis.rs`, `rust/crates/session/src/txn/undecided.rs`, `rust/crates/value/src/algebra/join.rs` |

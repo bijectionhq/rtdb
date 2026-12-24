@@ -5,59 +5,12 @@ use num_traits::{
     Zero,
 };
 
-use super::*;
+pub use super::matrix::Predicate;
+use super::{matrix::{evaluate_matrix, walked}, *};
 use crate::{
     arcs::{Exact, Rule},
     spatial_tree::PackedEdges,
 };
-
-/// Named topology operations share one intersection matrix.
-#[derive(Clone, Copy, Debug)]
-pub enum Predicate {
-    Intersects,
-    Equals,
-    Disjoint,
-    Covers,
-    CoveredBy,
-    Contains,
-    Within,
-    Touches,
-    Crosses,
-    Overlaps,
-}
-
-impl Predicate {
-    /// Which matrix regions the predicate reads: the operands' shared
-    /// closures, the left closure outside the right, and the right outside
-    /// the left.
-    fn reads(self, left: i8, right: i8) -> (bool, bool, bool) {
-        match self {
-            Self::Intersects | Self::Disjoint | Self::Touches => (true, false, false),
-            Self::Equals => (false, true, true),
-            Self::Covers => (false, false, true),
-            Self::CoveredBy => (false, true, false),
-            Self::Contains => (true, false, true),
-            Self::Within => (true, true, false),
-            Self::Crosses => (true, left < right, left > right),
-            Self::Overlaps => (true, true, true),
-        }
-    }
-
-    fn transposed(self) -> Self {
-        match self {
-            Self::Contains => Self::Within,
-            Self::Within => Self::Contains,
-            Self::Covers => Self::CoveredBy,
-            Self::CoveredBy => Self::Covers,
-            Self::Intersects
-            | Self::Equals
-            | Self::Disjoint
-            | Self::Touches
-            | Self::Crosses
-            | Self::Overlaps => self,
-        }
-    }
-}
 
 /// Prepared exact arrangement shared by predicates, classification and
 /// trajectory membership. Admitted binary64 edges stay raw in one packed
@@ -329,7 +282,7 @@ impl PreparedTopology {
     ) -> Result<bool, GeometryRefusal> {
         validate_pair(left, right)?;
         if left.is_empty() || right.is_empty() {
-            return Ok(empty_pair(left, right, predicate));
+            return Ok(predicate.apart(left.is_empty(), right.is_empty()));
         }
         work.scoped(|work| {
             let left_topology = Self::new(left, work)?;
@@ -671,11 +624,6 @@ fn validate_pair(a: &Geometry, b: &Geometry) -> Result<(), GeometryRefusal> {
     Ok(())
 }
 
-fn empty_pair(a: &Geometry, b: &Geometry, predicate: Predicate) -> bool {
-    matches!(predicate, Predicate::Disjoint)
-        || matches!(predicate, Predicate::Equals) && a.is_empty() && b.is_empty()
-}
-
 /// The DE-9IM matrix of two values, exact: nine symbols `F`, `0`, `1`, `2`
 /// in the order II IB IE BI BB BE EI EB EE. Every region is computed (the
 /// named predicates read only the ones they need). EE is not always 2 on
@@ -857,7 +805,7 @@ pub(crate) fn evaluate(
 ) -> Result<bool, GeometryRefusal> {
     validate_pair(a, b)?;
     if a.is_empty() || b.is_empty() {
-        return Ok(empty_pair(a, b, predicate));
+        return Ok(predicate.apart(a.is_empty(), b.is_empty()));
     }
     work.scoped(|work| {
         let left = PreparedTopology::new(a, work)?;
@@ -876,11 +824,11 @@ fn evaluate_topologies(
 ) -> Result<bool, GeometryRefusal> {
     validate_pair(a, b)?;
     if a.is_empty() || b.is_empty() {
-        return Ok(empty_pair(a, b, predicate));
+        return Ok(predicate.apart(a.is_empty(), b.is_empty()));
     }
     let geographic = left.geographic();
     if !reaches(&left.bounds, &right.bounds, geographic) {
-        return Ok(matches!(predicate, Predicate::Disjoint));
+        return Ok(predicate.apart(false, false));
     }
     if left.dimension == 0 || right.dimension == 0 {
         let mut cells = [[-1_i8; 3]; 3];
@@ -915,25 +863,15 @@ fn evaluate_topologies(
     if matches!(predicate, Predicate::Overlaps) && left.dimension != right.dimension {
         return Ok(false);
     }
-    let (shared, left_outside, right_outside) = predicate.reads(left.dimension, right.dimension);
-    let (left_area, right_area) = (left.shape.has_areas(), right.shape.has_areas());
+    let reads = predicate.reads(left.dimension, right.dimension);
     // A sample on an operand's edge lies in its closure and a probe sample
     // lies on no edge, so the left operand's edges reach the right's exterior
     // only through probes into the right's area, and conversely.
+    let (left_walked, right_walked) = walked(reads, left.shape.has_areas(), right.shape.has_areas());
     let mut cells = [[-1_i8; 3]; 3];
     for (own, other, visit, outside) in [
-        (
-            left,
-            right,
-            shared || left_outside || right_outside && right_area,
-            left_outside,
-        ),
-        (
-            right,
-            left,
-            shared || right_outside || left_outside && left_area,
-            right_outside,
-        ),
+        (left, right, left_walked, reads.1),
+        (right, left, right_walked, reads.2),
     ] {
         if !visit {
             continue;
@@ -1042,47 +980,6 @@ fn build_point_set(geometry: &Geometry) -> std::collections::BTreeSet<[u64; 3]> 
         points.insert(arcs::embed(&geometry.space.frame, *p).map(f64::to_bits));
     });
     points
-}
-
-fn evaluate_matrix(
-    cells: [[i8; 3]; 3],
-    left_dimension: i8,
-    right_dimension: i8,
-    predicate: Predicate,
-) -> bool {
-    let ii = cells[0][0];
-    match predicate {
-        Predicate::Intersects => cells[..2]
-            .iter()
-            .any(|row| row[..2].iter().any(|value| *value >= 0)),
-        Predicate::Disjoint => cells[..2]
-            .iter()
-            .all(|row| row[..2].iter().all(|value| *value < 0)),
-        Predicate::Equals => {
-            cells[2][0] < 0 && cells[2][1] < 0 && cells[0][2] < 0 && cells[1][2] < 0
-        },
-        Predicate::Covers => cells[2][0] < 0 && cells[2][1] < 0,
-        Predicate::CoveredBy => cells[0][2] < 0 && cells[1][2] < 0,
-        Predicate::Contains => ii >= 0 && cells[2][0] < 0 && cells[2][1] < 0,
-        Predicate::Within => ii >= 0 && cells[0][2] < 0 && cells[1][2] < 0,
-        Predicate::Touches => {
-            ii < 0
-                && [cells[0][1], cells[1][0], cells[1][1]]
-                    .iter()
-                    .any(|v| *v >= 0)
-        },
-        Predicate::Crosses => match left_dimension.cmp(&right_dimension) {
-            std::cmp::Ordering::Less => ii >= 0 && cells[0][2] >= 0,
-            std::cmp::Ordering::Greater => ii >= 0 && cells[2][0] >= 0,
-            std::cmp::Ordering::Equal => left_dimension == 1 && ii == 0,
-        },
-        Predicate::Overlaps => {
-            left_dimension == right_dimension
-                && ii == left_dimension
-                && cells[0][2] >= 0
-                && cells[2][0] >= 0
-        },
-    }
 }
 
 #[cfg(test)]

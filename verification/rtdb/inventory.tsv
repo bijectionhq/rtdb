@@ -11027,3 +11027,11 @@ verification/verus/arrow_page_cut/laws.rs	-	verus	keep	r-w1-core	the pages of an
 verification/verus/arrow_page_cut/laws.rs	arrow_page_cut	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
 verification/verus/arrow_page_cut/proof.rs	-	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
 verification/verus/arrow_page_cut/proof.rs	arrow_page_cut	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
+rust/crates/geometry/src/topology/matrix.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+rust/crates/geometry/src/topology/relation.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	inferred	active
+verification/verus/topology_matrix/area.json	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+verification/verus/topology_matrix/area.json	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+verification/verus/topology_matrix/laws.rs	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+verification/verus/topology_matrix/laws.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+verification/verus/topology_matrix/proof.rs	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+verification/verus/topology_matrix/proof.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active

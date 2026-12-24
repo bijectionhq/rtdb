@@ -1,0 +1,218 @@
+{
+  "summary": "The named predicates over the intersection matrix of two shapes. Disjoint is the negation of intersects; contains and within imply it; equals is covers both ways; the symmetric ones have one answer in both orders, and the others turn into each other. The regions and the edges that an evaluation leaves out change no answer. An empty shape has one stated answer. That the matrix is that of the shapes is a premise.",
+  "caller_sources": [
+    "rust/crates/geometry/src/topology/relation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::matrix::cell_by_cell": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::turned_cells": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::Predicate::reads": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::Predicate::transposed": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::Predicate::apart": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::walked": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::matrix::evaluate_matrix": "rust/crates/geometry/src/topology/matrix.rs",
+    "proof::laws::disjoint_is_no_intersection": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::a_named_relation_meets": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::covers_both_ways_is_equal": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::a_symmetric_predicate_has_one_answer": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::a_question_turns_with_its_shapes": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::unread_regions_change_no_answer": "verification/verus/topology_matrix/laws.rs",
+    "proof::laws::empty_shapes_keep_the_laws": "verification/verus/topology_matrix/laws.rs"
+  },
+  "controls": {
+    "a_common_boundary_is_no_contact": {
+      "defect": "Two areas that share only a boundary do not intersect.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "|| cells[1][1] >= 0;",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "evaluate_matrix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_boundary_counts_as_inside": {
+      "defect": "A shape contains a point of its boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Predicate::Contains => within >= 0 && !right_outside,",
+          "replace": "Predicate::Contains => !right_outside,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "evaluate_matrix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_boundary_outside_is_not_seen": {
+      "defect": "A shape covers another whose boundary leaves it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "let right_outside = cells[2][0] >= 0 || cells[2][1] >= 0;",
+          "replace": "let right_outside = cells[2][0] >= 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "evaluate_matrix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overlap_in_a_point": {
+      "defect": "Two areas with a common point overlap.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "within == left_dimension && cells[0][2]",
+          "replace": "within >= 0 && cells[0][2]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "evaluate_matrix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_crossing_that_stays_inside": {
+      "defect": "A line within an area crosses it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "within >= 0 && cells[0][2] >= 0\n",
+          "replace": "within >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "evaluate_matrix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "within_reads_no_exterior": {
+      "defect": "Within does not have the points outside the right shape read.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Self::Within => (true, true, false),",
+          "replace": "Self::Within => (true, false, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equals_reads_one_side": {
+      "defect": "Equals has only one of the two exteriors read.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Self::Equals => (false, true, true),",
+          "replace": "Self::Equals => (false, true, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "covers_is_not_turned": {
+      "defect": "Covers is asked of the shapes in the wrong order.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Self::Covers => Self::CoveredBy,",
+          "replace": "Self::Covers => Self::Covers,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "transposed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_shape_equals_every_other": {
+      "defect": "An empty shape equals one that is not empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "left_empty && right_empty,",
+          "replace": "left_empty || right_empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shape_outside_an_empty_one_is_not_disjoint": {
+      "defect": "Shapes without a common point are not disjoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "Self::Disjoint => true,",
+          "replace": "Self::Disjoint => left_empty || right_empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_area_beside_the_edges_is_not_walked": {
+      "defect": "The edges of the left shape are left out where they lie inside the right one's area.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "shared || left_outside || (right_outside && right_area),",
+          "replace": "shared || left_outside,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "walked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
