@@ -11251,3 +11251,12 @@ verification/verus/row_failure/area.json	-	verus	keep	r-w4-query	A failure that 
 verification/verus/row_failure/area.json	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 verification/verus/row_failure/proof.rs	-	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 verification/verus/row_failure/proof.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
+rust/crates/log/src/recovery_history/ship_step.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
+rust/crates/log/src/recovery_history.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
+rust/crates/log/src/recovery_history/segments.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
+verification/verus/shipped_copy/area.json	-	verus	keep	r-w1-core	What stands in the recovery history	design	active
+verification/verus/shipped_copy/area.json	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
+verification/verus/shipped_copy/laws.rs	-	verus	keep	r-w1-core	What stands in the recovery history	design	active
+verification/verus/shipped_copy/laws.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
+verification/verus/shipped_copy/proof.rs	-	verus	keep	r-w1-core	What stands in the recovery history	design	active
+verification/verus/shipped_copy/proof.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active

@@ -1415,6 +1415,7 @@ The table says what is registered. A run record says what passed.
 | [`settled_values`](../verus/settled_values/area.json) | 22 | 21 | `rust/crates/fold-persisted/src/census/hidden.rs`, `rust/crates/fold-persisted/src/history/lineage/caps.rs`, `rust/crates/fold-persisted/src/history/placement_values/range.rs`, `rust/crates/fold-persisted/src/persisted/read_set/numbered.rs`, `rust/crates/fold-persisted/src/persisted/read_set/seek/counted.rs`, `rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs`, `rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs`, `rust/crates/fold-persisted/src/snapshot/drops/shown.rs` |
 | [`shared_once`](../verus/shared_once/area.json) | 5 | 5 | `rust/crates/blob/src/io_region/shared.rs` |
 | [`shared_plans`](../verus/shared_plans/area.json) | 10 | 6 | `rust/crates/plan/src/lookup_replay.rs`, `rust/crates/session/src/shared_plan_entries.rs` |
+| [`shipped_copy`](../verus/shipped_copy/area.json) | 5 | 5 | `rust/crates/log/src/recovery_history/ship_step.rs` |
 | [`shown_sum`](../verus/shown_sum/area.json) | 5 | 6 | `rust/crates/typed/src/shown_sum.rs` |
 | [`signed_header`](../verus/signed_header/area.json) | 57 | 37 | `rust/crates/history/src/frame_header/coordinates.rs`, `rust/crates/history/src/frame_header/header.rs`, `rust/crates/history/src/lineage/birth.rs` |
 | [`sketch_bytes`](../verus/sketch_bytes/area.json) | 5 | 4 | `rust/crates/format/src/hll/registers.rs` |

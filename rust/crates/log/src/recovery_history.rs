@@ -7,13 +7,21 @@ use logkeeper_proto::{Bucket, Condition, RegisterError, Versioning};
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use tokio::sync::OnceCell;
 
+use ship_step::Stands;
+
 mod segments;
+mod ship_step;
 pub use segments::SegmentShipper;
 
 // No history carrier has an empty encoding. A tombstone removes the bytes and permanently
 // reserves the name, including against a ship that was in flight at the time of retirement.
 const RETIRED: Bytes = Bytes::new();
 const CAS_ATTEMPTS: usize = 16;
+
+/// What `found` says of `copy`, or of no copy in particular.
+fn stands<T>(found: Option<&(Bytes, T)>, copy: Option<&Bytes>) -> Stands {
+    ship_step::stands(found.map(|(current, _)| (current.is_empty(), copy == Some(current))))
+}
 
 #[derive(Clone)]
 pub struct RecoveryHistory {
@@ -61,20 +69,22 @@ impl RecoveryHistory {
 
     async fn already_shipped(&self, key: &ObjectKey, bytes: &Bytes) -> Result<bool> {
         self.require_unversioned(key).await?;
-        match self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))? {
-            Some((current, _)) if current.is_empty() => Err(Error::ErasedUnderView),
-            Some((current, _)) if &current == bytes => Ok(true),
-            Some(_) => Err(Error::ConflictingObject(key.to_string())),
-            None => Ok(false),
+        let found = self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))?;
+        match stands(found.as_ref(), Some(bytes)) {
+            Stands::Nothing => Ok(false),
+            Stands::Shipped => Ok(true),
+            Stands::Retired => Err(Error::ErasedUnderView),
+            Stands::Other => Err(Error::ConflictingObject(key.to_string())),
         }
     }
 
     /// The shipped bytes of `key`, where a copy stands. A tombstone is refused, because its name takes no object again.
     pub async fn read(&self, key: &ObjectKey) -> Result<Option<Bytes>> {
         self.require_unversioned(key).await?;
-        match self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))? {
-            Some((current, _)) if current.is_empty() => Err(Error::ErasedUnderView),
-            found => Ok(found.map(|(current, _)| current)),
+        let found = self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))?;
+        match stands(found.as_ref(), None) {
+            Stands::Retired => Err(Error::ErasedUnderView),
+            Stands::Nothing | Stands::Shipped | Stands::Other => Ok(found.map(|(current, _)| current)),
         }
     }
 
@@ -83,11 +93,9 @@ impl RecoveryHistory {
     pub async fn retire(&self, key: &ObjectKey) -> Result<()> {
         self.require_unversioned(key).await?;
         for _ in 0..CAS_ATTEMPTS {
-            let condition = match self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))? {
-                Some((bytes, _)) if bytes.is_empty() => return Ok(()),
-                Some((_, tag)) => Condition::Matches(tag),
-                None => Condition::Absent,
-            };
+            let found = self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))?;
+            if matches!(stands(found.as_ref(), None), Stands::Retired) { return Ok(()); }
+            let condition = found.map_or(Condition::Absent, |(_, tag)| Condition::Matches(tag));
             match self.bucket.put_if(key.as_str(), RETIRED, condition).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost | RegisterError::Ambiguous) => continue,

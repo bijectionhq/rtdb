@@ -1,0 +1,108 @@
+{
+  "summary": "What stands under a name of the recovery history, and which page of a keeper may be copied there. Only the very same bytes count as shipped, and an empty object is a retired name (stands). A name that is retired takes no copy again, whatever was still on its way (a_retired_name_takes_no_copy). A segment is copied only when its installed successor names it and its fence gives the recorded end (may_ship), from pages that continue the chain without a gap (continues).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/recovery_history.rs",
+    "rust/crates/log/src/recovery_history/segments.rs"
+  ],
+  "required_functions": {
+    "proof::ship_step::stands": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::continues": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::may_ship": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::laws::looked": "verification/verus/shipped_copy/laws.rs",
+    "proof::laws::a_retired_name_takes_no_copy": "verification/verus/shipped_copy/laws.rs"
+  },
+  "controls": {
+    "another_copy_counts_as_shipped": {
+      "defect": "Another object under the name counts as the copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "Some((false, false)) => Stands::Other,",
+          "replace": "Some((false, false)) => Stands::Shipped,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_page_continues": {
+      "defect": "A page without a record counts as progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "continues && records > 0 && records <= asked && in_order",
+          "replace": "continues && records <= asked && in_order"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_end_is_shipped": {
+      "defect": "A segment is shipped to an end that its fence does not give.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "-> bool { sound && linked && same_end }",
+          "replace": "-> bool { sound && linked }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "function": "may_ship",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_name_looks_empty": {
+      "defect": "A retired name is looked up as an empty place.",
+      "mutate": [
+        {
+          "file": "verification/verus/shipped_copy/laws.rs",
+          "find": "Object::Empty => stands(Some((true, false))),",
+          "replace": "Object::Empty => stands(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shipped_copy/laws.rs",
+          "function": "looked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_copy_is_told_as_shipped": {
+      "defect": "A copy that met a retired name is told as shipped.",
+      "mutate": [
+        {
+          "file": "verification/verus/shipped_copy/laws.rs",
+          "find": "Stands::Retired | Stands::Other => (object, false),",
+          "replace": "Stands::Retired | Stands::Other => (object, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shipped_copy/laws.rs",
+          "function": "a_retired_name_takes_no_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

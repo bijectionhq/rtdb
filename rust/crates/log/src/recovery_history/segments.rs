@@ -11,7 +11,7 @@ use rtdb_blob::ObjectKey;
 use rtdb_value::error::Result;
 use rtdb_value::stretch::Stretch;
 
-use super::RecoveryHistory;
+use super::{RecoveryHistory, ship_step::{continues, may_ship}};
 
 const CHUNK_RECORDS: u64 = 16;
 const SEGMENT_TAG: &[u8] = b"rtdb/recovery-segment/v1\0";
@@ -36,16 +36,15 @@ impl SegmentShipper {
         let Predecessor::Segment { id, base, end, chain, members, fence, .. } = &successor.genesis.predecessor
         else { return Err(crate::log_error(Refusal::InvalidBasis)); };
         let replication = verifier.now().replication();
-        if !segment.consistent() || !segment.genesis.well_formed_with_replication(replication)
-            || !successor.consistent() || !successor.genesis.well_formed_with_replication(replication)
-            || !segment.db().same_database(successor.db())
-            || *id != segment.id || *base != segment.genesis.base || members.as_slice() != segment.members()
-        {
-            return Err(crate::log_error(Refusal::InvalidBasis));
-        }
+        let sound = segment.consistent() && segment.genesis.well_formed_with_replication(replication)
+            && successor.consistent() && successor.genesis.well_formed_with_replication(replication);
+        let linked = segment.db().same_database(successor.db())
+            && *id == segment.id && *base == segment.genesis.base && members.as_slice() == segment.members();
+        // The fence of a segment that the successor doesn't name is not looked at.
+        if !may_ship(sound, linked, true) { return Err(crate::log_error(Refusal::InvalidBasis)); }
         let quorum = replication.quorum();
         let (fenced, fenced_chain) = crate::database_scope::kept_fenced_end(verifier, segment, fence)?;
-        if (fenced, fenced_chain) != (*end, *chain) {
+        if !may_ship(sound, linked, (fenced, fenced_chain) == (*end, *chain)) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
 
@@ -132,9 +131,9 @@ impl SegmentShipper {
                 let request = SegRequest::Read { segment: segment.id, from: next, max };
                 match self.port.call_member(member, request).await {
                     Ok(SegReply::Records { chain: previous, records, .. })
-                        if previous == chain && !records.is_empty() && records.len() <= max as usize
-                            && records.iter().enumerate().all(|(offset, (position, record))|
-                                position.0 == next.0 + offset as u64 && record.masking_matches_sealed()) =>
+                        if continues(previous == chain, records.len(), max as usize,
+                            records.iter().enumerate().all(|(offset, (position, record))|
+                                position.0 == next.0 + offset as u64 && record.masking_matches_sealed())) =>
                     {
                         page = Some(records);
                         break;
