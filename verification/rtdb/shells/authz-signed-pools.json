@@ -10,12 +10,6 @@
       }
     },
     {
-      "paths": ["rust/crates/crypto/src/cbor.rs"],
-      "require": {
-        "a list in signed CBOR claims no more items than bytes are left": "(?s)fn left\\(&self\\) -> usize \\{ self\\.0\\.input\\(\\)\\.len\\(\\)\\.saturating_sub\\(self\\.0\\.position\\(\\)\\) \\}.*?pub fn array\\(&mut self\\) -> Option<u64> \\{\\s*let items = self\\.0\\.array\\(\\)\\.ok\\(\\)\\?\\?;\\s*\\(items <= self\\.left\\(\\) as u64\\)\\.then_some\\(items\\)"
-      }
-    },
-    {
       "paths": ["rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"],
       "require": {
         "owner feeds require the signed Home pool and exact admission in the serving owner pool": "(?s)fn admit_reader\\(.*?self\\.reader_permit\\(capability, owner_pool, now\\)\\?\\.into_reader_scope\\(\\).*?fn release_reader\\(.*?let permit = self\\.reader_permit\\(capability, owner_pool, now\\)\\?;.*?fn reader_permit\\(.*?if !capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(&home\\).*?authorize_database\\(owner_pool, self\\.database\\(\\)\\.0, &birth_key,\\s*&rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only\\(Right::Read\\), now\\).*?authority\\.admit_reader\\(&opener, &local_pool, wall\\.now\\(\\)\\)\\.map_err\\(as_unknown\\)\\?;.*?binding\\.admit_reader\\(principal, &self\\.local_pool, self\\.wall\\.now\\(\\)\\)"

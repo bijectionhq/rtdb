@@ -1,0 +1,727 @@
+{
+  "summary": "The CBOR items of signed statements and recovery images. Each has one form: its number stands in the fewest bytes. An item is read as the one that was written, a refusal takes nothing, and a list or map claims no more than the bytes that are left can hold. So bytes that a decoder accepts to their end are the bytes that its value is written as. That a text is read as its bytes is the promise of from_utf8.",
+  "caller_sources": [
+    "rust/crates/crypto/src/signed.rs",
+    "rust/crates/trust/src/capability.rs",
+    "rust/crates/keys/src/family_head/recovery/image.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cbor::a_head_shows_its_number": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::one_head": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::one_part": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::one_whole": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::put_head": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::put_part": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::put_whole": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Kind::base": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::new": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::finished": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::head": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::part": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::whole": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::array": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::map": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::tag": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::u8": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::u16": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::u32": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::u64": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::i32": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::i64": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::bool": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::null": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::bytes": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::absent": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Reader::at_bytes": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::new": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::finish": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::array": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::map": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::tag": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::u8": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::u16": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::u32": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::u64": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::i32": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::i64": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::bool": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::null": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::bytes": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::str": "rust/crates/crypto/src/cbor.rs",
+    "proof::laws::a_written_number_is_read": "verification/verus/cbor_items/laws.rs",
+    "proof::laws::a_number_past_the_width_is_refused": "verification/verus/cbor_items/laws.rs",
+    "proof::laws::a_written_signed_number_is_read": "verification/verus/cbor_items/laws.rs",
+    "proof::laws::a_written_byte_string_is_read": "verification/verus/cbor_items/laws.rs",
+    "proof::laws::a_list_claims_what_can_follow": "verification/verus/cbor_items/laws.rs",
+    "proof::laws::accepted_bytes_are_what_would_be_written": "verification/verus/cbor_items/laws.rs",
+    "proof::laws::an_absent_value_is_told_from_a_present_one": "verification/verus/cbor_items/laws.rs"
+  },
+  "controls": {
+    "a_text_has_the_kind_of_bytes": {
+      "defect": "The head of a text is that of a byte string.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Kind::Text => 0x60,\n            Kind::List => 0x80,\n",
+          "replace": "Kind::Text => 0x40,\n            Kind::List => 0x80,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_begins_empty": {
+      "defect": "A reader is given nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Self(Input::new(bytes))",
+          "replace": "Self(Input::new(&[]))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_is_always_finished": {
+      "defect": "Bytes behind the last item are accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.0.left().is_empty()",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "finished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_longer_number_is_read": {
+      "defect": "A number below 24 is read in two bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "if n < 24 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "head",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_wide_number_is_read": {
+      "defect": "A number above the limit is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "if number > most {\n",
+          "replace": "if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_moves_no_reader": {
+      "defect": "A byte string is read and stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "            Ok(bytes) => {\n                *self = ahead;\n",
+          "replace": "            Ok(bytes) => {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_number_is_off_by_one": {
+      "defect": "The number behind a negative head is only negated.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Some(-1 - n as i64)",
+          "replace": "Some(-(n as i64))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_claims_anything": {
+      "defect": "A list is read whatever it claims.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "if items > ahead.0.left().len() as u64 {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "array",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_map_claims_anything": {
+      "defect": "A map is read with one byte for each entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "if entries > ahead.0.left().len() as u64 / 2 {",
+          "replace": "if entries > ahead.0.left().len() as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "map",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tag_is_a_list": {
+      "defect": "A tag is read where a list stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.head(Kind::Tag, u64::MAX)",
+          "replace": "self.head(Kind::List, u64::MAX)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u8_is_read_short": {
+      "defect": "The largest u8 is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Some(self.head(Kind::Unsigned, u8::MAX as u64)? as u8)",
+          "replace": "Some(self.head(Kind::Unsigned, u8::MAX as u64 - 1)? as u8)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "u8",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u16_is_read_short": {
+      "defect": "The largest u16 is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Some(self.head(Kind::Unsigned, u16::MAX as u64)? as u16)",
+          "replace": "Some(self.head(Kind::Unsigned, u16::MAX as u64 - 1)? as u16)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "u16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u32_is_read_short": {
+      "defect": "The largest u32 is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Some(self.head(Kind::Unsigned, u32::MAX as u64)? as u32)",
+          "replace": "Some(self.head(Kind::Unsigned, u32::MAX as u64 - 1)? as u32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "u32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u64_is_read_short": {
+      "defect": "The largest u64 is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.head(Kind::Unsigned, u64::MAX) }",
+          "replace": "self.head(Kind::Unsigned, u64::MAX - 1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_i32_is_read_short": {
+      "defect": "The largest i32 is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Some(self.whole(i32::MAX as u64)? as i32)",
+          "replace": "Some(self.whole(i32::MAX as u64 - 1)? as i32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "i32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_i64_is_read_short": {
+      "defect": "The largest i64 is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "self.whole(i64::MAX as u64)",
+          "replace": "self.whole(i64::MAX as u64 - 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "i64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "true_is_read_as_false": {
+      "defect": "A truth value is read as its opposite.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "byte == 0xf5\n",
+          "replace": "byte == 0xf4\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "bool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_is_any_item": {
+      "defect": "Any item is read as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "            Some(true) => Some(()),\n            _ => None,",
+          "replace": "            Some(_) => Some(()),\n            _ => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_byte_string_is_a_text": {
+      "defect": "A text is read as a byte string.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Option<&'b [u8]> { self.part(Kind::Bytes) }",
+          "replace": "Option<&'b [u8]> { self.part(Kind::Text) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_value_stays": {
+      "defect": "A null is told and not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "                self.0 = ahead;\n                Some(true)",
+          "replace": "                Some(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_is_at_bytes": {
+      "defect": "A text is taken for a byte string.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "0x40 <= byte && byte < 0x60",
+          "replace": "0x40 <= byte && byte < 0x80"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "at_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_is_written_long": {
+      "defect": "The number 23 is written in two bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    if n < 24 {\n        out.push(base + n as u8);",
+          "replace": "    if n < 23 {\n        out.push(base + n as u8);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "put_head",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_has_no_bytes": {
+      "defect": "A part is written as its length alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    out.extend_from_slice(bytes);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "put_part",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_negative_number_is_written_as_its_size": {
+      "defect": "The number -4 is written as -2.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "put_head(out, Kind::Negative, (-1 - n) as u64)",
+          "replace": "put_head(out, Kind::Negative, (-1 - n) as u64 / 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "put_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_begins_with_a_byte": {
+      "defect": "A new writer holds a null.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "Self(Vec::new())",
+          "replace": "let mut out = Vec::new(); out.push(0xf6); Self(out)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_finished_statement_is_empty": {
+      "defect": "What was written is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "pub fn finish(self) -> Vec<u8> { self.0 }",
+          "replace": "pub fn finish(self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_is_written_as_a_map": {
+      "defect": "A list has the head of a map.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn array(&mut self, items: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::List, items);\n",
+          "replace": "    pub fn array(&mut self, items: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::Map, items);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "array",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_map_is_written_as_a_list": {
+      "defect": "A map has the head of a list.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn map(&mut self, entries: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::Map, entries);\n",
+          "replace": "    pub fn map(&mut self, entries: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::List, entries);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "map",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tag_is_left_out": {
+      "defect": "A tag is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn tag(&mut self, tag: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::Tag, tag);\n",
+          "replace": "    pub fn tag(&mut self, tag: u64) -> &mut Self {\n        \n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u8_is_left_out": {
+      "defect": "A u8 is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn u8(&mut self, value: u8) -> &mut Self {\n        put_head(&mut self.0, Kind::Unsigned, value as u64);\n",
+          "replace": "    pub fn u8(&mut self, value: u8) -> &mut Self {\n        \n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "u8",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u16_is_left_out": {
+      "defect": "A u16 is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn u16(&mut self, value: u16) -> &mut Self {\n        put_head(&mut self.0, Kind::Unsigned, value as u64);\n",
+          "replace": "    pub fn u16(&mut self, value: u16) -> &mut Self {\n        \n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "u16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u32_is_left_out": {
+      "defect": "A u32 is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn u32(&mut self, value: u32) -> &mut Self {\n        put_head(&mut self.0, Kind::Unsigned, value as u64);\n",
+          "replace": "    pub fn u32(&mut self, value: u32) -> &mut Self {\n        \n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "u32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u64_is_left_out": {
+      "defect": "A u64 is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn u64(&mut self, value: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::Unsigned, value);\n",
+          "replace": "    pub fn u64(&mut self, value: u64) -> &mut Self {\n        \n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_i32_is_left_out": {
+      "defect": "An i32 is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn i32(&mut self, value: i32) -> &mut Self {\n        put_whole(&mut self.0, value as i64);\n",
+          "replace": "    pub fn i32(&mut self, value: i32) -> &mut Self {\n        \n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "i32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_i64_is_left_out": {
+      "defect": "An i64 is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn i64(&mut self, value: i64) -> &mut Self {\n        put_whole(&mut self.0, value);\n",
+          "replace": "    pub fn i64(&mut self, value: i64) -> &mut Self {\n        \n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "i64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_are_written_as_a_text": {
+      "defect": "A byte string has the head of a text.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn bytes(&mut self, value: &[u8]) -> &mut Self {\n        put_part(&mut self.0, Kind::Bytes, value);\n",
+          "replace": "    pub fn bytes(&mut self, value: &[u8]) -> &mut Self {\n        put_part(&mut self.0, Kind::Text, value);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_is_written_as_bytes": {
+      "defect": "A text has the head of a byte string.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "    pub fn str(&mut self, value: &str) -> &mut Self {\n        put_part(&mut self.0, Kind::Text, value.as_bytes());\n",
+          "replace": "    pub fn str(&mut self, value: &str) -> &mut Self {\n        put_part(&mut self.0, Kind::Bytes, value.as_bytes());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "str",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_truth_value_is_left_out": {
+      "defect": "A truth value is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "        self.0.push(if value { 0xf5 } else { 0xf4 });\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(self.written() =~= old(self).written() + truth(value)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "bool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_is_left_out": {
+      "defect": "A null is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "        self.0.push(0xf6);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(self.written() =~= old(self).written() + null()); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
