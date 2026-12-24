@@ -4305,16 +4305,32 @@ class TransactionShellTests(ShellCase):
             ".flat_map(rtdb_typed::erase::source_attachments);", (".flat_map(|image| image.units.clone());",))
 
     def test_an_older_cut_shows_no_copy_of_an_erase_that_closed_later(self):
-        law = "a read at an older cut is shown no copy of an erase that closed later, and is not refused"
-        for original, mutants in (
-            ("final_later(preparation.state, preparation.first, preparation.ended, cut.0)", ("false", "preparation.ended.is_some()")),
-            ("        masks.close_units(hidden, rtdb_value::timestamp::Timestamp::MAX);\n", ("",)),
-            ("        let head = masked.unwrap_or(head);\n", ("",)),
-            ("        let head = head.fold().read_at(cut.basis.version());\n", ("        let head = std::borrow::Cow::Borrowed(head.fold());\n",)),
-            ("        let head = head.read_at(cut.basis.version()).into_owned();\n", ("",)),
-            ("    let (home, owner) = (home.read_at(cut.basis.version()), owner.read_at(cut.basis.version()));\n", ("",)),
+        for law, original, mutants in (
+            ("the copies hidden at a cut are those of the erases that closed after it",
+             "final_later(preparation.state, preparation.first, preparation.ended, cut.0)", ("false", "preparation.ended.is_some()",)),
+            ("a head at an older cut hides the copies of the erases that closed after it",
+             "        masks.close_units(hidden, rtdb_value::timestamp::Timestamp::MAX);\n", ("",)),
+            ("an admitted cut keeps the head as a read there sees it",
+             "        let head = masked.unwrap_or(head);\n", ("",)),
+            ("every read of a log's rows is made over the head at its cut",
+             "    let shown = root.read_at(cut.basis.version());\n    let root: &HeadState = &shown;\n", ("",)),
+            ("an analytical reader keeps the head as a read at its cut sees it",
+             "        let head = head.read_at(cut).head.into_owned();\n", ("",)),
+            ("only the head of a read at one cut hides later copies, and one function makes it",
+             "match self.0.read_at(cut.basis.version()) {", ("match std::borrow::Cow::Borrowed(&self.0) {",)),
+            ("the files answer a seek at a cut only for the head of a read there",
+             "&self, head: &HeadAt<'_>, table: &TableRef, seeks:", ("&self, head: &HeadState, table: &TableRef, seeks:",)),
+            ("an ordered reader holds the head of a read at its cut",
+             "let head = head.read_at(cut).resident(tables).await?;", ("let head = head.read_at(head.cut()).resident(tables).await?;",)),
+            ("the typed sections take their cut from the head of the read",
+             "    let cut = head.selected();\n", ("    let cut = head.cut();\n",)),
         ):
             self.check_rejected_replacements("held-copy-subject-erase", law, original, mutants)
+        for original, mutant in (
+            ("persisted::seek_ranges(head.fold(), &self.0, table, head.selected(), seeks,", "persisted::seek_ranges(head.fold(), &self.0, table, cut, seeks,"),
+            ("persisted::seek_row_window(head.fold(), &self.0, table, head.selected(), range,", "persisted::seek_row_window(head, &self.0, table, head.cut(), range,"),
+        ):
+            self.check_forbidden_replacements("held-copy-subject-erase", "rows of an older cut read past the head of a read", original, (mutant,))
 
     def test_a_hold_copies_what_it_is_on_and_nothing_else(self):
         shell = "held-copy-subject-erase"

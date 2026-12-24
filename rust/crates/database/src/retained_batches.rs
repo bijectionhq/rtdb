@@ -193,7 +193,7 @@ async fn batch_cuts(
         .flat_map(|&position| [position, position.saturating_sub(1)])
         .map(|pos| ReadKey::BatchTime { pos })
         .collect::<BTreeSet<_>>();
-    let times = storage.read_under(head, &keys, head.cut(), admission).await?;
+    let times = storage.read_under(head, &keys, admission).await?;
     let database_id = head.cut().basis.database_id();
     let cut = |position: u64| -> Result<Cut> {
         Ok(Cut { basis: Basis::new(database_id, position), system_time: times.batch_time(position)?.unwrap_or(Timestamp::MIN) })
@@ -222,7 +222,7 @@ async fn identities(
         return Ok(ids);
     }
     let keys = unnamed.iter().map(|(table, iid)| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
-    let histories = storage.read_under(head, &keys, head.cut(), admission).await?;
+    let histories = storage.read_under(head, &keys, admission).await?;
     for (table, iid) in unnamed {
         if let Some(id) = histories.point(&table, iid)?.iter().find_map(id_of) {
             ids.insert((table, iid), id);

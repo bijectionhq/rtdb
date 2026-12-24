@@ -232,6 +232,33 @@ impl EraseBasis for UnopenedHead {
     fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { self.0.erase_masks() }
 }
 
+/// A head as a read at one selected cut sees it ([`HeadState::read_at`]). Only [`CapturedHead::read_at`] makes one, and the
+/// readers of rows at a cut take nothing else. So no read of an older cut sees held copies that became final after it.
+#[derive(Clone, Debug)]
+pub(crate) struct HeadAt<'a> {
+    head: std::borrow::Cow<'a, CapturedHead>,
+    cut: Cut,
+}
+
+impl std::ops::Deref for HeadAt<'_> {
+    type Target = CapturedHead;
+
+    fn deref(&self) -> &CapturedHead { &self.head }
+}
+
+impl HeadAt<'_> {
+    /// The cut that is read. [`CapturedHead::cut`] is that of the head.
+    pub(crate) fn selected(&self) -> Cut { self.cut }
+
+    /// The same read with the files of `tables` open.
+    pub(crate) async fn resident(self, tables: &BTreeSet<TableRef>) -> Result<Self> {
+        if self.fold().unresident(tables).is_empty() { return Ok(self); }
+        let tables: Vec<_> = tables.iter().cloned().collect();
+        let head = CapturedHead(self.fold().make_resident(&tables).await?);
+        Ok(Self { head: std::borrow::Cow::Owned(head), cut: self.cut })
+    }
+}
+
 /// The head a cut was admitted from, still under the masks of that admission.
 impl From<&rtdb_fold_persisted::read::AdmittedCut> for CapturedHead {
     fn from(admitted: &rtdb_fold_persisted::read::AdmittedCut) -> Self {
@@ -285,12 +312,13 @@ impl CapturedHead {
 
     pub fn erasure_fingerprint(&self) -> [u8; 32] { self.0.erasure_fingerprint() }
 
-    /// This head as a read at `cut` sees it ([`HeadState::read_at`]).
-    pub(crate) fn read_at(&self, cut: Version) -> std::borrow::Cow<'_, Self> {
-        match self.0.read_at(cut) {
+    /// This head as a read at `cut` sees it.
+    pub(crate) fn read_at(&self, cut: Cut) -> HeadAt<'_> {
+        let head = match self.0.read_at(cut.basis.version()) {
             std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(self),
             std::borrow::Cow::Owned(head) => std::borrow::Cow::Owned(Self(head)),
-        }
+        };
+        HeadAt { head, cut }
     }
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
@@ -589,7 +617,7 @@ impl StatelessAnalyticalReader {
         head.fold().meta.require_database_id(cut.basis)?;
         head.check_not_undone(cut.basis.position())?;
         exact(&head, &storage, cut.basis).await?;
-        let head = head.read_at(cut.basis.version()).into_owned();
+        let head = head.read_at(cut).head.into_owned();
         let erase_mask_digest = head.erasure_fingerprint();
         Ok(Self { head, storage, cut, memory, reader_scope, erase_mask_digest })
     }

@@ -13,7 +13,7 @@ use crate::{
     errors::broken_read,
     ordered_reads::{IndexSections, OrderedRanges, OrderedSeek, text_statistics},
     read::ReadAdmission,
-    read_capture::CapturedHead,
+    read_capture::{CapturedHead, HeadAt},
     read_files::{DatabaseFiles, ReadBudget},
     visibility::visibility_at_cut,
 };
@@ -319,8 +319,7 @@ async fn read_typed_at_mode_inner(
     index_stats_out: Option<&mut IndexCoverageStats>,
 ) -> Result<AdapterRows> {
     require_read_owner(head.fold(), cut.basis)?;
-    let head = head.read_at(cut.basis.version());
-    let head = &*head;
+    let head = &head.read_at(cut);
     let TypedReadOptions { record_answers, prefer_columnar, max_page_bytes } = options;
     read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
@@ -356,7 +355,7 @@ async fn read_typed_at_mode_inner(
     let home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home())
         .then(|| head.fold().meta.index().edep_at(version)).flatten();
     work.observe_cover(home)?;
-    let (mut source, definitions) = open_typed_sections(head, storage, cut, scope, &names, &mut admission).await?;
+    let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, &mut admission).await?;
     let shared_zm_stats = (observation.is_some() || stats_out.is_some()).then(|| {
         Arc::new(std::sync::Mutex::new(rtdb_fold_persisted::persisted::ZoneMapPruningStats::default()))
     });
@@ -766,9 +765,10 @@ struct TypedDefinitionsMemo {
 }
 
 async fn open_typed_sections<'a>(
-    head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, scope: &'a ReaderScope,
+    head: &'a HeadAt<'a>, storage: &'a DatabaseFiles, scope: &'a ReaderScope,
     names: &BTreeSet<TableName>, admission: &mut ReadBudget,
 ) -> Result<(DurableSections<'a>, BTreeMap<TableName, Defined>)> {
+    let cut = head.selected();
     let visible_table = |name: &TableName| {
         scope.for_table(visibility_at_cut(head, &name.table_ref(), cut.basis).is_some()) != RowAccess::Hidden
     };
@@ -857,13 +857,12 @@ pub(crate) async fn family_subject_rows(
 
     let mut budget = storage.read_budget()?;
     require_read_owner(home.fold(), cut.basis)?;
-    let (home, owner) = (home.read_at(cut.basis.version()), owner.read_at(cut.basis.version()));
-    let (home, owner) = (&*home, &*owner);
+    let owner_cut = at_owner(owner, cut);
+    let (home, owner) = (&home.read_at(cut), &owner.read_at(owner_cut));
     let names = selection_tables(std::iter::once(&query.predicate));
     let (mut source, definitions) =
-        open_typed_sections(home, storage, cut, scope, &names, &mut budget).await?;
+        open_typed_sections(home, storage, scope, &names, &mut budget).await?;
     if let Some(window) = window {
-        let owner_cut = at_owner(owner, cut);
         require_read_owner(owner.fold(), owner_cut.basis)?;
         let tables = names.iter().map(TableName::table_ref).collect();
         source.range = OrderedRanges::open(owner, storage, owner_cut, &tables).await?;
@@ -940,11 +939,10 @@ pub(crate) async fn capture_indexed_interest(
     selection: IndexedSelection, positioned: bool, now: Timestamp, _report: &read::ReadReport,
 ) -> Result<WitnessInterest> {
     require_read_owner(head.fold(), cut.basis)?;
-    let head = head.read_at(cut.basis.version());
-    let head = &*head;
+    let head = &head.read_at(cut);
     let mut admission = storage.read_budget()?;
     let names = selection_tables(std::iter::once(selection.predicate()));
-    let (source, definitions) = open_typed_sections(head, storage, cut, scope, &names, &mut admission).await?;
+    let (source, definitions) = open_typed_sections(head, storage, scope, &names, &mut admission).await?;
     selection.capture(&source, &definitions, cut, head.incarnation_at(cut.basis.position()),
         scope, now, positioned, &mut admission).await
 }
@@ -958,11 +956,10 @@ pub(super) async fn capture_indexed_registry(
 ) -> Result<RegistrySnapshot> {
     super::adapter_changes::certify_home_history(head)?;
     require_read_owner(head.fold(), cut.basis)?;
-    let head = head.read_at(cut.basis.version());
-    let head = &*head;
+    let head = &head.read_at(cut);
     let names = selection_tables(selections.values().map(IndexedSelection::predicate));
     // `cut` already carries home's batch time, the version line's: no owner is pinned for the membership clock.
-    let (source, definitions) = open_typed_sections(head, storage, cut, scope, &names, admission).await?;
+    let (source, definitions) = open_typed_sections(head, storage, scope, &names, admission).await?;
     let mut registry = BTreeMap::new();
     for (&id, selection) in selections {
         registry.insert(id, selection.registry_at(&source, &definitions, cut, scope, admission).await?);
@@ -974,7 +971,7 @@ pub(super) async fn capture_indexed_registry(
 
 struct DurableSections<'a> {
     series_purpose: read::series::Purpose,
-    head: &'a CapturedHead,
+    head: &'a HeadAt<'a>,
     storage: &'a DatabaseFiles,
     cut: Cut,
     scope: &'a ReaderScope,
@@ -6035,8 +6032,9 @@ mod covering_scan_tests {
 
         let mut budget = files.read_budget().unwrap();
         let scope = ReaderScope::Unrestricted;
+        let at = head.read_at(res_out.cut);
         let (source, defs) = open_typed_sections(
-            &head, &files, res_out.cut, &scope, &BTreeSet::from([def.table.clone()]), &mut budget,
+            &at, &files, &scope, &BTreeSet::from([def.table.clone()]), &mut budget,
         ).await.unwrap();
         let us = || vec![rtdb_typed::seek::place_rows(b"us")];
         let (mut whole, mut light) = (files.read_budget().unwrap(), files.read_budget().unwrap());

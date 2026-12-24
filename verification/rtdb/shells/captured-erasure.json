@@ -110,8 +110,8 @@
       ],
       "require": {
         "the capture admits erase positions through the seen head": "let\\s+Some\\(erase\\)\\s*=\\s*head\\.catalog\\(\\)\\.last_erase\\(table\\)\\.filter\\(\\|erase\\|\\s*erase\\.0\\s*>\\s*cut\\.position\\(\\)\\)\\s*else\\s*\\{\\s*continue;\\s*\\};\\s*if\\s+masks\\.hold_erase_at\\(head\\.meta\\.ancestors\\(\\),\\s*erase\\.0\\)\\s*\\{\\s*continue;\\s*\\}",
-        "a read keeps the masks that its head was admitted under": "fn read_prefix\\([^{]*\\{\\s*let snapshot = root\\.snapshot\\(\\)\\.clone\\(\\)\\.with_read_floor\\((?:(?!with_lineage_erasures|without_masks)[\\s\\S])*?Ok\\(Read \\{ head: HeadState::new\\(snapshot, Arc::clone\\(root\\.catalog\\(\\)\\), meta\\), cut \\}\\)",
-        "reopened reads get the same captured erases": "pub async fn open\\(head: &HeadState, cut: TimedCut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut\\.basis, tables\\)\\.await\\?;\\s*read\\(&head\\.read_at\\(cut\\.basis\\.version\\(\\)\\)\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)\\s*\\}"
+        "a read keeps the masks that its head was admitted under": "fn read_prefix\\([^{]*\\{\\s*let shown = root\\.read_at\\(cut\\.basis\\.version\\(\\)\\);\\s*let root: &HeadState = &shown;\\s*let snapshot = root\\.snapshot\\(\\)\\.clone\\(\\)\\.with_read_floor\\((?:(?!with_lineage_erasures|without_masks)[\\s\\S])*?Ok\\(Read \\{ head: HeadState::new\\(snapshot, Arc::clone\\(root\\.catalog\\(\\)\\), meta\\), cut \\}\\)",
+        "reopened reads get the same captured erases": "pub async fn open\\(head: &HeadState, cut: TimedCut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut\\.basis, tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)\\s*\\}"
       }
     },
     {

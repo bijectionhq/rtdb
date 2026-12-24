@@ -77,7 +77,7 @@
         "rust/crates/database/src/ordered_reads.rs"
       ],
       "require": {
-        "an ordered seek counts the histories visible at its cut": "let\\ counts\\ =\\ \\|events:\\ \\&\\[StoredEvent\\]\\|\\ self\\.visible\\(table,\\ events\\)\\.is_some\\(\\);\\s*let\\ seek\\ =\\ self\\.storage\\.seek_ranges\\(\\&self\\.head,\\ table,\\ self\\.cut,\\ \\&seeks,\\ \\&counts,\\ \\&mut\\ budget\\.0\\)\\.await\\?;"
+        "an ordered seek counts the histories visible at its cut": "let\\ counts\\ =\\ \\|events:\\ \\&\\[StoredEvent\\]\\|\\ self\\.visible\\(table,\\ events\\)\\.is_some\\(\\);\\s*let\\ seek\\ =\\ self\\.storage\\.seek_ranges\\(\\&self\\.head,\\ table,\\ \\&seeks,\\ \\&counts,\\ \\&mut\\ budget\\.0\\)\\.await\\?;"
       }
     },
     {

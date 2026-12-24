@@ -118,7 +118,10 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: TimedCut) -> Resu
     read_prefix(root, suffix, selected)
 }
 
+/// The one maker of a [`Read`] of a log's own rows, so that each hides the held copies that became final after its cut.
 fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Result<Read> {
+    let shown = root.read_at(cut.basis.version());
+    let root: &HeadState = &shown;
     let snapshot = root.snapshot().clone().with_read_floor(root.catalog().fold().read_floor());
     partition_share::require_single_log_meta(&root.meta)?;
     root.meta.require_database_id(cut.basis)?;
@@ -187,11 +190,10 @@ pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRe
 }
 
 /// Opens `head` at `cut` with `tables` resident under the read law, refusing `rtdb/erased-since-basis` before
-/// exposing any table whose post-cut erase is not yet carried by the head's masks. Held copies that became final after `cut` are
-/// hidden ([`HeadState::read_at`]).
+/// exposing any table whose post-cut erase is not yet carried by the head's masks.
 pub async fn open(head: &HeadState, cut: TimedCut, tables: &[TableRef]) -> Result<Read> {
     check_erasure_pending(head, cut.basis, tables).await?;
-    read(&head.read_at(cut.basis.version()).make_resident(tables).await?, None, cut)
+    read(&head.make_resident(tables).await?, None, cut)
 }
 
 /// `base` with the writes `buffer` holds over it, for the transaction buffering them to read its own writes.

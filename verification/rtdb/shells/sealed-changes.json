@@ -131,7 +131,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "every registry cut of a sealed window is read from home's sections after home's history is certified": "(?s)pub\\(super\\) async fn capture_indexed_registry\\(.*?super::adapter_changes::certify_home_history\\(head\\)\\?;.*?open_typed_sections\\(head, storage, cut, scope, &names, admission\\)\\.await\\?;"
+        "every registry cut of a sealed window is read from home's sections after home's history is certified": "(?s)pub\\(super\\) async fn capture_indexed_registry\\(.*?super::adapter_changes::certify_home_history\\(head\\)\\?;.*?open_typed_sections\\(head, storage, scope, &names, admission\\)\\.await\\?;"
       }
     },
     {

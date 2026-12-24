@@ -1,4 +1,4 @@
-use super::read_capture::CapturedHead;
+use super::read_capture::{CapturedHead, HeadAt};
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -137,7 +137,8 @@ impl DatabaseFiles {
         &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64, scope: &ReaderScope,
     ) -> Result<PointHistories> {
         let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect();
-        let mut reads = self.read_with_limit(head.fold(), &keys, cut, bytes).await?;
+        let head = &head.read_at(cut);
+        let mut reads = persisted::read_with_limit(head.fold(), &self.0, &keys, head.selected(), bytes).await?;
         reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
         reads.project_point_redactions(|table| scope.for_table(crate::visibility::visibility_at_cut(head, table, cut.basis).is_some()));
         Ok(PointHistories(reads))
@@ -149,7 +150,8 @@ impl DatabaseFiles {
         &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64, scope: &ReaderScope,
     ) -> Result<StandingRows> {
         let keys = entities.into_iter().map(|(table, iid)| ReadKey::Believed { table, iid, from: Timestamp::MIN }).collect();
-        let mut reads = self.read_with_limit(head.fold(), &keys, cut, bytes).await?;
+        let head = &head.read_at(cut);
+        let mut reads = persisted::read_with_limit(head.fold(), &self.0, &keys, head.selected(), bytes).await?;
         reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
         reads.project_point_redactions(|table| scope.for_table(crate::visibility::visibility_at_cut(head, table, cut.basis).is_some()));
         Ok(StandingRows(reads))
@@ -233,22 +235,17 @@ impl DatabaseFiles {
         &self, head: &CapturedHead, cut: Cut, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], budget: &mut ReadBudget,
     ) -> Result<RangeHistories> {
         let keys = Self::range_keys(table, ranges);
-        let mut reads = persisted::prefetch(head.fold(), &self.0, &keys, cut, &mut budget.0).await?;
+        let head = &head.read_at(cut);
+        let mut reads = persisted::prefetch(head.fold(), &self.0, &keys, head.selected(), &mut budget.0).await?;
         reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
         Ok(RangeHistories(reads))
     }
 
-    pub(crate) async fn read_with_limit(
-        &self, head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, bytes: u64,
-    ) -> Result<ReadSet> {
-        persisted::read_with_limit(head, &self.0, keys, at, bytes).await
-    }
-
-    /// Reads `keys` at `at`, charging what it holds to `budget`.
+    /// Reads `keys` at the head, charging what it holds to `budget`.
     pub(crate) async fn read_under(
-        &self, head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, budget: &mut ReadBudget,
+        &self, head: &HeadState, keys: &BTreeSet<ReadKey>, budget: &mut ReadBudget,
     ) -> Result<ReadSet> {
-        persisted::prefetch(head, &self.0, keys, at, &mut budget.0).await
+        persisted::prefetch(head, &self.0, keys, head.cut(), &mut budget.0).await
     }
 
     pub async fn batch_time(&self, head: &CapturedHead, position: u64) -> Result<Timestamp> {
@@ -295,17 +292,17 @@ impl DatabaseFiles {
     }
 
     pub(crate) async fn seek_ranges(
-        &self, head: &HeadState, table: &TableRef, cut: Cut, seeks: &[KeySeek<'_>],
+        &self, head: &HeadAt<'_>, table: &TableRef, seeks: &[KeySeek<'_>],
         counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
     ) -> Result<RangeSeek> {
-        persisted::seek_ranges(head, &self.0, table, cut, seeks, counts, admission).await
+        persisted::seek_ranges(head.fold(), &self.0, table, head.selected(), seeks, counts, admission).await
     }
 
     pub(crate) async fn seek_row_window(
-        &self, head: &HeadState, table: &TableRef, cut: Cut, range: &rtdb_value::id::TypedRange,
+        &self, head: &HeadAt<'_>, table: &TableRef, range: &rtdb_value::id::TypedRange,
         reverse: bool, wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance, admission: &mut Admission,
     ) -> Result<RangeSeek> {
-        persisted::seek_row_window(head, &self.0, table, cut, range, reverse, wanted, allowance, admission).await
+        persisted::seek_row_window(head.fold(), &self.0, table, head.selected(), range, reverse, wanted, allowance, admission).await
     }
 
     pub(crate) async fn visit_full_trie_events(

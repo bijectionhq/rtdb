@@ -1,4 +1,4 @@
-use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_core::erasure::{LeftInLedger, LineageErasures, RowBoundaries, Slot};
 use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance}};
@@ -15,7 +15,7 @@ use {
 mod erase_line;
 pub use erase_line::EraseLine;
 
-use super::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
+use super::{read_capture::{CapturedHead, HeadAt}, read_files::{DatabaseFiles, ReadBudget}};
 
 /// One ordered range of entity ids to seek at the captured cut.
 pub struct OrderedSeek<'a> {
@@ -33,7 +33,7 @@ pub(crate) struct RowKeyWindow {
 
 /// A read at one cut with the tables it seeks resident and their erasure masks held.
 pub struct OrderedRanges<'a> {
-    head: Cow<'a, HeadState>,
+    head: HeadAt<'a>,
     storage: &'a DatabaseFiles,
     cut: Cut,
     erasures: Arc<LineageErasures>,
@@ -43,19 +43,17 @@ impl<'a> OrderedRanges<'a> {
     pub async fn open(head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, tables: &BTreeSet<TableRef>) -> Result<Self> {
         let table_list: Vec<_> = tables.iter().cloned().collect();
         rtdb_fold_persisted::read::check_erasure_pending(head.fold(), cut.basis, &table_list).await?;
-        let head = head.fold().read_at(cut.basis.version());
-        let missing = head.unresident(tables);
-        let head = if missing.is_empty() { head } else { Cow::Owned(head.make_resident(&table_list).await?) };
-        let erasures = rtdb_fold_persisted::read::masks(&head);
+        let head = head.read_at(cut).resident(tables).await?;
+        let erasures = rtdb_fold_persisted::read::masks(head.fold());
         Ok(Self { head, storage, cut, erasures })
     }
 
-    pub(crate) fn head(&self) -> &HeadState { &self.head }
+    pub(crate) fn head(&self) -> &HeadState { self.head.fold() }
 
     pub async fn seek(&self, table: &TableRef, ranges: &[OrderedSeek<'_>], budget: &mut ReadBudget) -> Result<Vec<Vec<(EntityId, Vec<StoredEvent>)>>> {
         let seeks: Vec<_> = ranges.iter().map(|seek| KeySeek { range: seek.range, reverse: seek.reverse, wanted: seek.wanted }).collect();
         let counts = |events: &[StoredEvent]| self.visible(table, events).is_some();
-        let seek = self.storage.seek_ranges(&self.head, table, self.cut, &seeks, &counts, &mut budget.0).await?;
+        let seek = self.storage.seek_ranges(&self.head, table, &seeks, &counts, &mut budget.0).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
         Ok(seek.entries)
     }
@@ -64,7 +62,7 @@ impl<'a> OrderedRanges<'a> {
         &self, table: &TableRef, range: &TypedRange, reverse: bool, wanted: std::num::NonZeroUsize,
         allowance: &mut RowWindowAllowance, budget: &mut ReadBudget,
     ) -> Result<RowKeyWindow> {
-        let seek = self.storage.seek_row_window(&self.head, table, self.cut, range, reverse, wanted, allowance, &mut budget.0).await?;
+        let seek = self.storage.seek_row_window(&self.head, table, range, reverse, wanted, allowance, &mut budget.0).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
         let exhausted = seek.exhausted;
         let entries = seek.entries.into_iter().next()
@@ -81,7 +79,7 @@ impl<'a> OrderedRanges<'a> {
     ) -> Result<rtdb_fold_persisted::persisted::RangeSeek<rtdb_fold_persisted::persisted::ProjectedEvent<T>>> {
         let seeks: Vec<_> = ranges.iter().map(|seek| KeySeek { range: seek.range, reverse: seek.reverse, wanted: seek.wanted }).collect();
         let seek = rtdb_fold_persisted::persisted::seek_projected(
-            &*self.head, self.storage.engine_files(), table, self.cut, &seeks, valid, valid_from, counts, allowance, &mut budget.0, project, retained_bytes,
+            self.head.fold(), self.storage.engine_files(), table, self.cut, &seeks, valid, valid_from, counts, allowance, &mut budget.0, project, retained_bytes,
         ).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
         Ok(seek)
@@ -93,7 +91,7 @@ impl<'a> OrderedRanges<'a> {
         retained_bytes: impl Fn(&T) -> usize + Send + Sync,
     ) -> Result<rtdb_fold_persisted::persisted::IidWindow<T>> {
         rtdb_fold_persisted::persisted::seek_iid_window(
-            &*self.head, self.storage.engine_files(), table, self.cut, valid_from, cells, target, &mut budget.0, project, retained_bytes,
+            self.head.fold(), self.storage.engine_files(), table, self.cut, valid_from, cells, target, &mut budget.0, project, retained_bytes,
         ).await
     }
 
@@ -118,32 +116,32 @@ impl<'a> OrderedRanges<'a> {
 
     /// The generation of `table` at the cut: the one its index sections are keyed under.
     pub fn generation(&self, table: &TableRef) -> u64 {
-        self.head.generation_at(table, self.cut)
+        self.head.fold().generation_at(table, self.cut)
     }
 
     /// The residue is part of the authenticated head at the same cut as the row sections.
     pub fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal> {
-        self.head.meta.kept_erased_total(key, place, (self.cut.system_time, self.cut.basis.position()), valid_until)
+        self.head.fold().meta.kept_erased_total(key, place, (self.cut.system_time, self.cut.basis.position()), valid_until)
     }
 
     pub fn grouped_carries(
         &self, key: &SectionKey, prefix: &[u8], valid_until: Timestamp, width: usize,
     ) -> Result<(rtdb_index::section::WideSummary, Option<Timestamp>)> {
-        self.head.meta.grouped_carries_at(key, prefix, self.cut, valid_until, width)
+        self.head.fold().meta.grouped_carries_at(key, prefix, self.cut, valid_until, width)
     }
 
     pub fn kept_erased_places<'b>(&'b self, key: &'b SectionKey) -> impl Iterator<Item = &'b [u8]> {
-        self.head.meta.kept_erased_places(key, (self.cut.system_time, self.cut.basis.position()))
+        self.head.fold().meta.kept_erased_places(key, (self.cut.system_time, self.cut.basis.position()))
     }
 
     pub fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
-        text_statistics(&self.head, &self.erasures, self.cut, key, place, terms, access, live_at, limit)
+        text_statistics(self.head.fold(), &self.erasures, self.cut, key, place, terms, access, live_at, limit)
     }
 
     pub(crate) fn text_statistics_label(&self, label: &[u8]) -> [u8; 32] {
-        self.head.snapshot().lineage_keys().text_statistics_label(label)
+        self.head.fold().snapshot().lineage_keys().text_statistics_label(label)
     }
 
     /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.
@@ -152,7 +150,7 @@ impl<'a> OrderedRanges<'a> {
     ) -> Result<IndexSections> {
         let memory = Arc::clone(budget.0.reservation_mut().budget());
         let repair = Repair { memory: &memory, derivation };
-        let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
+        let snapshot = rtdb_fold_persisted::index::section_snapshot(self.head.fold(), &key.table)?;
         repaired_sections_at(snapshot, self.storage.engine_files(), key, ranges.clone(), self.cut.basis.position(), repair).await
     }
 
@@ -162,17 +160,17 @@ impl<'a> OrderedRanges<'a> {
     ) -> Result<Vec<RangeFront<IndexSections>>> {
         let memory = Arc::clone(budget.0.reservation_mut().budget());
         let repair = Repair { memory: &memory, derivation };
-        let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
+        let snapshot = rtdb_fold_persisted::index::section_snapshot(self.head.fold(), &key.table)?;
         ordered_fronts_at(snapshot, self.storage.engine_files(), key, ranges, self.cut.basis.position(), reading, repair).await
     }
 
     /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.
     pub async fn vector_routers(&self, budget: &mut ReadBudget) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
-        rtdb_tx::typed::routers::committed_vector_routers(&self.head, self.storage.engine_files(), self.cut, &mut budget.0).await
+        rtdb_tx::typed::routers::committed_vector_routers(self.head.fold(), self.storage.engine_files(), self.cut, &mut budget.0).await
     }
 
     pub async fn written_at(&self, time: Timestamp) -> Result<u64> {
-        rtdb_fold_persisted::persisted::batch_written_at(self.head.as_ref(), self.storage.engine_files(), time).await.map(|version| version.0)
+        rtdb_fold_persisted::persisted::batch_written_at(self.head.fold(), self.storage.engine_files(), time).await.map(|version| version.0)
     }
 }
 

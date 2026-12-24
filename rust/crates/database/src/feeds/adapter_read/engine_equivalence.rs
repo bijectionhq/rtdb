@@ -214,6 +214,82 @@ fn seated_writer_refuses_a_read_ahead_of_genesis() {
     });
 }
 
+/// Unrun. An erase writes the copies of nine large rows in records of their own. Once it closed, a read of `sys.held` at each
+/// position between them answers what the last position before them answers. No reader is refused, and the custodian of another
+/// hold reads the same everywhere.
+#[cfg(test)]
+#[test]
+fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused() {
+    use rtdb_typed::submit::{EraseUnits, HeldUnit, Hold, HoldAt};
+
+    const ROWS: u8 = 9;
+    const UNIT: &[u8] = b"unit/person";
+    run((), async |mut pair| {
+        let seat = pair.hosted.handle().adapter_writer().await.unwrap();
+        let mut submit = async |ops: Vec<Mutation>| {
+            pair.serial += 1;
+            let time = i64::from(pair.serial) * 1_000_000;
+            pair.keepers.set_time(time);
+            pair.wall.store(time, Ordering::SeqCst);
+            let request = Submit {
+                database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual([pair.serial; 16]).unwrap(),
+                ops, guards: vec![], alternative: None, within: None, fence_lineage: None, blinding: None,
+            };
+            let (receipt, _) = pair.hosted.handle().adapter_submit(
+                seat.epoch, [4; 32], request, None, DecisionVisibility::unrestricted(),
+            ).await.unwrap();
+            assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{:?}", receipt.adapter);
+            receipt.basis.position()
+        };
+        let mut before = submit(vec![Mutation::Define(TableDef {
+            table: table(),
+            columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        })]).await;
+        for id in 0..ROWS {
+            // Bytes that do not compress.
+            let mut state = u64::from(id) + 1;
+            let body = (0..1 << 19).map(|_| {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                (state >> 56) as u8
+            }).collect();
+            before = submit(vec![Mutation::Put { table: table(), row: PutRow {
+                id: vec![id], place: PLACE.to_vec(), units: [UNIT.to_vec()].into(), valid_from: None, valid_to: None,
+                expires: None, bound_debits: Default::default(), columns: BTreeMap::from([("body".into(), Term::Value(Value::Binary(body)))]),
+            } }]).await;
+        }
+        let closed = submit(vec![Mutation::Erase(EraseUnits {
+            units: [UNIT.to_vec()].into(), permit: [8; 32], requested_at: None,
+            hold: Some(Hold { id: b"hold".to_vec(), at: HoldAt::Place(PLACE.to_vec()), on: [(UNIT.to_vec(), HeldUnit::Stands)].into() }),
+        })]).await;
+        assert!(closed > before + 2, "copies lie in records of their own before the erase");
+
+        let copies = async |scope: &ReaderScope, at: u64| {
+            let query = Query {
+                predicate: Predicate {
+                    table: rtdb_typed::model::legal_hold_definition().table, places: [PLACE.to_vec()].into(), families: BTreeSet::new(),
+                    valid: ValidSelect::All, filter: None,
+                },
+                shape: Shape::PrimaryRows {
+                    project: Projection::Columns(["source_id".into()].into()), limit: 100, after: None, include_system_from: false,
+                },
+                staged: Default::default(), section_after: None,
+            };
+            let CommittedReadOutcome::Read(mut read) = pair.hosted.adapter_read_columnar_bounded(
+                vec![query], Some(at), AdapterReadEvidence::None, scope, &CancellationToken::new(), false, None, None, false,
+            ).await.expect("no read is refused") else { panic!("unconditional read") };
+            take_answer(&mut read.rows)
+        };
+        let count = |answer: &Answer<AdapterRow>| match answer { Answer::Rows { rows, .. } => rows.len(), other => panic!("rows, not {other:?}") };
+        for (scope, kept) in [(ReaderScope::Unrestricted, ROWS), (reader(&[b"hold"]), ROWS), (reader(&[b"other"]), 0)] {
+            let earlier = copies(&scope, before).await;
+            assert_eq!(count(&earlier), 0);
+            for between in before + 1..closed { assert_eq!(copies(&scope, between).await, earlier, "at {between}"); }
+            assert_eq!(count(&copies(&scope, closed).await), usize::from(kept));
+        }
+    });
+}
+
 impl<R: Reference> InMemoryHostedHarness<R> {
     async fn submit(&mut self, ops: Vec<Mutation>, guards: Vec<Guard>) -> Evidence {
         self.submit_as(&DecisionVisibility::unrestricted(), ops, guards, None).await
