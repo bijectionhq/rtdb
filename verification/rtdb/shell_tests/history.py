@@ -216,8 +216,8 @@ class HistoryShellTests(ShellCase):
     def test_r105_scan_and_reuse_mutants(self):
         for shell, law, original, mutant in (
             ('scan-page-window-proof', 'R105 every scan proof starts at the covered boundary and stays within the requested cells',
-             'selection.tables.len() != 1 || window.start != covered_from || u128::from(window.start) >= window.end_wide()\n        || !requested.covers(&window)',
-             'selection.tables.len() != 1 || u128::from(window.start) >= window.end_wide()\n        || !requested.covers(&window)'),
+             'selection.tables.len() != 1 || !page_continues(*requested, window, covered_from) {',
+             'selection.tables.len() != 1 || !page_continues(*requested, window, window.start) {'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

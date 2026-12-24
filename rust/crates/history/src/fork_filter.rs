@@ -1,8 +1,17 @@
 //! Canonical fork inheritance selection shared by hosted and embedded databases.
 
+#![allow(unexpected_cfgs)]
+
+use std::cmp::Ordering;
+
+#[cfg(verus_keep_ghost)]
+use rtdb_value::lex::{before, order, shared, smaller, transitive};
+use rtdb_value::lex_native::compare;
 use rtdb_value::place::{Selector, split_key};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// Maximum number of (table, selector, optional id range) entries accepted when admitting a filtered fork.
 pub const MAX_FORK_FILTER_ENTRIES: usize = 64;
@@ -17,32 +26,129 @@ pub fn admit_fork_filter(filter: &ForkFilter) -> Result<()> {
 /// One half-open range `[start, end)` of row ids in unsigned lexicographic order (`end: None` is unbounded above).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct ForkIdRange {
     pub start: Vec<u8>,
     pub end: Option<Vec<u8>>,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
 impl ForkIdRange {
+    /// Whether the row id `id` lies in the range.
+    pub open spec fn holds(self, id: Seq<u8>) -> bool {
+        !before(id, self.start@) && (self.end matches Some(end) ==> before(id, end@))
+    }
+}
+
+proof fn nothing_is_before_the_empty_id(id: Seq<u8>)
+    ensures !before(id, Seq::<u8>::empty()),
+{
+    let none = Seq::<u8>::empty();
+    if before(id, none) {
+        let i = choose|i: int| #[trigger] shared(id, none, i) && smaller(id, none, i);
+        assert(i == 0);
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ForkIdRange {
+    /// The range `[start, end)`, refused where it holds no id.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Ok(range) => range.start == start && range.end == end && range.holds(start@),
+        Err(refusal) => refusal.raised_by(crate::errors::FORK_RANGE) && !(Self { start, end }).holds(start@),
+    }))]
     pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Result<Self> {
         let range = Self { start, end };
         range.check()?;
         Ok(range)
     }
 
+    /// Refuses a range that holds no id.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> exists|id: Seq<u8>| #[trigger] self.holds(id),
+        out is Ok <==> self.holds(self.start@),
+        out matches Err(refusal) ==> refusal.raised_by(crate::errors::FORK_RANGE),
+    ))]
     pub fn check(&self) -> Result<()> {
-        if self.end.as_ref().is_some_and(|end| end <= &self.start) {
+        let holds_its_start = match &self.end {
+            Some(end) => matches!(compare(self.start.as_slice(), end.as_slice()), Ordering::Less),
+            None => true,
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            order(self.start@, self.start@);
+            assert(holds_its_start == self.holds(self.start@));
+            if exists|id: Seq<u8>| #[trigger] self.holds(id) {
+                let id = choose|id: Seq<u8>| #[trigger] self.holds(id);
+                order(id, self.start@);
+                if id != self.start@ && self.end is Some { transitive(self.start@, id, self.end->Some_0@); }
+            }
+        }
+        if !holds_its_start {
             return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "A fork id range's end must lie above its start"));
         }
         Ok(())
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holds(id@)))]
     pub fn contains(&self, id: &[u8]) -> bool {
-        self.start.as_slice() <= id && self.end.as_deref().is_none_or(|end| id < end)
+        let from_start = !matches!(compare(id, self.start.as_slice()), Ordering::Less);
+        from_start && match &self.end {
+            Some(end) => matches!(compare(id, end.as_slice()), Ordering::Less),
+            None => true,
+        }
+    }
+
+    /// Whether every id lies in the range.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (forall|id: Seq<u8>| #[trigger] self.holds(id))))]
+    fn holds_every_id(&self) -> bool {
+        let every = self.start.is_empty() && self.end.is_none();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let none = Seq::<u8>::empty();
+            if every {
+                assert(self.start@ =~= none);
+                assert forall|id: Seq<u8>| #[trigger] self.holds(id) by { nothing_is_before_the_empty_id(id); }
+            } else if self.start@.len() > 0 {
+                assert(shared(none, self.start@, 0) && smaller(none, self.start@, 0));
+                assert(!self.holds(none));
+            } else {
+                let end = self.end->Some_0@;
+                order(end, end);
+                assert(!self.holds(end));
+            }
+        }
+        every
     }
 
     /// Whether this range ends strictly below `next`'s start, leaving a gap: neither overlapping nor adjacent.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out ==> forall|id: Seq<u8>| #[trigger] self.holds(id) ==> !next.holds(id),
+        out ==> self.end is Some && !self.holds(self.end->Some_0@) && !next.holds(self.end->Some_0@),
+        !out && self.end is Some ==> !before(self.end->Some_0@, next.start@),
+        self.end is None ==> !out,
+    ))]
     fn precedes(&self, next: &Self) -> bool {
-        self.end.as_ref().is_some_and(|end| end < &next.start)
+        match &self.end {
+            Some(end) => {
+                let below = matches!(compare(end.as_slice(), next.start.as_slice()), Ordering::Less);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if below {
+                        order(end@, end@);
+                        assert forall|id: Seq<u8>| #[trigger] self.holds(id) implies !next.holds(id) by {
+                            transitive(id, end@, next.start@);
+                        }
+                    }
+                }
+                below
+            }
+            None => false,
+        }
     }
 }
 
@@ -72,7 +178,7 @@ impl ForkFilterEntry {
 
     /// Whether every row of a place this entry selects is selected.
     fn selects_whole_places(&self) -> bool {
-        self.ids.as_ref().is_none_or(|ids| ids.start.is_empty() && ids.end.is_none())
+        self.ids.as_ref().is_none_or(ForkIdRange::holds_every_id)
     }
 
     /// Whether the row of `table` at place `place` with id `id` is selected.

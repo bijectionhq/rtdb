@@ -12,12 +12,15 @@
 //! Single-log evidence (CR5) is the anchor frame at `v` under its Exact seal, which must not carry `PLACED`: a placed
 //! database's answer never reaches a client as single-log evidence.
 
+#![allow(unexpected_cfgs)]
 
 pub use logkeeper_contract::EvidenceVerifier;
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
 use rtdb_value::{coord::{HOME_OWNER, Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 use crate::frame_header::{FrameCoordinates, FrameHeader, FrameOpening};
 use crate::writer_evidence::authenticate_frame;
@@ -332,12 +335,20 @@ pub struct ClientState {
     pub incarnation_lsn: HomeLsn,
 }
 
+/// Whether the page over `window` goes on where the pages before it ended, holds a cell, and holds none that was not asked for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == {
+    &&& window.start == covered_from
+    &&& window.stands()
+    &&& forall|cell: int| #[trigger] window.holds(cell) ==> requested.holds(cell)
+}))]
+fn page_continues(requested: CellRange, window: CellRange, covered_from: u64) -> bool {
+    window.start == covered_from && u128::from(window.start) < window.end_wide() && requested.covers(&window)
+}
+
 /// Checks that this page continues at `covered_from` and lies wholly inside the requested window.
 pub fn scan_page_selection(selection: &Selection, window: CellRange, covered_from: u64) -> Result<Selection, Invalid> {
     let [requested] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow) };
-    if selection.tables.len() != 1 || window.start != covered_from || u128::from(window.start) >= window.end_wide()
-        || !requested.covers(&window)
-    {
+    if selection.tables.len() != 1 || !page_continues(*requested, window, covered_from) {
         return Err(Invalid::ScanWindow);
     }
     Ok(Selection { tables: selection.tables.clone(), windows: vec![window] })

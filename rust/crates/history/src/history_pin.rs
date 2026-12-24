@@ -1,8 +1,12 @@
 //! Passive history pin policy shared by the durable fold and the embedded data plane.
 
+#![allow(unexpected_cfgs)]
+
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 use crate::pin_charge;
 use rtdb_value::budget::count_admits_one;
@@ -42,6 +46,7 @@ pub const PIN_EXPIRY: Code = Code::new("rtdb/pin-expiry", Kind::Incorrect(Incorr
 /// The register class a pin is counted in (R45). The holder declares it on the request and the register records it with
 /// the pin, so a renewal, acknowledgement or replay counts the key in the class that admitted it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum PinClass {
     /// A hold owned by a live reader: a read's history hold, renewed while an owner lives, and every cursor enrollment.
     /// The whole class is the read headroom: no durable holder can take one of its slots.
@@ -54,7 +59,44 @@ pub enum PinClass {
     System,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
 impl PinClass {
+    /// The number that the wire and every record give the class.
+    pub open spec fn numbered(self) -> i32 {
+        match self { PinClass::Read => 1, PinClass::Durable => 2, PinClass::System => 3 }
+    }
+
+    /// The limit that a full class refuses with.
+    pub open spec fn limited(self) -> LimitKind {
+        match self {
+            PinClass::Read => LimitKind::PinRead,
+            PinClass::Durable => LimitKind::PinDurable,
+            PinClass::System => LimitKind::PinSystem,
+        }
+    }
+}
+
+impl SettlesOn {
+    /// The number that the wire and every record give the receipt.
+    pub open spec fn numbered(self) -> i32 {
+        match self { SettlesOn::Refusal => 1, SettlesOn::Commit => 2 }
+    }
+}
+
+impl HistoryPinState {
+    /// Its holder armed it on the request with this digest.
+    pub open spec fn armed_on(self, request: Seq<u8>) -> bool {
+        self.settling matches Some(arm) && arm.request@ == request
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PinClass {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.limited()))]
     pub const fn limit(self) -> LimitKind {
         match self {
             Self::Read => LimitKind::PinRead,
@@ -63,6 +105,11 @@ impl PinClass {
         }
     }
 
+    /// The class that refuses with `limit`, and none for a limit of anything else.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Some(class) => class.limited() == limit,
+        None => forall|class: Self| #[trigger] class.limited() != limit,
+    }))]
     pub const fn from_limit(limit: LimitKind) -> Option<Self> {
         match limit {
             LimitKind::PinRead => Some(Self::Read),
@@ -72,6 +119,32 @@ impl PinClass {
         }
     }
 
+    /// The class's wire and storage number. Zero is no class and is refused.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.numbered(), out != 0))]
+    pub const fn number(self) -> i32 {
+        match self {
+            Self::Read => 1,
+            Self::Durable => 2,
+            Self::System => 3,
+        }
+    }
+
+    /// The class with this number, and none for a number that no class has.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Some(class) => class.numbered() == number,
+        None => forall|class: Self| #[trigger] class.numbered() != number,
+    }))]
+    const fn of_number(number: i32) -> Option<Self> {
+        match number {
+            1 => Some(Self::Read),
+            2 => Some(Self::Durable),
+            3 => Some(Self::System),
+            _ => None,
+        }
+    }
+}
+
+impl PinClass {
     /// The class's stable name, which a capacity refusal reports.
     pub const fn name(self) -> &'static str {
         match self {
@@ -81,22 +154,11 @@ impl PinClass {
         }
     }
 
-    /// The class's wire and storage number. Zero is no class and is refused.
-    pub const fn number(self) -> i32 {
-        match self {
-            Self::Read => 1,
-            Self::Durable => 2,
-            Self::System => 3,
-        }
-    }
-
     /// Decodes a recorded or requested class. An absent or unknown class is invalid: every pin names its class.
     pub fn from_number(number: i32) -> Result<Self> {
-        match number {
-            1 => Ok(Self::Read),
-            2 => Ok(Self::Durable),
-            3 => Ok(Self::System),
-            _ => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A history pin names its register class")
+        match Self::of_number(number) {
+            Some(class) => Ok(class),
+            None => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A history pin names its register class")
                 .with_context("pin-class", i64::from(number).into())),
         }
     }
@@ -240,6 +302,7 @@ impl PinRegister {
 /// `at` is the position of the record that first set it, which a repeat of the same pin answers with, and `after` the
 /// feed cursor a feed hold was taken from, which a repeat must name exactly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct HistoryPinState {
     pub time: Timestamp,
     pub expires: Timestamp,
@@ -274,12 +337,15 @@ impl HistoryPinState {
 /// Which receipt of its settling request frees a pin. A placement taken for the append that records it frees when that
 /// append is refused; a recorded pin a later append releases frees when that append applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum SettlesOn {
     Refusal,
     Commit,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SettlesOn {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.numbered(), out != 0))]
     pub const fn number(self) -> i32 {
         match self {
             Self::Refusal => 1,
@@ -287,11 +353,25 @@ impl SettlesOn {
         }
     }
 
-    pub fn from_number(number: i32) -> Result<Self> {
+    /// The receipt with this number, and none for a number that no receipt has.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Some(on) => on.numbered() == number,
+        None => forall|on: Self| #[trigger] on.numbered() != number,
+    }))]
+    const fn of_number(number: i32) -> Option<Self> {
         match number {
-            1 => Ok(Self::Refusal),
-            2 => Ok(Self::Commit),
-            _ => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A pin settlement names Refusal or Commit")
+            1 => Some(Self::Refusal),
+            2 => Some(Self::Commit),
+            _ => None,
+        }
+    }
+}
+
+impl SettlesOn {
+    pub fn from_number(number: i32) -> Result<Self> {
+        match Self::of_number(number) {
+            Some(on) => Ok(on),
+            None => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A pin settlement names Refusal or Commit")
                 .with_context("settles-on", i64::from(number).into())),
         }
     }
@@ -305,6 +385,7 @@ impl SettlesOn {
 /// with the writer refusing an armed request whose window outlasts the fence), so the register settles it as a definite
 /// refusal ([`past_fence`], `spec/history.allium` `PinFenceSettlement`). An armed pin is a waiting record, never a lapse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct PinSettling {
     pub request: [u8; 32],
     pub on: SettlesOn,
@@ -358,6 +439,7 @@ pub fn check_arm(settling: Option<PinSettling>, witnessed_lo: Option<WitnessedLo
 /// A pin armed to be released by the very request the new pin is armed on is not charged against it: a replacement
 /// within one request takes the account's slot over rather than a second one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct PinAccount {
     pub id: [u8; 32],
     pub quota: u32,
@@ -399,13 +481,23 @@ pub fn settling_key(transaction_key: &[u8]) -> [u8; 32] {
 /// none, is unchanged. A refusal-armed pin whose request applied is recorded: it holds until a later settlement or its
 /// expiry. A commit-armed pin whose request was refused keeps holding, disarmed.
 /// In either case the surviving pin still occupies its account's slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    // Another request's receipt changes nothing.
+    !pin.armed_on(request@) ==> out == Some(pin),
+    // Its own frees it on exactly one of the two answers.
+    pin.armed_on(request@) ==> (out is None <==> (pin.settling->Some_0.on is Commit) == committed),
+    // A pin that stays is disarmed, and nothing else of it changes: its end, its cut and its account's slot stand.
+    pin.armed_on(request@) && out is Some ==> out == Some(HistoryPinState { settling: None, ..pin }),
+))]
 pub fn settle_pin(pin: HistoryPinState, request: &[u8; 32], committed: bool) -> Option<HistoryPinState> {
-    match pin.settling {
-        Some(settling) if settling.request == *request => match (settling.on, committed) {
-            (SettlesOn::Refusal, false) | (SettlesOn::Commit, true) => None,
-            (SettlesOn::Refusal, true) | (SettlesOn::Commit, false) => Some(HistoryPinState { settling: None, ..pin }),
-        },
-        _ => Some(pin),
+    let Some(settling) = pin.settling else { return Some(pin) };
+    let own = settling.request == *request;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(own == (settling.request@ =~= request@)); }
+    if !own { return Some(pin); }
+    match (settling.on, committed) {
+        (SettlesOn::Refusal, false) | (SettlesOn::Commit, true) => None,
+        (SettlesOn::Refusal, true) | (SettlesOn::Commit, false) => Some(HistoryPinState { settling: None, ..pin }),
     }
 }
 
@@ -545,8 +637,17 @@ pub fn check_window(pin: HistoryPinState, witnessed: Option<WitnessedLower>) -> 
 /// free a pin its committed record names (`PinFenceSettlement`; RTDB.Core.PinSettlement `place_never_rearms_a_placement`).
 /// This is the renewal of the lease armed at the fence (`Logkeeper.Lease.renew_keeps_first`; RTDB.Core.PinSettlement
 /// `placed_is_lease_renewal`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    held is Some ==> out == held,
+    held is None && out is Some ==> out == asked && out->Some_0.on is Commit,
+    held is None && out is None ==> (asked matches Some(arm) ==> arm.on is Refusal),
+))]
 pub fn renewed_arming(held: Option<PinSettling>, asked: Option<PinSettling>) -> Option<PinSettling> {
-    held.or(asked.filter(|asked| asked.on == SettlesOn::Commit))
+    match (held, asked) {
+        (Some(_), _) => held,
+        (None, Some(arm)) if matches!(arm.on, SettlesOn::Commit) => asked,
+        (None, _) => None,
+    }
 }
 
 /// Judge the replacement against the live membership of the ordered pin register.
@@ -821,9 +922,15 @@ fn closed_pin_holds(until: Option<Timestamp>, witnessed_lo: Option<WitnessedLowe
 }
 
 /// Merges a closed-pin tombstone's existing expiry with a newly observed expiry (from a rejected late acquire or repeat close).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    // It lasts to the later of the ends that are known, and to no other one.
+    existing matches Some(end) ==> out is Some && end.0 <= out->Some_0.0,
+    observed matches Some(end) ==> out is Some && end.0 <= out->Some_0.0,
+    out == existing || out == observed,
+))]
 fn merge_closed_until(existing: Option<Timestamp>, observed: Option<Timestamp>) -> Option<Timestamp> {
     match (existing, observed) {
-        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), Some(b)) => Some(if a.0 < b.0 { b } else { a }),
         (Some(a), None) => Some(a),
         (None, b) => b,
     }

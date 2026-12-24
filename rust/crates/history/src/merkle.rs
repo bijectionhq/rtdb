@@ -17,11 +17,14 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod stored;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod shape;
 
 use std::sync::Arc;
 
 use rtdb_value::codec::{CanonicalCodec as _, image};
 use sha2::{Digest as _, Sha256};
+use shape::split;
 
 /// A 32-byte SHA-256 digest.
 pub type Hash = [u8; 32];
@@ -50,12 +53,6 @@ pub fn node_hash(left: &Hash, right: &Hash) -> Hash {
 /// The root of the empty tree.
 pub fn empty_root() -> Hash {
     Sha256::digest(b"").into()
-}
-
-/// The size of the left subtree of a tree of `n > 1` leaves: the largest power of two below `n`.
-fn split(n: u64) -> u64 {
-    debug_assert!(n > 1);
-    1 << (63 - (n - 1).leading_zeros())
 }
 
 /// The RFC 6962 root of `leaves`.

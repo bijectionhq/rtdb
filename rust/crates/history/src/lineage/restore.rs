@@ -1,3 +1,5 @@
+#![allow(unexpected_cfgs)]
+
 use prost::Message;
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
@@ -5,6 +7,8 @@ use rtdb_value::{
     error::{Anomaly, Result},
 };
 use serde::{Deserialize, Serialize};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 use crate::{
     proto,
@@ -154,9 +158,15 @@ impl RestoreScopeChange {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_RESTORE)))]
 fn malformed_scope() -> Anomaly { invalid("A restore scope change is malformed") }
 
 /// What a recorded scope states of its epochs and its place, asked before it is written and after it is read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    // The writer's epoch moves on from one that exists, and the scope names its place whole.
+    out is Ok <==> 0 < predecessor_epoch < successor_epoch && pool@.len() > 0 && cell@.len() > 0,
+    out matches Err(refusal) ==> refusal.raised_by(crate::errors::INVALID_RESTORE),
+))]
 fn check_scope(predecessor_epoch: u64, successor_epoch: u64, pool: &str, cell: &str) -> Result<()> {
     if predecessor_epoch == 0 || successor_epoch <= predecessor_epoch || pool.is_empty() || cell.is_empty() {
         return Err(malformed_scope());
@@ -227,10 +237,15 @@ fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> 
     })
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_RESTORE)))]
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_RESTORE, message)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> cap < marker_commit_micros < i64::MAX,
+    out matches Err(refusal) ==> refusal.raised_by(crate::errors::INVALID_RESTORE),
+))]
 fn check_marker_time(cap: i64, marker_commit_micros: i64) -> Result<()> {
     if marker_commit_micros <= cap || marker_commit_micros == i64::MAX {
         return Err(invalid("A restore's commit instant must be addressable and later than its cap"));
