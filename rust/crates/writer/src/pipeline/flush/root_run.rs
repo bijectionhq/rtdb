@@ -2,7 +2,8 @@
 //!
 //! A root's object is written first. The erase ledgers are read again after it, so a root that an entry overtook is cut
 //! again and not appended. Once it is appended, the erase jobs that its files owe run or are armed, and only then does the
-//! log say that the root is covered. `verification/verus/root_run` mounts this file.
+//! log say that the root is covered. A run that is dropped breaks no promise, so no due stands before it: it leaves an object that no
+//! root names, which the collection removes, or an appended root that the next writer goes on from. `verification/verus/root_run` mounts this file.
 
 #![allow(unexpected_cfgs)]
 

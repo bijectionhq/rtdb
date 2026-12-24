@@ -4307,6 +4307,19 @@ class ControlPlaneShellTests(ShellCase):
             ("the due settles on the addressed issuer witness",
              "evidence.retired_routers(*after.database.as_bytes(),",
              ("evidence.retired_routers([0u8; 16],",)),
+            ("the record of every erase goes to the log through the plan that arms its due first",
+             "commit_run::begin(write, erases)", ("commit_run::begin(write, false)",)),
+            ("the record of every erase goes to the log through the plan that arms its due first",
+             "writes.database.erasure().arm_unfinished_erase().await.map(|()| Told::Armed)", ("Ok(Told::Armed)",)),
+            ("a record that owes a deadline counts as an erase",
+             "self.transaction().is_some_and(|tx| tx.receipt().erasure.is_some())", ("false",)),
+            ("the due before an erase asks for its writer",
+             "Some(reporter) => reporter.arm_held_copies(self.database.options.database).await,", ("Some(_) => Ok(()),",)),
+            ("the due of an erase looks at the log only over a settled prefix",
+             "Err(error) if error.code == crate::errors::FLUSH_UNSETTLED => Ok(false),",
+             ("Err(error) if error.code == crate::errors::FLUSH_UNSETTLED => Ok(true),",)),
+            ("the due of an erase stays while its record can still land",
+             "if finished { MaintenanceProgress::Done } else { MaintenanceProgress::RetrySoon }", ("MaintenanceProgress::Done",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(

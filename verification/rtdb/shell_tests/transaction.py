@@ -2851,7 +2851,7 @@ class TransactionShellTests(ShellCase):
             ("restoring clears pending stock and retains the release ledger",
              "Self { open: None, release_ledger: self.release_ledger.clone() }", "Self::EMPTY"),
             ("the closing record installs K6 before submission to the log",
-             "self.database.settle_erased_staging(writer_epoch, &mut write).await", "Ok(())"),
+             "writes.database.settle_erased_staging(writer_epoch, &mut write).await", "Ok(())"),
             ("a staging edit installs the custody tree with the directory and charge",
              "StagingRoot::new(directory, charge, releases, custody)", "StagingRoot::new(directory, charge, releases, None)"),
             ("the part's authenticated bytes must match its unit descriptor",

@@ -1,0 +1,111 @@
+{
+  "summary": "An erase is recorded only once the due stands that has the database's writer finish it, and an act of that due lets it go only when every record that was sent is decided, no erase in the log is owed, and the dues that follow are armed.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/append.rs",
+    "rust/crates/writer/src/pipeline/erasure.rs"
+  ],
+  "required_functions": {
+    "proof::commit_run::begin": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+    "proof::commit_run::CommitRun::step": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+    "proof::commit_run::an_erase_is_appended_only_under_its_due": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+    "proof::finish_run::begin": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+    "proof::finish_run::FinishRun::step": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+    "proof::finish_run::the_log_is_judged_after_the_last_append": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+    "proof::laws::a_recorded_erase_has_its_due": "verification/verus/erase_due/laws.rs",
+    "proof::laws::a_due_that_may_go_left_no_erase": "verification/verus/erase_due/laws.rs"
+  },
+  "controls": {
+    "an_erase_without_its_due": {
+      "defect": "The record of an erase goes on to its append before the due is armed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+          "find": "    if erases {\n",
+          "replace": "    if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_goes_on_after_a_failed_arm": {
+      "defect": "The due could not be armed, and the erase is recorded all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+          "find": "(_, Told::Failed(why)) => Next::Done(Err(Refusal::Unsent(why))),",
+          "replace": "(Stage::Arming(record), Told::Failed(_)) => Next::Ask(Ask::Stage(record), CommitRun { erases, stage: Stage::Staging }),\n            (_, Told::Failed(why)) => Next::Done(Err(Refusal::Unsent(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_early_answer": {
+      "defect": "The due fires between the arm and the append, finds nothing owed, and goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "find": "(Stage::Settling, Told::Settled(false)) => Next::Done(Ok(false)),",
+          "replace": "(Stage::Settling, Told::Settled(false)) => Next::Done(Ok(true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_log_is_judged_while_a_record_can_land": {
+      "defect": "The act looks for an owed erase although a record is undecided.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "find": "(Stage::Settling, Told::Settled(false)) => Next::Done(Ok(false)),",
+          "replace": "(Stage::Settling, Told::Settled(false)) => Next::Ask(Ask::Finish, FinishRun { stage: Stage::Finishing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_due_goes_without_the_key_job": {
+      "defect": "The due goes although the job that destroys the keys was not armed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "find": "(_, Told::Failed(why)) => Next::Done(Err(Refusal::Failed(why))),",
+          "replace": "(Stage::Reporting, Told::Failed(_)) => Next::Done(Ok(true)),\n            (_, Told::Failed(why)) => Next::Done(Err(Refusal::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

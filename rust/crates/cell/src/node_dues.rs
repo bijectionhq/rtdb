@@ -1193,7 +1193,7 @@ impl DueExecutor for NodeDueExecutor {
                 let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                 Ok(FireOutcome::Later { at: now.saturating_add(SUSPENDED_PASS_EVERY) })
             }
-            // The copies of a person that no erase keeps do not wait for the resume.
+            // An erase that nobody was told of, and copies that no erase keeps, do not wait for the resume.
             HeadFireState::Suspended if matches!(work, MaintenanceWork::HeldCopies) =>
                 Ok(if self.work.wake_suspended_for_held_copies(db).await? { FireOutcome::Done } else { FireOutcome::NotYet }),
             HeadFireState::Suspended => Ok(FireOutcome::Deferred),

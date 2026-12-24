@@ -1,7 +1,7 @@
 use std::{convert::Infallible, sync::Arc};
 
 use logkeeper_contract::effects::Tick;
-use rtdb_effects::plan::drive;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_erase_ledger::{erase_ledger::ErasureReader, masking_mark::decision::{self, ToldThrough}};
 use rtdb_lineage::lineage::hold_fence::HoldFence;
@@ -12,6 +12,7 @@ use super::{AppendAuthority, HeadState, WriterCore};
 use owed_run::{Ask, Refusal, Told};
 
 mod adoption;
+mod finish_run;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod held_copies;
 mod hold;
@@ -480,6 +481,35 @@ impl ErasureWork<'_> {
             self.database.erasure().report_due().await;
             reclaimed
         }).await
+    }
+
+    /// The act of the due that stands before every erase ([`ErasureView::arm_unfinished_erase`]), in the order of [`finish_run`].
+    /// It answers whether the due may go: not while a record that this writer sent can still land.
+    pub async fn finish_erases(&mut self) -> Result<bool> {
+        use finish_run::{Ask, Refusal, Told};
+
+        let Ok((end, _)) = Box::pin(drive(lent(finish_run::begin(), self), |(ask, work)| async move {
+            let told = match ask {
+                Ask::Settle => work.every_append_decided().map(Told::Settled),
+                Ask::Finish => work.database.apply_lineage_masks().await.map(|_| Told::Done),
+                Ask::Report => work.database.erasure().report_owed().await
+                    .and_then(|reported| if reported { Ok(Told::Done) } else { Err(rtdb_log::no_writer()) }),
+            };
+            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), work))
+        })).await;
+        end.map_err(|refusal| match refusal {
+            Refusal::Failed(error) => error,
+            Refusal::Stray => Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "A step of an erase's due answered another one"),
+        })
+    }
+
+    /// Whether the log holds every record that this writer sent. One that recovers from an unknown answer is refused.
+    fn every_append_decided(&self) -> Result<bool> {
+        match self.database.settled_prefix() {
+            Ok(_) => Ok(true),
+            Err(error) if error.code == crate::errors::FLUSH_UNSETTLED => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// The reclaim pass that puts a new root in the place of `damaged`, whose object a collection could not open. The
@@ -1215,28 +1245,38 @@ impl ErasureView<'_> {
     /// stale or epoch-zero report. A failure is logged as an incident rather than the caller's error: the commit is
     /// durable and the next reclaim pass or control-plane tend reports again.
     pub async fn report_due(&self) {
-        let Some(reporter) = self.database.options.due_reporter.clone() else { return };
-        let Ok(authority) = self.database.authority() else { return };
-        if self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen()) {
-            return;
-        }
-        let reported = match self.due_report(false, crate::due::Disposition::Serving).await {
-            Ok((position, set)) => {
-                if self.database.authority().ok().is_none_or(|live| live.epoch != authority.epoch)
-                    || position.head_version != authority.epoch.0
-                    || self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
-                {
-                    return;
-                }
-                reporter.report(self.database.options.database, position, &set).await
-            }
-            Err(error) => Err(error),
-        };
-        if let Err(error) = reported {
+        if let Err(error) = self.report_owed().await {
             tracing::error!(
                 metric = "rtdb_obligation_arm_failed", db_id = %self.database.options.database, code = %error.code.name,
                 "The control plane did not accept this database's due report",
             );
+        }
+    }
+
+    /// [`Self::report_due`] for a caller that has to know. False where this writer may not report any more: its successor does.
+    async fn report_owed(&self) -> Result<bool> {
+        let Some(reporter) = self.database.options.due_reporter.clone() else { return Ok(true) };
+        let Ok(authority) = self.database.authority() else { return Ok(false) };
+        if self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen()) {
+            return Ok(false);
+        }
+        let (position, set) = self.due_report(false, crate::due::Disposition::Serving).await?;
+        if self.database.authority().ok().is_none_or(|live| live.epoch != authority.epoch)
+            || position.head_version != authority.epoch.0
+            || self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
+        {
+            return Ok(false);
+        }
+        reporter.report(self.database.options.database, position, &set).await.map(|()| true)
+    }
+
+    /// Arms the due that has a writer of this database finish the erase that this one is about to record, or remove the copies
+    /// ahead of it. It stands before the first record, because nobody may ask for the database again if this process stops.
+    /// Its act is [`ErasureWork::finish_erases`]. A process without a control plane has no dues, and its next opening finishes the erase.
+    pub(super) async fn arm_unfinished_erase(&self) -> Result<()> {
+        match &self.database.options.due_reporter {
+            Some(reporter) => reporter.arm_held_copies(self.database.options.database).await,
+            None => Ok(()),
         }
     }
 

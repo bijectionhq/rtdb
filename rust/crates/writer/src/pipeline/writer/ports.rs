@@ -94,6 +94,7 @@ pub(super) enum WriterControl {
     RaiseFloor { requested: u64, reply: Reply<rtdb_tx::floor::FloorRaise> },
     EditCensusRegister { declaration: rtdb_format::census::CensusRegister, reply: Reply<()> },
     ApplyLineageMasks(Reply<bool>),
+    FinishErases(Reply<bool>),
     SettleHoldLease(Reply<bool>),
     SettleLeftHold(Reply<()>),
     RestorePoints(Reply<(Timestamp, Duration, RestorableRange, Version)>),
@@ -463,6 +464,10 @@ impl WriterControl {
             }
             Self::ApplyLineageMasks(reply) => {
                 let result = db.apply_lineage_masks().await;
+                finish(db, status, reply, result);
+            }
+            Self::FinishErases(reply) => {
+                let result = db.erasure_work().finish_erases().await;
                 finish(db, status, reply, result);
             }
             Self::SettleHoldLease(reply) => {
@@ -1184,6 +1189,12 @@ impl WriterHandle {
 
     pub async fn apply_lineage_masks(&self) -> Result<bool> {
         self.call_control(WriterControl::ApplyLineageMasks).await
+    }
+
+    /// Finishes every erase that this database still owes, for the due that stands before each of them. False while a record
+    /// that this writer sent can still land.
+    pub async fn finish_erases(&self) -> Result<bool> {
+        self.call_control(WriterControl::FinishErases).await
     }
 
     /// Brings the family hold lease up to date for an eraser that waits for it. False while something sent has not settled.

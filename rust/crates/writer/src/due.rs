@@ -281,8 +281,9 @@ pub enum DuePurpose {
     RowExpiry { at_micros: i64 },
     /// Earliest bounded retry horizon in `rtdb$receipts` whose reclamation wakes a quiet database.
     ReceiptReclamation { at_micros: i64 },
-    /// Held copies stand without the record of their erase, or an erase still owes the names of its rows and stops the writes of
-    /// a database that serves. The database's writer closes the erase, removes the copies or names the rows, now.
+    /// An erase is about to be recorded, held copies stand without the record of their erase, or an erase still owes the names
+    /// of its rows and stops the writes of a database that serves. The database's writer finishes the erase, removes the copies
+    /// or names the rows, now.
     HeldCopies,
     /// Row deadline slot in Store microseconds (binding Amendment 7).
     RowDeadline(EventTimer),
@@ -719,8 +720,9 @@ pub trait DueReporter: Send + Sync {
         Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
     }
 
-    /// Arms the due that has the writer of `database` finish or remove the held copies an erase writes ahead of its record.
-    /// It is armed before the first copy, so no copy stands without it. Arming it again arms the same due.
+    /// Arms the due that has a writer of `database` finish an erase: tell the descendants of one that landed, and remove the held
+    /// copies of one that did not. It is armed before the first copy and again before the record of every erase, so neither
+    /// stands without it. Arming it again arms the same due, and one that fires meanwhile fires again.
     fn arm_held_copies(&self, database: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let set = DueSet::from_iter([DuePurpose::HeldCopies]);
         Box::pin(async move { self.report(database, ReportPosition::cover(0), &set).await })

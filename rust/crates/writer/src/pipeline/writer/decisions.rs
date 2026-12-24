@@ -1659,10 +1659,8 @@ impl WriterCore {
         let Some(closing) = Box::pin(self.rehearse(&closing, order, premises)).await? else { return Ok(request) };
         self.erasure().require_room_for(closing.saturating_add(plan.removal_subjects()))?;
         // A writer that stops after the first copy may be the last that anybody asks for. So the due that finishes or removes
-        // the copies stands before them.
-        if let Some(reporter) = self.options.due_reporter.clone() {
-            reporter.arm_held_copies(self.options.database).await?;
-        }
+        // the copies stands before them. The erase's own record arms it again, because it can fire in between.
+        self.erasure().arm_unfinished_erase().await?;
         Box::pin(self.erasure_work().write_held_copies(request, plan)).await
     }
 

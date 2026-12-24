@@ -2,7 +2,8 @@
 //!
 //! A publication is decided once. So each run looks first for the decision of an earlier one and gives that back. The other
 //! half is what a caller hears of a failure: that nothing was applied, or that this is open. The step that failed settles
-//! which. `verification/verus/publish_run` mounts this file.
+//! which. A run that is dropped breaks no promise, so no due stands before it: it leaves uploaded objects that no root names,
+//! which the collection removes, or a decision that the next run finds. `verification/verus/publish_run` mounts this file.
 
 #![allow(unexpected_cfgs)]
 

@@ -482,14 +482,14 @@ So they go first (`rtdb_writer::pipeline::erasure::held_copies`).
 1. The writer opens the family's fence and captures every version that the erase reaches, as for any erase under a hold.
 2. It judges the erase record as if the copies stood, and appends nothing of that. A guard or hold that already fails, or a record that does not fit, is answered here.
 3. It asks for room in the erase ledger, for the erase record and for the removal of every copy together. Without that room nothing is written.
-4. It arms the due `held_copies`. Where that fails, nothing is written.
+4. It arms the due `held_copies`. Where that fails, nothing is written. The record of every erase arms the same due again before it is sent, with copies or without.
 5. It writes the copies in records of their own, about 2 MiB of them in each. Every copy carries a unit that names this preparation.
 6. The erase record closes the units. It says in `Effect::HeldCopies` how many copies stand, and it judges the guards of the request. Until here nothing is erased.
 
 The head has a register of these preparations, folded from the log and stored in the root with it (`rtdb_fold_persisted::history::held_copies`).
 With the erase record in the log the copies are final. Without it they go: the next write, flush, job result or open removes them before it does anything else.
 A crash in the middle of the removal leaves the same register with a higher part number, and the next writer goes on from there.
-The due `held_copies` wakes a database for it that nobody asks for, also a suspended one, and comes back every minute at the latest until the copies are gone. A head that holds copies without an erase record names this due with its others, so a fork or a restore has it too.
+The due `held_copies` wakes a database for it that nobody asks for, also a suspended one, and comes back every minute at the latest until the copies are gone. It is the due of every unfinished erase: it also tells the forks of an erase whose writer stopped right behind the record. It is not done while a record that a writer sent can still land, nor before the due that destroys the keys is armed. A head that holds copies without an erase record names this due with its others, so a fork or a restore has it too.
 A log or root that cannot be read opens no writer, so it never counts as an answer.
 
 - **Readers.** A head that serves reads masks the unit of an open preparation (`HeadState::for_readers`). Nobody who reads `sys.held` has to know about it. The change feed waits below the first copy, and a cursor from between the records reads the table again.

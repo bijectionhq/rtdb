@@ -15,6 +15,7 @@ mod maintenance_authority;
 mod ports;
 mod publication;
 mod publish_run;
+mod commit_run;
 pub(super) mod record_sections;
 mod recovery;
 mod revocations;
@@ -1891,6 +1892,7 @@ impl CutSubmissionKind {
                         | ports::WriterControl::ReclaimKeys(_)
                         | ports::WriterControl::ReplaceDamagedRoot { .. }
                         | ports::WriterControl::ApplyLineageMasks(_)
+                        | ports::WriterControl::FinishErases(_)
                         | ports::WriterControl::SettleLeftHold(_)
                 ) =>
             {

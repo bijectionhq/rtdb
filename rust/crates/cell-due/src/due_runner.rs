@@ -318,8 +318,8 @@ pub enum FireOutcome {
 pub enum MaintenanceWork {
     Pass,
     ExpireIndex(rtdb_typed::model::IndexStageExpiry),
-    /// Remove the held copies whose erase never closed, and name the rows that an erase still owes. A writer that finds neither
-    /// has nothing to do.
+    /// Finish an erase that landed, remove the held copies whose erase never closed, and name the rows that an erase still owes.
+    /// A writer that finds none of these, and has no undecided append, has nothing to do.
     HeldCopies,
     /// Cut a new root in the place of this published one, by its position and catalog, or of the birth root of a database
     /// that has published none. A collection could not open its object.

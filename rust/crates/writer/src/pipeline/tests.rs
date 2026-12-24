@@ -2563,6 +2563,8 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
 /// A durable stub of Pass C's due reporter: the last `(ReportPosition, DueSet)` reported for each database.
 #[derive(Default)]
 struct DueItems {
+    /// Takes the due before an erase and refuses every other report.
+    arms_alone: std::sync::atomic::AtomicBool,
     armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, (crate::due::ReportPosition, crate::due::DueSet)>>,
     failing: std::sync::atomic::AtomicBool,
 }
@@ -2574,7 +2576,8 @@ impl crate::due::DueReporter for DueItems {
         position: crate::due::ReportPosition,
         set: &'a crate::due::DueSet,
     ) -> futures::future::BoxFuture<'a, Result<()>> {
-        let reported = if self.failing.load(Ordering::SeqCst) {
+        let before_an_erase = set.by_key().keys().eq([&crate::due::DueKey::HeldCopies]);
+        let reported = if self.failing.load(Ordering::SeqCst) || self.arms_alone.load(Ordering::SeqCst) && !before_an_erase {
             Err(Anomaly::from_code(rtdb_value::error::Code::new("test/due-items", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The due items are unavailable"))
         } else {
             self.armed.lock().unwrap().insert(database, (position, set.clone()));
@@ -2771,6 +2774,23 @@ async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, cut).await, 0);
 }
 
+/// Unrun. Nobody may ask for the database again after the record, so the due that finishes the erase stands before it.
+#[tokio::test]
+async fn an_erase_whose_due_cannot_be_armed_is_not_recorded() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let due = Arc::new(DueItems::default());
+    writer.options.due_reporter = Some(due.clone());
+    writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    let head = writer.head().cut();
+    due.failing.store(true, Ordering::SeqCst);
+    assert!(cell.erase(&mut writer, &erase(2, 1)).await.is_err());
+    assert_eq!(writer.head().cut(), head);
+    due.failing.store(false, Ordering::SeqCst);
+    assert!(cell.erase(&mut writer, &erase(2, 1)).await.unwrap().erasure.is_some(), "the writer serves on, and the same request erases");
+}
+
 #[tokio::test]
 async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_next_reclaim_pass_arms_them() {
     use crate::due::{Disposition, DueKey};
@@ -2778,14 +2798,17 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let due = Arc::new(DueItems::default());
-    due.failing.store(true, Ordering::SeqCst);
+    due.arms_alone.store(true, Ordering::SeqCst);
     writer.options.due_reporter = Some(due.clone());
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     let receipt = cell.erase(&mut writer, &erase(2, 1)).await.expect("the committed erase is acknowledged");
     assert_eq!(receipt.erasure, rtdb_history::erasure_time::legal_erase_by(receipt.system_time), "the erase committed: {:?}", receipt.erasure);
-    assert!(due.report_of(DATABASE).is_none());
+    assert!(!due.has(DATABASE, &DueKey::Erase));
+    assert!(writer.erasure_work().finish_erases().await.is_err(), "the due before the erase stays while the erase job is not armed");
 
-    due.failing.store(false, Ordering::SeqCst);
+    due.arms_alone.store(false, Ordering::SeqCst);
+    assert!(writer.erasure_work().finish_erases().await.unwrap());
+    assert!(due.has(DATABASE, &DueKey::Erase), "the act of the due arms the erase job");
     writer.erasure_work().reclaim_keys().await.unwrap();
     assert!(due.has(DATABASE, &DueKey::Erase), "the next reclaim pass reports what the erase owes");
     assert_eq!(due.report_of(DATABASE), Some(writer.erasure().due_report(false, Disposition::Serving).await.unwrap()));

@@ -277,8 +277,8 @@ The alert ends within 15 minutes of the last failure. Do not delete a due: the w
 |Expired rows stay stored. Check that the database opens.
 
 |`held_copies`
-|Copies under a legal hold stand without the erase that makes them final, or an erase still owes the names of its rows in a database that serves, and the writer does not get through.
-|The copies or rows are hidden and still stored, and the database takes no write. Handle it as `RtdbErasePartsStalled`. Check that the database opens.
+|An erase is unfinished, and no writer gets through to finish it. Its record may stand and its forks not be told. Or copies under a legal hold stand without the erase that makes them final, or an erase still owes the names of its rows in a database that serves.
+|The rows are still stored, and forks can still show them until the erase is finished. With open copies or names, the database takes no write. Handle it as `RtdbErasePartsStalled`. Check that the database opens.
 
 |`scope_job`
 |The close of a legal hold does not reach the writer of its database.

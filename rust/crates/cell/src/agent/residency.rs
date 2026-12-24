@@ -760,11 +760,10 @@ impl NodeServing {
             return Ok(MaintenanceProgress::Done);
         }
         if matches!(work, MaintenanceWork::HeldCopies) {
-            // It waits its turn behind an erase that is writing its copies here. The turn holds the family's closure, whose
-            // first act removes the copies that no closing record keeps.
-            seat.writer().apply_lineage_masks().await?;
+            // It waits its turn behind an erase that is under way here. One whose record can still land keeps the due.
+            let finished = seat.writer().finish_erases().await?;
             self.require_in_tenure(db, &hold).await?;
-            return Ok(MaintenanceProgress::Done);
+            return Ok(if finished { MaintenanceProgress::Done } else { MaintenanceProgress::RetrySoon });
         }
         if matches!(work, MaintenanceWork::SettleHoldLease) {
             let settled = seat.writer().settle_hold_lease().await?;

@@ -2,9 +2,13 @@
 
 mod stamped;
 
+use std::convert::Infallible;
+
 use super::*;
+use super::commit_run::{self, Ask, Refusal, Told};
 use super::stages::{Published, binding, publish_order};
 use crate::acknowledged::Frame;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_history::LogWork;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
@@ -35,6 +39,11 @@ impl Append {
     /// The transaction this append records, read in memory rather than decoded from the entry.
     pub(super) fn transaction(&self) -> Option<&rtdb_tx::transact::ResolvedTransact> {
         self.decision.as_ref().map(crate::speculation::HeadDecision::transaction)
+    }
+
+    /// Whether this record can owe a ledger entry. The fold refuses an owed erase whose receipt has no deadline, so none is missed.
+    fn records_erasure(&self) -> bool {
+        self.transaction().is_some_and(|tx| tx.receipt().erasure.is_some())
     }
 
     /// The sections the frame carries. Empty while a decision's encoding is deferred.
@@ -1106,6 +1115,8 @@ impl Writes<'_> {
         Ok(Published::new(released, receipts))
     }
 
+    /// Appends one record and applies it on read-back, in the order of [`commit_run`]. Every record that erases comes this way: a
+    /// burst takes none, and [`Self::commit_group`] and a restore append controls.
     pub(in crate::pipeline) async fn commit_one(
         &mut self,
         writer_epoch: AppendAuthority,
@@ -1113,10 +1124,22 @@ impl Writes<'_> {
     ) -> Result<Published> {
         Box::pin(async move {
         write.materialize_decision()?;
-        if let Err(error) = self.database.settle_erased_staging(writer_epoch, &mut write).await {
-            return Err(self.begin_write_recovery(AttemptError::BeforeAppend(error)));
-        }
-        self.land(writer_epoch, vec![write]).await.map(|(published, _)| published)
+        let erases = write.records_erasure();
+        let Ok((end, writes)) = drive(lent(commit_run::begin(write, erases), self), |(ask, writes)| async move {
+            let told = match ask {
+                Ask::Arm => writes.database.erasure().arm_unfinished_erase().await.map(|()| Told::Armed),
+                Ask::Stage(mut write) =>
+                    writes.database.settle_erased_staging(writer_epoch, &mut write).await.map(|()| Told::Staged(write)),
+                Ask::Append(write) => writes.land(writer_epoch, vec![write]).await.map(|(published, _)| Told::Appended(published)),
+            };
+            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), writes))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            Refusal::Append(error) => error,
+            Refusal::Unsent(error) => writes.begin_write_recovery(AttemptError::BeforeAppend(error)),
+            Refusal::Stray => writes.begin_write_recovery(AttemptError::Unresolved(
+                order_error("A step of a record's commit answered another one"))),
+        })
         }).await
     }
 

@@ -52,8 +52,9 @@ pub enum DueKind {
     ReactionConversion,
     /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep, and seats a writer over one that died.
     RowExpiry,
-    /// `held_copies/<db>`: armed before an erase writes the first held copy ahead of its record. Reach the database's writer,
-    /// waking it if parked or suspended: it removes every copy whose erase never closed. A database that serves asks for it
+    /// `held_copies/<db>`: armed before the record of every erase, and before the first held copy that goes ahead of one. Reach the
+    /// database's writer, waking it if parked or suspended: it tells the descendants of an erase that landed, and removes every
+    /// copy whose erase never closed. It is not done while a record that a writer sent can still land. A database that serves asks for it
     /// too while an erase owes the names of its rows there, and its writer then names them.
     HeldCopies,
     /// `after_erase/<issuer>.<follow-up>`: a follow-up an erase of the issuer owes, router retirement or kept-total

@@ -63,6 +63,32 @@
       "require": {
         "an erase pass arms a due for a reached reader of a condemned inherited file": "for\\s+member\\s+in\\s+members\\.iter\\(\\)\\.filter\\(\\|member\\|\\s+outcome\\.reached\\.contains\\(&member\\.database\\)\\)\\s+\\{\\s+if\\s+plan\\.reads_condemned\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+\\{\\s+follow_ups\\.arm_rewrite\\(RewriteCondemned\\s+\\{\\s+issuer,\\s+position,\\s+reader:\\s+member\\.database,\\s+due\\s+\\}\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/append.rs"
+      ],
+      "require": {
+        "the record of every erase goes to the log through the plan that arms its due first": "let erases = write\\.records_erasure\\(\\);\\s*let Ok\\(\\(end, writes\\)\\) = drive\\(lent\\(commit_run::begin\\(write, erases\\), self\\), [\\s\\S]*?Ask::Arm => writes\\.database\\.erasure\\(\\)\\.arm_unfinished_erase\\(\\)\\.await\\.map\\(\\|\\(\\)\\| Told::Armed\\),",
+        "a record that owes a deadline counts as an erase": "fn records_erasure\\(&self\\) -> bool \\{\\s*self\\.transaction\\(\\)\\.is_some_and\\(\\|tx\\| tx\\.receipt\\(\\)\\.erasure\\.is_some\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/erasure.rs"
+      ],
+      "require": {
+        "the due before an erase asks for its writer": "async fn arm_unfinished_erase\\(&self\\) -> Result<\\(\\)> \\{\\s*match &self\\.database\\.options\\.due_reporter \\{\\s*Some\\(reporter\\) => reporter\\.arm_held_copies\\(self\\.database\\.options\\.database\\)\\.await,\\s*None => Ok\\(\\(\\)\\),",
+        "the due of an erase looks at the log only over a settled prefix": "Ask::Settle => work\\.every_append_decided\\(\\)\\.map\\(Told::Settled\\),[\\s\\S]*?fn every_append_decided\\(&self\\) -> Result<bool> \\{\\s*match self\\.database\\.settled_prefix\\(\\) \\{\\s*Ok\\(_\\) => Ok\\(true\\),\\s*Err\\(error\\) if error\\.code == crate::errors::FLUSH_UNSETTLED => Ok\\(false\\),\\s*Err\\(error\\) => Err\\(error\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/residency.rs"
+      ],
+      "require": {
+        "the due of an erase stays while its record can still land": "let finished = seat\\.writer\\(\\)\\.finish_erases\\(\\)\\.await\\?;\\s*self\\.require_in_tenure\\(db, &hold\\)\\.await\\?;\\s*return Ok\\(if finished \\{ MaintenanceProgress::Done \\} else \\{ MaintenanceProgress::RetrySoon \\}\\);"
+      }
     }
   ]
 }
