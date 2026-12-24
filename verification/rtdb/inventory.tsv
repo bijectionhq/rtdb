@@ -10363,3 +10363,11 @@ verification/verus/demand_run/proof.rs	demand_run	verus	keep	r-w1-core	The hint 
 rust/crates/typed/src/fence/issued.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-typed]	design	active
 rust/crates/adapter-api/src/typed/fences.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-typed]	design	active
 rust/crates/fold-persisted/src/history/fence_floors.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-typed]	design	active
+rust/crates/unit-store/src/passthrough/record_frame.rs	record_frame	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active
+verification/verus/record_frame/area.json	-	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active
+verification/verus/record_frame/area.json	record_frame	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active
+verification/verus/record_frame/laws.rs	-	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active
+verification/verus/record_frame/laws.rs	record_frame	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active
+verification/verus/record_frame/proof.rs	-	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active
+verification/verus/record_frame/proof.rs	record_frame	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active
+rust/crates/unit-store/src/passthrough.rs	record_frame	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active

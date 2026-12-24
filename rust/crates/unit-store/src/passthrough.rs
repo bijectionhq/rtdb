@@ -10,6 +10,9 @@ use uuid::Uuid;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_value::error::{Anomaly, Code};
 
+mod record_frame;
+use record_frame::Unread;
+
 /// The roots whose objects are registers: replaceable values and their index entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Register {
@@ -94,20 +97,17 @@ pub async fn delete_missing_ok(store: &UnitStore, key: &ObjectKey) -> rtdb_value
 
 /// `body` behind the leading byte that names its record format (L8).
 pub fn framed(format: u8, body: &[u8]) -> Bytes {
-    let mut bytes = Vec::with_capacity(body.len() + 1);
-    bytes.push(format);
-    bytes.extend_from_slice(body);
-    Bytes::from(bytes)
+    Bytes::from(record_frame::write(format, body))
 }
 
 /// The body of a record `what` framed at `format`, refusing a record of any other format before reading its body.
 /// `unknown` is the record family's own code for a format this node does not know; an empty record is
 /// [`crate::errors::EMPTY_RECORD`].
 pub fn unframed<'a>(bytes: &'a [u8], format: u8, unknown: Code, what: &str) -> rtdb_value::error::Result<&'a [u8]> {
-    match bytes.split_first() {
-        Some((found, body)) if *found == format => Ok(body),
-        Some((found, _)) => Err(Anomaly::from_code(unknown, format!("{what} format {found} is not known to this node"))),
-        None => Err(Anomaly::from_code(crate::errors::EMPTY_RECORD, format!("{what} is empty"))),
+    match record_frame::read(bytes, format) {
+        Ok(body) => Ok(body),
+        Err(Unread::Foreign(found)) => Err(Anomaly::from_code(unknown, format!("{what} format {found} is not known to this node"))),
+        Err(Unread::Empty) => Err(Anomaly::from_code(crate::errors::EMPTY_RECORD, format!("{what} is empty"))),
     }
 }
 

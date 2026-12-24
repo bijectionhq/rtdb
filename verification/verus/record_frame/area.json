@@ -1,0 +1,102 @@
+{
+  "summary": "The format byte before a plaintext record. What was written is read back in its own format, a record of another format is refused with the format it has, and one image is of one record. The bodies are JSON and stay with serde.",
+  "caller_sources": [
+    "rust/crates/unit-store/src/passthrough.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::record_frame::write": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+    "proof::record_frame::read": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+    "proof::laws::what_was_written_is_read_in_its_format_alone": "verification/verus/record_frame/laws.rs",
+    "proof::laws::one_image_is_of_one_record": "verification/verus/record_frame/laws.rs"
+  },
+  "controls": {
+    "another_format_is_read": {
+      "defect": "A node reads a manifest of a later format as its own and answers from fields that mean something else.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "find": "    if found != format { return Err(Unread::Foreign(found)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_format_is_left_out": {
+      "defect": "A manifest is stored without its format, and its first byte of text is taken for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "find": "    bytes.push(format);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "function": "write",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_format_stays_in_the_body": {
+      "defect": "The body still starts with the format byte, and no manifest can be parsed.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "find": "bytes.split_at(1)",
+          "replace": "bytes.split_at(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_record_stops_the_reader": {
+      "defect": "An empty object stops the reader instead of being refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "find": "    if bytes.len() == 0 { return Err(Unread::Empty); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "function": "read",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_record_is_called_empty": {
+      "defect": "A manifest of a later format is reported as an empty object.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "find": "return Err(Unread::Foreign(found));",
+          "replace": "return Err(Unread::Empty);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
