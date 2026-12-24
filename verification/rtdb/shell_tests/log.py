@@ -1007,9 +1007,9 @@ class LogShellTests(ShellCase):
         projected = "the policy checkpoint certifies the projected lane and reader lease"
         policy = "the policy floor checks the current writer and holds before the physical CAS"
         for law, original, replacement in (
-            (atomic, "pending.at().0), at.0)", "pending.at().0), floor.position)"),
+            (atomic, "reserved, at.0, staged_here", "reserved, floor.position, staged_here"),
             (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
-            (atomic, " || version != trim.over", ""),
+            (atomic, " && version == trim.over", ""),
             (projected, ".chain(self.pin)", ""),
             (projected, ".chain(head.meta.oldest_pin())", ""),
             (policy, "!prepared.snapshot.still_applies(self.database)", "false"),

@@ -106,7 +106,7 @@ class HistoryShellTests(ShellCase):
              "let at = moved.version.0;", "let at = u64::MAX;"),
             ("every checkpoint of the head and of the slots an ended head keeps is named",
              "checkpoints.extend(index.reaction_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);", ""),
-            ("a prepared trim lands only on the head it was staged over", " || version != trim.over", ""),
+            ("a prepared trim lands only on the head it was staged over", " && version == trim.over", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         head = "    pub(super) async fn birth_deadline_roots(\n"

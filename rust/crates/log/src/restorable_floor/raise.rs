@@ -88,3 +88,39 @@ pub(super) fn held_by(reserved: Option<u64>, at: u64) -> bool {
         None => false,
     }
 }
+
+/// What one write of a serving head's annex does.
+#[derive(Clone, Copy)]
+pub(super) enum HotEdit {
+    /// The floor stands and there is nothing to trim.
+    Nothing,
+    /// A reserved group holds the floor.
+    Held,
+    /// The trim was prepared over another annex, or a group is reserved.
+    Moved,
+    Write { raises: bool },
+}
+
+/// Judges the one write of a serving head that raises the floor to `target`, at the log position `at`, and lands a prepared
+/// trim. `trim` says of that trim, if there is one, whether the annex is the one it was prepared over and has no reserved
+/// group.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures ({
+        let held = floor < target && reserved is Some && reserved->Some_0 <= at;
+        match out {
+            HotEdit::Nothing => target <= floor && trim is None,
+            HotEdit::Held => held,
+            HotEdit::Moved => !held && trim == Some(false),
+            HotEdit::Write { raises } => !held && trim != Some(false) && raises == (floor < target) && (raises || trim is Some),
+        }
+    }),
+))]
+pub(super) fn judge_hot(floor: u64, target: u64, reserved: Option<u64>, at: u64, trim: Option<bool>) -> HotEdit {
+    let raises = floor < target;
+    if raises && held_by(reserved, at) { return HotEdit::Held; }
+    match trim {
+        Some(false) => HotEdit::Moved,
+        Some(true) => HotEdit::Write { raises },
+        None => if raises { HotEdit::Write { raises } } else { HotEdit::Nothing },
+    }
+}

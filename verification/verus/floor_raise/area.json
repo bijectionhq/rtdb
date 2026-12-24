@@ -11,7 +11,8 @@
     "proof::raise::judge": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::raise::held_by": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::laws::a_raise_keeps_what_a_recovery_reads": "verification/verus/floor_raise/laws.rs",
-    "proof::laws::a_second_seal_is_no_direct_park": "verification/verus/floor_raise/laws.rs"
+    "proof::laws::a_second_seal_is_no_direct_park": "verification/verus/floor_raise/laws.rs",
+    "proof::raise::judge_hot": "rust/crates/log/src/restorable_floor/raise.rs"
   },
   "controls": {
     "an_image_short_of_the_floor_is_enough": {
@@ -95,6 +96,57 @@
         {
           "file": "verification/verus/floor_raise/laws.rs",
           "function": "a_raise_keeps_what_a_recovery_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_trim_lands_on_another_annex": {
+      "defect": "A trim that was prepared over another annex is written, and the slots of a newer one are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "Some(false) => HotEdit::Moved,",
+          "replace": "Some(false) => HotEdit::Write { raises },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "judge_hot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_serving_head_passes_a_reserved_group": {
+      "defect": "The floor of a serving head rises over a group whose outcome is not decided.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "if raises && held_by(reserved, at) { return HotEdit::Held; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "judge_hot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_without_a_trim_is_dropped": {
+      "defect": "A floor that must rise is answered as if it stood.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "None => if raises { HotEdit::Write { raises } } else { HotEdit::Nothing },",
+          "replace": "None => HotEdit::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "judge_hot",
           "category": "postcondition not satisfied"
         }
       ]

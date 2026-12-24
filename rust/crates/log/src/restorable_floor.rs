@@ -59,22 +59,22 @@ impl DatabaseLog {
         self.require_not_moving(&head).await?;
         if !matches!(&head.value, Head::Hot { .. }) { return Err(Refusal::NotWriter.into()); }
         let mut open = self.open_annex(head).await?;
-        if open.value().floor.position >= floor.position && trim.is_none() { return Ok(open.into_parts().0); }
         let version = open.over().version;
+        let annex = open.value();
+        let staged_here = trim.map(|trim| !annex.has_pending_row_deadline_append() && version == trim.over);
+        let reserved = annex.row_deadline_append.map(|pending| pending.at().0);
+        let raises = match raise::judge_hot(annex.floor.position, floor.position, reserved, at.0, staged_here) {
+            raise::HotEdit::Nothing => return Ok(open.into_parts().0),
+            raise::HotEdit::Held => return Err(Refusal::Busy.into()),
+            raise::HotEdit::Moved => return Err(Refusal::HeadMoved { current: Box::new(open.into_parts().0) }.into()),
+            raise::HotEdit::Write { raises } => raises,
+        };
         let annex = open.value_mut();
-        if annex.floor.position < floor.position {
-            if raise::held_by(annex.row_deadline_append.map(|pending| pending.at().0), at.0) {
-                return Err(Refusal::Busy.into());
-            }
+        if raises {
             annex.floor = floor;
             annex.floor_lsn = Some(at);
         }
-        if let Some(trim) = trim {
-            if annex.has_pending_row_deadline_append() || version != trim.over {
-                return Err(Refusal::HeadMoved { current: Box::new(open.into_parts().0) }.into());
-            }
-            annex.row_deadlines.slots = trim.to;
-        }
+        if let Some(trim) = trim { annex.row_deadlines.slots = trim.to; }
         let committed = self.update_annex(open).await?;
         if RestorableFloor::from_head(&committed)?.position < floor.position {
             return Err(Refusal::Corrupted.into());
