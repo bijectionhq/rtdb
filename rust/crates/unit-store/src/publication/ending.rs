@@ -22,8 +22,9 @@ pub enum EndMark {
     /// Once the database goes and nobody can miss what its own writers still hold. A drop, an unborn child and an unsealed fork
     /// reach that before the final retirement is recorded, and a declared loss only with the decision about its legal holds.
     Writers,
-    /// Once no relative can need the erases that the database issued: nothing is linked to it, and nothing can be linked
-    /// again. Until then its erase jobs go on, because its relatives read what they store.
+    /// Once no relative can need the erases that the database issued: nothing is linked to it, nothing can be linked again, and
+    /// nobody reads a patch of it, also no fork beside a declared loss. Until then its erase jobs go on, because its relatives
+    /// read what they store, and its relatives write there too.
     Erases,
 }
 
@@ -64,9 +65,11 @@ writer_kinds! {
     Root => Writers;
     /// An erase job. It claims each patch and each file that it rewrites for a relative.
     EraseJob => Erases;
-    /// An entry, a page or a puncture marker of the erase ledger. The admission of its name announces it.
+    /// An entry, a page or a puncture marker of the erase ledger. The admission of its name announces it. The writer of a
+    /// relative records here which punctures its own log shows.
     EraseLedger => Erases;
-    /// A progress record of an erase. The admission of its name announces it.
+    /// A progress record of an erase. The admission of its name announces it. The writer of a relative records here a root
+    /// that owes an erase which is not retired.
     EraseProgress => Erases;
 }
 
