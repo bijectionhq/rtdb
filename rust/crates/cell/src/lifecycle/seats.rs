@@ -62,6 +62,8 @@ mod restore;
 mod retire_run;
 #[cfg(test)]
 mod look_tests;
+#[cfg(test)]
+mod staging_tests;
 mod wake;
 pub use wake::KeptLook;
 use super::acts::{Handed, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};

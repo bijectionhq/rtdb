@@ -1110,14 +1110,10 @@ class WriterShellTests(ShellCase):
             ("recovery finishes any owed erase entry and refreshes ledgers before opening",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;\n                }\n                self.refresh_ledgers_now().await",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;"),
-            ("new ledger entries are written before publishing and marking",
-             "self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;\n            self.publish_mask(&ledger, position).await?;",
-             "self.publish_mask(&ledger, position).await?;\n            self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;"),
-            ("a masking mark is published inside the settled exclusive publication fence (REDESIGNED \u00a72.10-H.16.1, HG6: a Publishing instance in the family slot, settled by every subtree lease)",
-             "self.database.family_capture().settle_subtree(issuer, &instance).await?;\n        if let Some(hot) = hot { hot.require_standing().await?; }\n        let marked = self.report_refused(position, ledger.publish_and_mark(position, after, issued).await)?;",
-             "let marked = self.report_refused(position, ledger.publish_and_mark(position, after, issued).await)?;\n        self.database.family_capture().settle_subtree(issuer, &instance).await?;"),
-            ("a masking mark is published inside the settled exclusive publication fence (REDESIGNED \u00a72.10-H.16.1, HG6: a Publishing instance in the family slot, settled by every subtree lease)",
-             "fence.close(store).await?;\n        Ok(marked)", "Ok(marked)"),
+            ("each step of a mask publication does what its run asks (HG6: the check of the tenure, the mark, and the removal of the Publishing instance)",
+             "Ask::Close(fence) => done(HoldFence::close(&fence, self.database.store.as_ref()).await),", "Ask::Close(_) => Told::Done,"),
+            ("each step of a mask publication does what its run asks (HG6: the check of the tenure, the mark, and the removal of the Publishing instance)",
+             "Some(hot) => hot.require_standing().await,", "Some(_) => Ok(()),"),
             ("the mask publishes exactly the folded notice for this position",
              "owed.at().0 == position)\n            .ok_or_else(", "owed.at().0 <= position)\n            .ok_or_else("),
             ("the mask publishes exactly the folded notice for this position",
@@ -2373,12 +2369,17 @@ class WriterShellTests(ShellCase):
             ("pub fn sweep_expiry_page(head: &HeadState)",),
         )
 
+    def test_a_mask_publication_settles_the_subtree_under_its_own_instance(self):
+        self.check_rejected_replacements(
+            "root-publication-exclusive", "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree under it (§2.10-H.16.1)",
+            "        self.database.family_capture().settle_subtree(issuer, &instance).await?;\n        Ok(fence)", ("        Ok(fence)",),
+        )
+
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "a recovered erase writes any missing entry and always re-drives key publication and its masking mark"
         for original, replacement in (
-            ("self.report_refused(position, self.write_ledger_entry(ledger, epoch, position).await)?;", ""),
-            ("self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;\n        self.publish_mask(&ledger, position).await?;", ""),
-            ("self.arm_after_erase(position).await\n    }", "Ok(())\n    }"),
+            ("done(self.report_refused(at, self.write_ledger_entry(publisher.ledger, publisher.epoch, at).await))", "Told::Done"),
+            ("self.publish_owed(&publisher, position).await.map(drop).map_err(untold)", "Ok(())"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 

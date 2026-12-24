@@ -18,7 +18,7 @@ use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, log_error, write_error};
 use rtdb_value::coord::TerminalCut;
-use rtdb_store::fork_upload::staging::WritingForkStaging;
+use rtdb_store::fork_upload::staging::{ForkStaging, PendingForkStaging, WritingForkStaging};
 use rtdb_store::register::Db;
 use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 use rtdb_value::error::{Anomaly, Result};
@@ -49,6 +49,16 @@ pub(super) struct ArmedForkEdge {
 
 fn evidence_mismatch() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
+}
+
+/// Prepares the staging row of `attempt` once `due`, the timer that removes it, stands. A caller that leaves in between leaves
+/// a timer that finds nothing, and never a row that nothing removes.
+pub(super) async fn behind_its_timer(
+    timers: &rtdb_cell_due::due_queue::DueRegisters<'_>, due: &DueMarker, node: &NodeId, stages: &ForkStaging,
+    attempt: uuid::Uuid, keeper_deadline: rtdb_store::register::Millis,
+) -> Result<PendingForkStaging> {
+    timers.arm_named(due, node.as_str(), Some(&attempt.simple().to_string())).await?;
+    stages.prepare(attempt, keeper_deadline).await
 }
 
 impl Seats {
@@ -930,7 +940,8 @@ impl Seats {
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
         let mut due = DueMarker::of_db(self.pool.clone(), wall.saturating_add(bound_ms), DueKind::ForkStaging, child);
         due.id = format!("{child}.{token}");
-        let preparing = stages.prepare(attempt, keeper_deadline).await?;
+        let preparing = behind_its_timer(&self.registers.timers(), &due, &self.node, &stages, attempt, keeper_deadline).await?;
+        // A timer that fired between the two found no row and can be gone. An arm that meets its claim outlives it.
         self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;
         let writing = stages.start(preparing).await?;
         let admission = async {
