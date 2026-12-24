@@ -210,8 +210,8 @@ class FleetTests(unittest.TestCase):
 
         env_mac = {}
         with patch.object(fleet.shutil, "which", side_effect=lambda name: "/opt/homebrew/bin/ld64.lld" if name == "ld64.lld" else None):
-            self.assertEqual(fleet.apply_fast_linker_env(env_mac, platform="darwin"), "ld64.lld")
-        self.assertIn("-C link-arg=-fuse-ld=/opt/homebrew/bin/ld64.lld", env_mac["RUSTFLAGS"])
+            self.assertIsNone(fleet.apply_fast_linker_env(env_mac, platform="darwin"))
+        self.assertEqual(env_mac, {})
 
         env_custom = {"RUSTFLAGS": "-C link-arg=-fuse-ld=gold"}
         with patch.object(fleet.shutil, "which", return_value="/usr/bin/mold"):

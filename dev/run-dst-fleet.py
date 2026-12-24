@@ -43,7 +43,6 @@ DST_SEED_RE = re.compile(r"\bRTDB_DST_SEED=(\d+)\b")
 DST_MASK_RE = re.compile(r"\bRTDB_DST_MASK=([^\s]+)")
 ADAPTIVE_RE = re.compile(r"\bRTDB_SIM_ADAPTIVE_STEPS=([^\s]+)")
 SANCOV_WRAPPER = ROOT / "dev" / "sancov-rustc-wrapper.sh"
-MACOS_HOMEBREW_LD64_LLD = "/opt/homebrew/bin/ld64.lld"
 SANCOV_RUSTFLAGS = (
     "-C", "passes=sancov-module",
     "-C", "llvm-args=-sanitizer-coverage-level=3",
@@ -169,7 +168,11 @@ def apply_sancov_env(env: dict[str, str], *, sancov: bool) -> None:
 
 
 def apply_fast_linker_env(env: dict[str, str], *, platform: str | None = None) -> str | None:
-    """Auto-detect a fast linker (`mold`/`lld` on Linux, full-path `ld64.lld` on macOS) when not configured."""
+    """Auto-detect a fast linker (`mold`/`lld`) on Linux when not configured.
+
+    A Mac keeps its own: a flag for the linker is part of the key of every library, so the fleet
+    would compile all of them again, and RUSTFLAGS would replace the flags of `.cargo/config.toml`.
+    """
     combined = env.get("CARGO_ENCODED_RUSTFLAGS", "") + " " + env.get("RUSTFLAGS", "")
     if "-fuse-ld=" in combined or "linker=" in combined:
         return None
@@ -181,13 +184,6 @@ def apply_fast_linker_env(env: dict[str, str], *, platform: str | None = None) -
         if shutil.which("lld") or shutil.which("ld.lld"):
             append_rustflags(env, ("-C", "link-arg=-fuse-ld=lld"))
             return "lld"
-    elif plat == "darwin":
-        ld64_lld = shutil.which("ld64.lld")
-        if not ld64_lld and Path(MACOS_HOMEBREW_LD64_LLD).is_file():
-            ld64_lld = MACOS_HOMEBREW_LD64_LLD
-        if ld64_lld:
-            append_rustflags(env, ("-C", f"link-arg=-fuse-ld={ld64_lld}"))
-            return "ld64.lld"
     return None
 
 
