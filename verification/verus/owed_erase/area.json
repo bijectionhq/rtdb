@@ -1,0 +1,92 @@
+{
+  "summary": "The newest erase whose ledger entry is owed is a fold of the erase records, one at a time. The writer, a replay and a follower change it through the same function. A record that does not come after the one held is refused and changes nothing, and each erase names the one folded before it and the newest one that the head before its own record named. A run folded in two parts is the run folded whole.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/catalog/src/taint.rs",
+    "rust/crates/tx/src/transact/state.rs"
+  ],
+  "required_functions": {
+    "proof::owed::OwedErase::none": "rust/crates/catalog/src/taint/owed.rs",
+    "proof::owed::OwedErase::newest": "rust/crates/catalog/src/taint/owed.rs",
+    "proof::owed::OwedErase::apply": "rust/crates/catalog/src/taint/owed.rs",
+    "proof::laws::two_parts_are_the_whole": "verification/verus/owed_erase/laws.rs",
+    "proof::laws::a_record_is_folded_once": "verification/verus/owed_erase/laws.rs",
+    "proof::laws::the_next_erase_names_the_one_before": "verification/verus/owed_erase/laws.rs"
+  },
+  "controls": {
+    "a_position_is_folded_twice": {
+      "defect": "A record at the position held is folded again, and then names itself as the erase before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "find": "if at <= earlier.at { return false; }",
+          "replace": "if at < earlier.at { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "function": "apply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_erase_before_is_forgotten": {
+      "defect": "An erase does not name the one folded before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "find": "                Some(earlier.at)\n",
+          "replace": "                None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "function": "apply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_name_in_the_head_is_forgotten": {
+      "defect": "The newest erase that the head named is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "find": "Erase { at, after, before, what }",
+          "replace": "Erase { at, after, before: None, what }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "function": "apply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_record_is_reported_as_folded": {
+      "defect": "The caller hears that a late record was folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "find": "{ return false; }",
+          "replace": "{ return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "function": "apply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
