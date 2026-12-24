@@ -116,10 +116,6 @@ macro_rules! total_float {
             }
         }
 
-        impl $name {
-            pub(crate) fn get(self) -> $float { self.0 }
-        }
-
         impl PartialEq for $name {
             fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
         }
@@ -157,9 +153,13 @@ total_float!(
     f32
 );
 
+impl F64 {
+    pub(crate) fn get(self) -> f64 { self.0 }
+}
+
 /// The numbers of a vector, without the order that [`F32`] gives them.
 fn plain_components(components: &[F32]) -> std::borrow::Cow<'_, [f32]> {
-    components.iter().map(|component| component.get()).collect()
+    components.iter().map(|component| component.0).collect()
 }
 
 impl From<F32> for f32 {
