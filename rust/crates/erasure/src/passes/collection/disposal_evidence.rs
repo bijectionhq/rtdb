@@ -125,7 +125,7 @@ impl std::fmt::Display for UnreadWait {
             }
             Self::LossHolds { successor, end_version: rtdb_value::coord::Version(end), since_micros } => write!(f, "No decision about legal holds is recorded for this declared loss \
                         (successor {successor}, end at version {end}), which counts as a hold since {since_micros} microseconds of Unix time. Its last log \
-                        segment and the objects outside the log that only that segment names are kept, as far as they still exist. Erases that \
+                        segment and the objects outside the log that can hold a lost commit are kept, as far as they still exist. Erases that \
                         they may contain are not proven complete. It continues once `decide_loss_holds` records a decision for exactly this \
                         loss, or once every keeper of the segment says that it stores nothing or is recorded as destroyed, and no such \
                         object is left."),

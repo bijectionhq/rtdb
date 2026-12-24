@@ -75,37 +75,85 @@ pub(super) fn judge<D>(same_loss: bool, standing: Standing<D>, reading: Option<R
     }
 }
 
+/// What one claim on an object of a lost database says of the object's content.
+#[derive(Clone, Copy)]
+pub(super) enum Claimed {
+    /// The record at this position of the lost log names the object.
+    Record(u64),
+    /// A writer uploaded it from the state at this version, and no record names it yet. Zero where it named no version.
+    Upload(u64),
+    /// It is a root object. Its name says its position, and a root past the end holds every object by itself.
+    Root,
+    /// A rewrite uploaded it, and nothing says from which state.
+    Rewrite,
+    /// An erase job patched a file that a root reaches. The successor reaches it too, or that root lies past the end.
+    Patch,
+}
+
 /// What a pass may destroy of a lost database.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum LossRemains {
     /// The database was not lost, or the decision about its loss is recorded.
     Free,
-    /// Nobody decided yet. Whatever only the records above `end` name stays.
-    Kept { end: u64 },
+    /// Nobody decided yet. What can hold a commit above the end stays. The end is a position of the lost log in `end` and a
+    /// version in `end_version`, because an imported database counts the two apart.
+    Kept { end: u64, end_version: u64 },
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Whether an object with this claim can hold a commit above the end that nothing else holds.
+pub(super) open spec fn past_the_end(claimed: Claimed, end: u64, end_version: u64) -> bool {
+    match claimed {
+        Claimed::Record(position) => position > end,
+        Claimed::Upload(projected) => projected == 0 || projected > end_version,
+        Claimed::Rewrite => true,
+        Claimed::Root | Claimed::Patch => false,
+    }
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl LossRemains {
-    /// Whether what the record at `position` of the lost log names stays.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self matches LossRemains::Kept { end } && position > end)))]
-    pub(super) fn keeps_record(self, position: u64) -> bool {
-        match self { Self::Kept { end } => position > end, Self::Free => false }
+    /// Whether an object with this claim stays.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self matches LossRemains::Kept { end, end_version } && past_the_end(claimed, end, end_version)),
+    ))]
+    pub(super) fn keeps_claimed(self, claimed: Claimed) -> bool {
+        let Self::Kept { end, end_version } = self else { return false };
+        match claimed {
+            Claimed::Record(position) => position > end,
+            Claimed::Upload(projected) => projected == 0 || projected > end_version,
+            Claimed::Rewrite => true,
+            Claimed::Root | Claimed::Patch => false,
+        }
     }
 }
 
+/// The recorded state of a loss, as a pass reads it.
+#[derive(Clone, Copy)]
+pub(super) struct Recorded {
+    pub(super) settled: bool,
+    pub(super) end: u64,
+    pub(super) end_version: u64,
+}
+
 /// What may go of a database, lost or not, whose loss record says whether it is settled and where the loss ends. Before a
-/// pass opened the record no end is known, so everything that a log record can name stays.
+/// pass opened the record no end is known, so everything that can hold a commit stays.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Free <==> !lost || (record matches Some(record) && record.0),
-    lost ==> (record matches Some(record) ==> (!record.0 ==> out == LossRemains::Kept { end: record.1 })),
-    lost && record is None ==> out == (LossRemains::Kept { end: 0 }),
+    out is Free <==> !lost || (record matches Some(record) && record.settled),
+    lost ==> (record matches Some(record) ==> (!record.settled
+        ==> out == LossRemains::Kept { end: record.end, end_version: record.end_version })),
+    lost && record is None ==> out == (LossRemains::Kept { end: 0, end_version: 0 }),
 ))]
-pub(super) fn remains(lost: bool, record: Option<(bool, u64)>) -> LossRemains {
+pub(super) fn remains(lost: bool, record: Option<Recorded>) -> LossRemains {
     if !lost { return LossRemains::Free; }
     match record {
-        Some((true, _)) => LossRemains::Free,
-        Some((false, end)) => LossRemains::Kept { end },
-        None => LossRemains::Kept { end: 0 },
+        Some(Recorded { settled: true, .. }) => LossRemains::Free,
+        Some(Recorded { settled: false, end, end_version }) => LossRemains::Kept { end, end_version },
+        None => LossRemains::Kept { end: 0, end_version: 0 },
     }
 }
