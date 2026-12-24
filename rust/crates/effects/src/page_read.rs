@@ -7,6 +7,8 @@
 
 use rtdb_value::page::{Page, PageSize};
 
+#[cfg(not(verus_keep_ghost))]
+use crate::plan::MayStop;
 use crate::plan::{Next, Plan};
 #[cfg(verus_keep_ghost)]
 use {crate::plan::contract::{Law, leads}, vstd::prelude::*};
@@ -17,6 +19,10 @@ pub struct Listing<K> {
     pub after: Option<K>,
     pub count: usize,
 }
+
+/// A listing only reads.
+#[cfg(not(verus_keep_ghost))]
+impl<K> MayStop<rtdb_value::error::Anomaly> for Listing<K> {}
 
 /// Waits for the items of one page. `K` is a position, or a reference to one.
 #[derive(Clone, Copy)]
@@ -30,6 +36,17 @@ verus! {
 
 /// The listing holds `found` as the answer to `asked`. It has no definition, so what is proved holds for every listing.
 pub uninterp spec fn listed<K, T>(asked: Listing<K>, found: Vec<T>) -> bool;
+
+/// The page is the start of what the listing held for `asked`.
+pub open spec fn page_of<K, T>(asked: Listing<K>, page: Page<T>, size: PageSize) -> bool {
+    exists|found: Vec<T>| #[trigger] listed(asked, found) && page.starts(found@, size)
+}
+
+proof fn a_page_of_what_was_found<K, T>(asked: Listing<K>, found: Vec<T>, page: Page<T>, size: PageSize)
+    requires listed(asked, found), page.starts(found@, size),
+    ensures page_of(asked, page, size),
+{
+}
 
 impl<K> PageRead<K> {
     pub open spec fn asks(self) -> Listing<K> {
@@ -47,7 +64,7 @@ impl<K: Copy, T> Law<Listing<K>, Vec<T>, Page<T>> for PageRead<K> {
     open spec fn answers(request: Listing<K>, answer: Vec<T>) -> bool { listed(request, answer) }
 
     open spec fn meets(goal: PageRead<K>, end: Page<T>) -> bool {
-        exists|found: Vec<T>| #[trigger] listed(goal.asks(), found) && end.starts(found@, goal.size)
+        page_of(goal.asks(), end, goal.size)
     }
 
     open spec fn left(&self) -> (nat, nat) { (0, 0) }
@@ -67,11 +84,22 @@ pub fn begin<K: Copy, T>(after: Option<K>, size: PageSize) -> Next<Listing<K>, P
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<K: Copy, T> Plan<Listing<K>, Vec<T>, Page<T>> for PageRead<K> {
-    fn step(self, answer: Vec<T>) -> Next<Listing<K>, Self, Page<T>> { Next::Done(Page::cut(answer, self.size)) }
+    fn step(self, answer: Vec<T>) -> Next<Listing<K>, Self, Page<T>> {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost found = answer;
+        }
+        let page = Page::cut(answer, self.size);
+        #[cfg(verus_keep_ghost)]
+        proof! { if listed(self.asks(), found) { a_page_of_what_was_found(self.asks(), found, page, self.size); } }
+        Next::Done(page)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::convert::Infallible;
+
     use super::*;
     use crate::plan::drive;
 
@@ -80,9 +108,9 @@ mod tests {
         for limit in [0, 1, 2, 3, 5, usize::MAX] {
             let (mut told, mut after) = (Vec::new(), None);
             loop {
-                let page = drive(begin(after, PageSize(limit)), |asked: Listing<u32>| async move {
-                    Ok::<_, ()>((1..6).filter(|item| asked.after.is_none_or(|after| *item > after)).take(asked.count).collect())
-                }).await.unwrap();
+                let Ok(page) = drive(begin(after, PageSize(limit)), |asked: Listing<u32>| async move {
+                    Ok::<_, Infallible>((1..6).filter(|item| asked.after.is_none_or(|after| *item > after)).take(asked.count).collect())
+                }).await;
                 after = page.resume().copied();
                 told.extend(page.into_items());
                 if after.is_none() { break; }

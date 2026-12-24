@@ -31,6 +31,8 @@
     "proof::page_merge::full_before": "rust/crates/value/src/page_merge.rs",
     "proof::page_merge::Part::merge": "rust/crates/value/src/page_merge.rs",
     "proof::page_read::begin": "rust/crates/effects/src/page_read.rs",
+    "proof::page_read::a_page_of_what_was_found": "rust/crates/effects/src/page_read.rs",
+    "proof::page_read::PageRead::step": "rust/crates/effects/src/page_read.rs",
     "proof::laws::all_pages_are_the_listing": "verification/verus/paging/laws.rs",
     "proof::laws::a_page_is_its_part_of_the_listing": "verification/verus/paging/laws.rs",
     "proof::laws::a_read_page_is_the_start_of_what_was_found": "verification/verus/paging/laws.rs",
