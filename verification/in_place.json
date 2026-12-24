@@ -76,6 +76,7 @@
         "rtdb_value::big_endian::split": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::value_bytes32": "rust/crates/value/src/big_endian.rs",
+        "rtdb_value::big_endian::word32": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::bin_start::bin_start": "rust/crates/value/src/bin_start.rs",
         "rtdb_value::byte_difference::difference": "rust/crates/value/src/byte_difference.rs",
         "rtdb_value::byte_order_keys::arrays_are_ordered": "rust/crates/value/src/byte_order_keys.rs",
@@ -968,8 +969,30 @@
       }
     },
     "rust/crates/domain": {
+      "in_part": [
+        "rust/crates/domain/src/cell.rs",
+        "rust/crates/domain/src/cell/hash_range.rs"
+      ],
+      "left_out": {
+        "rust/crates/domain/src/lib.rs": 1
+      },
       "required": {
         "rtdb_domain::audience_step::admits": "rust/crates/domain/src/audience_step.rs",
+        "rtdb_domain::cell::CellRange::contains": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::CellRange::covers": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::CellRange::end_parts": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::CellRange::end_wide": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::CellRange::intersect": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::CellRange::is_place_aligned": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::CellRange::narrow": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::CellRange::of_place": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::CellRange::overlaps": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::CellRange::wide": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::hash_range::KeyHashRange::contains": "rust/crates/domain/src/cell/hash_range.rs",
+        "rtdb_domain::cell::hash_range::KeyHashRange::end": "rust/crates/domain/src/cell/hash_range.rs",
+        "rtdb_domain::cell::hash_range::KeyHashRange::in_place": "rust/crates/domain/src/cell/hash_range.rs",
+        "rtdb_domain::cell::hash_range::KeyHashRange::new": "rust/crates/domain/src/cell/hash_range.rs",
+        "rtdb_domain::cell::hash_range::KeyHashRange::start": "rust/crates/domain/src/cell/hash_range.rs",
         "rtdb_domain::tenant::layout::put_identity": "rust/crates/domain/src/tenant/layout.rs",
         "rtdb_domain::tenant::renaming::rename": "rust/crates/domain/src/tenant/renaming.rs",
         "rtdb_domain::tenant::renaming::the_same_members_are_admitted": "rust/crates/domain/src/tenant/renaming.rs"
@@ -998,6 +1021,30 @@
           "file": "rust/crates/domain/src/tenant/renaming.rs",
           "find": "(Kind::Key, Names::Lost) => Renaming::Moves,\n        _ => Renaming::Stays,",
           "replace": "_ => Renaming::Stays,"
+        },
+        "a_place_ends_a_cell_early": {
+          "function": "rtdb_domain::cell::CellRange::of_place",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "u128::from(start) + u128::from(PLACE_CELLS)",
+          "replace": "u128::from(start) + u128::from(PLACE_CELLS - 1)"
+        },
+        "a_common_part_starts_with_the_earlier_range": {
+          "function": "rtdb_domain::cell::CellRange::intersect",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "if self.start < other.start { other.start }",
+          "replace": "if self.start > other.start { other.start }"
+        },
+        "ranges_that_touch_overlap": {
+          "function": "rtdb_domain::cell::CellRange::overlaps",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "&& u128::from(other.start) < self.end_wide();",
+          "replace": "&& u128::from(other.start) <= self.end_wide();"
+        },
+        "a_window_loses_its_first_coordinate_in_a_place": {
+          "function": "rtdb_domain::cell::hash_range::KeyHashRange::in_place",
+          "file": "rust/crates/domain/src/cell/hash_range.rs",
+          "find": "start: start + u64::from(self.start),",
+          "replace": "start,"
         }
       }
     }

@@ -132,6 +132,12 @@ pub fn encode(n: u64) -> [u8; 8] {
     encoded
 }
 
+/// The number that four bytes spell, the most significant first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == value32(data@)))]
+pub fn word32(data: [u8; 4]) -> u32 {
+    (data[0] as u32) << 24 | (data[1] as u32) << 16 | (data[2] as u32) << 8 | data[3] as u32
+}
+
 /// Decode one word and return the untouched suffix. A short word has no value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
