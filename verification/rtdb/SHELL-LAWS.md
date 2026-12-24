@@ -76,7 +76,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`cell-published-audience`](shells/cell-published-audience.json) | 4 | 0 | - | `adapter-server`, `cell` |
 | [`certificate-role`](shells/certificate-role.json) | 12 | 0 | - | `cell-records`, `host`, `identity`, `log` |
 | [`certified-read-index`](shells/certified-read-index.json) | 28 | 0 | - | `adapter-server`, `cell-membership`, `cell`, `database`, `host`, `log`, `writer` |
-| [`change-feed`](shells/change-feed.json) | 76 | 0 | - | `adapter-api`, `adapter-server`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `typed-memory`, `writer` |
+| [`change-feed`](shells/change-feed.json) | 77 | 0 | - | `adapter-api`, `adapter-server`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `typed-memory`, `writer` |
 | [`change-scan`](shells/change-scan.json) | 3 | 2 | - | `typed` |
 | [`checkpoint-made`](shells/checkpoint-made.json) | 27 | 11 | - | `cell`, `fold-persisted`, `log`, `writer`, every crate |
 | [`child-floor-is-birth`](shells/child-floor-is-birth.json) | 2 | 0 | - | `fold-persisted` |
@@ -356,8 +356,8 @@ Every section after this one records what became of an earlier law at the commit
 | [`scoped-head-cas`](shells/scoped-head-cas.json) | 3 | 0 | - | `log` |
 | [`scoped-progress`](shells/scoped-progress.json) | 6 | 0 | - | `adapter-server`, `native-api`, `session` |
 | [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 8 | 0 | - | `host`, `query`, `text-epochs`, `typed` |
-| [`seal-evidence`](shells/seal-evidence.json) | 155 | 2 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx`, `typed`, `unit-store`, `value`, `writer`, every crate |
-| [`sealed-changes`](shells/sealed-changes.json) | 59 | 4 | - | `adapter-server`, `catalog`, `cell`, `database`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-memory`, `typed`, `writer` |
+| [`seal-evidence`](shells/seal-evidence.json) | 153 | 2 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx`, `typed`, `unit-store`, `value`, `writer`, every crate |
+| [`sealed-changes`](shells/sealed-changes.json) | 62 | 4 | - | `adapter-server`, `catalog`, `cell`, `database`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-memory`, `typed`, `writer` |
 | [`seat-candidates`](shells/seat-candidates.json) | 1 | 0 | - | `cell-membership` |
 | [`seat-roll`](shells/seat-roll.json) | 49 | 1 | - | `cell`, `host`, `log`, `writer` |
 | [`section-coverage`](shells/section-coverage.json) | 35 | 3 | - | `adapter-server`, `fold-persisted`, `index`, `maintenance`, `sql-indexes`, `tx`, `typed` |
@@ -410,8 +410,8 @@ Every section after this one records what became of an earlier law at the commit
 | [`terminal-cut-time`](shells/terminal-cut-time.json) | 4 | 0 | - | `cell`, `writer` |
 | [`terminal-disposal`](shells/terminal-disposal.json) | 35 | 1 | - | `adapter-server`, `cell`, `erasure`, `keys`, `lineage`, `log`, `reclaim`, `writer` |
 | [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 17 | 0 | - | `adapter-server`, `cell-records`, `deploy`, `domain`, `fold-persisted`, `identity` |
-| [`terminal-split`](shells/terminal-split.json) | 11 | 0 | - | `adapter-server`, `cell-records`, `cell`, `fold-persisted`, `log` |
-| [`terminal-successor`](shells/terminal-successor.json) | 67 | 0 | - | `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `writer` |
+| [`terminal-split`](shells/terminal-split.json) | 13 | 0 | - | `adapter-server`, `cell-records`, `cell`, `fold-persisted`, `log` |
+| [`terminal-successor`](shells/terminal-successor.json) | 69 | 0 | - | `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `writer` |
 | [`terraform-outputs`](shells/terraform-outputs.json) | 0 | 0 | `terraform_outputs` | `**/terraform` |
 | [`text-labels`](shells/text-labels.json) | 5 | 0 | - | `tx` |
 | [`text-statistics-epoch`](shells/text-statistics-epoch.json) | 74 | 0 | - | `fold-persisted`, `query`, `text-epochs`, `tx`, `typed`, `writer` |

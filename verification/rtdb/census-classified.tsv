@@ -2464,7 +2464,6 @@ rust/crates/writer/src/pipeline/writer.rs	append_restore	shell	lands one beacon 
 rust/crates/writer/src/pipeline/writer.rs	append_section_group	shell	wraps the entries and appends them; open callees: append_entries (this file)
 rust/crates/writer/src/pipeline/writer.rs	append_sections	shell	appends one beacon with the sections given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), require_settled_epoch (this file), reserve_control (this file), commit_one (writer/src/pipeline/writer/append.rs)
 rust/crates/writer/src/pipeline/writer.rs	asks_owner_time	shell	asks_owner_time of the step decides; open callees: require_prefix (writer/src/pipeline.rs)
-rust/crates/writer/src/pipeline/writer.rs	binding_caller_end	shell	passes the two ends to tighter_limit
 rust/crates/writer/src/pipeline/writer.rs	commit_router	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	commit_router_calibration	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	committed_reaches	shell	reaches_horizon decides; open callees: require_prefix (writer/src/pipeline.rs)
