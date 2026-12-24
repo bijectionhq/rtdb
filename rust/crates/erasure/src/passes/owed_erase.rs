@@ -6,15 +6,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::BoxFuture;
-use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, masking_mark::MarkStanding};
+use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_lineage::lineage_secrets;
-use rtdb_lineage::lineage::{self, hold_fence::HoldFence, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
+use rtdb_lineage::lineage::{self, hold_fence::HoldFence, lost_holds::LostHolds, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked}};
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Version, error::{Anomaly, Kind, Result}, ordered_hex::hex_bytes};
+use rtdb_value::{coord::Version, error::{Anomaly, Kind, Result}, ordered_hex::hex_bytes, outcome::Turn};
 use uuid::Uuid;
 
 use super::{
@@ -82,7 +82,7 @@ async fn named_erases(storage: &crate::ErasureStorage, database: Uuid, published
 }
 
 /// Whether no later read of a ledger entry can end otherwise.
-fn lost_for_good(error: &Anomaly) -> bool {
+pub(super) fn lost_for_good(error: &Anomaly) -> bool {
     matches!(error.kind, Kind::Fault(_) | Kind::NotFound(_))
 }
 
@@ -160,16 +160,48 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
     Ok(true)
 }
 
+/// Takes the instances of the ended database, whose mark is `closed`, out of the fence slot of `family`, and tells an operator
+/// of the legal holds among them that wait for a decision, or that the record of them failed.
+pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid, closed: &ClosedMark, family: Uuid) -> Result<()> {
+    let wait = match closed.settle_instances(storage.store().as_ref(), family).await {
+        Ok(record) => {
+            let (holds, units) = record.kept().fold((0, 0), |(holds, units), hold| (holds + 1, units + hold.units.len()));
+            if holds == 0 { return Ok(()); }
+            UnreadWait::LostHolds { holds, units }
+        }
+        Err(error) if error.fate().turn() == Turn::Stop => UnreadWait::LostHoldsUnread { code: error.code.name.to_owned() },
+        Err(error) => return Err(error),
+    };
+    ErasureIncident::DisposalWaits { database, wait }.raise(storage.incidents());
+    Ok(())
+}
+
+/// Whether a legal hold that the lost `database` left waits for the custodian, or its record can not be read.
+pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool> {
+    match LostHolds::of(store, database).await {
+        Ok(record) => Ok(record.kept().next().is_some()),
+        Err(error) if error.fate().turn() == Turn::Stop => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
 /// Frees what a lost database left in the fence slot of its family. Each instance gates the writes of its descendants, its
-/// successor among them, and nobody else removes it. So this waits for neither a root of the successor nor the decision about
-/// legal holds, and it touches no such hold ([`ClosedMark::settle_instances`](rtdb_erase_ledger::masking_mark::ClosedMark::settle_instances)).
+/// successor among them. So this waits for neither a root of the successor nor the decision about legal holds. The instance of
+/// a hold leaves the slot too, but its units stay gated from the record of the lost database until that decision
+/// ([`settle_slot`]).
 ///
-/// The End in `lost` comes first. Then every living relative is flagged with what the lost database never published, then its
-/// masking mark is closed, and only then its instances go. Each step is stored, so a pass that stops is taken up by the next.
-/// A later pass also removes an instance that a delayed writer added since. While a fork is under way nobody can be flagged
-/// for certain, and the slot stays. So it does without a mark: then its descendants cannot read the ledger either.
+/// The End in `lost` comes first. Then every living relative is flagged with what the lost database never published. Then it is
+/// stored whether a commit above the end can have been answered, so whether somebody may have been told of a hold. Then the
+/// masking mark is closed, and only then the instances go. Each step is stored, so a pass that stops is taken up by the next.
+/// An instance that a delayed writer adds later is judged by whoever meets it, also after the last pass. While a fork is under
+/// way nobody can be flagged for certain, and the slot stays. So it does without a mark: then its descendants cannot read the
+/// ledger either.
 pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: LostEnd) -> Result<()> {
     let (store, database) = (storage.store().as_ref(), lost.db());
+    // The call that recorded the decision can have stopped before it released the holds.
+    if CollectionRecords::new(store).loss_holds(database).await.is_ok_and(|holds| holds.is_some_and(|holds| holds.decided())) {
+        LostHolds::decide(store, database).await?;
+    }
     // Its disposal has forgotten the family, or its birth record was lost, which the disposal tells.
     if !lineage_secrets::has_birth(store, database).await? { return Ok(()); }
     let family = lineage_secrets::lineage_of(store, database).await?;
@@ -178,6 +210,7 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
         MarkStanding::Closed(closed) => closed,
         MarkStanding::Open(_) => {
             if !record_lost_erases(storage, lost).await? { return Ok(()); }
+            LostHolds::open(store, database, !lost.sealed_at_end()).await?;
             marks.close(store, lost).await?
         }
         MarkStanding::Lost => {
@@ -187,7 +220,7 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
             return Ok(());
         }
     };
-    closed.settle_instances(store, family).await
+    settle_slot(storage, database, &closed, family).await
 }
 
 impl Collector {

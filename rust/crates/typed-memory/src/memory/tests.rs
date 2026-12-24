@@ -4169,7 +4169,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
     assert_eq!(handle.len(), AnswerHandle::WIDTH);
     assert!(db.answers.lock().unwrap()[&AnswerHandle::from_bytes(&handle).unwrap()].body.len() > 16 * 1024);
     let live = db.open_recorded_answer(&broad.sealed, &broad.recipe, &BTreeSet::new()).unwrap();
-    assert_eq!(live.into_live_witness(|_| Ok(())).unwrap().0.selection().places.len(), 2048);
+    assert_eq!(live.into_live_witness(|_, _| Ok(())).unwrap().0.selection().places.len(), 2048);
 
     let submit = |db: &mut MemoryDatabase, retry, observation: AnswerObservation| {
         let request = Submit {

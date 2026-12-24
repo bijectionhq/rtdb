@@ -5235,6 +5235,39 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
     assert!(!rtdb_reclaim_ledger::collection::CollectionRecords::new(store).has_final_retirement(DATABASE).await.unwrap());
 }
 
+/// Unrun. The database is lost while a legal hold of it stands in the slot, and once more a stalled writer adds one after the
+/// pass. Each is on record before it leaves the slot, and the successor can place a hold of its own at once. Whether the units
+/// stay gated follows from what the End says, and the decision ends it.
+#[tokio::test]
+async fn a_hold_of_a_lost_database_leaves_the_slot_on_record_and_waits_for_the_custodian() {
+    use rtdb_format::log_record::scope::FreezeAttempt;
+    use rtdb_lineage::lineage::{hold_fence::{HoldFence, HoldOpen}, lost_holds::LostHolds};
+
+    let (cell, _lost, at) = a_lost_database_and_its_successor().await;
+    let store = cell.store.as_ref();
+    let open = async |issuer: Uuid, request: u8, unit: u8| {
+        let attempt = FreezeAttempt { coordinator: rtdb_value::coord::HOME_OWNER, epoch: 1, h: 0 };
+        let captures = BTreeSet::from([(vec![request], BTreeSet::from([[unit; 32]]))]);
+        HoldFence::hold(DATABASE, issuer, [request; 32], attempt, captures).open_hold(store, Vec::new(), None, None, || 0).await.unwrap()
+    };
+    assert!(matches!(open(DATABASE, 1, 7).await, HoldOpen::Opened(_)));
+    let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
+    reclamation.settle_lost_issuer(witness).await.unwrap();
+    assert!(!HoldFence::stands(store, DATABASE, DATABASE).await.unwrap());
+
+    assert!(matches!(open(DATABASE, 2, 8).await, HoldOpen::Opened(_)));
+    assert!(matches!(open(CHILD, 3, 9).await, HoldOpen::Busy { issuer, foreign: true } if issuer == DATABASE));
+    reclamation.settle_lost_issuer(witness).await.unwrap();
+    assert!(matches!(open(CHILD, 3, 9).await, HoldOpen::Opened(_)));
+
+    let record = LostHolds::of(store, DATABASE).await.unwrap();
+    assert_eq!((record.told, record.holds.len()), (!witness.sealed_at_end(), 2));
+    assert_eq!(record.kept().count(), if record.told { 2 } else { 0 });
+    LostHolds::decide(store, DATABASE).await.unwrap();
+    assert_eq!(LostHolds::of(store, DATABASE).await.unwrap().kept().count(), 0);
+}
+
 /// Unrun. A pass that stops at the flag, at the mark or at the slot leaves the instance, and the next one goes on from what
 /// is stored.
 #[tokio::test]

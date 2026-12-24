@@ -1,5 +1,5 @@
 // What a gate may conclude from the masking mark of an issuer whose publication is gone from the fence slot.
-use crate::{drain_step::{ReadMark, drained}, join, join::mark_covers, register::Ruling, register_step::{MarkRegister, advancing, closing}};
+use crate::{drain_step::{HoldRecord, ReadMark, drained, hold_over, leaves_slot}, join, join::mark_covers, register::Ruling, register_step::{MarkRegister, advancing, closing}};
 use vstd::prelude::*;
 
 verus! {
@@ -30,6 +30,30 @@ fn a_close_alone_opens_no_gate(held: &MarkRegister, published: u64) {
         let over = drained(ReadMark { erase: closed.erase, closed: closed.closed }, published, false);
         assert(over == mark_covers(held.erase, Some(published)));
     }
+}
+
+/// GATE-4: whatever a gate stops to wait for is on the issuer's record, and could have left the slot. Under an open mark
+/// neither happens.
+fn no_hold_ends_before_it_is_on_record(closed: bool, hold: HoldRecord) {
+    let (over, leaves) = (hold_over(closed, hold), leaves_slot(closed, hold));
+    if over { assert(leaves); }
+    if !closed || !hold.handed { assert(!over && !leaves); }
+}
+
+/// GATE-5: a hold that a caller may have been told of gates until the custodian decided, in the slot or out of it.
+fn a_hold_that_somebody_was_told_of_waits_for_the_custodian(closed: bool, hold: HoldRecord)
+    requires hold.told, !hold.decided,
+{
+    let over = hold_over(closed, hold);
+    assert(!over);
+}
+
+/// GATE-6: once a hold is on record it no longer keeps the slot, and a decision, or an End after which nobody was told, ends it.
+fn a_decision_or_a_clean_end_frees_the_family(hold: HoldRecord)
+    requires hold.handed, hold.decided || !hold.told,
+{
+    let (over, leaves) = (hold_over(true, hold), leaves_slot(true, hold));
+    assert(over && leaves);
 }
 
 }

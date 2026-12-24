@@ -29,7 +29,7 @@
         "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
-        "G7 a member gates by its own birth ancestry, never by an instance's recorded member set (§2.10-H.19 G7, G2)": "applicable:\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\|\\s*self\\.ancestors\\.contains\\(\\&instance\\.identity\\.issuer\\)\\)",
+        "G7 a member gates by its own birth ancestry, never by an instance's recorded member set (§2.10-H.19 G7, G2)": "let mut standing: Vec<FenceInstance> =\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\| self\\.ancestors\\.contains\\(&instance\\.identity\\.issuer\\)\\)\\.cloned\\(\\)\\.collect\\(\\);[\\s\\S]*?self\\.judge_ended\\(&read, state, &mut standing\\)\\.await\\?;\\s*let view = SlotView \\{\\s*gating_gen: slot\\.gating_gen,\\s*applicable: standing\\.into_iter\\(\\)",
         "G8 every renewal reads the mark of every strict ancestor of the birth chain, never issuers learned from slot history (§2.10-H.19 G8, G5)": "for\\s*ancestor\\s*in\\s*\\&self\\.ancestors\\s*\\{\\s*let\\s*mark\\s*=\\s*self\\.marks\\.mark\\(\\*ancestor\\)\\.await\\?;",
         "G8 an ancestor absent from a frame's mark read reads as never published, so its closures refuse (§2.10-H.19 G8)": "for\\s*\\(ancestor,\\s*mask\\)\\s*in\\s*\\&state\\.masks\\s*\\{\\s*if\\s*mask\\.mark\\s*<=\\s*mark_read\\(\\*index,\\s*\\*ancestor\\)\\s*\\{\\s*continue;\\s*\\}"
       }

@@ -1,8 +1,9 @@
 {
-  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag.",
+  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag. And when the instance of an ended issuer's legal hold ends: it is on the issuer's record before it leaves the slot or a gate ignores it, and where a caller may have been told of the hold, a gate waits for the custodian's decision.",
   "caller_sources": [
     "rust/crates/lineage/src/lineage/hold_fence/gate.rs",
-    "rust/crates/erasure/src/passes/owed_erase.rs"
+    "rust/crates/erasure/src/passes/owed_erase.rs",
+    "rust/crates/lineage/src/lineage/lost_holds.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -19,7 +20,12 @@
     "proof::register_step::closing": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
     "proof::laws::an_opened_gate_misses_no_later_raise": "verification/verus/closed_mark_gate/laws.rs",
     "proof::laws::an_open_mark_keeps_the_gate_closed": "verification/verus/closed_mark_gate/laws.rs",
-    "proof::laws::a_close_alone_opens_no_gate": "verification/verus/closed_mark_gate/laws.rs"
+    "proof::laws::a_close_alone_opens_no_gate": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::drain_step::leaves_slot": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::drain_step::hold_over": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::laws::no_hold_ends_before_it_is_on_record": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::laws::a_hold_that_somebody_was_told_of_waits_for_the_custodian": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::laws::a_decision_or_a_clean_end_frees_the_family": "verification/verus/closed_mark_gate/laws.rs"
   },
   "controls": {
     "a_closed_mark_opens_without_the_flag": {
@@ -86,6 +92,74 @@
         {
           "file": "verification/verus/closed_mark_gate/laws.rs",
           "function": "an_opened_gate_misses_no_later_raise",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_hold_leaves_the_slot_unrecorded": {
+      "defect": "An instance of a legal hold leaves the slot although the record does not have it, so nobody ever decides about it.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "-> bool { closed && hold.handed }",
+          "replace": "-> bool { closed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "leaves_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_told_hold_ends_without_a_decision": {
+      "defect": "A gate ignores a legal hold as soon as it is on record, although its caller may have been told that it was placed.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "leaves_slot(closed, hold) && (!hold.told || hold.decided) }",
+          "replace": "leaves_slot(closed, hold) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "hold_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_untold_hold_waits_for_ever": {
+      "defect": "A hold that nobody was told of waits for a decision that nobody has a reason to take.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "leaves_slot(closed, hold) && (!hold.told || hold.decided) }",
+          "replace": "leaves_slot(closed, hold) && hold.decided }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "hold_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_the_decision": {
+      "defect": "The contract lets a gate ignore a hold that somebody may have been told of.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "    over && hold.told ==> hold.decided,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "a_hold_that_somebody_was_told_of_waits_for_the_custodian",
           "category": "assertion failed"
         }
       ]

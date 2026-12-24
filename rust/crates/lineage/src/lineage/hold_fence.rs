@@ -5,7 +5,7 @@
 //! deleted while the lineage exists, so its `gating_gen` is monotonic for the family's life (H.19.0).
 
 use rtdb_value::coord::HOME_OWNER;
-use super::*;
+use super::{*, lost_holds::LostHolds};
 use rtdb_format::log_record::scope::{FreezeAttempt, SLOT_WINDOW_MAX, TURN_CAP};
 use rtdb_store::register::DEFAULT_CAS_BUDGET;
 use rtdb_value::coord::{Lsn, Version};
@@ -13,7 +13,7 @@ use rtdb_value::error::{BusyKind, Kind};
 
 mod drain_step;
 mod gate;
-pub use drain_step::ReadMark;
+pub use drain_step::{HoldRecord, ReadMark, hold_over, leaves_slot};
 pub use gate::{Closes, GateCheck, GateTicket, HoldGate, HoldMarks, HOLD_LEASE, hold_poll};
 
 const SLOT_FORMAT: u8 = 5;
@@ -24,6 +24,9 @@ const HOLD_HEAD_GRACE_MICROS: i64 = {
     assert!(micros <= i64::MAX as u128);
     micros as i64
 };
+
+/// The request of an instance that publishes an erase without a legal hold.
+const NO_REQUEST: [u8; 32] = [0; 32];
 
 /// One fence instance, unique for ever: its nonce is drawn at each create and compared in full everywhere (H.12, H.17).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
@@ -73,6 +76,10 @@ impl FencePhase {
 
 impl FenceInstance {
     pub fn is_hold(&self) -> bool { self.phase.is_hold() }
+
+    /// Whether a legal hold opened this instance, also where it has become the publication of its erase since
+    /// ([`HoldFence::publish_hold`]). The publication of any other erase names no request.
+    pub fn is_of_hold(&self) -> bool { self.is_hold() || self.identity.request_id != NO_REQUEST }
 }
 
 /// One queue entry for an ordinary hold or an issuer's restore party (H.19 U6, G10).
@@ -345,7 +352,7 @@ impl HoldFence {
     /// The publication of `issuer`'s masks through ledger position `mark`, gating every unit (H.16.1).
     pub fn publication(family: Uuid, issuer: Uuid, mark: u64) -> Self {
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 0, h: mark };
-        Self { family, issuer, request_id: [0; 32], attempt, nonce: Default::default(), held: HeldUnits::All, timed_over: None }
+        Self { family, issuer, request_id: NO_REQUEST, attempt, nonce: Default::default(), held: HeldUnits::All, timed_over: None }
     }
 
     /// Bind once before attempting the first slot CAS. A lost reply or cancelled open must reuse the nonce.
@@ -680,16 +687,28 @@ impl HoldFence {
     }
 
     /// Removes every instance and queue entry of `issuer`, whose log has ended by a drop or a loss and whose masking mark is
-    /// closed. The erase ledger's `ClosedMark` is the one caller: the End alone proves nothing, because a delayed publisher can still
-    /// raise an open mark. Another issuer's entries are never touched.
-    pub async fn release_ended(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<()> {
-        SlotRecord::update(store, family, SlotDuty::Settlement, |slot| {
-            let before = (slot.instances.len(), slot.hold_queue.len());
-            slot.instances.retain(|instance| instance.identity.issuer != issuer);
-            slot.hold_queue.retain(|waiter| waiter.issuer != issuer);
-            Ok(if (slot.instances.len(), slot.hold_queue.len()) == before { SlotEdit::Keep(()) } else { SlotEdit::Write(()) })
-        }).await?;
-        Ok(())
+    /// closed, and answers what is on record about its legal holds. The erase ledger's `ClosedMark` is the one caller: the End
+    /// alone proves nothing, because a delayed publisher can still raise an open mark. Another issuer's entries are never touched.
+    ///
+    /// An instance of a legal hold is on that record before it goes ([`LostHolds::hand_over`]). While the record can not be
+    /// written, that instance stays and only the rest goes. The slot is always written, also where nothing is found, so a hold
+    /// that was timed over an earlier version of it opens no more ([`Self::timed_over`]).
+    pub async fn release_ended(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<LostHolds> {
+        loop {
+            let slot = SlotRecord::current(store, family).await?;
+            let of_holds = slot.instances.iter().filter(|instance| instance.identity.issuer == issuer && instance.is_of_hold());
+            let recorded = LostHolds::hand_over(store, issuer, of_holds).await;
+            let leaves = |instance: &FenceInstance| !instance.is_of_hold()
+                || recorded.as_ref().is_ok_and(|record| record.leaves_slot(&instance.identity));
+            let (left, _) = SlotRecord::update(store, family, SlotDuty::Settlement, |slot| {
+                slot.instances.retain(|instance| instance.identity.issuer != issuer || !leaves(instance));
+                slot.hold_queue.retain(|waiter| waiter.issuer != issuer);
+                Ok(SlotEdit::Write(slot.instances.iter().any(|instance| instance.identity.issuer == issuer)))
+            }).await?;
+            let record = recorded?;
+            // One that came between the two steps is not on record yet.
+            if !left { return Ok(record); }
+        }
     }
 }
 

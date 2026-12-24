@@ -1438,7 +1438,7 @@ impl WriteCall {
             database: receipt.basis.database_id(), principal, scope: scope.read_fingerprint(), incarnation,
             position: receipt.basis.position(), attempt, guard: *guard,
         };
-        let sealed = attachment.read_tokens().seal_reservation_conflict(evidence, failed, &scope, |erasure| head.check_answer_erasure(erasure)).await.ok()?;
+        let sealed = attachment.read_tokens().seal_reservation_conflict(evidence, failed, &scope, |erasure, at| head.check_answer_erasure(erasure, at)).await.ok()?;
         Some((sealed, incarnation))
     }
 

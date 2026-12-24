@@ -169,8 +169,8 @@ impl AdapterWitnessHead {
 
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 
-    pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure) -> Result<()> {
-        self.head.fold().check_answer_erasure(erasure)
+    pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure, at: rtdb_value::coord::Version) -> Result<()> {
+        self.head.fold().check_answer_erasure(erasure, at)
     }
 
     /// The deciding predecessor must be visible and in this incarnation before it can authorize a reservation.

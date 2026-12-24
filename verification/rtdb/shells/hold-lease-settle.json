@@ -7,7 +7,8 @@
       "require": {
         "H.19 U2 the family's retirement deletes the lease version that it read, and only of a stream with a spent id": "let\\s*Some\\(\\(_,\\s*tag\\)\\)\\s*=\\s*HoldLease::read\\(store,\\s*family,\\s*stream\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s*Ok\\(true\\)\\s*\\};\\s*if\\s*!lineage\\(store,\\s*stream\\)\\.await\\?\\.is_spent\\(\\)\\s*\\{\\s*return\\s*Ok\\(false\\);\\s*\\}\\s*Ok\\(store\\.delete_tagged\\(\\&lease_key\\(family,\\s*stream\\)\\?,\\s*\\&tag\\)\\.await\\?\\.is_absent\\(\\)\\)",
         "H.19 U2 a lease of a spent stream never holds up the last member's disposal, and every other lease does": "if\\s*!release_spent_lease\\(store,\\s*family,\\s*stream\\)\\.await\\?\\s*\\{\\s*return\\s*Err\\(occupied\\(\\)\\);\\s*\\}",
-        "HG3\u2032 (c) a lease settles an instance it saw at or after the add, through its sent extent (REDESIGNED \u00a72.10-H.19 G1)": "Some\\(HoldLeaseState::Open \\{ fence_seen, sent_through \\}\\) => fence_seen >= instance\\.added_at && through\\.0 >= sent_through\\.0,"
+        "HG3\u2032 (c) a lease settles an instance it saw at or after the add, through its sent extent (REDESIGNED \u00a72.10-H.19 G1)": "Some\\(HoldLeaseState::Open \\{ fence_seen, sent_through \\}\\) => fence_seen >= instance\\.added_at && through\\.0 >= sent_through\\.0,",
+        "an ended issuer's legal hold is on its record before it leaves the slot, and the slot is written each time": "pub async fn release_ended\\([\\s\\S]*?let recorded = LostHolds::hand_over\\(store, issuer, of_holds\\)\\.await;\\s*let leaves = \\|instance: &FenceInstance\\| !instance\\.is_of_hold\\(\\)\\s*\\|\\| recorded\\.as_ref\\(\\)\\.is_ok_and\\(\\|record\\| record\\.leaves_slot\\(&instance\\.identity\\)\\);[\\s\\S]*?instance\\.identity\\.issuer != issuer \\|\\| !leaves\\(instance\\)\\);[\\s\\S]*?Ok\\(SlotEdit::Write\\(slot\\.instances\\.iter\\(\\)\\.any\\([\\s\\S]*?let record = recorded\\?;"
       }
     },
     {
@@ -16,7 +17,8 @@
       ],
       "require": {
         "HG3 lease ends only after its sent extent settles and no recovery is due (\u00a72.10-H.1.2, H.19 U8)": "if \\*self\\.settled\\.borrow\\(\\) < last \\|\\| \\*self\\.recovery_due\\.borrow\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let ended",
-        "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)": "for \\(issuer, published\\) in draining \\{\\s*let mark = read\\.get\\(&issuer\\)\\.copied\\(\\)\\.unwrap_or\\(ReadMark \\{ erase: None, closed: false \\}\\);\\s*let flagged = mark\\.closed && OwedErase::of\\(&self\\.store, issuer\\)\\.await\\?\\.is_some\\(\\);\\s*if !drained\\(mark, published, flagged\\) \\{ waiting\\.insert\\(issuer, published\\); \\}\\s*\\}[\\s\\S]*?state\\.draining = waiting;"
+        "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)": "for \\(issuer, published\\) in draining \\{\\s*let mark = read\\.get\\(&issuer\\)\\.copied\\(\\)\\.unwrap_or\\(ReadMark \\{ erase: None, closed: false \\}\\);\\s*let flagged = mark\\.closed && OwedErase::of\\(&self\\.store, issuer\\)\\.await\\?\\.is_some\\(\\);\\s*if !drained\\(mark, published, flagged\\) \\{ waiting\\.insert\\(issuer, published\\); \\}\\s*\\}[\\s\\S]*?state\\.draining = waiting;",
+        "a gate ignores an ended issuer's legal hold only as the record releases it, and gates what the record keeps": "async fn judge_ended\\([\\s\\S]*?LostHolds::hand_over\\(&self\\.store, issuer, own\\.iter\\(\\)\\.filter\\(\\|instance\\| instance\\.is_of_hold\\(\\)\\)\\)\\.await[\\s\\S]*?=> on_record && drained\\(mark, published, flagged\\),\\s*_ => record\\.as_ref\\(\\)\\.is_some_and\\(\\|record\\| record\\.is_over\\(&instance\\.identity\\)\\),[\\s\\S]*?LostHolds::kept\\)\\.filter\\(\\|hold\\| hold\\.published\\.is_none\\(\\)\\)[\\s\\S]*?held: HeldUnits::Units\\(hold\\.units\\.clone\\(\\)\\)"
       }
     },
     {
@@ -34,7 +36,7 @@
       ],
       "require": {
         "HG3 a renewal publishes the generation it read whenever it changed (\u00a72.10-H.19 G1)": "HoldLeaseState::Open \\{ fence_seen, \\.\\. \\} if fence_seen == view\\.gating_gen => None,\\s*HoldLeaseState::Open \\{ \\.\\. \\} \\| HoldLeaseState::Opening \\{ \\.\\. \\} => Some\\(HoldLease \\{\\s*state: HoldLeaseState::Open \\{ fence_seen: view\\.gating_gen, sent_through: Lsn\\(self\\.sent_through\\(\\)\\.0\\) \\}",
-        "HG5 a member is gated only by instances its strict ancestors issued (\u00a72.10-H.19 G2)": "applicable: slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\| self\\.ancestors\\.contains\\(&instance\\.identity\\.issuer\\)\\)",
+        "HG5 a member is gated only by instances its strict ancestors issued (\u00a72.10-H.19 G2)": "let mut standing: Vec<FenceInstance> =\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\| self\\.ancestors\\.contains\\(&instance\\.identity\\.issuer\\)\\)\\.cloned\\(\\)\\.collect\\(\\);[\\s\\S]*?self\\.judge_ended\\(&read, state, &mut standing\\)\\.await\\?;\\s*let view = SlotView \\{\\s*gating_gen: slot\\.gating_gen,\\s*applicable: standing\\.into_iter\\(\\)",
         "H.19 U2 a lease opens over a lower epoch in any state and never over a newer tenure": "Some\\(\\(lease, _\\)\\) if lease\\.epoch > self\\.epoch => return Err\\(fenced\\(\\)\\),\\s*Some\\(\\(lease, tag\\)\\) => \\(opening\\(",
         "H.19 U1 a ticket raises the sent extent before its guard is released": "pub struct GateTicket \\{\\s*sent_through: Arc<AtomicU64>,\\s*last_gated: Arc<std::sync::Mutex<Tick>>,\\s*monotonic: Arc<dyn Monotonic>,\\s*last: Option<KeeperLsn>,\\s*_state: OwnedRwLockReadGuard<GateState>,\\s*\\}[\\s\\S]*?impl Drop for GateTicket \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(last\\) = self\\.last \\{\\s*self\\.sent_through\\.fetch_max\\(last\\.0, Ordering::AcqRel\\);"
       }
@@ -60,7 +62,23 @@
         "rust/crates/erasure/src/passes/owed_erase.rs"
       ],
       "require": {
-        "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed": "pub\\(super\\) async fn settle_lost_issuer\\([\\s\\S]*?MarkStanding::Closed\\(closed\\) => closed,\\s*MarkStanding::Open\\(_\\) => \\{\\s*if !record_lost_erases\\(storage, lost\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*marks\\.close\\(store, lost\\)\\.await\\?\\s*\\}\\s*MarkStanding::Lost => \\{[\\s\\S]*?return Ok\\(\\(\\)\\);\\s*\\}\\s*\\};\\s*closed\\.settle_instances\\(store, family\\)\\.await"
+        "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed": "pub\\(super\\) async fn settle_lost_issuer\\([\\s\\S]*?MarkStanding::Closed\\(closed\\) => closed,\\s*MarkStanding::Open\\(_\\) => \\{\\s*if !record_lost_erases\\(storage, lost\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*LostHolds::open\\(store, database, !lost\\.sealed_at_end\\(\\)\\)\\.await\\?;\\s*marks\\.close\\(store, lost\\)\\.await\\?\\s*\\}\\s*MarkStanding::Lost => \\{[\\s\\S]*?return Ok\\(\\(\\)\\);\\s*\\}\\s*\\};\\s*settle_slot\\(storage, database, &closed, family\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collector.rs"
+      ],
+      "require": {
+        "a drop states whether somebody may have been told of a hold before its mark closes": "let told = OwedErase::of\\(store, ended\\.db\\(\\)\\)\\.await\\?\\.is_some_and\\(\\|record\\| !record\\.unreadable\\.is_empty\\(\\)\\);\\s*LostHolds::open\\(store, ended\\.db\\(\\), told\\)\\.await\\?;\\s*marks\\.close\\(store, ended\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection/loss_holds.rs"
+      ],
+      "require": {
+        "the custodian's decision is recorded before the holds of the lost database are released": "self\\.replace_loss_holds\\(&held, &tag, next\\)\\.await\\?;\\s*LostHolds::decide\\(self\\.store, named\\.database\\)\\.await\\?;"
       }
     }
   ]

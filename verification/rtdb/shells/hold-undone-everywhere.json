@@ -48,7 +48,7 @@
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "G10 the issuer's undone intervals are captured as before (§2.10-H.19 G10)": "let head = with_capture_masks\\(issuer, self\\.erasure_reader\\.require_reading\\(\\)\\?\\.erasures\\(\\)\\);\\s*self\\.capture_undone_cuts\\(member, &head, units, admission, &mut captured\\)\\.await\\?;"
+        "G10 the issuer's undone intervals are captured as before (§2.10-H.19 G10)": "let read = self\\.erasure_reader\\.require_reading\\(\\)\\?;\\s*let mut head = with_capture_masks\\(issuer, read\\.erasures\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)*if !read\\.erasures\\(\\)\\.left_out\\(None\\)\\.is_empty\\(\\) \\{\\s*head = with_capture_masks\\(&head, self\\.whole_masks_of\\(member, issuer\\.meta\\.descent\\(\\)\\)\\.await\\?\\.as_ref\\(\\)\\);\\s*\\}\\s*self\\.capture_undone_cuts\\(member, &head, units, admission, &mut captured\\)\\.await\\?;"
       }
     }
   ]

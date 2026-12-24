@@ -1,0 +1,230 @@
+//! The fence instances of legal holds that an ended database left, and whether the custodian of the holds has decided.
+//!
+//! The record lives at `lineage/<ended>/lost-holds` and outlives the database: no sweep removes it. It is written before the
+//! masking mark of the database closes, so whoever reads a closed mark finds here whether somebody may have been told that a hold
+//! was placed ([`LostHolds::told`]). An instance is added here first, and only then ignored by a gate or taken out of the
+//! family's slot. Until the decision its units stay gated from here ([`LostHolds::kept`]), while the slot is free for the
+//! other holds of the family.
+//!
+//! A record that is missing says that somebody may have been told. So does one that is damaged: its instances then stay in the
+//! slot, and the decision writes the record anew.
+
+use rtdb_value::outcome::Turn;
+
+use super::{*, hold_fence::{FenceIdentity, FenceInstance, FencePhase, HeldUnits, HoldRecord, hold_over, leaves_slot}, unread::read_record};
+
+const RECORD_FORMAT: u8 = 1;
+
+/// The largest record. A unit takes about 120 bytes, so this holds about 280,000. One more instance is refused with
+/// [`LOST_HOLDS_FULL`](crate::errors::LOST_HOLDS_FULL) and stays in the slot.
+pub const MAX_LOST_HOLDS_BYTES: usize = 32 * 1024 * 1024;
+
+/// One instance that a hold of the ended database left.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LostHold {
+    pub identity: FenceIdentity,
+    /// The digests of the held units. Empty where the hold had already become the publication of its erase.
+    pub units: BTreeSet<[u8; 32]>,
+    /// The position of the committed erase, if the hold had become its publication. The erase ledger names its units.
+    pub published: Option<u64>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LostHolds {
+    pub database: Uuid,
+    /// Whether the caller of a hold may have got a yes, or no answer, for a commit that is lost. False only where the End of the
+    /// log proves that nobody did. Each instance in `holds` was then dropped, and its entry is what says so.
+    pub told: bool,
+    /// Whether the custodian of the legal holds decided about this end.
+    pub decided: bool,
+    pub holds: Vec<LostHold>,
+}
+
+fn record_key(database: Uuid) -> Result<ObjectKey> {
+    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/lost-holds", database.simple()))?.key().clone())
+}
+
+fn full(database: Uuid) -> Anomaly {
+    Anomaly::from_code(crate::errors::LOST_HOLDS_FULL, format!(
+        "The record of the legal holds that {database} left would pass {MAX_LOST_HOLDS_BYTES} bytes. The instance stays in the fence slot of its family"))
+}
+
+impl LostHolds {
+    fn unstated(database: Uuid) -> Self { Self { database, told: true, decided: false, holds: Vec::new() } }
+
+    fn encoded(&self) -> Result<Bytes> {
+        let bytes = framed(RECORD_FORMAT, &serde_json::to_vec(self).map_err(|_| malformed())?);
+        if bytes.len() > MAX_LOST_HOLDS_BYTES { return Err(full(self.database)); }
+        Ok(bytes)
+    }
+
+    async fn read(store: &UnitStore, database: Uuid) -> Result<Option<(Self, Tag)>> {
+        let read = read_record::<Self>(store, &record_key(database)?, RECORD_FORMAT).await?;
+        if read.as_ref().is_some_and(|(record, _)| record.database != database) { return Err(malformed()); }
+        Ok(read)
+    }
+
+    /// The record of `database`. Where none is stored, it says that somebody may have been told.
+    pub async fn of(store: &UnitStore, database: Uuid) -> Result<Self> {
+        Ok(Self::read(store, database).await?.map_or_else(|| Self::unstated(database), |(record, _)| record))
+    }
+
+    /// Stores what the End of `database` says about its holds, before its masking mark closes. The first statement stands.
+    pub async fn open(store: &UnitStore, database: Uuid, told: bool) -> Result<()> {
+        let opened = Self { told, ..Self::unstated(database) };
+        store.create(&record_key(database)?, opened.encoded()?).await.map(drop)
+    }
+
+    /// Adds each of `instances` that the record lacks, and answers the record as it is stored then. The caller read the
+    /// masking mark of `database` closed.
+    pub async fn hand_over<'a>(
+        store: &UnitStore, database: Uuid, instances: impl Iterator<Item = &'a FenceInstance> + Clone,
+    ) -> Result<Self> {
+        let mut backoff = store.cas_backoff();
+        loop {
+            backoff.wait().await;
+            let (mut record, tag) = Self::read(store, database).await?
+                .map_or_else(|| (Self::unstated(database), None), |(record, tag)| (record, Some(tag)));
+            let before = record.holds.len();
+            for instance in instances.clone() {
+                if record.holds.iter().any(|hold| hold.identity == instance.identity) { continue; }
+                record.holds.push(LostHold {
+                    identity: instance.identity,
+                    units: match &instance.held { HeldUnits::Units(units) => units.clone(), HeldUnits::All => BTreeSet::new() },
+                    published: match instance.phase { FencePhase::Publishing { mark } => Some(mark), _ => None },
+                });
+            }
+            if record.holds.len() == before || record.stored(store, tag.as_ref()).await? { return Ok(record); }
+        }
+    }
+
+    /// Records that the custodian decided, which releases every hold of `database`, also one that is handed over later. It
+    /// writes over a record that can not be read, because the decision is about whatever that one named.
+    pub async fn decide(store: &UnitStore, database: Uuid) -> Result<()> {
+        let mut backoff = store.cas_backoff();
+        loop {
+            backoff.wait().await;
+            let (record, tag) = match Self::read(store, database).await {
+                Ok(read) => read.map_or_else(|| (Self::unstated(database), None), |(record, tag)| (record, Some(tag))),
+                Err(error) if error.fate().turn() == Turn::Stop => {
+                    let Some((_, tag)) = store.get_tagged(&record_key(database)?).await? else { continue };
+                    (Self::unstated(database), Some(tag))
+                }
+                Err(error) => return Err(error),
+            };
+            if record.decided || (Self { decided: true, ..record }).stored(store, tag.as_ref()).await? { return Ok(()); }
+        }
+    }
+
+    /// Writes this record over the one under `tag`, or as the first one. Whether it was written.
+    async fn stored(&self, store: &UnitStore, tag: Option<&Tag>) -> Result<bool> {
+        let (key, bytes) = (record_key(self.database)?, self.encoded()?);
+        Ok(match tag {
+            Some(tag) => matches!(store.replace(&key, tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+            None => matches!(store.create(&key, bytes).await?, CreateOutcome::Created(_)),
+        })
+    }
+
+    fn says(&self, identity: &FenceIdentity) -> HoldRecord {
+        HoldRecord { told: self.told, handed: self.holds.iter().any(|hold| hold.identity == *identity), decided: self.decided }
+    }
+
+    /// Whether the instance may leave the slot of a family whose issuer's mark is closed.
+    pub fn leaves_slot(&self, identity: &FenceIdentity) -> bool { leaves_slot(true, self.says(identity)) }
+
+    /// Whether the instance gates nobody any more, where the issuer's mark is closed.
+    pub fn is_over(&self, identity: &FenceIdentity) -> bool { hold_over(true, self.says(identity)) }
+
+    /// The holds whose units stay gated until the custodian decides.
+    pub fn kept(&self) -> impl Iterator<Item = &LostHold> { self.holds.iter().filter(|hold| !self.is_over(&hold.identity)) }
+
+    /// Whether no hold of the ended database, handed over or still to come, waits for a decision.
+    pub fn is_final(&self) -> bool { !self.told || self.decided }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::hold_fence::{HoldFence, HoldOpen, SlotRecord};
+    use rtdb_format::log_record::scope::FreezeAttempt;
+    use rtdb_value::coord::HOME_OWNER;
+
+    const LOST: Uuid = Uuid::from_u128(1);
+    const UNIT: [u8; 32] = [7; 32];
+
+    async fn placed(store: &UnitStore) -> FenceIdentity {
+        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
+        let hold = HoldFence::hold(LOST, LOST, [2; 32], attempt, BTreeSet::from([(b"case".to_vec(), BTreeSet::from([UNIT]))]));
+        let HoldOpen::Opened(instance) = hold.open_hold(store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("it opens") };
+        instance.identity
+    }
+
+    async fn stored_as_garbage(store: &UnitStore) {
+        let key = record_key(LOST).unwrap();
+        let (_, tag) = store.get_tagged(&key).await.unwrap().unwrap();
+        assert!(matches!(store.replace(&key, &tag, framed(RECORD_FORMAT, b"{")).await.unwrap(), ReplaceOutcome::Replaced(_)));
+    }
+
+    /// Unrun. The answer may have reached the caller, so the units stay named until the custodian decides, and the slot is free.
+    #[tokio::test]
+    async fn a_hold_that_somebody_may_have_been_told_of_is_kept_until_the_decision_and_leaves_the_slot() {
+        let store = rtdb_unit_store::memory::units();
+        let identity = placed(&store).await;
+        LostHolds::open(&store, LOST, true).await.unwrap();
+        let record = HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
+        assert!(SlotRecord::current(&store, LOST).await.unwrap().instances.is_empty());
+        assert_eq!(record.kept().map(|hold| hold.units.clone()).collect::<Vec<_>>(), [BTreeSet::from([UNIT])]);
+
+        LostHolds::decide(&store, LOST).await.unwrap();
+        let record = LostHolds::of(&store, LOST).await.unwrap();
+        assert!(record.is_over(&identity) && record.kept().next().is_none());
+        assert_eq!(record.holds.len(), 1, "the record still says which hold it was");
+    }
+
+    /// Unrun. The log was sealed at its end and nobody was answered. The hold is dropped, with an entry that says so.
+    #[tokio::test]
+    async fn a_hold_that_nobody_was_told_of_is_dropped_with_an_entry() {
+        let store = rtdb_unit_store::memory::units();
+        LostHolds::open(&store, LOST, false).await.unwrap();
+        LostHolds::open(&store, LOST, true).await.unwrap();
+        let identity = placed(&store).await;
+        let record = HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
+        assert!(!record.told, "the first statement stands");
+        assert!(record.is_over(&identity) && record.kept().next().is_none());
+        assert_eq!(record.holds.iter().map(|hold| hold.identity).collect::<Vec<_>>(), [identity]);
+    }
+
+    /// Unrun. A record that is missing or damaged never lets a hold go. The decision ends the wait for both.
+    #[tokio::test]
+    async fn a_missing_or_damaged_record_counts_as_told_until_the_decision() {
+        let store = rtdb_unit_store::memory::units();
+        let first = placed(&store).await;
+        let record = HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
+        assert!(record.told && record.kept().any(|hold| hold.identity == first), "nobody stated anything");
+
+        stored_as_garbage(&store).await;
+        let second = placed(&store).await;
+        HoldFence::publication(LOST, LOST, 9).open_publication(&store, Vec::new()).await.unwrap();
+        HoldFence::release_ended(&store, LOST, LOST).await.unwrap_err();
+        let standing = SlotRecord::current(&store, LOST).await.unwrap().instances;
+        assert_eq!(standing.iter().map(|instance| instance.identity).collect::<Vec<_>>(), [second], "only the publication of an erase goes");
+
+        LostHolds::decide(&store, LOST).await.unwrap();
+        let record = HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
+        assert!(record.is_over(&second) && SlotRecord::current(&store, LOST).await.unwrap().instances.is_empty());
+    }
+
+    /// Unrun. The largest record that fits is taken, and the instance that passes the limit is refused by name.
+    #[test]
+    fn a_record_past_its_limit_is_refused_by_name() {
+        let mut record = LostHolds::unstated(LOST);
+        let identity = FenceIdentity { issuer: LOST, request_id: [2; 32], attempt: FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 }, instance: [3; 16] };
+        let units = |many: u32| (0..many).map(|unit| { let mut digest = [255; 32]; digest[..4].copy_from_slice(&unit.to_be_bytes()); digest }).collect();
+        record.holds.push(LostHold { identity, units: units(1_000), published: None });
+        assert!(record.encoded().is_ok());
+        record.holds[0].units = units(300_000);
+        assert_eq!(record.encoded().unwrap_err().code, crate::errors::LOST_HOLDS_FULL);
+    }
+}

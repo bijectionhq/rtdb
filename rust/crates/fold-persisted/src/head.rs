@@ -994,13 +994,15 @@ impl HeadState {
         self.meta.definition_at_version(table, cut.basis.version()).map_or(0, |definition| definition.generation)
     }
 
-    /// Checks the erase premise of the particular observation under this admitted head. Masks that left the rows of a settled
-    /// erase in the ledger are enough: an erase retires every recorded answer that names one of its rows before it settles.
-    pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure) -> Result<()> {
+    /// Checks the erase premise of the particular observation at `at` under this admitted head. An erase after `at` of a table
+    /// that the answer read refuses it where this head does not name the rows of that erase: nobody can say here that it took
+    /// none of the versions, and the reader reads again.
+    pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure, at: Version) -> Result<()> {
         let masks = self.snapshot().lineage_erasures();
+        let unnamed = self.erases_named_from(|table| erasure.reads(table)).is_some_and(|named| named > at);
         erasure.check(
             |unit| masks.closes(&unit.0),
-            |table, version| crate::erasure::hidden(masks, table, version),
+            |table, version| unnamed || crate::erasure::hidden(masks, table, version),
         )
     }
 

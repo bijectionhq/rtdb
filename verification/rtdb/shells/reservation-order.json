@@ -240,7 +240,8 @@
         "a reserve holds its turn once, keeping its first record (SHARD-v2 R40)": "Edit::Reserved \\{ principal: \\*principal, lapse: \\*lapse, footprint: footprint\\.clone\\(\\) \\}[\\s\\S]+?grants::fold\\(&mut next, [\\s\\S]+?fn hold\\(&mut self, sequence: u64, turn: LiveReservation\\) \\{ Arc::make_mut\\(&mut self\\.reservations\\)\\.insert\\(sequence, turn\\); \\}",
         "an end or a lapse removes the turn (SHARD-v2 R40)": "ReservationEvent::Ended \\| ReservationEvent::Lapsed => Edit::Ended,[\\s\\S]+?fn end\\(&mut self, sequence: u64\\) \\{ Arc::make_mut\\(&mut self\\.reservations\\)\\.remove\\(&sequence\\); \\}",
         "a snapshot carries the live turns (SHARD-v2 R40)": "turns: self\\.reservations\\.iter\\(\\)\\.map\\(\\|\\(&sequence, turn\\)\\| proto::ReservationEntry \\{",
-        "a snapshot restores the live turns into the reservation journal (SHARD-v2 R40)": "(?s)for entry in snapshot\\.turns \\{.*?turns\\.push\\(\\(entry\\.sequence.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, "
+        "a snapshot restores the live turns into the reservation journal (SHARD-v2 R40)": "(?s)for entry in snapshot\\.turns \\{.*?turns\\.push\\(listed::turn\\(entry\\.sequence.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, ",
+        "a redeemed turn that guards nothing is refused by the log and by the root alike": "(?s)if !guards\\(footprint\\) \\{\\s*return Err\\(.*?with the turn's holder and lapse\",\\s*\\)\\)\\?\\.guarded\\(\\)\\s*\\}.*?find\\(\\|\\(_, turn\\)\\| turn\\.lease_micros\\.is_some\\(\\) && !guards\\(&turn\\.footprint\\)\\).*?fn guards\\(footprint: &\\[u8\\]\\) -> bool \\{.*?footprint\\.len\\(\\) as u64 <= MAX_FOOTPRINT_BYTES && Footprint::decode_all\\(footprint\\)\\.is_ok_and\\(\\|footprint\\| !footprint\\.is_empty\\(\\)\\)"
       }
     },
     {

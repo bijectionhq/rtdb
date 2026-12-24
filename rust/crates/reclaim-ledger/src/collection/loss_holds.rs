@@ -23,6 +23,7 @@ use bytes::Bytes;
 use logkeeper_contract::Refusal;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_history::frame_header::FrameCoordinates;
+use rtdb_lineage::lineage::lost_holds::LostHolds;
 use rtdb_log::lost_end::LostEnd;
 use rtdb_unit_store::{passthrough::Passthrough, publication::{claims::Claimant, ending::{self, EndMark}}};
 use rtdb_value::coord::Version;
@@ -197,6 +198,9 @@ impl LossHolds {
     /// Whether nothing waits any more: the segments of the lost log may go. The objects outside it ask [`LossRemains`].
     pub fn settled(&self) -> bool { !matches!(self.state, LossHoldState::Waiting { .. }) }
 
+    /// Whether the custodian decided. Only that releases a hold that the lost database left ([`LostHolds`]).
+    pub fn decided(&self) -> bool { matches!(self.state, LossHoldState::Decided { .. }) }
+
     fn recorded(&self) -> Recorded {
         let stage = match self.state {
             LossHoldState::Waiting { .. } => Stage::Waiting,
@@ -325,13 +329,19 @@ impl CollectionRecords<'_> {
     }
 
     /// Records `decision`, taken at `now`, and answers the state that stands. The outer `None` says that no pass opened the
-    /// wait yet: the loss is not released, and the decision has to be sent again.
+    /// wait yet: the loss is not released, and the decision has to be sent again. A decision that stands also releases the holds
+    /// that the lost database left in the slot of its family. Its repeat, and the next pass over the loss, do so where the first
+    /// call stopped in between.
     pub async fn decide_loss_holds(
         &self, named: LossNamed, decision: LossHoldDecision, now: i64,
     ) -> Result<Option<std::result::Result<LossHolds, LossDecisionRefusal>>> {
         let Some((held, tag)) = self.tagged_loss_holds(named.database).await? else { return Ok(None) };
         Ok(Some(match held.decide(named, decision, now) {
-            Ok(next) => { self.replace_loss_holds(&held, &tag, next).await?; Ok(next) }
+            Ok(next) => {
+                self.replace_loss_holds(&held, &tag, next).await?;
+                LostHolds::decide(self.store, named.database).await?;
+                Ok(next)
+            }
             Err(refusal) => Err(refusal),
         }))
     }

@@ -123,7 +123,7 @@ impl AdapterRows {
     ) -> Result<()> {
         let mut handles = BTreeSet::new();
         for answer in self.recorded_answers.iter().chain(self.fuse_records.values().flatten()).flatten() {
-            head.fold().check_answer_erasure(answer.erasure())?;
+            head.fold().check_answer_erasure(answer.erasure(), answer.witness().cut().basis.version())?;
             handles.insert(answer.record_parts()?.0);
         }
         if !handles.is_empty() { self.custody = Some(tokens.reserve_answers(admission, handles).await?); }
@@ -342,7 +342,7 @@ async fn read_typed_at_mode_inner(
         Some((query, request)) => {
             let tokens = tokens.ok_or_else(AnswerReadToken::invalid)?;
             let observation = tokens.open_count_answer(request, &mut admission).await?;
-            head.fold().check_answer_erasure(observation.erasure())?;
+            head.fold().check_answer_erasure(observation.erasure(), observation.witness().cut().basis.version())?;
             let query = count_contributors::query_at(&observation, query, cut.basis, current_incarnation, scope)?;
             Some(([query], observation, request))
         }

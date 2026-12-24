@@ -66,6 +66,13 @@ impl RegisteredRetainedRoot {
         Self::on_edge(store, database, through, digest).await
     }
 
+    /// Whether the register of `database` names the root as published now. The review that settles an erase reads the roots of
+    /// the register, so one that an edge alone keeps does not count here: it can hold rows of an erase that settled.
+    pub async fn is_published_now(store: &UnitStore, database: Uuid, through: Lsn, digest: [u8; 32]) -> Result<bool> {
+        let register = CollectionRecords::new(store).read_root_register(database).await?;
+        Ok(register.as_ref().and_then(|register| register.publication((through.0, digest))).is_some())
+    }
+
     /// The root of `database` on which an earlier attempt had the birth of `child` admitted and did not finish it. The register of
     /// the child refuses any other root, so a retry takes this one and not the newest. The edge to `child` keeps every root that
     /// an attempt read, for as long as an attempt may bear it.

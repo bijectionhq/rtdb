@@ -1,7 +1,10 @@
 //! When a gate stops to wait for the publication of an ancestor's erase whose fence instance is gone.
 //!
 //! The instance goes after the mark of the issuer covers the erase, or after the issuer ended without publishing it. A gate
-//! that opened before it knows which of the two holds would let a write past an erase. Verus area `closed_mark_gate`.
+//! that opened before it knows which of the two holds would let a write past an erase.
+//!
+//! And when the instance of a legal hold ends whose issuer ended: never before it is on record, and where somebody may have been
+//! told that the hold was placed, not before the custodian decided. Verus area `closed_mark_gate`.
 
 #![allow(unexpected_cfgs)]
 
@@ -30,3 +33,28 @@ pub struct ReadMark {
 pub(crate) fn drained(read: ReadMark, published: u64, flagged: bool) -> bool {
     join::reaches(read.erase, Some(published)) || (read.closed && flagged)
 }
+
+/// What the stored record of an ended issuer says about one instance of a legal hold.
+#[derive(Clone, Copy)]
+pub struct HoldRecord {
+    /// Whether the caller of a hold may have been told that it was placed.
+    pub told: bool,
+    /// Whether the instance is in the record.
+    pub handed: bool,
+    pub decided: bool,
+}
+
+/// Whether the instance may leave the slot of its family. Its units are gated from the record then, if at all.
+#[cfg_attr(verus_keep_ghost, verus_spec(leaves => ensures
+    leaves ==> closed && hold.handed,
+    closed && hold.handed ==> leaves,
+))]
+pub fn leaves_slot(closed: bool, hold: HoldRecord) -> bool { closed && hold.handed }
+
+/// Whether the hold gates nobody any more: it is on record, and either nobody was told of it or the custodian decided.
+#[cfg_attr(verus_keep_ghost, verus_spec(over => ensures
+    over ==> closed && hold.handed,
+    over && hold.told ==> hold.decided,
+    closed && hold.handed && (hold.decided || !hold.told) ==> over,
+))]
+pub fn hold_over(closed: bool, hold: HoldRecord) -> bool { leaves_slot(closed, hold) && (!hold.told || hold.decided) }

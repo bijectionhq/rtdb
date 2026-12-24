@@ -559,10 +559,8 @@ impl LineageErasures {
     pub fn named_rows(
         &self, table: &TableRef, asks: impl Fn(LeftInLedger) -> bool,
     ) -> Result<Option<&BTreeMap<Iid, RowBoundaries>>, LeftInLedger> {
-        match self.left_rows().find(|(of, left)| *of == table && asks(*left)) {
-            Some((_, left)) => Err(left),
-            None => Ok(self.boundaries.get(table)),
-        }
+        let left = self.left_rows().find(|(of, left)| *of == table && asks(*left)).map(|(_, left)| left);
+        super::left_step::answered(left, self.boundaries.get(table))
     }
 
     /// Whether an erase named a row of `table`, whether these masks hold it or left it in the ledger.

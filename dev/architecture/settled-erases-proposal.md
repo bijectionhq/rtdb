@@ -1,7 +1,7 @@
 # Proposal: an erase that is done needs less memory
 
-**The record is built, and nothing reads it at an opening yet.** So no memory is saved so far.
-[What is built](#what-is-built) says where it stands, and [what an opening still needs](#what-an-opening-still-needs) says why it stops there.
+**The record is built, and an opening leaves the rows of settled erases in the ledger.** Nothing was run yet.
+[What is built](#what-is-built) says where it stands, and [what an opening needed](#what-an-opening-needed) says who reads the rows from the bucket.
 It was written on 2026-12-23 from the source. Nothing was run, and every size is an estimate.
 
 ## Recommendation
@@ -62,6 +62,7 @@ The review has five readings, not four: between 2 and 3 it asks that no database
 | The order of the five readings, and that X never passes an erase that is not settled | `erase-ledger` `settled::{Review, Step}` and `order::raised`, Verus area `settled_erases` |
 | The record: an empty marker for each settled entry, of which the newest name counts. A disposal ends its writers with those of the ledger | `settled::{frontier, raise}`, `data/<domain>/erase-ledger/settled/<database>/<inverted position>.<number>` |
 | The readings | `Reclamation::review_in_order`, for the record and for the retirement alike |
+| The opening: X first, then whether its root is still published | `ErasureReader::leave_settled`, `settled::opening`, `leave_settled_rows` in `writer/src/pipeline/erasure.rs` |
 | When | each collection of a database, and the timer that reviews an archived erase asks for one while X is below that erase |
 
 The markers are swept together with the ledger, never before it.
@@ -76,7 +77,7 @@ Both waits end: a birth gets its head, or its timer ends the id and the disposal
 Because nothing is fenced for the record, it also waits until the images of every relative were read or the relative is gone.
 Two things of the retirement are not asked: its windows, and that an erase which the entry resolves is retired.
 
-## What an opening still needs
+## What an opening needed
 
 "No kept root holds what the erase took" is true only for what still opens. The audit of an erase counts a page whose key is destroyed as clean (`audit.rs`, `ContentAudit::data_file`).
 So these readers need the rows too, beside the ones in the table [below](#a-request-that-starts-before-the-erase):
@@ -93,6 +94,9 @@ Each of them reads the ledger from the bucket when it asks, where the masks say 
 
 - The read counts against the memory of the question. It is kept for that question and dropped with it, so a scan over many such pages reads each entry once. A question over a table with N settled erases reads up to 2N small objects, 16 at a time.
 - A ledger that cannot be read refuses `rtdb.erasure/erases-not-known`: not known now, try again. It is never "no erase" and never "erased". Verus area `settled_erases` proves that a reader of a page without a key then sees the same as with the whole ledger.
+- The rows of learned models are always read at the opening (`asks_beside_files`). A lifecycle row names its model, and a fork from a cut before the erase keeps that row although no file has the model.
+- A recorded answer from before a settled erase of a table that it read is refused, and the caller reads again (`check_answer_erasure`).
+- The capture of a hold reads old roots, so it takes every row for itself (`whole_masks_of`).
 - The sketches need no read. The time of the latest erase of each table stays in memory.
 - The audit goes on counting a page without a key as clean. To wait until no kept root names one would let a history window, a pin or a kept copy hold X back for as long as it lasts.
 
@@ -122,7 +126,7 @@ If such a head took the shorter masks at its next refresh, an erased row would c
 So the record counts at an opening only:
 
 1. Read the record of each ledger of the chain.
-2. Then choose the root, or check that the root chosen before is still published. If it is not, open again.
+2. Then check that the root chosen before is still published in the register of the database. If it is not, or if that is not known, leave nothing out. A birth root and a root that only an edge keeps leave nothing out either.
 3. Keep that X for as long as the database stays open. A refresh adds new erases and never raises X.
 
 A root that is published after the record was written is clean, so the masks that it lacks hide nothing.

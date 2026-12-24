@@ -1,9 +1,12 @@
 {
-  "summary": "How far the ledger of a database is settled. A review makes five readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. A database that joined the family after the receipt ended or was born clean, so none holds the record for ever, and one that nobody asked for its deadlines keeps an entry that names versions. So does one without a head, until it has a head or its disposal is settled. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers. A page without a key is answered as with the whole ledger, although the first entries stay in the bucket. That the rows are the ones that were left out, and that a failed read is passed as such, stays with the callers.",
+  "summary": "How far the ledger of a database is settled. A review makes five readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. A database that joined the family after the receipt ended or was born clean, so none holds the record for ever, and one that nobody asked for its deadlines keeps an entry that names versions. So does one without a head, until it has a head or its disposal is settled. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers. A page without a key is answered as with the whole ledger, although the first entries stay in the bucket. That the rows are the ones that were left out, and that a failed read is passed as such, stays with the callers. An opening over a root that is still published hides the same as with every row, and it reads each entry that is not settled. An answer about named rows names the entry that it lacks. That the root was asked after the record was read, and that such a root holds nothing of a settled erase, stays with the callers.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/settled.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
-    "rust/crates/fold-persisted/src/read.rs"
+    "rust/crates/fold-persisted/src/read.rs",
+    "rust/crates/erase-ledger/src/erase_ledger.rs",
+    "rust/crates/fold-core/src/erasure/mask.rs",
+    "rust/crates/writer/src/pipeline/erasure.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -25,7 +28,13 @@
     "proof::laws::the_record_rises_once_each_fork_that_joined_was_read_or_ended": "verification/verus/settled_erases/laws.rs",
     "proof::laws::a_fork_that_was_not_asked_keeps_the_times_of_the_entry": "verification/verus/settled_erases/laws.rs",
     "proof::page::judged": "rust/crates/erase-ledger/src/settled/page.rs",
-    "proof::laws::a_reader_before_x_sees_the_same_as_today": "verification/verus/settled_erases/laws.rs"
+    "proof::laws::a_reader_before_x_sees_the_same_as_today": "verification/verus/settled_erases/laws.rs",
+    "proof::opening::left_through": "rust/crates/erase-ledger/src/settled/opening.rs",
+    "proof::opening::leaves_rows": "rust/crates/erase-ledger/src/settled/opening.rs",
+    "proof::left_step::answered": "rust/crates/fold-core/src/erasure/left_step.rs",
+    "proof::laws::an_opening_hides_the_same_as_today": "verification/verus/settled_erases/laws.rs",
+    "proof::laws::an_opening_reads_every_entry_that_is_not_settled": "verification/verus/settled_erases/laws.rs",
+    "proof::laws::an_answer_about_named_rows_lacks_no_entry_that_was_asked": "verification/verus/settled_erases/laws.rs"
   },
   "controls": {
     "the_family_is_read_before_the_images": {
@@ -228,6 +237,57 @@
         {
           "file": "rust/crates/erase-ledger/src/settled/page.rs",
           "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_root_leaves_rows_out": {
+      "defect": "An opening over a root that was replaced meanwhile leaves out rows that the root may hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "find": "Some(settled) if root_published => Some(settled.through),",
+          "replace": "Some(settled) => Some(settled.through),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "function": "left_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_entries_above_the_settled_ones_are_left": {
+      "defect": "An opening leaves out the rows of the erases that are not settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "find": "Some(last) => position <= last,",
+          "replace": "Some(last) => position >= last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "function": "leaves_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_that_were_left_out_count_as_none": {
+      "defect": "An entry whose rows stayed in the ledger is answered as one that names nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_step.rs",
+          "find": "Some(entry) => Err(entry),",
+          "replace": "Some(_) => Ok(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_step.rs",
+          "function": "answered",
           "category": "postcondition not satisfied"
         }
       ]

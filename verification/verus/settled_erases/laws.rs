@@ -1,4 +1,5 @@
 use crate::family::{Joined, NamedDeadlines, answered, deadline_passes, second_reading};
+use crate::opening::{is_left, leaves_rows, left_through};
 use crate::order::{Review, Settled, Step, is_next, raised};
 use crate::page::{KeylessPage, LeftRows, judged};
 use vstd::prelude::*;
@@ -163,6 +164,81 @@ fn a_reader_before_x_sees_the_same_as_today(
         }
     }
     out
+}
+
+/// An opening hides the same as today. `names[i]` says whether entry `i` names one version that the root of the opening holds.
+/// A root that is published after an entry settled holds nothing that the entry names. So the entries whose rows are read name
+/// the version if any entry does.
+fn an_opening_hides_the_same_as_today(
+    settled: Option<Settled>, root_published: bool,
+    Ghost(positions): Ghost<Seq<u64>>, Ghost(done): Ghost<spec_fn(u64) -> bool>, Ghost(names): Ghost<Seq<bool>>,
+) -> (through: Option<u64>)
+    requires
+        ledger(positions), honest(positions, done, settled), names.len() == positions.len(),
+        root_published ==> forall|i: int| 0 <= i < names.len() && done(positions[i]) ==> !#[trigger] names[i],
+    ensures
+        explained(names, 0, names.len() as int)
+            <==> exists|i: int| 0 <= i < names.len() && !is_left(through, positions[i]) && #[trigger] names[i],
+{
+    let through = left_through(settled, root_published);
+    proof {
+        assert forall|i: int| 0 <= i < names.len() && is_left(through, positions[i]) implies !#[trigger] names[i] by {
+            let last = settled.unwrap();
+            if i >= last.entries {
+                assert(positions[last.entries - 1] < positions[i]);
+            }
+            assert(done(positions[i]));
+        }
+        if explained(names, 0, names.len() as int) {
+            let i = choose|i: int| 0 <= i < names.len() && #[trigger] names[i];
+            assert(!is_left(through, positions[i]) && names[i]);
+        }
+    }
+    through
+}
+
+/// An entry above the settled ones is always read, whatever the opening found.
+fn an_opening_reads_every_entry_that_is_not_settled(
+    settled: Option<Settled>, root_published: bool, position: u64,
+    Ghost(positions): Ghost<Seq<u64>>, Ghost(done): Ghost<spec_fn(u64) -> bool>, Ghost(i): Ghost<int>,
+)
+    requires
+        ledger(positions), honest(positions, done, settled),
+        0 <= i < positions.len(), positions[i] == position, !done(position),
+{
+    let left = leaves_rows(left_through(settled, root_published), position);
+    proof {
+        if let Some(last) = settled {
+            no_unsettled_erase_lies_below(positions, done, last, i);
+        }
+    }
+    assert(!left);
+}
+
+/// An answer about named rows is the same as today, or it says which entry it lacks. `names[i]` says whether entry `i` names the
+/// row, `out[i]` whether its rows stayed in the ledger, and `asked[i]` whether the question is about it.
+fn an_answer_about_named_rows_lacks_no_entry_that_was_asked(
+    left: Option<usize>, held: bool, Ghost(names): Ghost<Seq<bool>>, Ghost(out): Ghost<Seq<bool>>, Ghost(asked): Ghost<Seq<bool>>,
+) -> (answer: Result<bool, usize>)
+    requires
+        names.len() == out.len(), names.len() == asked.len(),
+        held <==> exists|i: int| 0 <= i < names.len() && !out[i] && #[trigger] names[i],
+        left is None ==> forall|i: int| 0 <= i < names.len() && #[trigger] out[i] ==> !asked[i],
+        left matches Some(entry) ==> entry < names.len() && out[entry as int] && asked[entry as int],
+    ensures
+        answer matches Ok(named) ==> (named ==> explained(names, 0, names.len() as int))
+            && forall|i: int| 0 <= i < names.len() && asked[i] && #[trigger] names[i] ==> named,
+        answer matches Err(entry) ==> entry < names.len() && out[entry as int] && asked[entry as int],
+{
+    let answer = crate::left_step::answered(left, held);
+    proof {
+        if left is None {
+            assert forall|i: int| 0 <= i < names.len() && asked[i] && #[trigger] names[i] implies held by {
+                assert(!out[i]);
+            }
+        }
+    }
+    answer
 }
 
 }

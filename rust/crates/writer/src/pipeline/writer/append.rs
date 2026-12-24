@@ -565,7 +565,7 @@ impl Authority {
                 Err(error) => {
                     if let Some((issuer, stood)) = gate.long_standing().await {
                         tracing::warn!(database = %self.db_log.database, %issuer, seconds = stood.as_secs(), code = %error.code.name,
-                            "A legal-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused. It ends once the ancestor has a writer");
+                            "A legal-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused, as is every restore of it. It ends once the ancestor has a writer. If the ancestor was lost or dropped, it ends once the custodian of the legal holds decides about that (`decide_loss_holds`, or the hold decision in the drop's order)");
                     }
                     return Sending::Refused(AttemptError::BeforeAppend(error), batch);
                 }

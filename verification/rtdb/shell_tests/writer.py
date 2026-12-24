@@ -303,8 +303,8 @@ class WriterShellTests(ShellCase):
              'let mut pending: Vec<Uuid> = lineage::children(store, issuer).await?.into_iter().collect();',
              ('let mut pending: Vec<Uuid> = instance.subtree.clone();', 'let mut pending: Vec<Uuid> = Vec::new(); loop { let found = lineage::children(store, issuer).await?; if found.is_empty() { break; } pending.extend(found); }')),
             ('hold-issuer-handoff', "G7 a member gates by its own birth ancestry, never by an instance's recorded member set (§2.10-H.19 G7, G2)",
-             'applicable: slot.instances.iter().filter(|instance| self.ancestors.contains(&instance.identity.issuer))',
-             ('applicable: slot.instances.iter().filter(|instance| instance.subtree.contains(&self.stream))',)),
+             'slot.instances.iter().filter(|instance| self.ancestors.contains(&instance.identity.issuer)).cloned()',
+             ('slot.instances.iter().filter(|instance| instance.subtree.contains(&self.stream)).cloned()',)),
             ('hold-issuer-handoff', 'G8 every renewal reads the mark of every strict ancestor of the birth chain, never issuers learned from slot history (§2.10-H.19 G8, G5)',
              'for ancestor in &self.ancestors {',
              ('for ancestor in &slot.issuers() {',)),
@@ -2185,6 +2185,10 @@ class WriterShellTests(ShellCase):
              ("turns: self.reservations.iter().take(0).map(|(&sequence, turn)| proto::ReservationEntry {",)),
             ("a snapshot restores the live turns into the reservation journal (SHARD-v2 R40)",
              "through_sequence, fence, turns, receipts, |a, b|", ("through_sequence, fence, Vec::new(), receipts, |a, b|",)),
+            ("a redeemed turn that guards nothing is refused by the log and by the root alike",
+             "))?.guarded()", ("))",)),
+            ("a redeemed turn that guards nothing is refused by the log and by the root alike",
+             ".is_ok_and(|footprint| !footprint.is_empty())", (".is_ok()",)),
             ("an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)",
              "let now = self.reservation_now();\n        let mut turns", ("let now = deadline;\n        let mut turns",)),
             ("an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)",
@@ -3122,6 +3126,7 @@ class WriterShellTests(ShellCase):
         )
         catch_up = "self.database.catch_up(through).await?;"
         refresh = "self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;"
+        leave = "self.database.leave_settled_rows(cold).await?;\n            "
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
             ("", "self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;\n        " + catch_up),
@@ -3131,8 +3136,8 @@ class WriterShellTests(ShellCase):
             "self.database.require_replay_from(opened)?;", ("", "self.database.require_replay_from(opened).ok();"),
         )
         self.check_rejected_replacements(
-            "multi-replay", "writer activation follows replay and an epoch check", "} else {\n            " + refresh,
-            ("} else {\n", "} else {\n            " + refresh.replace("await?;", "await.ok();")),
+            "multi-replay", "writer activation follows replay and an epoch check", "} else {\n            " + leave + refresh,
+            ("} else {\n" + leave, "} else {\n            " + refresh, "} else {\n            " + leave + refresh.replace("await?;", "await.ok();")),
         )
         silent = "put_silent_mark_back(writer_epoch).await {\n            "
         self.check_rejected_replacements(

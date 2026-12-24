@@ -27,6 +27,7 @@ mod custody;
 pub mod hold_fence;
 mod membership;
 mod stored;
+pub mod lost_holds;
 pub mod lost_mark;
 pub mod owed_erase;
 pub mod unread;

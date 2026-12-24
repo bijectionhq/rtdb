@@ -65,6 +65,10 @@ pub enum UnreadWait {
     Segment(UndecidedSegment),
     /// Nobody decided whether a legal hold protects what is left of this declared loss.
     LossHolds { successor: Uuid, end_version: rtdb_value::coord::Version, since_micros: i64 },
+    /// The ended database left `holds` legal holds on `units` units, and somebody may have been told that they were placed.
+    LostHolds { holds: usize, units: usize },
+    /// The record of the legal holds that the ended database left can not be read, or takes no more, with `code`.
+    LostHoldsUnread { code: String },
     /// Nobody can read where the successor of this declared loss starts: reading its End fails with `code`, or no
     /// record of the loss is kept.
     LossStart { code: Option<String> },
@@ -130,6 +134,17 @@ impl std::fmt::Display for UnreadWait {
                         loss, or once every keeper of the segment says that it stores nothing or is recorded as destroyed, and no such \
                         object is left. If the record says that nothing was left, an object came after that, and only a decision ends \
                         its wait."),
+            Self::LostHolds { holds, units } => write!(f, "The ended database left {holds} legal holds on {units} units, and a caller may have been told \
+                        that they were placed. Until somebody decides, its successor and every fork of it refuse each write to one of these \
+                        units (`rtdb.error/busy-erasure-fenced` or `rtdb/hold-gated`) and each restore. Every other write goes on. Only the custodian of the \
+                        legal holds can end this: for a declared loss with `decide_loss_holds`, for a drop with the hold decision in its order. \
+                        The record `lineage/<database>/lost-holds` names the units by their digests."),
+            Self::LostHoldsUnread { code } => write!(f, "The record `lineage/<database>/lost-holds` of the legal holds that the ended database left failed ({code}). \
+                        An outage explains one such pass. While it fails, a hold of the database that still stands in the family's fence slot \
+                        stays there and stops every other hold and restore of the family, and the units of the holds that the record named \
+                        are not known. A person puts the object back from a version of the bucket, or the custodian of the legal holds \
+                        decides, which writes the record anew: for a declared loss with `decide_loss_holds`, for a drop with the hold \
+                        decision in its order."),
             Self::LossStart { code } => {
                 write!(f, "The record of this declared loss does not say where its successor starts, because ")?;
                 match code {
