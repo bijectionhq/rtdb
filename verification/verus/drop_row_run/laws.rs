@@ -1,0 +1,40 @@
+//! Orders of events in which a row is deleted while others write it, and what a page of such rows remembers.
+
+use crate::{contract::Next, drop_row_run::*};
+use vstd::prelude::*;
+
+verus! {
+
+/// **Nothing is deleted before the last look at the caller's right.** A sweeper that lost its turn after it judged the row
+/// deletes nothing.
+fn a_sweeper_without_its_turn_deletes_nothing<R, D, F>(row: R) -> (out: Turn<R, D, F>)
+    ensures out == ended::<R, D, F>(Dropped::Fenced),
+{
+    let run = DropRowRun { stage: Stage::Referring };
+    let asked: Turn<R, D, F> = run.on(Told::Unreferred(row));
+    match asked {
+        Next::Ask(_, run) => run.on(Told::Fenced),
+        other => other,
+    }
+}
+
+/// **A delete without an answer is asked about, and only a reading that shows the row gone counts it.**
+fn an_unknown_delete_counts_only_when_seen<R, D, F>(delete: D, absent: bool) -> (out: Turn<R, D, F>)
+    ensures out == ended::<R, D, F>(if absent { Dropped::Deleted } else { Dropped::Unsettled }),
+{
+    let run = DropRowRun { stage: Stage::Deleting };
+    let asked: Turn<R, D, F> = run.on(Told::Unknown(delete));
+    match asked {
+        Next::Ask(_, run) => run.on(if absent { Told::Absent } else { Told::Pending }),
+        other => other,
+    }
+}
+
+/// **A page that left a row nobody judged stays unclean**, whatever rows come after it.
+fn a_contested_row_is_not_forgotten(tally: Tally, after: Dropped) -> (out: Tally)
+    ensures out.incomplete,
+{
+    tally.with(Dropped::Replaced).with(after)
+}
+
+}

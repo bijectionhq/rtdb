@@ -23,8 +23,8 @@ pub use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::removable_family;
 use rtdb_store::register::{Millis, NodeId};
 use rtdb_store::register::{
-    Attempts, DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Owner, Register, RegisterKey,
-    RegisterPrefix, RegisterStore, RemovableRegister, Ruling, SendOutcome, Tagged, UpdateOutcome,
+    Attempts, DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Identified, Owner, PreparedDelete, PreparedWrite,
+    Register, RegisterKey, RegisterPrefix, RegisterStore, RemovableRegister, Ruling, SendOutcome, Tagged, UpdateOutcome,
     WriteSettlement,
 };
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace, Tag};
@@ -52,7 +52,11 @@ mod receipt_write_step;
 mod roster_step;
 use receipt_write_step::{HeldReceipt, finishing, reserving};
 pub use authority_cut::AuthorityEpoch;
+mod create_row_run;
+use create_row_run::Created;
 mod drop;
+mod drop_row_run;
+use drop_row_run::Dropped;
 mod ended;
 mod fork;
 pub mod fork_step;
@@ -745,21 +749,112 @@ async fn bind_once<T: Serialize + serde::de::DeserializeOwned + PartialEq>(
 ) -> Result<()> {
     let confirm = |bound: T| if bound == *value { Ok(()) } else { Err(other(&bound)) };
     if let Some(Tagged { value: bound, .. }) = register.read(key).await? { return confirm(bound); }
-    let mut prepared = register.prepare_create(key, value)?;
     let unknown = |detail: &str| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, format!("{key} {detail}"));
-    match register.send(&mut prepared).await? {
-        SendOutcome::Applied(_) => Ok(()),
-        SendOutcome::NotApplied => match register.read(key).await? {
-            Some(Tagged { value: bound, .. }) => confirm(bound),
-            None => Err(unknown("conflicted and then read as absent")),
-        },
-        SendOutcome::Unknown => match register.settle(&prepared).await {
-            Ok(WriteSettlement::Applied(_)) => Ok(()),
-            Ok(WriteSettlement::NotApplied(Some(existing))) => confirm(existing.value),
-            Ok(WriteSettlement::NotApplied(None) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_)) | Err(_) =>
-                Err(unknown("create outcome is unsettled")),
-        },
+    match create_row(register, key, value).await {
+        Ok(Created::Mine(_)) => Ok(()),
+        Ok(Created::Theirs(Tagged { value: bound, .. })) => confirm(bound),
+        Err(create_row_run::Unfinished::Vanished) => Err(unknown("conflicted and then read as absent")),
+        Err(create_row_run::Unfinished::Unsettled) => Err(unknown("create outcome is unsettled")),
+        Err(create_row_run::Unfinished::Mismatch) => Err(mismatched_row()),
+        Err(create_row_run::Unfinished::Failed(error)) => Err(error),
     }
+}
+
+/// Creates `value` where `key` is absent, once. [`create_row_run`] decides what the caller hears.
+async fn create_row<T: Serialize + serde::de::DeserializeOwned>(
+    register: &Register<T>, key: &RegisterKey, value: &T,
+) -> create_row_run::End<Tag, Tagged<T>, Anomaly> {
+    let port = |act| async move {
+        Ok::<_, std::convert::Infallible>(
+            create_row_act(register, key, value, act).await.unwrap_or_else(create_row_run::Told::Failed),
+        )
+    };
+    let Ok(end) = rtdb_effects::plan::drive(create_row_run::begin(), port).await;
+    end
+}
+
+/// Carries out one act of [`create_row_run`]. An error says nothing of whether the create landed.
+async fn create_row_act<T: Serialize + serde::de::DeserializeOwned>(
+    register: &Register<T>, key: &RegisterKey, value: &T, act: create_row_run::Act<PreparedWrite<T>>,
+) -> Result<create_row_run::Told<PreparedWrite<T>, Tag, Tagged<T>, Anomaly>> {
+    use create_row_run::{Act, Told};
+    Ok(match act {
+        Act::Create => {
+            let mut prepared = register.prepare_create(key, value)?;
+            match register.send(&mut prepared).await? {
+                SendOutcome::Applied(tag) => Told::Created(tag),
+                SendOutcome::NotApplied => Told::Occupied,
+                SendOutcome::Unknown => Told::Unknown(prepared),
+            }
+        }
+        Act::Read => match register.read(key).await? {
+            Some(row) => Told::Found(row),
+            None => Told::Missing,
+        },
+        Act::Settle(prepared) => match register.settle(&prepared).await {
+            Ok(WriteSettlement::Applied(current)) => Told::Created(current.tag),
+            Ok(WriteSettlement::NotApplied(Some(Identified { value, tag, .. }))) => Told::Found(Tagged { value, tag }),
+            Ok(WriteSettlement::NotApplied(None) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_)) | Err(_) =>
+                Told::Unsettled,
+        },
+    })
+}
+
+fn mismatched_row() -> Anomaly {
+    Anomaly::from_code(rtdb_store::errors::STORE, "A row was answered for another act than the one asked")
+}
+
+/// Carries out one act of [`drop_row_run`] on the receipt that an order of `fingerprint` left unfinished.
+async fn unfinished_receipt_act(
+    receipts: &RemovableRegister<ReceiptRecord>, key: &RegisterKey, fingerprint: [u8; 32],
+    act: drop_row_run::Act<Identified<ReceiptRecord>, PreparedDelete>,
+) -> Result<drop_row_run::Told<Identified<ReceiptRecord>, PreparedDelete, Anomaly>> {
+    use drop_row_run::{Act, Told};
+    Ok(match act {
+        Act::Read => match receipts.read_identified(key).await? {
+            None => Told::Missing,
+            Some(row) => Told::Row { over: row.value.request_fingerprint == fingerprint && row.value.outcome.is_none(), row },
+        },
+        // The order itself gives its receipt back, before anything refers to it.
+        Act::Refers(row) => Told::Unreferred(row),
+        Act::Stands(row) => Told::Stands(row),
+        Act::Delete(row) => delete_row(receipts, key, &row).await?,
+        // A delete that nobody can ask about can still land.
+        Act::Settle(delete) => settle_row(receipts, &delete).await.unwrap_or(Told::Pending),
+    })
+}
+
+/// Deletes exactly the write that was read as `row`.
+async fn delete_row<T: Serialize + serde::de::DeserializeOwned>(
+    register: &RemovableRegister<T>, key: &RegisterKey, row: &Identified<T>,
+) -> Result<drop_row_run::Told<Identified<T>, PreparedDelete, Anomaly>> {
+    use drop_row_run::Told;
+    let mut delete = register.prepare_delete(key, row)?;
+    Ok(match register.send_delete(&mut delete).await? {
+        DeleteSendOutcome::Deleted => Told::Deleted,
+        DeleteSendOutcome::Absent => Told::Absent,
+        DeleteSendOutcome::Conflict => Told::Replaced,
+        DeleteSendOutcome::Unknown => Told::Unknown(delete),
+    })
+}
+
+/// Reads what became of a delete without an answer.
+async fn settle_row<T: Serialize + serde::de::DeserializeOwned>(
+    register: &RemovableRegister<T>, delete: &PreparedDelete,
+) -> Result<drop_row_run::Told<Identified<T>, PreparedDelete, Anomaly>> {
+    use drop_row_run::Told;
+    Ok(match register.settle_delete(delete).await? {
+        DeleteSettlement::Absent => Told::Absent,
+        DeleteSettlement::Superseded(_) => Told::Replaced,
+        DeleteSettlement::Pending(_) => Told::Pending,
+    })
+}
+
+fn dropped(end: drop_row_run::End<Anomaly>) -> Result<Dropped> {
+    end.map_err(|unfinished| match unfinished {
+        drop_row_run::Unfinished::Failed(error) => error,
+        drop_row_run::Unfinished::Mismatch => mismatched_row(),
+    })
 }
 
 impl ControlRecords {
@@ -1602,28 +1697,14 @@ impl ControlRecords {
         record: &ReceiptRecord,
     ) -> Result<std::result::Result<Tag, Tagged<ReceiptRecord>>> {
         let reg_key = self.receipt_key(pool, key)?;
-        let reg = self.receipts();
-        let mut prepared = reg.prepare_create(&reg_key, record)?;
-        match reg.send(&mut prepared).await? {
-            SendOutcome::Applied(tag) => Ok(Ok(tag)),
-            SendOutcome::NotApplied => {
-                let existing = reg.read(&reg_key).await?.ok_or_else(|| {
-                    Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Receipt conflicted and then read as absent")
-                })?;
-                Ok(Err(existing))
-            }
-            SendOutcome::Unknown => match reg.settle(&prepared).await {
-                Ok(WriteSettlement::Applied(current)) => Ok(Ok(current.tag)),
-                Ok(
-                    WriteSettlement::NotApplied(_)
-                    | WriteSettlement::Pending(_)
-                    | WriteSettlement::Unknown(_),
-                )
-                | Err(_) => Err(Anomaly::from_code(
-                    rtdb_store::errors::OUTCOME_UNKNOWN,
-                    "Receipt create outcome is unsettled",
-                )),
-            },
+        let unknown = |detail| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, detail);
+        match create_row(&self.receipts(), &reg_key, record).await {
+            Ok(Created::Mine(tag)) => Ok(Ok(tag)),
+            Ok(Created::Theirs(existing)) => Ok(Err(existing)),
+            Err(create_row_run::Unfinished::Vanished) => Err(unknown("Receipt conflicted and then read as absent")),
+            Err(create_row_run::Unfinished::Unsettled) => Err(unknown("Receipt create outcome is unsettled")),
+            Err(create_row_run::Unfinished::Mismatch) => Err(mismatched_row()),
+            Err(create_row_run::Unfinished::Failed(error)) => Err(error),
         }
     }
 
@@ -1677,27 +1758,20 @@ impl ControlRecords {
         key: &ReceiptKey,
         fingerprint: [u8; 32],
     ) -> Result<()> {
-        let reg_key = self.receipt_key(pool, key)?;
-        let reg = self.receipts();
-        if let Some(existing) = reg.read_identified(&reg_key).await?
-            && existing.value.request_fingerprint == fingerprint
-            && existing.value.outcome.is_none()
-        {
-            let mut delete = reg.prepare_delete(&reg_key, &existing)?;
-            match reg.send_delete(&mut delete).await? {
-                DeleteSendOutcome::Deleted | DeleteSendOutcome::Absent | DeleteSendOutcome::Conflict => {}
-                DeleteSendOutcome::Unknown => match reg.settle_delete(&delete).await {
-                    Ok(DeleteSettlement::Absent | DeleteSettlement::Superseded(_)) => {}
-                    Ok(DeleteSettlement::Pending(_)) | Err(_) => {
-                        return Err(Anomaly::from_code(
-                            rtdb_store::errors::OUTCOME_UNKNOWN,
-                            "Unfinished receipt delete outcome is unsettled",
-                        ));
-                    }
-                },
-            }
+        let receipt_key = &self.receipt_key(pool, key)?;
+        let receipts = &self.receipts();
+        let port = |act| async move {
+            Ok::<_, std::convert::Infallible>(
+                unfinished_receipt_act(receipts, receipt_key, fingerprint, act).await.unwrap_or_else(drop_row_run::Told::Failed),
+            )
+        };
+        let Ok(end) = rtdb_effects::plan::drive(drop_row_run::begin(), port).await;
+        match dropped(end)? {
+            Dropped::Unsettled => Err(Anomaly::from_code(
+                rtdb_store::errors::OUTCOME_UNKNOWN, "Unfinished receipt delete outcome is unsettled",
+            )),
+            Dropped::Deleted | Dropped::Gone | Dropped::Kept | Dropped::Fenced | Dropped::Replaced | Dropped::Unreadable => Ok(()),
         }
-        Ok(())
     }
 }
 

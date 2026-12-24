@@ -13,19 +13,20 @@
 //! - Projecting an approved watermark never fences an active Control sweeper, while competing
 //!   Control sweepers mutually fence each other even when `ReceiptWatermark` does not change.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, convert::Infallible};
 
+use rtdb_effects::plan::drive;
 use rtdb_store::register::{
-    Attempts, DeleteSendOutcome, DeleteSettlement, Identified, SendOutcome, WriteId, WriteSettlement,
+    Attempts, Identified, PreparedDelete, SendOutcome, WriteId, WriteSettlement,
 };
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::routes::RouteState;
-use super::{ReceiptLeader, receipt_clock::Publication};
+use super::{ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
 use super::{
     Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Duration, ForkDisposition,
-    LifecycleOutcome, Pool, Register, RegisterKey, Tag, Uuid,
+    LifecycleOutcome, Pool, ReceiptRecord, Register, RegisterKey, Tag, Uuid,
 };
 use crate::receipt_expiry_step::{SettledReceipt, is_over, pass_bound, swept_through, widening};
 use crate::timing::{ForkTimeWitness, ReceiptCutoff, TargetClockPolicy, ValidatedClockBounds};
@@ -237,6 +238,38 @@ pub struct ReceiptReclaimOutcome {
     pub more: bool,
     /// True if sweep tenure, active authority, or `ReceiptWatermark` changed concurrently, fencing this pass cleanly.
     pub fenced: bool,
+}
+
+/// One receipt of a page: its key, the time that the key spells, and the watermark that the page was read under.
+struct ExpiredReceipt<'a> {
+    cell: &'a Cell,
+    lease: &'a PoolReceiptSweepLease,
+    key: RegisterKey,
+    issued: i64,
+    watermark: i64,
+}
+
+fn settled_receipt(receipt: &ReceiptRecord) -> SettledReceipt {
+    SettledReceipt {
+        issued_at: receipt.issued_at_millis, finished: receipt.outcome.is_some(), fork_until: receipt.fork_expires_at,
+    }
+}
+
+/// The three parts of a receipt's register name, and the time that the first one spells.
+fn receipt_parts(rest: &str) -> Option<([&str; 3], i64)> {
+    let mut parts = rest.split('/');
+    let (Some(issued), Some(principal), Some(key), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+        return None;
+    };
+    let millis = issued.parse::<i64>().ok()?;
+    (issued.len() == 20 && issued.bytes().all(|byte| byte.is_ascii_digit())).then_some(([issued, principal, key], millis))
+}
+
+fn receipt_page(tally: Tally, next_cursor: Option<String>, more: bool, fenced: bool) -> ReceiptReclaimOutcome {
+    ReceiptReclaimOutcome {
+        deleted: tally.deleted, scanned: tally.scanned, deferred: tally.deferred, retained_live: tally.kept,
+        next_cursor, more, fenced,
+    }
 }
 
 impl ControlRecords {
@@ -614,12 +647,9 @@ impl ControlRecords {
         let page = receipts.list_page(&prefix, lease.cursor(), page_limit).await?;
 
         let pass_watermark_millis = pass_bound(lease.pass.as_ref().map(|pass| pass.pass_watermark_millis), watermark.value);
-        let mut pass_incomplete = lease.pass.as_ref().is_some_and(|pass| pass.incomplete);
-        let mut had_live_retained = lease.pass.as_ref().is_some_and(|pass| pass.had_live_retained);
-        let mut deleted = 0usize;
-        let mut scanned = 0usize;
-        let mut deferred = 0usize;
-        let mut retained_live = 0usize;
+        let mut tally = Tally::resumed(
+            lease.pass.as_ref().is_some_and(|pass| pass.incomplete), lease.pass.as_ref().is_some_and(|pass| pass.had_live_retained),
+        );
         let mut last_processed: Option<String> = None;
         let mut reached_watermark = false;
         let mut stopped_early = false;
@@ -642,30 +672,9 @@ impl ControlRecords {
                 ));
             }
 
-            let Some(rest) = full.strip_prefix(prefix.as_str()) else {
-                pass_incomplete = true;
-                deferred += 1;
+            let Some((parts, key_issued_millis)) = full.strip_prefix(prefix.as_str()).and_then(receipt_parts) else {
+                tally = tally.with(Dropped::Unreadable);
                 last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
-            };
-            let mut parts = rest.split('/');
-            let (Some(issued_str), Some(principal), Some(key_part), None) =
-                (parts.next(), parts.next(), parts.next(), parts.next())
-            else {
-                pass_incomplete = true;
-                deferred += 1;
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
-            };
-            let Some(key_issued_millis) = issued_str.parse::<i64>().ok().filter(|_| {
-                issued_str.len() == 20 && issued_str.bytes().all(|byte| byte.is_ascii_digit())
-            }) else {
-                pass_incomplete = true;
-                deferred += 1;
-                last_processed = Some(full.clone());
-                scanned += 1;
                 continue;
             };
             // Keys are ordered by 20-digit zero-padded issued_at_millis; stop once strictly above watermark.
@@ -673,165 +682,50 @@ impl ControlRecords {
                 reached_watermark = true;
                 break;
             }
-            if deleted >= delete_limit {
+            if tally.deleted >= delete_limit {
                 stopped_early = true;
                 break;
             }
-            let Ok(reg_key) = ControlFamily::Receipt.key(lease.pool.as_str(), &[issued_str, principal, key_part]) else {
-                pass_incomplete = true;
-                deferred += 1;
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
-            };
-            let observed = match receipts.read_identified(&reg_key).await {
-                Ok(Some(observed)) => observed,
-                Ok(None) => {
-                    last_processed = Some(full.clone());
-                    scanned += 1;
-                    continue;
+            let how = match ControlFamily::Receipt.key(lease.pool.as_str(), &parts) {
+                Ok(key) => {
+                    let place = &ExpiredReceipt { cell, lease, key, issued: key_issued_millis, watermark: watermark.value };
+                    let port = |act| async move {
+                        Ok::<_, Infallible>(self.expired_receipt_act(place, act).await.unwrap_or_else(Told::Failed))
+                    };
+                    let Ok(end) = drive(drop_row_run::begin(), port).await;
+                    super::dropped(end)?
                 }
-                Err(error) if crate::errors::is_of_one_row(&error) => {
-                    pass_incomplete = true;
-                    deferred += 1;
-                    last_processed = Some(full.clone());
-                    scanned += 1;
-                    continue;
-                }
-                Err(error) => return Err(error),
+                Err(_) => Dropped::Unreadable,
             };
-
-            if observed.value.issued_at_millis.max(0) != key_issued_millis {
-                pass_incomplete = true;
-                deferred += 1;
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
+            if how == Dropped::Fenced {
+                return Ok(receipt_page(tally, last_processed.or_else(|| lease.cursor().map(str::to_owned)), true, true));
             }
-            // Preserve any unexpired, unfinished, or live-referenced receipt.
-            let settled = SettledReceipt {
-                issued_at: observed.value.issued_at_millis, finished: observed.value.outcome.is_some(),
-                fork_until: observed.value.fork_expires_at,
-            };
-            if !is_over(settled, watermark.value) {
-                had_live_retained = true;
-                retained_live += 1;
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
-            }
-            if let Some(db) = observed.value.planned {
-                let route_key = self.route_key(cell, db)?;
-                if self.routes().read(&route_key).await?.is_some_and(|slot| {
-                    matches!(slot.value.state(), RouteState::Moving { .. })
-                }) {
-                    had_live_retained = true;
-                    retained_live += 1;
-                    last_processed = Some(full.clone());
-                    scanned += 1;
-                    continue;
-                }
-            }
-            if let Some(LifecycleOutcome::Forked { child, .. }) = &observed.value.outcome
-                && self.fork_disposition(&lease.pool, *child).await?.is_some_and(|disp| {
-                    matches!(
-                        disp.value,
-                        ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Discarding { .. }
-                    )
-                })
-            {
-                had_live_retained = true;
-                retained_live += 1;
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
-            }
-
-            // Re-verify BOTH active authority + durable ReceiptSweep tenure AND durable ReceiptWatermark.
-            if !self.pool_sweep_matches_lease(cell, lease).await? {
-                return Ok(ReceiptReclaimOutcome {
-                    deleted,
-                    scanned,
-                    deferred,
-                    retained_live,
-                    next_cursor: last_processed.or_else(|| lease.cursor().map(str::to_owned)),
-                    more: true,
-                    fenced: true,
-                });
-            }
-            let Some(current_wm) = self.receipt_watermarks().read_identified(&wm_key).await? else {
-                return Ok(ReceiptReclaimOutcome {
-                    deleted,
-                    scanned,
-                    deferred,
-                    retained_live,
-                    next_cursor: last_processed.or_else(|| lease.cursor().map(str::to_owned)),
-                    more: true,
-                    fenced: true,
-                });
-            };
-            if !is_over(settled, current_wm.value) {
-                return Ok(ReceiptReclaimOutcome {
-                    deleted,
-                    scanned,
-                    deferred,
-                    retained_live,
-                    next_cursor: last_processed.or_else(|| lease.cursor().map(str::to_owned)),
-                    more: true,
-                    fenced: true,
-                });
-            }
-
-            let mut delete = receipts.prepare_delete(&reg_key, &observed)?;
-            match receipts.send_delete(&mut delete).await? {
-                DeleteSendOutcome::Deleted => deleted += 1,
-                DeleteSendOutcome::Absent => {}
-                DeleteSendOutcome::Conflict => {
-                    pass_incomplete = true;
-                    deferred += 1;
-                }
-                DeleteSendOutcome::Unknown => match receipts.settle_delete(&delete).await? {
-                    DeleteSettlement::Absent => deleted += 1,
-                    DeleteSettlement::Pending(_) | DeleteSettlement::Superseded(_) => {
-                        pass_incomplete = true;
-                        deferred += 1;
-                    }
-                },
-            }
+            tally = tally.with(how);
             last_processed = Some(full.clone());
-            scanned += 1;
         }
 
         if !self.receipt_authority_matches(cell, lease.tenure.authority).await {
-            return Ok(ReceiptReclaimOutcome {
-                deleted,
-                scanned,
-                deferred,
-                retained_live,
-                next_cursor: last_processed.or_else(|| lease.cursor().map(str::to_owned)),
-                more: true,
-                fenced: true,
-            });
+            return Ok(receipt_page(tally, last_processed.or_else(|| lease.cursor().map(str::to_owned)), true, true));
         }
 
         let reached_end = reached_watermark || (!stopped_early && page.len() < page_limit);
         let (next_pass, next_swept_wm, more) = if reached_end {
             let swept = swept_through(
-                lease.swept_watermark_millis, pass_watermark_millis, !pass_incomplete && !had_live_retained,
+                lease.swept_watermark_millis, pass_watermark_millis, !tally.incomplete && !tally.live,
             );
             // Re-run promptly if any candidate was deferred by contention/ambiguity or if the watermark
             // advanced past pass_watermark_millis mid-pass. If only live-referenced rows remain at an
             // unchanged watermark, wait for the next idle interval (swept stays < watermark so the next
             // idle tick re-checks once those live ops finish).
-            let more = pass_incomplete || watermark.value > pass_watermark_millis;
+            let more = tally.incomplete || watermark.value > pass_watermark_millis;
             (None, swept, more)
         } else {
             let cursor = last_processed.or_else(|| lease.cursor().map(str::to_owned));
             let pass = cursor.map(|cursor| PoolReceiptSweepPass {
                 cursor,
                 pass_watermark_millis,
-                incomplete: pass_incomplete,
-                had_live_retained,
+                incomplete: tally.incomplete,
+                had_live_retained: tally.live,
             });
             (pass, lease.swept_watermark_millis, true)
         };
@@ -848,34 +742,10 @@ impl ControlRecords {
         let observed_lease = lease.as_identified();
         let mut prepared = sweeps.prepare_replace(&sweep_key, &observed_lease, &next_row)?;
         match sweeps.send(&mut prepared).await? {
-            SendOutcome::Applied(_) => Ok(ReceiptReclaimOutcome {
-                deleted,
-                scanned,
-                deferred,
-                retained_live,
-                next_cursor: next_cursor_out,
-                more,
-                fenced: false,
-            }),
-            SendOutcome::NotApplied => Ok(ReceiptReclaimOutcome {
-                deleted,
-                scanned,
-                deferred,
-                retained_live,
-                next_cursor: next_cursor_out,
-                more: true,
-                fenced: true,
-            }),
+            SendOutcome::Applied(_) => Ok(receipt_page(tally, next_cursor_out, more, false)),
+            SendOutcome::NotApplied => Ok(receipt_page(tally, next_cursor_out, true, true)),
             SendOutcome::Unknown => match sweeps.settle(&prepared).await? {
-                WriteSettlement::Applied(_) => Ok(ReceiptReclaimOutcome {
-                    deleted,
-                    scanned,
-                    deferred,
-                    retained_live,
-                    next_cursor: next_cursor_out,
-                    more,
-                    fenced: false,
-                }),
+                WriteSettlement::Applied(_) => Ok(receipt_page(tally, next_cursor_out, more, false)),
                 WriteSettlement::NotApplied(_) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) => {
                     Err(Anomaly::from_code(
                         rtdb_store::errors::OUTCOME_UNKNOWN,
@@ -884,6 +754,53 @@ impl ControlRecords {
                 }
             },
         }
+    }
+
+    /// Carries out one act of [`drop_row_run`] on the receipt at `place`. An error says nothing of whether a delete landed.
+    async fn expired_receipt_act(
+        &self, place: &ExpiredReceipt<'_>, act: Act<Identified<ReceiptRecord>, PreparedDelete>,
+    ) -> Result<Told<Identified<ReceiptRecord>, PreparedDelete, Anomaly>> {
+        let ExpiredReceipt { cell, lease, key, issued, watermark } = place;
+        let receipts = self.receipts();
+        Ok(match act {
+            Act::Read => match receipts.read_identified(key).await {
+                Ok(None) => Told::Missing,
+                Ok(Some(row)) if row.value.issued_at_millis.max(0) != *issued => Told::Unreadable,
+                Ok(Some(row)) => Told::Row { over: is_over(settled_receipt(&row.value), *watermark), row },
+                Err(error) if crate::errors::is_of_one_row(&error) => Told::Unreadable,
+                Err(error) => return Err(error),
+            },
+            Act::Refers(row) => if self.receipt_is_referred(cell, &lease.pool, &row.value).await? { Told::Referred } else { Told::Unreferred(row) },
+            // The authority and the sweep tenure, and then the watermark that stands now.
+            Act::Stands(row) => {
+                if !self.pool_sweep_matches_lease(cell, lease).await? { return Ok(Told::Fenced); }
+                match self.receipt_watermarks().read_identified(&self.receipt_watermark_key(&lease.pool)?).await? {
+                    Some(current) if is_over(settled_receipt(&row.value), current.value) => Told::Stands(row),
+                    Some(_) | None => Told::Fenced,
+                }
+            }
+            Act::Delete(row) => super::delete_row(&receipts, key, &row).await?,
+            Act::Settle(delete) => super::settle_row(&receipts, &delete).await?,
+        })
+    }
+
+    /// Whether the database of `receipt` moves now, or the fork that it made is not settled.
+    async fn receipt_is_referred(&self, cell: &Cell, pool: &Pool, receipt: &ReceiptRecord) -> Result<bool> {
+        if let Some(db) = receipt.planned {
+            let route_key = self.route_key(cell, db)?;
+            if self.routes().read(&route_key).await?.is_some_and(|slot| {
+                matches!(slot.value.state(), RouteState::Moving { .. })
+            }) {
+                return Ok(true);
+            }
+        }
+        let Some(LifecycleOutcome::Forked { child, .. }) = &receipt.outcome else { return Ok(false) };
+        Ok(self.fork_disposition(pool, *child).await?.is_some_and(|disp| {
+            matches!(
+                disp.value,
+                ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Discarding { .. }
+            )
+        }))
     }
 
     /// Advances `pool`'s monotone `ReceiptWatermark` using the single scope-aware

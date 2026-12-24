@@ -1,0 +1,74 @@
+{
+  "summary": "How a row that nobody replaces is created: a lifecycle receipt, and a record that is bound once. A caller hears that its row stands only after the create that wrote it or a reading that shows that write. It hears of another caller's row only when its own create can't land any more. A create without an answer that no reading settles stays unknown.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell-records/src/records.rs"
+  ],
+  "required_functions": {
+    "proof::create_row_run::begin": "rust/crates/cell-records/src/records/create_row_run.rs",
+    "proof::create_row_run::CreateRowRun::on": "rust/crates/cell-records/src/records/create_row_run.rs",
+    "proof::create_row_run::CreateRowRun::step": "rust/crates/cell-records/src/records/create_row_run.rs",
+    "proof::laws::an_unknown_create_stays_unknown": "verification/verus/create_row_run/laws.rs",
+    "proof::laws::the_second_caller_gets_the_first_row": "verification/verus/create_row_run/laws.rs",
+    "proof::laws::another_row_means_that_none_was_written": "verification/verus/create_row_run/laws.rs"
+  },
+  "controls": {
+    "an_unknown_create_reads_as_occupied": {
+      "defect": "A create that landed without an answer is read back as another caller's receipt, although it is the caller's own.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/create_row_run.rs",
+          "find": "Next::Ask(Act::Settle(write), CreateRowRun { stage: Stage::Settling })",
+          "replace": "{ let _ = write; Next::Ask(Act::Read, CreateRowRun { stage: Stage::Reading }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/create_row_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsettled_create_counts_as_refused": {
+      "defect": "Nobody knows whether the receipt stands, and the caller is told that it does not.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/create_row_run.rs",
+          "find": "(Stage::Settling, Told::Unsettled) => Next::Done(Err(Unfinished::Unsettled))",
+          "replace": "(Stage::Settling, Told::Unsettled) => Next::Done(Err(Unfinished::Vanished))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/create_row_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_row_counts_as_unknown_answer": {
+      "defect": "The row that was in the way is gone, and the caller is told that the answers do not fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/create_row_run.rs",
+          "find": "(Stage::Reading, Told::Missing) => Next::Done(Err(Unfinished::Vanished))",
+          "replace": "(Stage::Reading, Told::Missing) => Next::Done(Err(Unfinished::Mismatch))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/create_row_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

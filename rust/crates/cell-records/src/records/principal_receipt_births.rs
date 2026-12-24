@@ -16,9 +16,12 @@
 //! horizon against the current floor row's exact `(tag, write_id, tenure)` before issuing a conditional
 //! `delete_tagged`, so a stalled or retired owner can never delete a successor's row or overwrite its cursor.
 
+use std::convert::Infallible;
+
 use rtdb_domain::{names::CellName, tenant::TenantSelector};
+use rtdb_effects::plan::drive;
 use rtdb_store::{removable_family, register::{
-    Attempts, DeleteSendOutcome, DeleteSettlement, Exchanged, Identified, RemovableRegister, Ruling, SendOutcome,
+    Attempts, Exchanged, Identified, PreparedDelete, RemovableRegister, Ruling, SendOutcome,
     UpdateOutcome, WriteId, WriteSettlement, unsettled,
 }};
 use rtdb_trust::actor::{Purpose, digest};
@@ -32,7 +35,7 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{ReceiptLeader, receipt_clock::Publication};
+use super::{ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
 use super::{
     CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, RegisterKey,
     Tag, Uuid,
@@ -283,6 +286,18 @@ struct ReceiptBirthRow {
     owner: ActorDigest,
     issued_key: BoundedIdentity,
     birth: ReceiptBirth,
+}
+
+/// The two parts of a binding's register name, and the horizon of the key that the second one spells.
+fn birth_parts(rest: &str) -> Option<([&str; 2], Timestamp)> {
+    let mut parts = rest.split('/');
+    let (Some(owner_hex), Some(key_hex), None) = (parts.next(), parts.next(), parts.next()) else { return None };
+    let horizon = RetryIdentity::horizon_of_ledger_bytes(&decode_hex_bytes(key_hex)?).ok()??;
+    Some(([owner_hex, key_hex], horizon))
+}
+
+fn birth_page(tally: Tally, more: bool, fenced: bool) -> ReceiptBirthSweepOutcome {
+    ReceiptBirthSweepOutcome { deleted: tally.deleted, scanned: tally.scanned, deferred: tally.deferred, more, fenced }
 }
 
 /// The register name of a binding. The nonce of a ledger key is a digest, so a key of another form is a client's own and
@@ -557,10 +572,7 @@ impl ControlRecords {
         let page = register.list_page(&prefix, lease.cursor(), page_limit).await?;
 
         let pass_floor_micros = pass_bound(lease.pass.as_ref().map(|pass| pass.pass_floor_micros), lease.floor.as_micros());
-        let mut pass_incomplete = lease.pass.as_ref().is_some_and(|pass| pass.incomplete);
-        let mut deleted = 0usize;
-        let mut scanned = 0usize;
-        let mut deferred = 0usize;
+        let mut tally = Tally::resumed(lease.pass.as_ref().is_some_and(|pass| pass.incomplete), false);
         let mut last_processed: Option<String> = None;
         let mut stopped_early = false;
 
@@ -582,130 +594,53 @@ impl ControlRecords {
                 ));
             }
 
-            let Some(rest) = full.strip_prefix(prefix.as_str()) else {
-                pass_incomplete = true;
-                deferred += 1;
+            let Some((parts, key_horizon)) = full.strip_prefix(prefix.as_str()).and_then(birth_parts) else {
+                tally = tally.with(Dropped::Unreadable);
                 last_processed = Some(full.clone());
-                scanned += 1;
                 continue;
-            };
-            let mut parts = rest.split('/');
-            let (Some(owner_hex), Some(key_hex), None) = (parts.next(), parts.next(), parts.next()) else {
-                pass_incomplete = true;
-                deferred += 1;
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
-            };
-            let Some(issued_key) = decode_hex_bytes(key_hex) else {
-                pass_incomplete = true;
-                deferred += 1;
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
-            };
-            let key_horizon = match RetryIdentity::horizon_of_ledger_bytes(&issued_key) {
-                Ok(Some(horizon)) => horizon,
-                Ok(None) | Err(_) => {
-                    pass_incomplete = true;
-                    deferred += 1;
-                    last_processed = Some(full.clone());
-                    scanned += 1;
-                    continue;
-                }
             };
             if !lapsed(key_horizon, Some(lease.floor)) {
+                tally = tally.with(Dropped::Kept);
                 last_processed = Some(full.clone());
-                scanned += 1;
                 continue;
             }
-            if deleted >= delete_limit {
+            if tally.deleted >= delete_limit {
                 stopped_early = true;
                 break;
             }
-            let Ok(reg_key) = family.key(cell.as_str(), &[owner_hex, key_hex]) else {
-                pass_incomplete = true;
-                deferred += 1;
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
+            let how = match family.key(cell.as_str(), &parts) {
+                Ok(key) => {
+                    let key = &key;
+                    let port = |act| async move {
+                        Ok::<_, Infallible>(self.expired_birth_act(cell, lease, key, act).await.unwrap_or_else(Told::Failed))
+                    };
+                    let Ok(end) = drive(drop_row_run::begin(), port).await;
+                    super::dropped(end)?
+                }
+                Err(_) => Dropped::Unreadable,
             };
-            let observed = match register.read_identified(&reg_key).await {
-                Ok(Some(observed)) => observed,
-                Ok(None) => {
-                    last_processed = Some(full.clone());
-                    scanned += 1;
-                    continue;
-                }
-                Err(error) if crate::errors::is_of_one_row(&error) => {
-                    pass_incomplete = true;
-                    deferred += 1;
-                    last_processed = Some(full.clone());
-                    scanned += 1;
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
-            // Verify decoded row integrity and preserve unexpired bindings.
-            let row_deadline = observed.value.issued_key.horizon();
-            match birth_key(cell, &observed.value.owner, &observed.value.issued_key) {
-                Ok(expected_key) if expected_key == reg_key => {}
-                Ok(_) | Err(_) => {
-                    pass_incomplete = true;
-                    deferred += 1;
-                    last_processed = Some(full.clone());
-                    scanned += 1;
-                    continue;
-                }
-            }
-            if !lapsed(row_deadline, Some(lease.floor)) {
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
-            }
-            // Re-verify active authority, durable floor, and owner tenure (tag + WriteId + epoch/owner/authority).
-            if !self.floor_matches_lease(cell, lease, row_deadline).await? {
-                return Ok(ReceiptBirthSweepOutcome { deleted, scanned, deferred, more: true, fenced: true });
-            }
-            let mut delete = register.prepare_delete(&reg_key, &observed)?;
-            match register.send_delete(&mut delete).await? {
-                DeleteSendOutcome::Deleted => deleted += 1,
-                DeleteSendOutcome::Absent => {}
-                DeleteSendOutcome::Conflict => {
-                    // Concurrent replacement changed (tag, write): preserve the successor row, mark
-                    // this pass incomplete so swept_through does not advance, and step past so later
-                    // expired keys do not starve behind one contested entry.
-                    pass_incomplete = true;
-                    deferred += 1;
-                }
-                DeleteSendOutcome::Unknown => match register.settle_delete(&delete).await? {
-                    DeleteSettlement::Absent => deleted += 1,
-                    DeleteSettlement::Pending(_) | DeleteSettlement::Superseded(_) => {
-                        pass_incomplete = true;
-                        deferred += 1;
-                    }
-                },
-            }
+            if how == Dropped::Fenced { return Ok(birth_page(tally, true, true)); }
+            // A successor of a contested row stays, and the page goes on, so later expired keys do not starve behind it.
+            tally = tally.with(how);
             last_processed = Some(full.clone());
-            scanned += 1;
         }
 
         if !self.authority_matches(cell, lease.tenure.authority).await {
-            return Ok(ReceiptBirthSweepOutcome { deleted, scanned, deferred, more: true, fenced: true });
+            return Ok(birth_page(tally, true, true));
         }
 
         let reached_end = !stopped_early && page.len() < page_limit;
         let (next_pass, next_swept_through, more) = if reached_end {
-            let swept = swept_through(lease.swept_through.map(WitnessedLower::as_micros), pass_floor_micros, !pass_incomplete)
+            let swept = swept_through(lease.swept_through.map(WitnessedLower::as_micros), pass_floor_micros, !tally.incomplete)
                 .map(|micros| WitnessedLower::from_persisted_widened(Timestamp(micros)));
-            let needs_another_pass = pass_incomplete || swept.is_none_or(|done| done < lease.floor);
+            let needs_another_pass = tally.incomplete || swept.is_none_or(|done| done < lease.floor);
             (None, swept, needs_another_pass)
         } else {
             let cursor = last_processed.or_else(|| lease.cursor().map(str::to_owned));
             let pass = cursor.map(|cursor| ReceiptBirthSweepPass {
                 cursor,
                 pass_floor_micros,
-                incomplete: pass_incomplete,
+                incomplete: tally.incomplete,
             });
             (pass, lease.swept_through, true)
         };
@@ -721,28 +656,10 @@ impl ControlRecords {
         let observed_lease = lease.as_identified();
         let mut prepared = floors.prepare_replace(&floor_key, &observed_lease, &next_row)?;
         match floors.send(&mut prepared).await? {
-            SendOutcome::Applied(_) => Ok(ReceiptBirthSweepOutcome {
-                deleted,
-                scanned,
-                deferred,
-                more,
-                fenced: false,
-            }),
-            SendOutcome::NotApplied => Ok(ReceiptBirthSweepOutcome {
-                deleted,
-                scanned,
-                deferred,
-                more: true,
-                fenced: true,
-            }),
+            SendOutcome::Applied(_) => Ok(birth_page(tally, more, false)),
+            SendOutcome::NotApplied => Ok(birth_page(tally, true, true)),
             SendOutcome::Unknown => match floors.settle(&prepared).await? {
-                WriteSettlement::Applied(_) => Ok(ReceiptBirthSweepOutcome {
-                    deleted,
-                    scanned,
-                    deferred,
-                    more,
-                    fenced: false,
-                }),
+                WriteSettlement::Applied(_) => Ok(birth_page(tally, more, false)),
                 WriteSettlement::NotApplied(_) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) => {
                     Err(Anomaly::from_code(
                         rtdb_store::errors::OUTCOME_UNKNOWN,
@@ -751,6 +668,34 @@ impl ControlRecords {
                 }
             },
         }
+    }
+
+    /// Carries out one act of [`drop_row_run`] on the binding under `key`. An error says nothing of whether a delete landed.
+    async fn expired_birth_act(
+        &self, cell: &Cell, lease: &ReceiptBirthSweepLease, key: &RegisterKey, act: Act<Identified<ReceiptBirthRow>, PreparedDelete>,
+    ) -> Result<Told<Identified<ReceiptBirthRow>, PreparedDelete, Anomaly>> {
+        let register = self.receipt_births();
+        Ok(match act {
+            Act::Read => match register.read_identified(key).await {
+                Ok(None) => Told::Missing,
+                Ok(Some(row)) => match birth_key(cell, &row.value.owner, &row.value.issued_key) {
+                    Ok(expected) if expected == *key =>
+                        Told::Row { over: lapsed(row.value.issued_key.horizon(), Some(lease.floor)), row },
+                    Ok(_) | Err(_) => Told::Unreadable,
+                },
+                Err(error) if crate::errors::is_of_one_row(&error) => Told::Unreadable,
+                Err(error) => return Err(error),
+            },
+            // Nothing refers to a binding.
+            Act::Refers(row) => Told::Unreferred(row),
+            // The authority, the floor and the tenure of this owner, by tag and write.
+            Act::Stands(row) => {
+                let row_deadline = row.value.issued_key.horizon();
+                if !self.floor_matches_lease(cell, lease, row_deadline).await? { Told::Fenced } else { Told::Stands(row) }
+            }
+            Act::Delete(row) => super::delete_row(&register, key, &row).await?,
+            Act::Settle(delete) => super::settle_row(&register, &delete).await?,
+        })
     }
 
     /// Claims tenure (advancing the monotone floor when `advance` supplies a covering witness) and

@@ -3925,7 +3925,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the receipt watermark of a pool changes only by the raising step",
              "raise_step::raising(held, through_millis)", "Ruling::Write(through_millis)"),
             ("a receipt begins only on an absent key",
-             "let mut prepared = reg.prepare_create(&reg_key, record)?;", "let mut prepared = reg.prepare_put(&reg_key, record)?;"),
+             "let mut prepared = register.prepare_create(key, value)?;", "let mut prepared = register.prepare_put(key, value)?;"),
             ("an outcome is recorded only on an unfinished receipt of the same request",
              "same_request: receipt.request_fingerprint == fingerprint,", "same_request: true,"),
             ("an outcome is recorded only on an unfinished receipt of the same request",
@@ -3975,10 +3975,10 @@ class ControlPlaneShellTests(ShellCase):
             ("the create-only receipt of a declared loss carries its plan",
              "ReceiptClaim::Loss(plan) => Some(plan.clone()),", "ReceiptClaim::Loss(_) => None,"),
             ("the cleanup deletes only an unfinished receipt of the same request",
-             "&& existing.value.outcome.is_none()", ""),
+             "&& row.value.outcome.is_none(), row }", ", row }"),
             ("the cleanup deletes only an unfinished receipt of the same request",
-             "let mut delete = reg.prepare_delete(&reg_key, &existing)?;",
-             "reg.delete(&reg_key).await?;"),
+             "Act::Delete(row) => delete_row(receipts, key, &row).await?,",
+             "Act::Delete(_) => receipts.delete(key).await?,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         forbid_check = next(
