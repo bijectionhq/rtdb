@@ -54,14 +54,20 @@ impl LifecycleActs {
         }
         current.require_not_resuming()?;
         self.retain_completed_resume(db, &current).await?;
-        let version = self.sign_birth(db, &tenancy, version).await?;
+        let signed = self.sign_birth(db, &tenancy, version).await?;
+        let suspended = self.seal_suspension(db, &tenancy, signed, identity).await;
+        if suspended.is_err() && signed != version { self.give_up_signer(db, &tenancy).await; }
+        suspended
+    }
+
+    async fn seal_suspension(&self, db: Db, tenancy: &Tenancy, version: u64, identity: SuspensionId) -> Result<LifecycleOutcome> {
         let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
         let plan = SealPlan::for_park(
             self.heads.derive(db, Disposition::Parked).await?,
             SealOp::Suspend { expected_version: version, identity: identity.clone() },
             successor,
         );
-        match self.execute_seal_plan_locked(db, &tenancy, plan, Vec::new()).await? {
+        match self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
             SealOutcome::Sealed { .. } => {
                 let (_, _, standing) = self.heads.read_standing(db).await?;
                 if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed: sealed, .. }, .. } = standing
@@ -77,14 +83,28 @@ impl LifecycleActs {
 
     /// Seats `db` once if no writer has opened it yet, so that its first writer signs the birth record: until then no batch of
     /// its own holds its version, and no act can keep the seal of one. It answers the version of the head that stands then, and
-    /// `version` where a writer had opened the database before. The caller holds the turn.
+    /// `version` where a writer had opened the database before. The caller holds the turn, and it parks the writer that this
+    /// seats, or gives it up ([`Self::give_up_signer`]).
     pub(super) async fn sign_birth(&self, db: Db, tenancy: &Tenancy, version: u64) -> Result<u64> {
         if !self.heads.is_unopened(db).await? { return Ok(version); }
         let _permit = self.residency.admit_wake(db)?;
         if !matches!(self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The database is waiting for its first writer; retry the order"));
         }
-        Ok(self.heads.read_standing(db).await?.0)
+        match self.heads.read_standing(db).await {
+            Ok((signed, ..)) => Ok(signed),
+            Err(error) => {
+                self.give_up_signer(db, tenancy).await;
+                Err(error)
+            }
+        }
+    }
+
+    /// Parks the writer that [`Self::sign_birth`] seated, for an act that ended without its own park. Nothing serves it.
+    pub(super) async fn give_up_signer(&self, db: Db, tenancy: &Tenancy) {
+        if let Err(error) = self.park_unserved_locked(db, tenancy).await {
+            tracing::warn!(%db, code = %error.code.name, "The writer that signed a birth was released and not parked");
+        }
     }
 
     /// Reopens the selected Resume or records its exact predecessor before seating. A restore that another caller left is

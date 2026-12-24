@@ -278,6 +278,7 @@ impl Mover {
         if let Some(hold) = self.residency.use_holding_for(id, WakeKind::Demand)? { return Ok(hold); }
         let (acts, residency) = (Arc::clone(self.residency.acts()), Arc::clone(&self.residency));
         self.residency.acts().started().to_its_end(async move {
+            let _kept = acts.residency().tenancy(db);
             acts.wake(db, WakeBasis::Reevaluate, SeatKind::Serving).await?;
             residency.serve_woken(db).await;
             Ok(())

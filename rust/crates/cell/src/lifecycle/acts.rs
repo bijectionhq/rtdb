@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
@@ -622,9 +623,18 @@ impl LifecycleActs {
     pub fn cell(&self) -> &Cell { &self.cell }
     pub fn pool(&self) -> &Pool { &self.pool }
 
-    pub(crate) async fn seal_peer_terminal(&self, read: HostLifecycleRead<TerminalSeal>) -> Result<LifecycleOutcome> {
-        let TerminalSeal { db, evidence } = read.into_request();
-        self.seal_terminal(db, evidence).await
+    pub(crate) async fn seal_peer_terminal(
+        self: &Arc<Self>, read: HostLifecycleRead<TerminalSeal>, right: &DispatchBudget,
+    ) -> Result<LifecycleOutcome> {
+        self.seal_terminal_for_caller(read.into_request(), Some(right)).await
+    }
+
+    /// Seals the terminal for a caller that may leave, as [`Self::dispatch_for_caller`] runs every other act.
+    pub(crate) async fn seal_terminal_for_caller(
+        self: &Arc<Self>, seal: TerminalSeal, right: Option<&DispatchBudget>,
+    ) -> Result<LifecycleOutcome> {
+        let acts = Arc::clone(self);
+        self.started.for_caller(right, async move { acts.seal_terminal(seal.db, seal.evidence).await }).await
     }
 
     /// Records the equivocation this database's last writer reported, under the turn, before that writer or its tenancy

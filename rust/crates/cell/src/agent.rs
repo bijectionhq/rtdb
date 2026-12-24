@@ -615,7 +615,10 @@ impl Agent {
             tokio::time::sleep(residency::UNREAD_SEATS_EVERY).await;
             Some(((), ()))
         });
-        run_passes(due, stopped_by(&cancellation, &self.exit), || async move { self.residency.release_unread() }).await;
+        run_passes(due, stopped_by(&cancellation, &self.exit), || async move {
+            self.residency.release_unread();
+            self.residency.park_left();
+        }).await;
     }
 
     async fn run_writer_tick(&self, cancellation: CancellationToken) {

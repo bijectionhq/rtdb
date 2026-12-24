@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
@@ -46,19 +47,25 @@ pub(super) fn require_live(db: Db, standing: &Standing) -> Result<()> {
 
 impl LifecycleActs {
     /// Runs one admitted [`LifecycleAct`] on the local desk's authority.
-    pub async fn act(self: &Arc<Self>, act: LifecycleAct) -> Result<LifecycleOutcome> {
-        match self.dispatch_for_caller(act).await? {
+    pub async fn act(self: &Arc<Self>, act: LifecycleAct) -> Result<LifecycleOutcome> { self.act_within(act, None).await }
+
+    /// [`Self::act`] for a caller whose right to order it ends with `right`.
+    pub(crate) async fn act_within(self: &Arc<Self>, act: LifecycleAct, right: Option<&DispatchBudget>) -> Result<LifecycleOutcome> {
+        match self.dispatch_for_caller(act, right).await? {
             ActDispatch::Completed(outcome) => Ok(outcome),
-            ActDispatch::SealTerminal(seal) => self.seal_terminal(seal.db, seal.evidence).await,
+            ActDispatch::SealTerminal(seal) => self.seal_terminal_for_caller(seal, right).await,
         }
     }
 
-    /// [`Self::dispatch_act`] for a caller that may leave. A Resume runs to its end, because the head admits nothing else
-    /// between its first write and its last.
-    pub(crate) async fn dispatch_for_caller(self: &Arc<Self>, act: LifecycleAct) -> Result<ActDispatch> {
-        if !matches!(act, LifecycleAct::Resume { .. }) { return self.dispatch_act(act).await; }
+    /// [`Self::dispatch_act`] for a caller that may leave ([`StartedActs::for_caller`]). An act can seat a writer that only its
+    /// own last step parks, and a Resume leaves a head that admits nothing else between its first write and its last.
+    ///
+    /// [`StartedActs::for_caller`]: crate::lifecycle::started::StartedActs::for_caller
+    pub(crate) async fn dispatch_for_caller(
+        self: &Arc<Self>, act: LifecycleAct, right: Option<&DispatchBudget>,
+    ) -> Result<ActDispatch> {
         let acts = Arc::clone(self);
-        self.started.to_its_end(async move { acts.dispatch_act(act).await }).await
+        self.started.for_caller(right, async move { acts.dispatch_act(act).await }).await
     }
 
     /// Returns terminal work to the dispatcher before any part of that seal runs.

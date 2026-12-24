@@ -1042,6 +1042,78 @@ async fn a_resume_ends_without_its_caller() {
     assert_eq!(refused.code, crate::lifecycle::dispatch_unavailable().code, "a draining node starts no Resume");
 }
 
+/// The caller asks, and leaves while the seat is written. What it asked for then runs to its end.
+async fn leaves_at_the_seat<T: std::fmt::Debug>(trace: &Trace, acts: &LifecycleActs, asked: impl Future<Output = T>) {
+    let gate = Arc::new(TerminalCasGate::default());
+    *trace.seat_gate.lock() = Some(Arc::clone(&gate));
+    {
+        tokio::pin!(asked);
+        tokio::select! {
+            biased;
+            answer = &mut asked => panic!("the seat is held: {answer:?}"),
+            () = gate.reached.notified() => {}
+        }
+    }
+    gate.proceed.notify_one();
+    acts.started().finish().await;
+}
+
+fn owners_suspension(db: Db) -> SuspensionId {
+    SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"suspension".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }
+}
+
+#[tokio::test]
+async fn restore_points_park_the_writer_that_they_seated_without_their_caller() {
+    use rtdb_cell_membership::dispatch::DispatchBudget;
+
+    let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+    let db = Db(Uuid::from_u128(93));
+    let right = DispatchBudget::standard(&rtdb_effects::system::monotonic());
+    let read = crate::lifecycle::desk::LifecycleRead::RestorePoints { db };
+    leaves_at_the_seat(&trace, &acts, acts.read_for_caller(read.clone(), &right)).await;
+    let events = trace.events.lock().clone();
+    let at = |wanted: &str| events.iter().position(|event| event.starts_with(wanted)).unwrap_or_else(|| panic!("no {wanted} in {events:?}"));
+    assert!(at("seat:") < at("points") && at("points") < at("seal:"), "{events:?}");
+
+    let refused = acts.read_for_caller(read, &right).await.unwrap_err();
+    assert_eq!(refused.code, crate::lifecycle::dispatch_unavailable().code, "a draining node seats nothing");
+    assert_eq!(*trace.events.lock(), events);
+}
+
+#[tokio::test]
+async fn a_suspension_of_an_unopened_database_ends_without_its_caller() {
+    let (trace, acts, _, _) = harness((4, 9, Standing::default()));
+    *trace.unopened.lock() = true;
+    let db = Db(Uuid::from_u128(94));
+    let suspend = LifecycleAct::Suspend { db, identity: owners_suspension(db) };
+    leaves_at_the_seat(&trace, &acts, acts.act(suspend.clone())).await;
+    assert!(matches!(
+        trace.standing.lock().2, Standing::Live { service: Service::Suspended { ref identity, .. }, .. } if *identity == owners_suspension(db)
+    ));
+
+    let refused = acts.act(suspend).await.unwrap_err();
+    assert_eq!(refused.code, crate::lifecycle::dispatch_unavailable().code, "a draining node says neither done nor gone");
+    assert!(!refused.is_gone());
+}
+
+/// The turn comes free after the certificate of the caller has ended.
+#[tokio::test]
+async fn an_act_takes_no_turn_after_the_right_of_its_caller_has_ended() {
+    use rtdb_cell_membership::dispatch::DispatchBudget;
+
+    let (trace, acts, _, residency) = harness((4, 10, Standing::default()));
+    let db = Db(Uuid::from_u128(95));
+    let tenancy = residency.tenancy(db);
+    let turn = tenancy.lock_turn().await;
+    let right = DispatchBudget::within(&rtdb_effects::system::monotonic(), Duration::from_millis(20));
+    let refused = acts.act_within(LifecycleAct::Suspend { db, identity: owners_suspension(db) }, Some(&right)).await.unwrap_err();
+    assert_eq!(refused.code, crate::lifecycle::dispatch_unavailable().code);
+    drop(turn);
+    acts.started().finish().await;
+    assert!(trace.events.lock().is_empty(), "nothing was sealed or seated");
+    assert_eq!(trace.standing.lock().0, 4);
+}
+
 #[tokio::test]
 async fn resume_refuses_a_seat_other_than_its_selected_epoch() {
     let db = Db(Uuid::from_u128(1));

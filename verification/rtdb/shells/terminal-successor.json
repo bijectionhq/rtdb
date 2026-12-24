@@ -13,7 +13,7 @@
         "rust/crates/cell/src/lifecycle/acts/suspension.rs"
       ],
       "require": {
-        "a suspension or a terminal seal seats an unopened database once": "async fn sign_birth\\([^)]*\\) -> Result<u64> \\{\\s*if !self\\.heads\\.is_unopened\\(db\\)\\.await\\? \\{ return Ok\\(version\\); \\}[\\s\\S]*?wake_locked\\(db, tenancy,[\\s\\S]*?Ok\\(self\\.heads\\.read_standing\\(db\\)\\.await\\?\\.0\\)"
+        "a suspension or a terminal seal seats an unopened database once": "async fn sign_birth\\([^)]*\\) -> Result<u64> \\{\\s*if !self\\.heads\\.is_unopened\\(db\\)\\.await\\? \\{ return Ok\\(version\\); \\}[\\s\\S]*?wake_locked\\(db, tenancy,[\\s\\S]*?match self\\.heads\\.read_standing\\(db\\)\\.await \\{\\s*Ok\\(\\(signed, \\.\\.\\)\\) => Ok\\(signed\\),\\s*Err\\(error\\) => \\{\\s*self\\.give_up_signer\\(db, tenancy\\)\\.await;\\s*Err\\(error\\)"
       }
     },
     {
@@ -83,7 +83,7 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "a parked terminal seal checks time and successor before ordering": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?let opened = self\\.sign_birth\\(db, &tenancy, version\\)\\.await\\?;\\s*self\\.heads\\.prepare_terminal_seal\\(db,\\s+opened,\\s+&evidence\\)\\.await\\?[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?[\\s\\S]*?SealPlan::bracketed\\([\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+predecessor,\\s+decision:\\s+decision\\.clone\\(\\)\\s+\\}"
+        "a parked terminal seal checks time and successor before ordering": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?let opened = self\\.sign_birth\\(db, &tenancy, version\\)\\.await\\?;\\s*let prepared = self\\.heads\\.prepare_terminal_seal\\(db, opened, &evidence\\)\\.await;\\s*if prepared\\.is_err\\(\\) && opened != version \\{ self\\.give_up_signer\\(db, &tenancy\\)\\.await; \\}\\s*prepared\\?[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?[\\s\\S]*?SealPlan::bracketed\\([\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+predecessor,\\s+decision:\\s+decision\\.clone\\(\\)\\s+\\}"
       }
     },
     {

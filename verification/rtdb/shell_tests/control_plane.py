@@ -4650,6 +4650,10 @@ class ControlPlaneShellTests(ShellCase):
              "Ok(line.version(head.recorded())? != Version(0))", ("Ok(head.recorded().0 > 0)",)),
             ("terminal-successor", "a parked terminal seal checks time and successor before ordering",
              "let opened = self.sign_birth(db, &tenancy, version).await?;", ("let opened = version;",)),
+            ("terminal-successor", "a parked terminal seal checks time and successor before ordering",
+             "if prepared.is_err() && opened != version { self.give_up_signer(db, &tenancy).await; }", ("",)),
+            ("suspension", "suspend returns the original fence selected by the Park seal",
+             "if suspended.is_err() && signed != version { self.give_up_signer(db, &tenancy).await; }", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

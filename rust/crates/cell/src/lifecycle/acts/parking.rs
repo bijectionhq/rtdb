@@ -35,6 +35,14 @@ impl LifecycleActs {
         self.park_unserved_locked(db, &tenancy).await
     }
 
+    /// Parks the writer of `db` that an act left here ([`Tenancy::is_left`]). One that somebody took up since stays.
+    pub(crate) async fn park_left(&self, db: Db) -> Result<()> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        if !tenancy.is_left() { return Ok(()); }
+        self.park_unserved_locked(db, &tenancy).await
+    }
+
     pub(super) async fn park_unserved_locked(&self, db: Db, tenancy: &Tenancy) -> Result<()> {
         if !self.residency.has_unserved_seat(db) { return Ok(()); }
         let parked = self.park_locked(db, tenancy).await;
