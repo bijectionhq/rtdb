@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt, time::Duration};
 #[cfg(verus_keep_ghost)]
-use vstd::{pervasive::{cloned, strictly_cloned}, prelude::*};
+use vstd::prelude::*;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -18,6 +18,11 @@ mod pool_need;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reading;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod same_kind;
+use same_kind::same_kind;
+#[cfg(verus_keep_ghost)]
+use same_kind::{a_clone_is_of_one_kind, one_kind};
 use facts::ROOT_VERSION;
 pub use facts::{CurrentLineage, HeldScope, HeldSuspension, MovedHead, UndoneBy};
 pub use pool_need::{PoolNeed, PoolWork};
@@ -35,10 +40,12 @@ pub type Result<T> = std::result::Result<T, Anomaly>;
 
 /// The code of the refusal that says the named database or database id no longer exists here: the caller
 /// re-resolves the name (Logkeeper endgame SPEC §9.2 `Gone`).
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const GONE: &str = "rtdb/gone";
 
 /// The code of the refusal that says the database left the addressed pool: the typed `Moved` payload names the pool
 /// that holds it now and RTDB's route generation for that placement (round 28 G3). The caller re-pins and retries.
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const MOVED: &str = "rtdb/moved";
 
 /// The database's head cut does not match the caller's expected head.
@@ -66,6 +73,7 @@ pub const WRITER_QUARANTINED: &str = "rtdb/writer-quarantined";
 pub const TERMINAL_UNSEALED: &str = "rtdb/terminal-unsealed";
 
 /// The code a placed node refuses a command with when it no longer holds the command's database.
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const NOT_HELD: &str = "rtdb.node/database-not-held";
 
 /// A read below the history window its database retains.
@@ -86,6 +94,7 @@ pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 /// A pin's name is held at another time, or a feed pin's id names a different cursor.
 pub const PIN_CONFLICT: &str = "rtdb/pin-conflict";
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RouteRefusal {
     pub fn code(&self) -> &'static str {
         match self {
@@ -99,6 +108,7 @@ impl RouteRefusal {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Overload {
     /// The dimension's error code, `rtdb/overloaded-<dimension>`.
     pub const fn code(self) -> &'static str {
@@ -120,6 +130,7 @@ impl Overload {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Kind {
     /// The kind's own code name, `rtdb.error/<family>-<leaf>`: the one code name that crosses a process boundary. A
     /// route's and an overload dimension's code is its own (`rtdb/gone`, `rtdb/overloaded-<dimension>`, ...).
@@ -365,54 +376,6 @@ pub struct Anomaly {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// Both are one kind. The library's rule for the clone of a list or a text speaks of its items, so a payload of that
-/// form is compared by them.
-pub open spec fn one_kind(left: Kind, right: Kind) -> bool {
-    match (left, right) {
-        (Kind::Conflict(ConflictKind::Erased { unit: a }), Kind::Conflict(ConflictKind::Erased { unit: b })) => a@ == b@,
-        (Kind::Route(RouteRefusal::Moved { pool: a, generation: m }), Kind::Route(RouteRefusal::Moved { pool: b, generation: n })) =>
-            a@ == b@ && m == n,
-        (Kind::Route(RouteRefusal::NotHere { redirect: Some(a) }), Kind::Route(RouteRefusal::NotHere { redirect: Some(b) })) =>
-            a@ == b@,
-        _ => left == right,
-    }
-}
-
-proof fn a_clone_is_of_one_kind(kind: Kind, copy: Kind)
-    requires strictly_cloned(kind, copy),
-    ensures one_kind(kind, copy),
-{
-    if let Kind::Conflict(ours) = kind {
-        if let Kind::Conflict(theirs) = copy {
-            assert(strictly_cloned(ours, theirs));
-            if let ConflictKind::Erased { unit: a } = ours {
-                if let ConflictKind::Erased { unit: b } = theirs {
-                    assert(strictly_cloned(a, b));
-                    assert(a@ =~= b@);
-                }
-            }
-            if let ConflictKind::StagedErased { released_bytes: a, .. } = ours {
-                if let ConflictKind::StagedErased { released_bytes: b, .. } = theirs {
-                    assert(strictly_cloned(a, b));
-                    if let Some(x) = a { if let Some(y) = b { assert(cloned(x, y)); } }
-                    assert(a == b);
-                }
-            }
-        }
-    }
-    if let Kind::Route(ours) = kind {
-        if let Kind::Route(theirs) = copy {
-            assert(strictly_cloned(ours, theirs));
-            if let RouteRefusal::NotHere { redirect: a } = ours {
-                if let RouteRefusal::NotHere { redirect: b } = theirs {
-                    assert(strictly_cloned(a, b));
-                    if let Some(x) = a { if let Some(y) = b { assert(cloned(x, y)); } }
-                }
-            }
-        }
-    }
-}
-
 impl Anomaly {
     /// It says what `code` says: the code, its kind, and nothing that a caller would have to resolve. The words of the
     /// message are for people, and nothing is claimed of them.
@@ -656,7 +619,7 @@ impl Anomaly {
         self
     }
 
-    pub fn is(&self, kind: &Kind) -> bool { code::same_kind(&self.kind, kind) }
+    pub fn is(&self, kind: &Kind) -> bool { same_kind(&self.kind, kind) }
 
     /// Whether a memory budget had no room ([`Kind::is_memory_exhausted`]).
     pub fn is_memory_exhausted(&self) -> bool { self.kind.is_memory_exhausted() }

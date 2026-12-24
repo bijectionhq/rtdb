@@ -954,7 +954,7 @@ The table says what is registered. A run record says what passed.
 | [`erase_only`](../verus/erase_only/area.json) | 3 | 5 | `rust/crates/typed/src/submit/erase_only.rs` |
 | [`erase_part`](../verus/erase_part/area.json) | 7 | 7 | `rust/crates/tx/src/transact/adapter_resolve/part_room.rs` |
 | [`erase_turn`](../verus/erase_turn/area.json) | 4 | 3 | `rust/crates/typed-memory/src/memory/erase_turn.rs` |
-| [`error_codes`](../verus/error_codes/area.json) | 7 | 5 | `rust/crates/value/src/error/code.rs` |
+| [`error_codes`](../verus/error_codes/area.json) | 11 | 7 | `rust/crates/value/src/error/code.rs`, `rust/crates/value/src/error/same_kind.rs` |
 | [`event_page`](../verus/event_page/area.json) | 12 | 8 | `rust/crates/format/src/batch/legs.rs`, `rust/crates/format/src/frame_step.rs`, `rust/crates/unit-store/src/digest_step.rs`, `rust/crates/value/src/time/position_bytes.rs` |
 | [`event_time`](../verus/event_time/area.json) | 26 | 15 | `rust/crates/value/src/time/event_position.rs`, `rust/crates/value/src/time/interval.rs`, `rust/crates/value/src/time/log_cutoff.rs`, `rust/crates/value/src/time/origin_bytes.rs`, `rust/crates/value/src/timestamp.rs` |
 | [`exact_sum`](../verus/exact_sum/area.json) | 66 | 23 | `rust/crates/value/src/exact_sum/answer.rs`, `rust/crates/value/src/exact_sum/digits.rs`, `rust/crates/value/src/exact_sum/magnitude.rs`, `rust/crates/value/src/exact_sum/nearest.rs`, `rust/crates/value/src/exact_sum/ratio.rs`, `rust/crates/value/src/exact_sum/state.rs`, `rust/crates/value/src/limbs.rs` |

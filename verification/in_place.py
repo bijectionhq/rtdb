@@ -6,6 +6,7 @@ for each such crate:
 
     features   the cargo features it is checked with, beside `verus`
     required   the functions that must be verified: name in Verus's report -> source file
+               (Verus names a method after the module that defines its type, not after the file of the `impl`)
     controls   edits of a required function's body or contract that must break the postcondition of a named function
 
 An exit code of 0 does not show that a contract was checked: Verus passes silently over one inside an item marked
@@ -184,7 +185,7 @@ def judged(output: str, root: Path, function: str, file: str) -> bool:
 def control(root: Path, crate: str, entry: dict, name: str) -> bool:
     edit = entry["controls"][name]
     file = entry["required"][edit["function"]]
-    # `rtdb_value::calendar::age::Age::of` stands in the module `calendar::age`.
+    # The module is that of the file: the name follows the type, which may stand elsewhere.
     module = file.removeprefix(f"{crate}/src/").removesuffix(".rs").removesuffix("/mod").replace("/", "::")
     path = root / edit["file"]
     original = path.read_text()

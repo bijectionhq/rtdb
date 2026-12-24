@@ -1,12 +1,14 @@
 //! An error code, whether two are the same, and the code that a kind has of its own. Verus area `error_codes`, which
-//! takes the equality and the clone that [`Kind`] derives for those of its values, and claims nothing of a kind's name.
+//! claims nothing of a kind's name.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::error::Kind;
+use crate::error::{Kind, same_kind::same_kind};
+#[cfg(verus_keep_ghost)]
+use crate::error::same_kind::{a_clone_is_of_one_kind, one_kind};
 
 /// An owner-declared error code bound to its `Kind` at declaration time.
 /// A decoded anomaly's `Code` is its kind's own, [`Kind::code`]. A Busy refusal may also carry
@@ -21,7 +23,7 @@ pub struct Code {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn one_code(left: Code, right: Code) -> bool { left.name@ == right.name@ && left.kind == right.kind }
+pub open spec fn one_code(left: Code, right: Code) -> bool { left.name@ == right.name@ && one_kind(left.kind, right.kind) }
 
 }
 
@@ -56,15 +58,13 @@ impl Code {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Kind {
     /// The code an anomaly decoded from its kind alone holds: the kind's own name, bound to the kind.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.kind == *self))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures one_kind(*self, out.kind)))]
     pub fn code(&self) -> Code {
-        Code { name: self.name(), kind: self.clone() }
+        let kind = self.clone();
+        #[cfg(verus_keep_ghost)]
+        proof! { a_clone_is_of_one_kind(*self, kind); }
+        Code { name: self.name(), kind }
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*left == *right)))]
-pub(super) fn same_kind(left: &Kind, right: &Kind) -> bool {
-    *left == *right
 }
 
 #[cfg(test)]

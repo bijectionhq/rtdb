@@ -4234,6 +4234,7 @@ rust/crates/session/src/snapshot_token/named.rs	session_values	verus	keep	r-w1-c
 rust/crates/database/src/attached/placement.rs	read_selection	verus	keep	r-w1-core	Which head a read takes, which tenure an attachment is of, and whether a push can be of a quorum.	design	active
 rust/crates/database/src/replica/quorum_proof.rs	read_selection	verus	keep	r-w1-core	Which head a read takes, which tenure an attachment is of, and whether a push can be of a quorum.	design	active
 rust/crates/value/src/error/code.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
+rust/crates/value/src/error/same_kind.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
 verification/verus/error_codes/area.json	-	verus	keep	r-w1-core	When two error codes are one.	design	active
 verification/verus/error_codes/area.json	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
 verification/verus/error_codes/laws.rs	-	verus	keep	r-w1-core	When two error codes are one.	design	active

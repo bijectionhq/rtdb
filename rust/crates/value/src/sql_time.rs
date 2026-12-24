@@ -5,7 +5,7 @@
 //! is a [`TimestampParseError`]. It becomes an [`Anomaly`] in `into_anomaly`, `into_date_time_parse` and `invalid` alone.
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 #[cfg(verus_keep_ghost)]
 use crate::{

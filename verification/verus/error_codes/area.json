@@ -1,5 +1,5 @@
 {
-  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. The equality and the clone of `Kind`, which its declaration derives, are assumed to be those of its values. Nothing is claimed of the name that a kind gives itself.",
+  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. Nothing is claimed of the name that a kind gives itself.",
   "caller_sources": [
     "rust/crates/value/src/error.rs",
     "rust/crates/database/src/errors.rs"
@@ -9,12 +9,16 @@
   ],
   "required_functions": {
     "proof::code::Code::is": "rust/crates/value/src/error/code.rs",
-    "proof::code::same_kind": "rust/crates/value/src/error/code.rs",
     "proof::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
     "proof::laws::a_code_answers_for_itself_alone": "verification/verus/error_codes/laws.rs",
     "proof::laws::a_code_is_among_those_that_name_it": "verification/verus/error_codes/laws.rs",
-    "proof::carried::Kind::code": "rust/crates/value/src/error/code.rs",
-    "proof::laws::the_codes_of_two_kinds_stay_apart": "verification/verus/error_codes/laws.rs"
+    "proof::laws::the_codes_of_two_kinds_stay_apart": "verification/verus/error_codes/laws.rs",
+    "proof::kind::Kind::code": "rust/crates/value/src/error/code.rs",
+    "proof::same_kind::same_kind": "rust/crates/value/src/error/same_kind.rs",
+    "proof::same_kind::same_conflict": "rust/crates/value/src/error/same_kind.rs",
+    "proof::same_kind::same_route": "rust/crates/value/src/error/same_kind.rs",
+    "proof::same_kind::a_clone_is_of_one_kind": "rust/crates/value/src/error/same_kind.rs",
+    "proof::same_kind::one_kind_of_a_third": "rust/crates/value/src/error/same_kind.rs"
   },
   "controls": {
     "the_kind_is_forgotten": {
@@ -30,23 +34,6 @@
         {
           "file": "rust/crates/value/src/error/code.rs",
           "function": "is",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "same_kind_inverts_left_right": {
-      "defect": "`same_kind` compares `*left == *right` with `!=` in place of `==`.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/error/code.rs",
-          "find": "*left == *right\n}",
-          "replace": "*left != *right\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/error/code.rs",
-          "function": "same_kind",
           "category": "postcondition not satisfied"
         }
       ]
@@ -90,14 +77,65 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/code.rs",
-          "find": "kind: self.clone() }",
-          "replace": "kind: Kind(0) }"
+          "find": "Code { name: self.name(), kind }",
+          "replace": "Code { name: self.name(), kind: Kind::Fault(crate::error::FaultKind::Internal) }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/value/src/error/code.rs",
           "function": "code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_faults_are_one": {
+      "defect": "Every two faults are taken for one kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "(Kind::Fault(a), Kind::Fault(b)) => *a == *b,",
+          "replace": "(Kind::Fault(a), Kind::Fault(b)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "function": "same_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_erased_unit_is_forgotten": {
+      "defect": "Two refusals that name different erased units are taken for one kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "let same = *a == *b;",
+          "replace": "let same = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "function": "same_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_generation_of_a_move_is_forgotten": {
+      "defect": "Two moves to one pool are taken for one kind although their generations differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "*a == *b && *m == *n,",
+          "replace": "*a == *b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "function": "same_route",
           "category": "postcondition not satisfied"
         }
       ]
