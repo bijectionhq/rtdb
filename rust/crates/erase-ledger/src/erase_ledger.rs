@@ -1714,6 +1714,9 @@ struct LedgerCache {
     /// The root that the database was opened from last, and what the markers say of it. An answer about another one is none.
     opened: Option<Root>,
     past: BTreeMap<Uuid, RootPastErases>,
+    /// The ledgers whose marker did not admit a root that was opened here. A head over that root can still be read when a later
+    /// root is asked for, as the birth of a filtered fork does. So they are read whole for as long as the database is open.
+    whole: BTreeSet<Uuid>,
     charge: Option<Arc<MemoryReservation>>,
 }
 
@@ -1722,6 +1725,14 @@ impl LedgerCache {
     fn begin(&mut self, own: Uuid) -> (u64, BTreeMap<Uuid, Arc<CapturedLedger>>) {
         self.begun = self.begun.saturating_add(1);
         (self.begun, self.ledgers.iter().filter(|(db, held)| self.serves(own, **db, held)).map(|(db, held)| (*db, Arc::clone(held))).collect())
+    }
+
+    /// Takes what the markers of the `asked` ledgers say of `root`. No later root leaves out more than one before it.
+    fn open(&mut self, root: Option<Root>, asked: impl IntoIterator<Item = Uuid>, mut past: BTreeMap<Uuid, RootPastErases>) {
+        self.whole.extend(asked.into_iter().filter(|db| !past.contains_key(db)));
+        past.retain(|db, _| !self.whole.contains(db));
+        self.opened = root;
+        self.past = past;
     }
 
     /// Through which entry the rows of the ledger of `db` stay in the bucket.
@@ -1740,12 +1751,14 @@ impl LedgerCache {
         for (db, ledger) in &mut judged {
             if let Some(held) = self.ledgers.get(db) && self.serves(own, *db, held) && !ledger.is_later(held) { *ledger = Arc::clone(held); }
         }
+        // A refresh that began under an earlier root can lack rows that the present one needs. Its reader asks again.
+        if judged.iter().any(|(db, ledger)| !self.serves(own, *db, ledger)) { return Reading::of(own, &judged, &self.birth_masks).erasures; }
         let mut next = judged.clone();
         if turn > self.turn {
             self.turn = turn;
         } else {
             next = self.ledgers.iter()
-                .map(|(db, held)| (*db, Arc::clone(judged.get(db).filter(|judged| self.serves(own, *db, judged)).unwrap_or(held)))).collect();
+                .map(|(db, held)| (*db, Arc::clone(judged.get(db).unwrap_or(held)))).collect();
         }
         let shared = match &self.current {
             Some(current) if same_ledgers(&next, &self.ledgers) => current.clone(),
@@ -1844,12 +1857,12 @@ impl ErasureReader {
     /// stays as it is, and each marker is read once.
     ///
     /// Whoever opens another root asks again. A ledger whose marker does not admit that root is then read whole by the next
-    /// [`Self::refresh`], and so is each one where `root` is `None`.
+    /// [`Self::refresh`], and so is each one where `root` is `None`. It stays whole under every later root.
     ///
     /// Nothing here can keep a database closed. Where a marker or the register is not known, every row is read.
     pub async fn leave_settled(&self, chain: &[Uuid], root: Option<Root>, published: impl Future<Output = Result<bool>>) {
         let Some(root) = root else {
-            self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).opened = None;
+            self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).open(None, chain.iter().copied(), BTreeMap::new());
             return;
         };
         let unread: Vec<Uuid> = {
@@ -1882,8 +1895,7 @@ impl ErasureReader {
             Some((*db, RootPastErases::of(*self.own.as_bytes(), root, settled.through, kept, published)?))
         }).collect();
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        cache.opened = Some(root);
-        cache.past = past;
+        cache.open(Some(root), settled.into_keys(), past);
     }
 
     /// Through which entry the ledger of `issuer` is settled, and what its marker says of the roots of this database.
@@ -3003,6 +3015,9 @@ mod tests {
             reader.leave_settled(&[issuer], other, std::future::ready(Ok(true))).await;
             let whole = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
             assert!(whole.left_out(None).is_empty() && whole.table(&docs).unwrap().mark(Iid([4; 16])).is_some());
+            // A filtered fork is then born from root 8, while a head over the other root is still open.
+            reader.leave_settled(&[issuer], Some(root(8)), std::future::ready(Ok(true))).await;
+            assert_eq!(reader.left_through(issuer), None, "a later root leaves out no more, also where the ledger is read again");
         }
     }
 

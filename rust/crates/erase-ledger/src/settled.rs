@@ -131,6 +131,11 @@ pub async fn frontier(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<O
 impl Marked {
     /// What is known of the roots of `database`. The marker names each database of the family that its review knew. So one that
     /// it does not name was born since, and it is judged by the root that its birth names, which another database published.
+    ///
+    /// It does not name one that had ended either, and such a one can own a birth root on the way: a fork of a fork borrows the
+    /// catalog of its parent, which can end first. The birth of the ended one then answers. The answer stays right, since each
+    /// review judges every root that a living database reads, a borrowed one among them. A fork that was born after the review
+    /// has its root from a database that the review judged.
     pub(crate) async fn kept_of(&self, store: &UnitStore, database: Uuid) -> Result<Kept> {
         if let Some(kept) = self.kept.get(database.as_bytes()) { return Ok(kept.clone()); }
         let mut born = database;
