@@ -8,9 +8,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+// `verus_spec` lets a proof in another module read the value of a constant.
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const MIN_CALENDAR_YEAR: i32 = -999_999_999;
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const MAX_CALENDAR_YEAR: i32 = 999_999_999;
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const MIN_EPOCH_DAY: i64 = -365_243_219_162;
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const MAX_EPOCH_DAY: i64 = 365_241_780_471;
 
 /// 2,500,000 cycles of 400 years. Added to a year or a day of the calendar, it leaves no negative number.

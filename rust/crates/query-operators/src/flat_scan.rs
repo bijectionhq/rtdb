@@ -10,6 +10,9 @@
 use rtdb_value::flat_truth;
 
 use crate::truth_rows::{Admits, decided_words, packed};
+// The names under which a call with a ghost argument reaches the two.
+#[cfg(verus_keep_ghost)]
+use crate::truth_rows::{_VERUS_VERIFIED_decided_words, _VERUS_VERIFIED_packed};
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::flat_truth::{Flat, placed};

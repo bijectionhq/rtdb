@@ -8967,6 +8967,7 @@ rust/crates/value/src/scalar_order.rs	flat_truth	verus	keep	r-w4-query	A row, a 
 rust/crates/value/src/key_order.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/value/src/lex.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/value/src/lex_native.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/value/src/byte_order_keys.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/value/src/word_bits.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/query-operators/src/truth_rows.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 verification/verus/flat_truth/area.json	-	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
