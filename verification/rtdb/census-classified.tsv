@@ -1526,7 +1526,7 @@ rust/crates/keys/src/keyrings.rs	named_objects	shell	copies the object names of 
 rust/crates/keys/src/keyrings.rs	now	shell	reads the clock
 rust/crates/keys/src/keyrings.rs	puncture_object	shell	clears the lease under its lock and passes the puncture to update_in_step; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), ring (this file), clear (keys/src/keyrings/leases.rs), update_in_step (keys/src/keyrings/keyring.rs)
 rust/crates/keys/src/keyrings.rs	recorded_objects	shell	copies the object names of the keyring that held returns; open callees: held (this file)
-rust/crates/keys/src/keyrings.rs	retire	shell	clears the lease under its lock and passes the ring to Keyrings::retire; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), clear (keys/src/keyrings/leases.rs), retire (keys/src/keyrings/keyring.rs)
+rust/crates/keys/src/keyrings.rs	finish_retirement	shell	clears the lease under its lock and passes the ring to Keyrings::retire; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), clear (keys/src/keyrings/leases.rs), retire (keys/src/keyrings/keyring.rs)
 rust/crates/keys/src/keyrings.rs	settle	shell	passes the answer of the key home to regions; open callees: regions (this file), settle (keys/src/keyrings/keyring.rs)
 rust/crates/keys/src/keyrings.rs	successor	shell	fetches the keyring and passes the leaf to successor_for; open callees: keyring (this file)
 rust/crates/keys/src/keyrings.rs	successor_for	shell	passes the leaf to Keyring::successor_for; open callees: successor_for (keys/src/keyrings/keyring/rotation.rs)

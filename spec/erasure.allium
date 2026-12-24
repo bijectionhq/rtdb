@@ -1463,6 +1463,7 @@ rule PurgeWaitsForTurns {
 -- A failed or partially applied swap closes each discardable physical name before retiring or puncturing any upload keyring.
 -- A competing claim, another sealing ring, live successor reach or unresolved provider send keeps its claim pending.
 -- The exact primary keyring revision retired by a discard may name only the closed objects of that discard.
+-- No other claim of the issuer may name that keyring, by a list read after the names were closed and before the revision.
 -- A newly registered name invalidates the conditional retirement and preserves the outstanding claims.
 -- The ledger retirement journal authorizes closure of its exact entry and selector pages before physical removal.
 

@@ -9482,3 +9482,15 @@ verification/verus/typed_value_order/outside.rs	-	verus	keep	r-w1-core	The canon
 verification/verus/typed_value_order/outside.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
 verification/verus/typed_value_order/proof.rs	-	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
 verification/verus/typed_value_order/proof.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
+rust/crates/blob/src/object/gathering.rs	ring_end	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	design	active
+rust/crates/reclaim/src/ring_end.rs	ring_end	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	design	active
+rust/crates/keys/src/keyrings/keyring.rs	ring_end	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	inferred	active
+rust/crates/erasure/src/passes/collection.rs	ring_end	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	inferred	active
+rust/crates/erasure/src/passes/erasure/swap.rs	ring_end	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	inferred	active
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	ring_end	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	inferred	active
+verification/verus/ring_end/area.json	-	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	design	active
+verification/verus/ring_end/area.json	ring_end	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	design	active
+verification/verus/ring_end/laws.rs	-	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	design	active
+verification/verus/ring_end/laws.rs	ring_end	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	design	active
+verification/verus/ring_end/proof.rs	-	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	design	active
+verification/verus/ring_end/proof.rs	ring_end	verus	keep	r-w1-core	A keyring is destroyed only when no claim and no stored or unread name needs it (no Lean rule) (ring_end)	design	active

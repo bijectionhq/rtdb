@@ -7,10 +7,10 @@ use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::{LandedSwaps, UploadTag}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
-use rtdb_unit_store::keyrings::{KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
+use rtdb_unit_store::keyrings::{KeptRing, KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
-use rtdb_reclaim::{DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope, Witness, classify_deadline_incident, judge_deadline};
+use rtdb_reclaim::{DeadlineVerdict, IncidentKind, NameEvidence, PuncturePlan, PunctureScope, RingClaims, RingKept, Witness, classify_deadline_incident, judge_deadline};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};
 use uuid::Uuid;
 
@@ -249,20 +249,18 @@ fn can_rebuild(moved: &Anomaly, rebuilds: usize) -> bool {
 }
 
 /// All discardable names have been closed against new uploads. Retirement
-/// also requires that every name on this exact revision belongs to the discard.
+/// also requires that every name on this exact revision belongs to the discard, and that no other claim names the ring.
 async fn retire_discarded(
-    units: &UnitStore, ring: KeyringId, claims: &[rtdb_unit_store::publication::claims::ClaimName],
+    units: &UnitStore, ring: KeyringId, claims: &[rtdb_unit_store::publication::claims::ClaimName], others: RingClaims,
 ) -> Result<()> {
     let Some(inventory) = units.keys().inventory(ring).await? else { return Ok(()) };
-    let closed: BTreeSet<_> = claims.iter().filter(|claim| claim.ring == Some(ring))
-        .map(|claim| claim.object.as_str()).collect();
-    for name in inventory.names().into_iter().flatten() {
-        if !closed.contains(name.as_str()) {
-            return Err(rtdb_blob::error::Error::ConflictingObject(name.clone()).into());
-        }
+    let given_up = claims.iter().filter(|claim| claim.ring == Some(ring))
+        .map(|claim| (claim.object.to_string(), NameEvidence::GivenUp)).collect();
+    match inventory.condemn(others, &given_up) {
+        Ok(condemned) => Ok(condemned.retire().await?),
+        Err(KeptRing { kept: RingKept::Unread(_), name: Some(name), .. }) => Err(rtdb_blob::error::Error::ConflictingObject(name).into()),
+        Err(kept) => Err(kept.refusal().into()),
     }
-    inventory.retire().await?;
-    Ok(())
 }
 
 pub(super) struct EraseSwap<'a> {
@@ -364,14 +362,14 @@ impl<'a> EraseSwap<'a> {
         if claimed.is_empty() {
             return Ok(());
         }
-        crate::Reclamation::over(self.storage, self.time.clone())
+        let reserved = crate::Reclamation::over(self.storage, self.time.clone())
             .reserve_swap_discard(issuer, &claimed).await?;
         let rings: BTreeSet<_> = claimed.iter().filter_map(|claim| claim.ring).collect();
         if !rings.is_empty() {
             // F13-Q13: record L_KEY lease before retiring any upload keyring so a crash cannot hide it.
             self.record_unbounded_key_lease(issuer).await?;
             for &ring in &rings {
-                retire_discarded(self.storage.units(), ring, &claimed).await?;
+                retire_discarded(self.storage.units(), ring, &claimed, reserved.claims_on(ring)).await?;
                 self.require_ring_settled(ring, false).await?;
             }
             self.record_unbounded_key_lease(issuer).await?;
@@ -430,7 +428,7 @@ impl<'a> EraseSwap<'a> {
         if discardable.is_empty() {
             return Ok(());
         }
-        crate::Reclamation::over(self.storage, self.time.clone())
+        let reserved = crate::Reclamation::over(self.storage, self.time.clone())
             .reserve_swap_discard(issuer, &discardable).await?;
         let retire_rings: BTreeSet<_> = discardable.iter()
             .filter_map(|claim| claim.ring)
@@ -442,7 +440,7 @@ impl<'a> EraseSwap<'a> {
             self.record_unbounded_key_lease(issuer).await?;
         }
         for &ring in &retire_rings {
-            retire_discarded(self.storage.units(), ring, &discardable).await?;
+            retire_discarded(self.storage.units(), ring, &discardable, reserved.claims_on(ring)).await?;
             self.require_ring_settled(ring, false).await?;
         }
         let mut key_retired = !retire_rings.is_empty();
@@ -1097,8 +1095,11 @@ async fn discard_refuses_a_ring_that_also_covers_another_unit() {
     let object = ObjectKey::new("~objects/a/kept").unwrap();
     let seal = keys.assign(&object).await.unwrap().seal;
     keys.publish().await.unwrap();
-    let refusal = retire_discarded(&store, seal.ring(), &[]).await.unwrap_err();
+    let claims = |others| RingClaims::read(others, rtdb_blob::Observed::now());
+    let refusal = retire_discarded(&store, seal.ring(), &[], claims(false)).await.unwrap_err();
     assert_eq!(refusal.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT);
+    let claimed = retire_discarded(&store, seal.ring(), &[], claims(true)).await.unwrap_err();
+    assert_eq!(claimed.code, rtdb_blob::error::KEY_HOME_BUSY);
     assert_eq!(store.keys().settle(seal.ring()).await.unwrap(), KeyringRegions::Live);
 }
 

@@ -766,6 +766,8 @@ rule EraseImageRetirement {
     -- A failed sample, arm, CAS or regional follow leaves the claim or retirement record available for replay.
     -- Multiple roots and retrying passes merge deadlines by maximum per scope, with overflow covered by the unbounded maximum.
     -- An absent upload ring with another outstanding claim stays creatable.
+    -- A keyring is destroyed only by one decision over its names at one revision: no other claim names it, by a list that answered before the names were read, and each named object is missing or given up. A name without an answer keeps it, and the refusal says what it waits for.
+    -- The keyring of a late upload also stays while an erase job has a claim under it.
     -- Missing uploads require a nonempty set of tagged rings, and that none of them opens the object any more in either region, before their claims leave.
     -- A keyring opens an object no more once it is retired, once the object is punctured under it, or, for an object that it does not name, once every ordinal without a name is punctured.
     -- Ordinals without a name are punctured only when no other claim names the keyring, so no undecided upload loses its key.

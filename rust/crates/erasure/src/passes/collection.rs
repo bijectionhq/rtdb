@@ -39,9 +39,10 @@ use futures::StreamExt;
 use rtdb_fold_persisted::durable_roots;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_directory, reachable_index_pages, reachable_pages, recorded_pages};
 use rtdb_catalog::Successors;
-use rtdb_blob::{Dated, Gathering, Listing, ReadSince, Walked, key::ObjectKey};
+use rtdb_blob::{Dated, Gathering, Listing, Observed, ReadSince, Walked, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
-use rtdb_unit_store::keyrings::{KeyringRegions, Unnamed};
+use rtdb_unit_store::keyrings::{KeptRing, KeyringRegions, Unnamed};
+use rtdb_reclaim::{NameEvidence, RingClaims, RingKept};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
@@ -130,6 +131,13 @@ impl RetirementLeases {
 enum Puncture {
     Recorded(UnitSeal),
     Settled,
+}
+
+/// What the claims of an issuer say of the keyrings of its discarded uploads, once the names of those were closed.
+pub(super) struct DiscardedRings { others: BTreeSet<KeyringId>, answered: Observed }
+
+impl DiscardedRings {
+    pub(super) fn claims_on(&self, ring: KeyringId) -> RingClaims { RingClaims::read(self.others.contains(&ring), self.answered) }
 }
 
 #[derive(Default)]
@@ -2514,9 +2522,10 @@ impl Reclamation<'_> {
     /// A failed swap owns only the exact attempt's unshared uploads.
     /// Sample before reading claim ownership and successor reach, then close
     /// before touching any ring. An unanswered upload keeps its claim until its keyring opens it no more.
+    /// Answers what the last list of the issuer's claims says of the keyrings: the discard ends `claims` and no other.
     pub(super) async fn reserve_swap_discard(
         &self, issuer: Uuid, claims: &[rtdb_unit_store::publication::claims::ClaimName],
-    ) -> Result<()> {
+    ) -> Result<DiscardedRings> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
         for claim in claims {
@@ -2541,7 +2550,12 @@ impl Reclamation<'_> {
                     format!("Swap upload {key} is still protected")));
             }
         }
-        Ok(())
+        let listed = records.claims_listing(issuer).await?;
+        let answered = listed.answered();
+        let others = listed.into_value().into_values().flatten().filter(|owner| !claims.iter().any(|claim| {
+            owner.db == claim.database && owner.claimant == claim.claimant && owner.ring == claim.ring && owner.object == claim.object
+        })).filter_map(|owner| owner.ring).collect();
+        Ok(DiscardedRings { others, answered })
     }
 
     /// The seals of those of `keys` stored and sealed under a keyring, for a caller that knows the damaged ones already.
@@ -2662,12 +2676,14 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         // Read claims before names: a rooted uploader covers its units before releasing
         // its claim. Reading in reverse order can miss both halves of that handover.
-        let other_rings: BTreeSet<_> = if rings.is_empty() {
-            BTreeSet::new()
+        let (other_rings, claims_answered): (BTreeSet<_>, _) = if rings.is_empty() {
+            (BTreeSet::new(), Observed::now())
         } else {
-            collection.claims(db).await?.into_values().flatten()
+            let claims = collection.claims_listing(db).await?;
+            let answered = claims.answered();
+            (claims.into_value().into_values().flatten()
                 .filter(|claim| !releasing_claims.contains(claim.key()))
-                .filter_map(|claim| claim.ring).collect()
+                .filter_map(|claim| claim.ring).collect(), answered)
         };
         for (ring, RingWork { scopes, objects }) in rings {
             let has_other_claims = other_rings.contains(&ring);
@@ -2706,26 +2722,33 @@ impl Reclamation<'_> {
                 }
                 continue;
             }
-            let mut stored = false;
+            let mut shown = BTreeMap::new();
             for name in inventory.names().into_iter().flatten() {
                 match self.storage.store().head_fresh(&ObjectKey::new(name)?).await {
-                    Err(StorageError::MissingObject(_)) => {}
+                    Err(StorageError::MissingObject(_)) => { shown.insert(name.clone(), NameEvidence::Missing); }
                     // A damaged object is stored all the same.
-                    Ok(_) | Err(StorageError::InvalidRange { .. } | StorageError::CorruptUnit { .. }) => { stored = true; break; }
+                    Ok(_) | Err(StorageError::InvalidRange { .. } | StorageError::CorruptUnit { .. }) => {
+                        shown.insert(name.clone(), NameEvidence::Stored);
+                        break;
+                    }
                     Err(error) => return Err(error.into()),
                 }
             }
-            if !stored {
-                leases.prepare(self, &scopes).await?;
-                inventory.retire().await?;
-                require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
-                retired.insert(ring);
-            } else if !late.is_empty() {
-                // The keyring stays for the objects that it names. Every claimed upload under it is settled, and the ledger's
-                // units, which make no claim, have keyrings of their own. So nothing reads an ordinal without a name.
-                leases.prepare(self, &scopes).await?;
-                let gone = keys.withdraw(ring, &late, Unnamed::Withdrawn).await?;
-                unopened.extend(gone.into_iter().map(|object| (ring, object)));
+            match inventory.condemn(RingClaims::read(has_other_claims, claims_answered), &shown) {
+                Ok(condemned) => {
+                    leases.prepare(self, &scopes).await?;
+                    condemned.retire().await?;
+                    require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
+                    retired.insert(ring);
+                }
+                Err(KeptRing { kept: RingKept::Stored(_), .. }) => if !late.is_empty() {
+                    // The keyring stays for the objects that it names. Every claimed upload under it is settled, and the ledger's
+                    // units, which make no claim, have keyrings of their own. So nothing reads an ordinal without a name.
+                    leases.prepare(self, &scopes).await?;
+                    let gone = keys.withdraw(ring, &late, Unnamed::Withdrawn).await?;
+                    unopened.extend(gone.into_iter().map(|object| (ring, object)));
+                },
+                Err(kept) => return Err(kept.refusal().into()),
             }
         }
         leases.finish(self).await?;

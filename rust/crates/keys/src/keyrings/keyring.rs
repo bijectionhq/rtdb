@@ -15,6 +15,8 @@ use std::{
 use keyhome::{Change, Error, Held, Key32, Result};
 use logkeeper_proto::{MutationSends, Sent};
 use logkeeper_contract::effects::Entropy;
+use rtdb_blob::{Dated, ReadSince};
+use rtdb_reclaim::{NameEvidence, RingClaims, RingEnded, RingKept};
 use rtdb_value::ordered_hex::hex_bytes;
 
 use super::{
@@ -45,14 +47,45 @@ enum Inventory<'a> {
     Live { base: keyhome::StoredKey<'a>, names: Vec<String> },
 }
 
-/// A single-use retirement decision bound to the primary revision that supplied the names.
+/// The names of one keyring at one primary revision, and the place at which their reading began.
 pub struct RingInventory<'a> {
     owner: &'a super::UnitKeyrings,
     ring: super::KeyringId,
+    since: ReadSince,
     inventory: Inventory<'a>,
 }
 
-impl RingInventory<'_> {
+/// The permission to destroy one keyring at the revision that its inventory read. Only [`RingInventory::condemn`] makes it,
+/// and nothing else destroys a keyring that still opens.
+#[must_use]
+pub struct CondemnedRing<'a> { condemned: RingInventory<'a>, _ended: RingEnded }
+
+/// A keyring that stays, and what it waits for.
+#[derive(Debug)]
+pub struct KeptRing {
+    ring: super::KeyringId,
+    pub kept: RingKept,
+    /// The object that `kept` speaks of.
+    pub name: Option<String>,
+}
+
+impl KeptRing {
+    /// The refusal for a caller that tries again: nothing was written.
+    pub fn refusal(&self) -> rtdb_blob::error::Error {
+        let name = self.name.as_deref().unwrap_or_default();
+        rtdb_blob::error::Error::KeyHomeBusy {
+            key: super::keyring_name(self.ring.keyring).as_str().to_owned(),
+            message: match self.kept {
+                RingKept::Claimed => "The keyring waits for the claim of another upload".into(),
+                RingKept::NamesReadEarly => "The keyring waits for a list of its names that is read after the claims".into(),
+                RingKept::Stored(_) => format!("The keyring waits for the deletion of {name}"),
+                RingKept::Unread(_) => format!("The keyring waits for an answer about {name}"),
+            },
+        }
+    }
+}
+
+impl<'a> RingInventory<'a> {
     pub fn names(&self) -> Option<&[String]> {
         match &self.inventory {
             Inventory::Absent => None,
@@ -60,16 +93,34 @@ impl RingInventory<'_> {
         }
     }
 
-    /// The caller has ruled out outstanding claims and checked every name for absence.
-    /// A concurrent registration invalidates that evidence, even on another node.
+    /// Asks for every reason to keep the keyring. A name that `shown` does not have counts as unread, so it keeps the keyring.
+    pub fn condemn(self, claims: RingClaims, shown: &BTreeMap<String, NameEvidence>) -> std::result::Result<CondemnedRing<'a>, KeptRing> {
+        let names = self.names().unwrap_or_default();
+        let found: Vec<_> = names.iter().map(|name| shown.get(name).copied().unwrap_or(NameEvidence::Unread)).collect();
+        match RingEnded::decide(claims, self.since, &found) {
+            Ok(ended) => Ok(CondemnedRing { condemned: self, _ended: ended }),
+            Err(kept) => {
+                let name = match kept {
+                    RingKept::Stored(at) | RingKept::Unread(at) => names.get(at).cloned(),
+                    RingKept::Claimed | RingKept::NamesReadEarly => None,
+                };
+                Err(KeptRing { ring: self.ring, kept, name })
+            }
+        }
+    }
+}
+
+impl CondemnedRing<'_> {
+    /// Destroys the keyring. A registration since the inventory changed the revision, also from another node, and is refused
+    /// as a conflict.
     pub async fn retire(self) -> rtdb_blob::error::Result<()> {
-        let ring = self.ring;
-        let slot = self.owner.leases.slot(ring);
+        let RingInventory { owner, ring, inventory, .. } = self.condemned;
+        let slot = owner.leases.slot(ring);
         let _guard = slot.lock().await;
         slot.clear();
         let name = super::keyring_name(ring.keyring);
-        let home = self.owner.lineages.home();
-        let change = match &self.inventory {
+        let home = owner.lineages.home();
+        let change = match &inventory {
             Inventory::Absent => Change::Create(RETIRING),
             Inventory::Live { base, .. } => Change::Replace { base, payload: RETIRING },
         };
@@ -77,7 +128,7 @@ impl RingInventory<'_> {
         match home.commit(&path(ring.lineage, &name), change).await.map_err(failed)?.held {
             Held::Retired => Ok(()),
             Held::Live(held) if held.payload() == RETIRING => {
-                self.owner.keyrings.retire(ring.lineage, &name).await.map_err(failed)
+                owner.keyrings.retire(ring.lineage, &name).await.map_err(failed)
             }
             Held::Live(_) | Held::Absent => Err(failed(Error::Conflict)),
         }
@@ -90,12 +141,14 @@ impl super::UnitKeyrings {
     pub async fn inventory(&self, ring: super::KeyringId) -> rtdb_blob::error::Result<Option<RingInventory<'_>>> {
         let name = super::keyring_name(ring.keyring);
         let failed = |error| super::keyring_error(ring, error);
-        let current = self.lineages.home().commit(&path(ring.lineage, &name), Change::Keep).await.map_err(failed)?;
-        let inventory = match current.held {
+        let path = path(ring.lineage, &name);
+        let current = Dated::read(self.lineages.home().commit(&path, Change::Keep)).await.map_err(failed)?;
+        let since = current.since();
+        let inventory = match current.into_value().held {
             Held::Retired => return Ok(None),
             Held::Absent => Inventory::Absent,
             Held::Live(base) if base.payload() == RETIRING => {
-                self.retire(ring).await?;
+                self.finish_retirement(ring).await?;
                 return Ok(None);
             }
             Held::Live(base) => {
@@ -104,7 +157,7 @@ impl super::UnitKeyrings {
                 Inventory::Live { base, names }
             }
         };
-        Ok(Some(RingInventory { owner: self, ring, inventory }))
+        Ok(Some(RingInventory { owner: self, ring, since, inventory }))
     }
 }
 

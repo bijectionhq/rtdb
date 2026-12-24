@@ -1163,7 +1163,8 @@ class ReclamationShellTests(ShellCase):
         law = "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring"
         for original, mutant in (
             ("            if has_other_claims {", "            if false {"),
-            ("collection.claims(db).await?.into_values().flatten()", "collection.claims(db).await.unwrap_or_default().into_values().flatten()"),
+            ("let answered = claims.answered();", "let answered = Observed::now();"),
+            ("RingClaims::read(has_other_claims, claims_answered)", "RingClaims::read(false, claims_answered)"),
             ("let Some(inventory) = keys.inventory(ring).await? else {", "let Some(inventory) = None else {"),
             ("if let Puncture::Recorded(seal) = puncture {", "if false {"),
         ):
@@ -1470,9 +1471,9 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring",
-            ("StorageError::CorruptUnit { .. }) => { stored = true; break; }\n"
+            ("shown.insert(name.clone(), NameEvidence::Stored);\n                        break;\n                    }\n"
              "                    Err(error) => return Err(error.into()),"),
-            (("StorageError::CorruptUnit { .. }) => { stored = true; break; }\n"
+            (("shown.insert(name.clone(), NameEvidence::Stored);\n                        break;\n                    }\n"
               "                    Err(error) => {},"),),
         )
 
