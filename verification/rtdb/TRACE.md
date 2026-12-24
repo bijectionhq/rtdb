@@ -934,6 +934,8 @@ The table says what is registered. A run record says what passed.
 | [`deadline_append`](../verus/deadline_append/area.json) | 7 | 4 | `rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs` |
 | [`deadline_rebuild`](../verus/deadline_rebuild/area.json) | 9 | 12 | `rust/crates/history/src/row_deadline/removal.rs` |
 | [`deadline_step`](../verus/deadline_step/area.json) | 6 | 3 | `rust/crates/log/src/deadline/step.rs` |
+| [`deadline_rebuild`](../verus/deadline_rebuild/area.json) | 9 | 7 | `rust/crates/history/src/row_deadline/removal.rs` |
+| [`deadline_step`](../verus/deadline_step/area.json) | 7 | 8 | `rust/crates/log/src/deadline/step.rs` |
 | [`decided_once`](../verus/decided_once/area.json) | 64 | 27 | `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/tx/src/model/granted.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/transact/held.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/row_step.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/retry_identity/ledger.rs` |
 | [`decimal20`](../verus/decimal20/area.json) | 7 | 2 | `rust/crates/value/src/decimal20.rs`, `rust/crates/value/src/lex.rs` |
 | [`decimal_coefficient`](../verus/decimal_coefficient/area.json) | 9 | 9 | `rust/crates/value/src/order/coefficient.rs` |
@@ -1345,6 +1347,7 @@ The table says what is registered. A run record says what passed.
 | [`seat_recovery`](../verus/seat_recovery/area.json) | 8 | 12 | `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/recovery/machine.rs` |
 | [`seat_serving`](../verus/seat_serving/area.json) | 8 | 7 | `rust/crates/writer/src/pipeline/seat/serving.rs` |
 | [`seat_tenure`](../verus/seat_tenure/area.json) | 10 | 7 | `rust/crates/writer/src/pipeline/seat/tenure_step.rs` |
+| [`seat_turn`](../verus/seat_turn/area.json) | 19 | 19 | `rust/crates/log/src/seat/turn.rs` |
 | [`seat_view`](../verus/seat_view/area.json) | 17 | 17 | `rust/crates/writer/src/pipeline/seat/view.rs` |
 | [`section_activation`](../verus/section_activation/area.json) | 17 | 8 | `rust/crates/index/src/activation_step.rs` |
 | [`section_blocks`](../verus/section_blocks/area.json) | 22 | 11 | `rust/crates/index/src/section/blocks.rs`, `rust/crates/index/src/section/clock.rs` |

@@ -22,4 +22,15 @@ fn the_second_of_two_steps_from_the_same_roots_is_refused<T: Copy + PartialEq>(r
     }
 }
 
+/// A publication that changes no root is taken by the head that names those roots.
+fn a_publication_that_changes_nothing_is_taken(roots: u64) -> (out: bool)
+    requires exact::<u64>(),
+    ensures out,
+{
+    match Step::same(roots).over(roots, false) {
+        Placed::Names(next) => next == roots,
+        _ => false,
+    }
+}
+
 }

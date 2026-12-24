@@ -1,0 +1,359 @@
+{
+  "summary": "What a seat does next. It sends only while nothing speaks against its authority and no append of it is in doubt. An append is told as stored only after a quorum reply for exactly that packet and while the cell held its authority; one whose outcome is unknown is told as unknown, and nothing is sent after it before it is settled. A frame sealed for another segment is never sent. A recovery takes the head only if it continues the last segment that the seat knows of. That the flags are set before the capability is given back is read, not proved.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/seat.rs"
+  ],
+  "required_functions": {
+    "proof::turn::standing": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::frame_fits": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::outgrows": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::registered": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::mark": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::leaves_nothing": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::told": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::extends_lease": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::leads": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::must_leave": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::tenure_holds": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::follows_tip": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::after_reseal": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::after_seal": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::after_live_error": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::installs": "rust/crates/log/src/seat/turn.rs",
+    "proof::turn::dropped_prefix": "rust/crates/log/src/seat/turn.rs",
+    "proof::laws::a_seat_sends_only_if_no_answer_spoke_against_it": "verification/verus/seat_turn/laws.rs",
+    "proof::laws::an_append_in_doubt_is_told_as_unknown": "verification/verus/seat_turn/laws.rs"
+  },
+  "controls": {
+    "a_doubt_does_not_stop_the_seat": {
+      "defect": "A seat with an append in doubt sends the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "        Standing::Doubtful\n    } else {",
+          "replace": "        Standing::Open\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_of_another_segment_is_sent": {
+      "defect": "A frame that was sealed for another segment is sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "Some(sealed_for) => sealed_for == segment,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "frame_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_held_records_are_not_counted": {
+      "defect": "The records that the segment holds are not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "held > most || count > most - held",
+          "replace": "held > most || count > most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "outgrows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_roll_borrows_the_old_registration": {
+      "defect": "A fresh segment is used under the registration of the one before.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "Some(registered) => registered == segment,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "registered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_answer_marks_nothing": {
+      "defect": "An unknown outcome leaves no mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "        Answer::Unknown => Mark::Doubtful,",
+          "replace": "        Answer::Unknown => Mark::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equivocated_segment_counts_as_known": {
+      "defect": "A segment that holds a batch of someone else counts as known.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "        Answer::Fenced | Answer::Unavailable | Answer::Corrupted | Answer::Refused => true,\n        Answer::Done | Answer::Equivocated |",
+          "replace": "        Answer::Fenced | Answer::Unavailable | Answer::Corrupted | Answer::Refused | Answer::Equivocated => true,\n        Answer::Done |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "leaves_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_told_after_the_cell_lost_its_authority": {
+      "defect": "An append is told as stored although the cell no longer had its write authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "if verified && cell_holds {",
+          "replace": "if verified {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_doubtful_segment_extends_the_lease": {
+      "defect": "An append extends the lease of a segment that has another one in doubt.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "        (Told::Stored, Standing::Open) => true,",
+          "replace": "        (Told::Stored, Standing::Open | Standing::Doubtful) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "extends_lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_that_is_done_leads": {
+      "defect": "The seat answers alone after its writer asked for a new segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "Standing::Open => lease_holds && !writer_done,",
+          "replace": "Standing::Open => lease_holds,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "leads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fenced_segment_is_kept": {
+      "defect": "A seat stays on a segment that it lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "        Standing::Open => writer_done,\n        Standing::Fenced | Standing::Doubtful => true,",
+          "replace": "        Standing::Open | Standing::Fenced => writer_done,\n        Standing::Doubtful => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "must_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_caller_of_another_epoch_acts_for_the_seat": {
+      "defect": "A caller at another epoch is taken for the owner of the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "Some((at, same)) => at == epoch && same,",
+          "replace": "Some((_, same)) => same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "tenure_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_after_an_unknown_one_is_taken": {
+      "defect": "The recovery takes a head whose segment does not follow the last one that the seat knows.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "Some(before) => before == tip,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "follows_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reseal_in_doubt_is_the_answer": {
+      "defect": "A reseal with an unknown outcome ends the recovery, although the head may have moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "        Answer::Unknown => Onward::ReadHead,\n        Answer::EquivocatedInDoubt",
+          "replace": "        Answer::Unknown => Onward::Stop,\n        Answer::EquivocatedInDoubt"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "after_reseal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_judge_that_refused_is_asked_again": {
+      "defect": "The seal is sent again after a judge refused it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "    if judged {",
+          "replace": "    if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "after_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contradicting_evidence_is_waited_out": {
+      "defect": "The seat waits after evidence that contradicts itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "Answer::Corrupted => Live::Withdraw,",
+          "replace": "Answer::Corrupted => Live::Wait,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "after_live_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_of_another_writer_is_installed": {
+      "defect": "A segment of another writer is installed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "    same_writer && (bound || between == 0",
+          "replace": "    (bound || between == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "installs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_segment_is_dropped": {
+      "defect": "A segment that nobody dropped is counted as dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "        if !dropped(&tail[count]) {\n            return count;\n        }",
+          "replace": "        if !dropped(&tail[count]) {\n            return count + 1;\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "dropped_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_doubt_is_forgotten_over_time": {
+      "defect": "A doubt that a later answer followed is forgotten.",
+      "mutate": [
+        {
+          "file": "verification/verus/seat_turn/laws.rs",
+          "find": "    standing(fenced, false, unknown)",
+          "replace": "    standing(fenced, false, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_turn/laws.rs",
+          "function": "a_seat_sends_only_if_no_answer_spoke_against_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_append_in_doubt_is_not_owed": {
+      "defect": "An append in doubt is counted as one that left nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/seat_turn/laws.rs",
+          "find": "(heard, leaves_nothing(answer),",
+          "replace": "(heard, true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_turn/laws.rs",
+          "function": "an_append_in_doubt_is_told_as_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

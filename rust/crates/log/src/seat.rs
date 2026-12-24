@@ -34,10 +34,12 @@ mod selection;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod settle_claims;
 mod settlement;
+mod turn;
 
 use owed::{OwedRows, Reply};
 use settle_claims::{Disagrees, Settled};
 use settlement::{Found, Seen};
+use turn::{Answer, Live, Mark, Onward, Standing, Told};
 pub use {held::PacketsHeldNow, owed::NoneOwedNow, owned::HeadOwnedNow};
 
 /// The physical segment installed by the seal, as opened to the seat's registrar.
@@ -308,7 +310,9 @@ impl Stand {
     pub fn unknown_seen(&self) -> bool { self.unknown_seen.load(Ordering::Acquire) }
 
     /// Whether no fence or unknown append outcome has been observed on this stand.
-    pub fn is_current_authority(&self) -> bool { !self.fence_seen() && !self.unknown_seen() }
+    pub fn is_current_authority(&self) -> bool { self.standing(false) == Standing::Open }
+
+    fn standing(&self, withdrawn: bool) -> Standing { turn::standing(self.fence_seen(), withdrawn, self.unknown_seen()) }
 
     /// The segment in this stand covering `at`, paired with its certified sealed end
     /// (`None` for the active segment, `Some(successor.predecessor_end())` for fenced tail segments).
@@ -365,7 +369,7 @@ const OUT_OF_LIMIT: i64 = i64::MAX;
 
 impl Seat {
     pub(crate) fn accepts_epoch(&self, epoch: u64) -> bool {
-        self.settlement_origin.get().is_none_or(|(_, sending_epoch)| *sending_epoch == epoch)
+        turn::tenure_holds(true, self.settlement_origin.get().map(|(_, sending_epoch)| (*sending_epoch, true)), epoch)
     }
 
     pub(crate) fn bind_origin(&self, log: &DatabaseLog, epoch: u64) -> WriteResult<&DatabaseLog> {
@@ -373,7 +377,7 @@ impl Seat {
             return Err(Refusal::Fenced.into());
         }
         let (origin, sending_epoch) = self.settlement_origin.get_or_init(|| (log.clone(), epoch));
-        if *sending_epoch != epoch || origin.db != log.db {
+        if !turn::tenure_holds(true, Some((*sending_epoch, origin.db == log.db)), epoch) {
             return Err(Refusal::Fenced.into());
         }
         Ok(origin)
@@ -564,11 +568,11 @@ impl Seat {
         Ok(())
     }
 
-    fn acknowledged_registration(&self) -> Option<u128> {
-        let segment = self.stand().segment.id;
-        self.registration.as_ref()
-            .and_then(|registration| lock(registration).acknowledged.filter(|(registered, _)| *registered == segment))
-            .map(|(_, binding)| binding)
+    /// Whether the gate for registrations, where the seat has one, lets its segment be used.
+    fn is_registered(&self) -> bool {
+        let acknowledged = self.registration.as_ref()
+            .and_then(|registration| lock(registration).acknowledged.map(|(registered, _)| registered.0));
+        turn::registered(self.registration.is_some(), acknowledged, self.stand().segment.id.0)
     }
 
     pub fn with_append_capacity(mut self, capacity: Option<Arc<AppendCapacity>>) -> Self {
@@ -647,8 +651,10 @@ impl Seat {
         let Some(judge) = self.lease_clock.as_ref() else { return false };
         let Some(lease) = lock(&stand.head_lease).clone() else { return false };
         let holder_rate_ppm = (judge.holder_rate_ppm)();
-        judge.clock.holds(&lease, stand.segment.db(), judge.quiet, holder_rate_ppm)
-            && !self.is_withdrawn() && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()
+        let lease_holds = judge.clock.holds(&lease, stand.segment.db(), judge.quiet, holder_rate_ppm);
+        let standing = stand.standing(self.is_withdrawn());
+        // The last read, after the clock and the flags.
+        turn::leads(lease_holds, standing, writer.needs_reseal())
     }
 
     /// Reads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor, and
@@ -667,12 +673,9 @@ impl Seat {
     /// The tenure this seat holds, for a caller acting at `epoch`, or `None` when the seat was opened at another one or on
     /// another database. [`Self::leased`] learned that epoch from the head that names this seat's own segment.
     fn held_tenure(&self, log: &DatabaseLog, epoch: u64) -> Option<crate::scoped_head::HeldTenure> {
-        if self.stand().segment.db() != &log.db
-            || self.settlement_origin.get().is_some_and(|(origin, opened)| *opened != epoch || origin.db != log.db)
-        {
-            return None;
-        }
-        Some(crate::scoped_head::HeldTenure::at(epoch, log.scoped_heads.is_some()))
+        let opened = self.settlement_origin.get().map(|(origin, opened)| (*opened, origin.db == log.db));
+        turn::tenure_holds(self.stand().segment.db() == &log.db, opened, epoch)
+            .then(|| crate::scoped_head::HeldTenure::at(epoch, log.scoped_heads.is_some()))
     }
 
     /// Evidence that `observed` names a segment owned by this seat's tenure (the active segment or an in-place rolled
@@ -938,17 +941,15 @@ impl Seat {
         for record in &records {
             if let Some(segment) = crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes) {
                 let segment = segment.map_err(|_| WriteError::Definite(Refusal::Corrupted))?;
-                if segment != sent_segment.id {
+                if !turn::frame_fits(Some(segment.0), sent_segment.id.0) {
                     return Err(WriteError::Definite(Refusal::Expired));
                 }
             }
         }
-        if self.archive_limit.is_some_and(|limit| {
-            at.0.saturating_sub(sent_segment.genesis.base.0).saturating_add(records.len() as u64) > limit
-        }) {
+        if turn::outgrows(at.0, sent_segment.genesis.base.0, records.len() as u64, self.archive_limit) {
             return Err(WriteError::Definite(Refusal::Expired));
         }
-        if self.registration.is_some() && self.acknowledged_registration().is_none() {
+        if !self.is_registered() {
             return Err(WriteError::Definite(Refusal::Fenced));
         }
         let caller_expected = AppendExpectation::for_records(sent_segment.id, at, &records, max_wall_us)
@@ -962,8 +963,11 @@ impl Seat {
         if let Some(authority) = &authority {
             observed(&stand, authority.check(&cell).await.map_err(WriteError::Definite))?;
         }
-        if stand.fence_seen() || self.is_withdrawn() { return Err(Refusal::Fenced.into()); }
-        if stand.unknown_seen() { return Err(WriteError::unknown(UnknownCause::Append)); }
+        match stand.standing(self.is_withdrawn()) {
+            Standing::Open => {}
+            Standing::Fenced => return Err(Refusal::Fenced.into()),
+            Standing::Doubtful => return Err(WriteError::unknown(UnknownCause::Append)),
+        }
         let submits = match kind {
             AppendKind::Submits => NonZeroUsize::new(records.len()).map(NonZeroUsize::get),
             AppendKind::Other => None,
@@ -1028,13 +1032,15 @@ impl Seat {
                             stand.keep_votes(&verified);
                             guard.sending.judge(Reply::Stored(guard.claim.last().0));
                             guard.release_hold();
-                            if let Some(authority) = authority
-                                && observed(&stand, authority.check(&cell).await.map_err(WriteError::Definite)).is_err()
-                            {
+                            let cell_holds = match authority {
+                                Some(authority) => observed(&stand, authority.check(&cell).await.map_err(WriteError::Definite)).is_ok(),
+                                None => true,
+                            };
+                            if turn::told(Answer::Done, true, cell_holds) == Told::Stored {
+                                Ok(verified)
+                            } else {
                                 stand.mark_unknown();
                                 Err(VerifiedAppendError::Write(WriteError::unknown(UnknownCause::Append)))
-                            } else {
-                                Ok(verified)
                             }
                         }
                         Err(error) => {
@@ -1050,20 +1056,22 @@ impl Seat {
                     }
                 };
                 guard.settle();
+                let told = match &verified {
+                    Ok(_) => Told::Stored,
+                    Err(VerifiedAppendError::Write(error)) => turn::told(answer_of(error), false, true),
+                    // A quorum answered, and its reply is not that of this packet.
+                    Err(VerifiedAppendError::ExpectationMismatch | VerifiedAppendError::InvalidAck(_)) =>
+                        turn::told(Answer::Done, false, true),
+                };
                 if let Some((capacity, round)) = round {
-                    match &verified {
-                        Ok(_) => capacity.acknowledge(&round, database, submits),
-                        Err(VerifiedAppendError::Write(WriteError::Definite(_))) => {}
-                        Err(
-                            VerifiedAppendError::Write(WriteError::Unknown(_))
-                            | VerifiedAppendError::ExpectationMismatch
-                            | VerifiedAppendError::InvalidAck(_),
-                        ) => capacity.unknown(&round),
+                    match told {
+                        Told::Stored => capacity.acknowledge(&round, database, submits),
+                        Told::NotStored => {}
+                        Told::Unknown => capacity.unknown(&round),
                     }
                 }
                 if let Ok(acknowledged) = &verified
-                    && stand.is_current_authority()
-                    && !withdrawn.load(Ordering::Acquire)
+                    && turn::extends_lease(told, stand.standing(withdrawn.load(Ordering::Acquire)))
                     && let Some(next) = lease.and_then(|lease| lease.acknowledged(acknowledged))
                 {
                     let mut last = lock(&stand.head_lease);
@@ -1137,8 +1145,8 @@ impl Seat {
     pub fn needs_reseal(&self) -> bool {
         let Ok(held) = self.held.try_read() else { return false };
         held.as_ref().is_some_and(|writer| {
-            let stand = self.stand();
-            stand.fence_seen() || stand.unknown_seen() || writer.needs_reseal() || Instant::from_std((self.runtime_now)()) >= self.roll_due()
+            turn::must_leave(self.stand().standing(false), writer.needs_reseal())
+                || Instant::from_std((self.runtime_now)()) >= self.roll_due()
         })
     }
 
@@ -1147,10 +1155,7 @@ impl Seat {
     pub fn reseal_forced(&self) -> bool {
         let Ok(held) = self.held.try_read() else { return false };
         held.as_ref().is_some_and(|writer| {
-            let stand = self.stand();
-            stand.fence_seen()
-                || stand.unknown_seen()
-                || writer.needs_reseal()
+            turn::must_leave(self.stand().standing(false), writer.needs_reseal())
                 || rtdb_effects::buggify!("log.seat.force_reseal_due", 30_000)
         })
     }
@@ -1211,11 +1216,10 @@ impl Seat {
         if stand.segment.id != from {
             return stand.prior_roll(from);
         }
-        if stand.fence_seen() {
-            return Err(WriteError::Definite(Refusal::Fenced));
-        }
-        if stand.unknown_seen() {
-            return Err(WriteError::unknown(UnknownCause::Append));
+        match stand.standing(false) {
+            Standing::Open => {}
+            Standing::Fenced => return Err(WriteError::Definite(Refusal::Fenced)),
+            Standing::Doubtful => return Err(WriteError::unknown(UnknownCause::Append)),
         }
         if let Some(authority) = &self.cell_write_fence {
             observed(&stand, authority.check(&stand.segment.db().cell).await.map_err(WriteError::Definite))?;
@@ -1261,7 +1265,8 @@ impl Seat {
         log.check_cell_writer().await?;
         let mut held = self.exclusive().await;
         let stand = self.stand();
-        if stand.fence_seen() || self.is_withdrawn() {
+        let standing = stand.standing(self.is_withdrawn());
+        if standing == Standing::Fenced {
             return Err(Refusal::Fenced.into());
         }
         if stand.segment.id != from {
@@ -1270,7 +1275,7 @@ impl Seat {
             let end = self.stand().prior_roll(from)?;
             return Ok(Some(Recovered::Rolled { end: self.settled_end(from, end) }));
         }
-        if !stand.unknown_seen() {
+        if standing == Standing::Open {
             return Ok(None);
         }
         let claims = stand.retained_claims();
@@ -1294,20 +1299,17 @@ impl Seat {
                 }
                 Err(failed) => {
                     *held = failed.writer;
-                    match failed.error {
-                        error @ WriteError::Definite(Refusal::Unreachable | Refusal::Busy) if held.is_some() => {
+                    match turn::after_reseal(answer_of(&failed.error), held.is_some()) {
+                        Onward::Again => {
                             if !backoff.pause(log.monotonic.as_ref()).await {
-                                return observed(&stand, Err(error));
+                                return observed(&stand, Err(failed.error));
                             }
                         }
-                        WriteError::Definite(Refusal::Unreachable | Refusal::Busy) => break,
-                        error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } }) => {
-                            return observed(&stand, Err(error));
-                        }
-                        WriteError::Unknown(_) => break,
-                        error => {
-                            if held.is_none() { stand.mark_fenced(); }
-                            return observed(&stand, Err(error));
+                        Onward::ReadHead => break,
+                        Onward::Stop => return observed(&stand, Err(failed.error)),
+                        Onward::StopFenced => {
+                            stand.mark_fenced();
+                            return observed(&stand, Err(failed.error));
                         }
                     }
                 }
@@ -1332,10 +1334,13 @@ impl Seat {
                 let mut rolled = lock(&self.unpublished_successors);
                 let tip = rolled.last().unwrap_or(&stand.segment);
                 let named = self.held_tenure(log, epoch).and_then(|held| {
-                    observed.names_tenure(&stand.segment, held, |genesis, id| *genesis == tip.genesis
-                        || (id != from && id != tip.id && matches!(
-                            &genesis.predecessor, logkeeper_contract::Predecessor::Segment { id, .. } if *id == tip.id
-                        )))
+                    observed.names_tenure(&stand.segment, held, |genesis, id| {
+                        let predecessor = match &genesis.predecessor {
+                            logkeeper_contract::Predecessor::Segment { id, .. } => Some(id.0),
+                            _ => None,
+                        };
+                        turn::follows_tip(*genesis == tip.genesis, id.0, from.0, tip.id.0, predecessor)
+                    })
                 });
                 let (Some(_), Head::Hot { segment, genesis, .. }) = (named, &observed.head.value) else {
                     stand.mark_fenced();
@@ -1352,24 +1357,25 @@ impl Seat {
                     return Ok(Some(Recovered::Rolled { end: self.settled_end(from, end) }));
                 }
                 Ok(Sealed::Settled(_)) => return Err(Refusal::Corrupted.into()),
-                Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => {
-                    return self.observed(Err(error));
-                }
-                // No capability is held. When the keepers cannot settle the original segment, release
-                // this writer turn with its uncertainty intact so a later recovery or loss act can run.
-                Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Keepers }))
-                    if first_roll => return self.observed(Err(error)),
-                // A definite judge refusal ends this roll. The seat has no capability to recover here.
-                Err(error @ WriteError::Definite(Refusal::JudgeRefused { .. })) => {
-                    stand.mark_fenced();
-                    return Err(error);
-                }
-                Err(error @ (WriteError::Unknown(_) | WriteError::Definite(Refusal::Unreachable | Refusal::Busy))) => {
-                    if !backoff.pause(log.monotonic.as_ref()).await {
-                        return self.observed(Err(error));
+                Err(error) => {
+                    // No capability is held. When the keepers cannot settle the original segment, release this writer
+                    // turn with its uncertainty intact so a later recovery or loss act can run.
+                    let unsettled = first_roll && matches!(&error, WriteError::Unknown(Unknown { cause: UnknownCause::Keepers }));
+                    let judged = matches!(&error, WriteError::Definite(Refusal::JudgeRefused { .. }));
+                    match turn::after_seal(answer_of(&error), judged, unsettled) {
+                        Onward::Again => {
+                            if !backoff.pause(log.monotonic.as_ref()).await {
+                                return self.observed(Err(error));
+                            }
+                        }
+                        // A definite judge refusal ends this roll. The seat has no capability to recover here.
+                        Onward::StopFenced => {
+                            stand.mark_fenced();
+                            return Err(error);
+                        }
+                        Onward::ReadHead | Onward::Stop => return self.observed(Err(error)),
                     }
                 }
-                Err(error) => return self.observed(Err(error)),
             }
         }
     }
@@ -1431,15 +1437,19 @@ impl Seat {
                         }
                     }
                 }
-                Err(WriteError::Definite(Refusal::Corrupted)) => {
-                    held.take();
-                    self.stand().mark_fenced();
-                    self.withdrawn.store(true, Ordering::Release);
-                    return Err(Refusal::Corrupted.into());
+                Err(error) => {
+                    let waiting = lock(&stand.undecided).is_some();
+                    match turn::after_live_error(answer_of(&error), waiting) {
+                        Live::Withdraw => {
+                            held.take();
+                            self.stand().mark_fenced();
+                            self.withdrawn.store(true, Ordering::Release);
+                            return Err(Refusal::Corrupted.into());
+                        }
+                        Live::Wait => {}
+                        Live::Fence => return Ok(LivePath::Fence),
+                    }
                 }
-                // A round no quorum answered, during a wait already begun, is no advance either.
-                Err(WriteError::Definite(Refusal::Unreachable | Refusal::Busy)) if lock(&stand.undecided).is_some() => {}
-                Err(_) => return Ok(LivePath::Fence),
             }
             if !pacing.pause(log.monotonic.as_ref()).await {
                 return Err(Refusal::Unreachable.into());
@@ -1503,13 +1513,12 @@ impl Seat {
         // low-level roll can only install its single direct successor.
         let direct = matches!(&segment.genesis.predecessor,
             logkeeper_contract::Predecessor::Segment { id, .. } if *id == stand.segment.id);
-        if (origin.is_none() && (!intervening.is_empty() || !direct || !segment.consistent()))
-            || intervening.iter().chain(once(&segment)).any(|step| {
-                step.genesis.db != stand.segment.genesis.db
-                    || step.genesis.writer != stand.segment.genesis.writer
-                    || step.genesis.writer_node != stand.segment.genesis.writer_node
-            })
-        {
+        let same_writer = intervening.iter().chain(once(&segment)).all(|step| {
+            step.genesis.db == stand.segment.genesis.db
+                && step.genesis.writer == stand.segment.genesis.writer
+                && step.genesis.writer_node == stand.segment.genesis.writer_node
+        });
+        if !turn::installs(origin.is_some(), intervening.len(), direct, segment.consistent(), same_writer) {
             stand.mark_fenced();
             self.withdrawn.store(true, Ordering::Release);
             return Err(Refusal::Corrupted.into());
@@ -1560,7 +1569,7 @@ impl Seat {
             return;
         }
         let mut published = lock(&self.stand);
-        let count = published.tail.iter().take_while(|segment| dropped.contains(&segment.id)).count();
+        let count = turn::dropped_prefix(&published.tail, |segment| dropped.contains(&segment.id));
         if count != 0 {
             let mut kept = Stand::clone(&published);
             kept.tail.drain(..count);
@@ -1670,9 +1679,19 @@ impl Drop for RollGuard<'_> {
 /// What a failed append says of its rows. An equivocation names a batch under this writer's key that the seat did not
 /// send, so the seat no longer knows what its segment holds.
 fn reply_of(error: &WriteError) -> Reply {
+    if turn::leaves_nothing(answer_of(error)) { Reply::Refused } else { Reply::Lost }
+}
+
+/// The kind of a failed call.
+fn answer_of(error: &WriteError) -> Answer {
     match error {
-        WriteError::Definite(Refusal::Equivocated { .. }) | WriteError::Unknown(_) => Reply::Lost,
-        WriteError::Definite(_) => Reply::Refused,
+        WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. }) => Answer::Fenced,
+        WriteError::Definite(Refusal::Equivocated { .. }) => Answer::Equivocated,
+        WriteError::Definite(Refusal::Unreachable | Refusal::Busy) => Answer::Unavailable,
+        WriteError::Definite(Refusal::Corrupted) => Answer::Corrupted,
+        WriteError::Definite(_) => Answer::Refused,
+        WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } }) => Answer::EquivocatedInDoubt,
+        WriteError::Unknown(_) => Answer::Unknown,
     }
 }
 
@@ -1841,11 +1860,10 @@ async fn settlement_agrees(
 /// `outcome` of a call on the capability `stand` names, marking its segment when the call was answered `Fenced` or
 /// `Equivocated`, or separately when an append needs its end recovered. A pending append observes the stand it sent on.
 fn observed<T>(stand: &Stand, outcome: WriteResult<T>) -> WriteResult<T> {
-    match &outcome {
-        Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. })
-            | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => stand.mark_fenced(),
-        Err(WriteError::Unknown(_)) => stand.mark_unknown(),
-        _ => {}
+    match turn::mark(outcome.as_ref().map_or_else(answer_of, |_| Answer::Done)) {
+        Mark::Nothing => {}
+        Mark::Fenced => stand.mark_fenced(),
+        Mark::Doubtful => stand.mark_unknown(),
     }
     outcome
 }
@@ -3256,7 +3274,7 @@ mod tests {
         assert!(seat.append(segment.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.is_ok());
         registrations.refuse.store(true, Ordering::Release);
         assert!(seat.register_segment(Arc::new(Registrar { binding: 8, registrations })).await.is_err());
-        assert_eq!(seat.acknowledged_registration(), None);
+        assert!(!seat.is_registered());
         assert!(matches!(seat.append(Lsn(segment.genesis.base.0 + 1), record(), AppendKind::Other, verifier).await,
             Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Fenced)))));
     }
@@ -3279,7 +3297,7 @@ mod tests {
         let fresh = seat.segment();
         assert_eq!(*registrations.openings.lock().unwrap(), vec![SegmentOpening::from(&old)]);
         assert_eq!(*replacement.openings.lock().unwrap(), vec![SegmentOpening::from(&fresh)]);
-        assert_eq!(seat.acknowledged_registration(), Some(7));
+        assert!(seat.is_registered());
         assert!(seat.append(Lsn(first.0 + 1), record(), AppendKind::Other, verifier).await.is_ok());
 
         let (world, _log, writer) = hot_writer().await;

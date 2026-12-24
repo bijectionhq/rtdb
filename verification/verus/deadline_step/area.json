@@ -16,7 +16,8 @@
     "proof::step::Step::to": "rust/crates/log/src/deadline/step.rs",
     "proof::step::Step::over": "rust/crates/log/src/deadline/step.rs",
     "proof::step::fires": "rust/crates/log/src/deadline/step.rs",
-    "proof::laws::the_second_of_two_steps_from_the_same_roots_is_refused": "verification/verus/deadline_step/laws.rs"
+    "proof::laws::the_second_of_two_steps_from_the_same_roots_is_refused": "verification/verus/deadline_step/laws.rs",
+    "proof::laws::a_publication_that_changes_nothing_is_taken": "verification/verus/deadline_step/laws.rs"
   },
   "controls": {
     "other_roots_are_replaced": {
@@ -66,6 +67,91 @@
         {
           "file": "rust/crates/log/src/deadline/step.rs",
           "function": "fires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_step_hides_where_it_began": {
+      "defect": "A step says that it began at the roots where it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "find": "Self { from, to }",
+          "replace": "Self { from: to, to }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_old_roots_are_published": {
+      "defect": "The roots to publish are the old ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "find": "pub fn to(self) -> T { self.to }",
+          "replace": "pub fn to(self) -> T { self.from }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "function": "to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_step_begins_anywhere": {
+      "defect": "A publication that changes nothing does not say where it began.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "find": "ensures out.start() == roots, out.end() == roots",
+          "replace": "ensures out.end() == roots"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/deadline_step/laws.rs",
+          "function": "a_publication_that_changes_nothing_is_taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_step_is_judged_by_the_old_roots": {
+      "defect": "The second step is judged by the roots before the first one.",
+      "mutate": [
+        {
+          "file": "verification/verus/deadline_step/laws.rs",
+          "find": ".over(named, false)",
+          "replace": ".over(roots, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/deadline_step/laws.rs",
+          "function": "the_second_of_two_steps_from_the_same_roots_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_step_is_refused": {
+      "defect": "A publication that changes nothing is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/deadline_step/laws.rs",
+          "find": "Placed::Names(next) => next == roots,",
+          "replace": "Placed::Names(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/deadline_step/laws.rs",
+          "function": "a_publication_that_changes_nothing_is_taken",
           "category": "postcondition not satisfied"
         }
       ]

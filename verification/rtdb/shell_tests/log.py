@@ -1311,11 +1311,10 @@ class LogShellTests(ShellCase):
         """R79 §3.2 (S1, S2, S3, CR9): owner segment registration, home's acceptance, supersession and the S3 exemption."""
         for law, original, mutants in (
             ("an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9)",
-             "if self.registration.is_some() && self.acknowledged_registration().is_none() {",
-             ("if self.registration.is_some() && false {", "if false {",)),
+             "if !self.is_registered() {", ("if false {",)),
             ("an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9)",
-             ".acknowledged.filter(|(registered, _)| *registered == segment)",
-             (".acknowledged",)),
+             "turn::registered(self.registration.is_some(), acknowledged, self.stand().segment.id.0)",
+             ("acknowledged.is_some()",)),
             ("the seat opens the installed segment, its genesis digest and its base (R79 §3.2, S1)",
              "genesis_digest: segment_genesis_digest(&segment.genesis.bytes()),\n        }\n    }",
              ("genesis_digest: [0; 32],\n        }\n    }",)),
@@ -1568,7 +1567,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the seat rejects sealed frames bound to another segment before sending",
-            "if segment != sent_segment.id {", ("if false {",),
+            "if !turn::frame_fits(Some(segment.0), sent_segment.id.0) {", ("if false {",),
         )
         self.check_rejected_replacements(
             shell, law, "Ok(pending) => pending.outcome.await,", ("Ok(pending) => return pending.outcome.await,",), occurrences=2,
@@ -1604,19 +1603,19 @@ class LogShellTests(ShellCase):
 
     def test_roll_marks_unknown_fenced_and_equivocated_results_for_admission(self):
         for original, mutants in (
-            ("Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. })",
-             ("Err(WriteError::Definite(Refusal::Fenced)", "Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Equivocated { .. })")),
-            ("Err(WriteError::Unknown(_)) => stand.mark_unknown(),", ("Err(WriteError::Unknown(_)) => stand.mark_fenced(),",)),
+            ("WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. }) => Answer::Fenced,",
+             ("WriteError::Definite(Refusal::Fenced) => Answer::Fenced,", "WriteError::Definite(Refusal::HeadMoved { .. }) => Answer::Fenced,")),
+            ("Mark::Doubtful => stand.mark_unknown(),", ("Mark::Doubtful => stand.mark_fenced(),",)),
         ):
             self.check_rejected_replacements(
                 "seat-roll", "capability observations separate an unknown append from authority loss (R87 SL′)", original, mutants,
             )
 
     def test_roll_checks_the_fence_signal_after_draining(self):
-        guard = "if stand.fence_seen() {\n            return Err(WriteError::Definite(Refusal::Fenced));"
+        guard = "Standing::Fenced => return Err(WriteError::Definite(Refusal::Fenced)),"
         self.check_rejected_replacements(
             "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
-            guard, (guard.replace("stand.fence_seen()", "false"),),
+            guard, ("Standing::Fenced => {}",),
         )
 
     def test_a_lost_roll_cannot_keep_rolling_in_place(self):
