@@ -2746,9 +2746,9 @@ class TransactionShellTests(ShellCase):
             ("Stage parks outside the ordering loop under the same deadline as Publish",
              "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n"
              "                    self.reorder(&mut reordering, &mut applied, error).await?;\n"
-             "                }\n                result => return result,",
+             "                }\n                Err(error) if super::Reordering::looks_up(&error)",
              "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
-             "                result => return result,"),
+             "                Err(error) if super::Reordering::looks_up(&error)"),
             ("paged Publish waits for the same ordered judgement as unary Publish before emitting any pages",
              "let reply = self.publish_parts(target, request, tag, generation_lease).await?;", "let reply = self.publish_parts_without_ordering(target, request, tag, generation_lease).await?;"),
         ):
@@ -5908,8 +5908,8 @@ class TransactionShellTests(ShellCase):
         shell = "placed-stage-binding"
         for law, original, mutant in (
             ("Stage leaves the ordered attempt to use the writer handle's bounded binding park",
-             "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    self.reorder(&mut reordering, &mut applied, error).await?;",
-             "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    return Err(error);"),
+             "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(),\n                visibility: visibility.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    self.reorder(&mut reordering, &mut applied, error).await?;",
+             "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(),\n                visibility: visibility.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    return Err(error);"),
             ("Stage uses BindingClosed only for the settled ordinal carried by the ordered decision",
              "if let Some(location) = rtdb_tx::errors::staged_binding_location(&error)",
              "if let Some(location) = bindings.keys().next().copied()"),
