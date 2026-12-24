@@ -6,6 +6,7 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::CatalogTrie;
 use rtdb_value::id::Iid;
+use super::point_evidence::{Complete, Gathered};
 use rtdb_format::run_index::{Membership, route_fingerprint};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -38,14 +39,15 @@ impl std::fmt::Debug for PointRoutes {
 
 struct Route {
     upper: Iid,
-    fingerprints: Vec<u32>,
+    fingerprints: Complete,
     charge: Arc<MemoryReservation>,
 }
 
 pub(super) struct Learning {
     key: Key,
-    route: Route,
-    remaining: Option<usize>,
+    upper: Iid,
+    fingerprints: Gathered,
+    charge: Arc<MemoryReservation>,
 }
 
 impl PointRoutes {
@@ -53,7 +55,7 @@ impl PointRoutes {
         let entries = self.0.lock();
         let Some((_, route)) = entries.routes.range((files, Iid::MIN)..=(files, iid)).next_back() else { return false };
         iid <= route.upper && Arc::ptr_eq(pool, route.charge.budget())
-            && route.fingerprints.binary_search(&route_fingerprint(iid)).is_err()
+            && route.fingerprints.lacks(route_fingerprint(iid))
     }
 
     fn limit(pool: &MemoryBudget) -> usize { (pool.limit_bytes() / 64).min(4 << 20) }
@@ -70,38 +72,32 @@ impl PointRoutes {
         let bytes = rtdb_value::byte_sum::ByteSum::of(size_of::<u32>()).times(rows).plus(1024).get()?;
         if bytes > Self::limit(pool) || self.0.lock().routes.contains_key(&key) { return None; }
         let charge = pool.reserve(bytes).ok()?;
-        let route = Route { upper, fingerprints: Vec::with_capacity(rows), charge };
-        Some(Learning { key, route, remaining: Some(rows) })
+        Some(Learning { key, upper, fingerprints: Gathered::of(rows), charge })
     }
 
-    pub(super) fn publish(&self, mut learned: Learning) {
-        let route = &mut learned.route;
-        if learned.remaining != Some(0) { return; }
-        route.fingerprints.sort_unstable();
+    pub(super) fn publish(&self, learned: Learning) {
+        let Learning { key: learned, upper, fingerprints, charge } = learned;
+        let Some(fingerprints) = fingerprints.complete() else { return };
+        let route = Route { upper, fingerprints, charge };
         let mut entries = self.0.lock();
-        if entries.routes.contains_key(&learned.key) { return; }
+        if entries.routes.contains_key(&learned) { return; }
         let limit = Self::limit(route.charge.budget());
         while entries.bytes + route.charge.bytes() > limit {
             let Some(key) = entries.order.pop_front() else { return };
             if let Some(route) = entries.routes.remove(&key) { entries.bytes -= route.charge.bytes(); }
         }
         entries.bytes += route.charge.bytes();
-        entries.order.push_back(learned.key);
-        entries.routes.insert(learned.key, learned.route);
+        entries.order.push_back(learned);
+        entries.routes.insert(learned, route);
     }
 }
 
 impl Learning {
     pub(super) fn observe_block(&mut self, block: &Membership<'_>) {
-        for fingerprint in block.fingerprints() { self.record(fingerprint); }
+        for fingerprint in block.fingerprints() { self.fingerprints.add(fingerprint); }
     }
 
-    pub(super) fn observe(&mut self, iid: Iid) { self.record(route_fingerprint(iid)); }
-
-    fn record(&mut self, fingerprint: u32) {
-        self.remaining = self.remaining.and_then(|rows| rows.checked_sub(1));
-        if self.remaining.is_some() { self.route.fingerprints.push(fingerprint); }
-    }
+    pub(super) fn observe(&mut self, iid: Iid) { self.fingerprints.add(route_fingerprint(iid)); }
 }
 
 #[cfg(test)]

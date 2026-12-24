@@ -1,5 +1,5 @@
 use super::*;
-use crate::persisted::{last_below::LastBelow, page_choice::{self, Looks, Rows, Standing}, page_fetch::{self, Arrival, OnPage, Sending, SentPages}, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
+use crate::persisted::{first_ids::FirstIds, last_below::LastBelow, page_choice::{self, Looks, Rows, Standing}, page_fetch::{self, Arrival, OnPage, Sending, SentPages}, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids, page_walk::{Bounds, Selection}};
@@ -1153,29 +1153,25 @@ impl<'a> Reader<'a> {
         let erased = self.snapshot.lineage_erasures();
         let columns: Vec<_> = unit_mask_columns(erased, table).iter().map(|column| (*column).to_owned()).collect();
         let _scratch = self.memory.reserve(wanted.saturating_mul(64))?;
-        let mut iids = BTreeSet::new();
-        let past = |iids: &BTreeSet<Iid>, iid| iids.len() == wanted && iids.last().is_some_and(|last| *last < iid);
-        let consider = |iids: &mut BTreeSet<Iid>, event: StoredEvent| {
-            if self.admits(&event) && matches!(&event.operation, StoredOperation::Put(_))
-                && !hides_stored_event(erased, table, &event)
-                && iids.insert(event.iid) && iids.len() > wanted
-            {
-                iids.pop_last();
+        let mut found = FirstIds::new(wanted);
+        let consider = |found: &mut FirstIds, event: StoredEvent| {
+            if self.admits(&event) && matches!(&event.operation, StoredOperation::Put(_)) && !hides_stored_event(erased, table, &event) {
+                found.take(number(event.iid));
             }
         };
         for segment in self.snapshot.iter_segments(table) {
             let walked = segment.trie().try_visit_leaves(|leaf| {
                 let (first, last) = rtdb_format::metadata::iid_path::path_range(leaf.path()).map_err(Some)?;
-                if first > hi || past(&iids, first) { return Err(None); }
+                if first > hi || found.passes(number(first)) { return Err(None); }
                 if last < lo { return Ok(()); }
                 let (rows, _charge) = leaf.sorted_rows_in(segment.as_ref(), &self.memory).map_err(Some)?;
                 for row in rows {
                     let source = segment.row(row).map_err(Some)?;
                     let header = source.header().map_err(Some)?;
                     if header.iid < lo { continue; }
-                    if header.iid > hi || past(&iids, header.iid) { return Err(None); }
+                    if header.iid > hi || found.passes(number(header.iid)) { return Err(None); }
                     let event = source.batch.view().read_event_with_put_columns(source.row, Some(&columns)).map_err(Some)?;
-                    consider(&mut iids, event);
+                    consider(&mut found, event);
                 }
                 Ok(())
             });
@@ -1191,9 +1187,9 @@ impl<'a> Reader<'a> {
         }
         pages.sort_unstable();
         for (first, trie, page, row) in pages {
-            if past(&iids, first) { break; }
+            if found.passes(number(first)) { break; }
             // Every version on the page is of a row that was found.
-            if row.is_some_and(|row| iids.contains(&row)) { continue; }
+            if row.is_some_and(|row| found.holds(number(row))) { continue; }
             let source = numbered(tries, trie, miss)?;
             let (events, _charge) = numbered_mut(keyed, trie)?.event_page(page, &self.memory, Some(&columns)).await?;
             for row in 0..events.len() {
@@ -1201,11 +1197,11 @@ impl<'a> Reader<'a> {
                 if lo <= event.iid && event.iid <= hi
                     && let Some(event) = source.clip_event(event)
                 {
-                    consider(&mut iids, event);
+                    consider(&mut found, event);
                 }
             }
         }
-        Ok(iids.into_iter().collect())
+        Ok(found.into_ids().into_iter().map(|id| Iid(id.to_be_bytes())).collect())
     }
 
     pub(super) fn projection<'p, T>(

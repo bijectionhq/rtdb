@@ -1,0 +1,158 @@
+{
+  "summary": "Which pages a read of a table's first rows leaves out. The walk holds the least ids that it met, as many as it wants. A page that begins above them all ends the walk, and a page of one row that is held is passed over. The answer is that of a walk that reads every page. That the recorded ids are those of the page's rows is shown where they are written (iid_bounds).",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::first_ids::FirstIds::new": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+    "proof::first_ids::FirstIds::below": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+    "proof::first_ids::FirstIds::passes": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+    "proof::first_ids::FirstIds::holds": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+    "proof::first_ids::FirstIds::take": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+    "proof::first_ids::FirstIds::into_ids": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+    "proof::first_ids::passed_ids_change_nothing": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+    "proof::first_ids::a_taken_id_leaves_the_least": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+    "proof::laws::the_first_rows_are_found_without_the_pages_left_out": "verification/verus/first_ids/laws.rs"
+  },
+  "controls": {
+    "a_read_of_no_row_holds_one": {
+      "defect": "A read that wants no row takes one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "Self { wanted, held: Vec::new() }",
+          "replace": "Self { wanted: if wanted == 0 { 1 } else { wanted }, held: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_middle_id_is_passed_unread": {
+      "defect": "The search among the held ids steps below the middle one although it is smaller.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "{ low = middle + 1; } else { high = middle; }",
+          "replace": "{ high = middle; } else { low = middle + 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "function": "below",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_walk_ends_before_it_is_full": {
+      "defect": "A walk that still has room ends at the first page above what it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "count == self.wanted && (count == 0 ||",
+          "replace": "(count == 0 ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "function": "passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_next_id_counts_as_held": {
+      "defect": "A page is passed over for a row that the read does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "place < self.held.len() && self.held[place] == id\n",
+          "replace": "place < self.held.len()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_id_is_never_replaced": {
+      "defect": "Once all places are taken a lower id is not taken any more.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "if place == self.held.len() {\n            if full { return; }",
+          "replace": "if full || place == self.held.len() {\n            if full { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ids_are_not_given_out": {
+      "defect": "A read of the first rows answers none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "-> Vec<u128> { self.held }",
+          "replace": "-> Vec<u128> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "function": "into_ids",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_of_one_row_is_always_passed_over": {
+      "defect": "A page of one row is passed over whether its row is held or not.",
+      "mutate": [
+        {
+          "file": "verification/verus/first_ids/laws.rs",
+          "find": "Some(only) => found.holds(only), None",
+          "replace": "Some(_) => true, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/first_ids/laws.rs",
+          "function": "the_first_rows_are_found_without_the_pages_left_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_walk_ends_at_its_second_page": {
+      "defect": "The walk ends at a page that can still have one of the first rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/first_ids/laws.rs",
+          "find": "if !ended && found.passes(page.first) {",
+          "replace": "if !ended && next > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/first_ids/laws.rs",
+          "function": "the_first_rows_are_found_without_the_pages_left_out",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

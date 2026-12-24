@@ -1,6 +1,8 @@
 mod basis_head;
 mod batch_times;
 pub mod cold_manifests;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod first_ids;
 mod last_below;
 mod open_basis;
 pub mod history;
@@ -10,6 +12,8 @@ mod page_choice;
 mod page_fetch;
 mod page_reader;
 mod page_times;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod point_evidence;
 pub(crate) mod point_routes;
 mod read_ahead;
 mod read_set;

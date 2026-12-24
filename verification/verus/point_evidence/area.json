@@ -1,0 +1,121 @@
+{
+  "summary": "What a read of one id keeps of the pages it was routed to, so that a later read leaves the file out. The evidence is the fingerprint of each row on them. It is used only when as many rows were counted as the pages say they hold, and it answers that an id has no row only where the id's fingerprint is lacking. Which ids share the pages is shown in iid_bounds (IID-BOUNDS-6).",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/point_routes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::point_evidence::rank": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::Gathered::of": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::Gathered::add": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::Gathered::complete": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::Complete::lacks": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::laws::an_id_without_its_fingerprint_has_no_row": "verification/verus/point_evidence/laws.rs"
+  },
+  "controls": {
+    "a_greater_print_is_equal": {
+      "defect": "Two fingerprints that differ are the same to the sort.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "else if *left == *right { Ordering::Equal } else { Ordering::Greater }\n}",
+          "replace": "else { Ordering::Equal }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_less_is_awaited": {
+      "defect": "Evidence is complete one row before the last.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "missing: Some(rows) }",
+          "replace": "missing: Some(if rows > 0 { rows - 1 } else { 0 }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_counted_row_is_not_kept": {
+      "defect": "The last row is counted and its fingerprint is not kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "if self.missing.is_some() { self.prints.push(print); }",
+          "replace": "match self.missing { Some(missing) => if missing > 0 { self.prints.push(print); }, None => {} }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "function": "add",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "evidence_with_a_missing_row_is_used": {
+      "defect": "A read keeps evidence although it did not see every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "Some(missing) => if missing != 0 { return None; },",
+          "replace": "Some(_) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_print_is_not_looked_up": {
+      "defect": "An id is said to have no row although its fingerprint is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "low == self.prints.len() || self.prints[low] != print",
+          "replace": "low == self.prints.len() || self.prints[low] == print"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "function": "lacks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_of_the_page_is_not_counted": {
+      "defect": "A read counts a page's row twice and leaves out the next one.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_evidence/laws.rs",
+          "find": "gathered.add(met[next]);",
+          "replace": "gathered.add(met[0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_evidence/laws.rs",
+          "function": "an_id_without_its_fingerprint_has_no_row",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}
