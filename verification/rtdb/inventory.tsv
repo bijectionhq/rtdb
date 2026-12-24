@@ -8425,3 +8425,12 @@ verification/rtdb/dependencies/seat_custody/laws.rs	-	verus	keep	r-w1-core	What 
 verification/rtdb/dependencies/seat_custody/laws.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 verification/rtdb/dependencies/seat_custody/proof.rs	-	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 verification/rtdb/dependencies/seat_custody/proof.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
+rust/crates/log/src/unread/asked.rs	asked_history	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
+rust/crates/log/src/unread/accounting.rs	asked_history	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
+rust/crates/log/src/unread.rs	asked_history	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
+verification/verus/asked_history/area.json	-	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
+verification/verus/asked_history/area.json	asked_history	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
+verification/verus/asked_history/laws.rs	-	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
+verification/verus/asked_history/laws.rs	asked_history	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
+verification/verus/asked_history/proof.rs	-	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active
+verification/verus/asked_history/proof.rs	asked_history	verus	keep	r-w1-core	Every uncovered position is asked about or reported as left out, never both (asked_history)	design	active

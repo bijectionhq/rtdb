@@ -7997,3 +7997,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the Verus area `segment_chunks` with its controls, the build of `rtdb-format` and `rtdb-catalog`, and `cargo test --locked -p rtdb-format --lib segment_bitmap`.
 - **What a seat keeps until its appends are settled is held under contract (log, 2026-12-24, by reading).** `seat/claims.rs` holds the packets that owe an answer and `held_votes/ledger.rs` the latest votes of each segment. `KeptVotes` and `VoteLedger` are names of the general types there. The answers and the stored bytes are the same.
   Owes `cargo test --locked -p rtdb-log --lib seat::`, `cargo test --locked -p rtdb-log --lib held_votes::`, the builds of `rtdb-cell` and `rtdb-writer`, and the dependency area `seat_custody` with its twelve controls.
+- **An uncovered position is asked about or reported as left out (log, 2026-12-24, by reading).** `unread/asked.rs` holds `Asked` and `split_asked`. The answers are the same.
+  Owes `cargo test --locked -p rtdb-log --lib unread::` and the area `asked_history` with its three controls.

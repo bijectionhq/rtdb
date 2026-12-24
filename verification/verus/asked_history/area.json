@@ -1,0 +1,73 @@
+{
+  "summary": "The uncovered positions that a caller asks about and the ones it leaves out. Together they are exactly the positions given. A caller that asks for the last segment gets the positions from its first one on, and an End that names no last segment leaves out all of them.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/unread.rs"
+  ],
+  "required_functions": {
+    "proof::asked::one_more": "rust/crates/log/src/unread/asked.rs",
+    "proof::asked::append": "rust/crates/log/src/unread/asked.rs",
+    "proof::asked::split_asked": "rust/crates/log/src/unread/asked.rs",
+    "proof::accounting::split": "rust/crates/log/src/unread/accounting.rs",
+    "proof::laws::nothing_is_left_unsaid": "verification/verus/asked_history/laws.rs"
+  },
+  "controls": {
+    "a_part_is_lost_when_it_is_kept": {
+      "defect": "A range that a caller asked for is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/asked.rs",
+          "find": "        ranges.push(range);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/asked.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_part_left_out_is_not_told": {
+      "defect": "The part of a range that was not asked for is reported nowhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/asked.rs",
+          "find": "        append(&mut left_out, rest);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/asked.rs",
+          "function": "split_asked",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "every_position_means_the_last_segment": {
+      "defect": "A caller that asks for every position gets answers for the last segment only.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/asked.rs",
+          "find": "        Asked::Every => Some(0),\n",
+          "replace": "        Asked::Every => last_from,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/asked.rs",
+          "function": "split_asked",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}

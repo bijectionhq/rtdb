@@ -12,7 +12,12 @@ use crate::{
 };
 
 pub(crate) mod accounting;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod asked;
 mod descent;
+
+pub use asked::Asked;
+use asked::split_asked;
 
 /// The observation that proves a range can never be read again. A keeper or key home that does not answer proves nothing,
 /// and neither does a quorum of keepers that hold nothing: a silent member can still hold the frames and return.
@@ -56,16 +61,6 @@ pub struct NoneDestroyed;
 impl DestroyedStores for NoneDestroyed {
     fn statement<'a>(&'a self, _: &'a Member) -> BoxFuture<'a, Result<Option<String>>> { Box::pin(async { Ok(None) }) }
     fn answered(&self, _: &logkeeper_contract::Member, _: &str) {}
-}
-
-/// Which uncovered positions must be accounted for.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Asked {
-    /// A living relative can miss an erase in any of them.
-    Every,
-    /// Nobody else can read the family. Only the last segment is asked about, which the disposal could have certified: an
-    /// outage there must not end as a recorded loss.
-    LastSegment,
 }
 
 /// Every position that was asked for, once each. Only [`DatabaseLog::account_uncovered`] makes one.
@@ -124,22 +119,6 @@ fn last_segment_from(head: &Head) -> Option<u64> {
         Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Some(last.base.0),
         _ => None,
     }
-}
-
-/// The part of `ranges` that `asked` needs, and the part that it leaves out, where the last segment starts at `last_from`.
-fn split_asked(asked: Asked, ranges: &[(u64, u64)], last_from: Option<u64>) -> (Vec<(u64, u64)>, Vec<(u64, u64)>) {
-    let from = match (asked, last_from) {
-        (Asked::Every, _) => 0,
-        (Asked::LastSegment, Some(from)) => from,
-        (Asked::LastSegment, None) => return (Vec::new(), ranges.to_vec()),
-    };
-    let (mut needed, mut left_out) = (Vec::new(), Vec::new());
-    for range in ranges {
-        let (asked, rest) = accounting::split(*range, from);
-        needed.extend(asked);
-        left_out.extend(rest);
-    }
-    (needed, left_out)
 }
 
 /// Why a walk stopped before the end of its ranges.
