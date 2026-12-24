@@ -1,0 +1,69 @@
+{
+  "summary": "A log record carries one critical operation: a length-delimited field under a placed tag, in the one form that a writer gives it, with nothing behind it. Every other byte string is refused, and no two operations have the same bytes.",
+  "caller_sources": [
+    "rust/crates/format/src/log_record.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::operation::framed": "rust/crates/format/src/log_record/operation.rs",
+    "proof::operation::is_placed": "rust/crates/format/src/log_record/operation.rs",
+    "proof::operation::tag_of": "rust/crates/format/src/log_record/operation.rs",
+    "proof::laws::bytes_name_one_operation": "verification/verus/record_operation/laws.rs",
+    "proof::laws::a_framed_operation_keeps_its_tag": "verification/verus/record_operation/laws.rs"
+  },
+  "controls": {
+    "a_retired_tag_is_placed": {
+      "defect": "The tag of a retired reservation event is taken for an operation's.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/operation.rs",
+          "find": "58 | 60",
+          "replace": "58 | 59 | 60"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/operation.rs",
+          "function": "is_placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_behind_an_operation_are_ignored": {
+      "defect": "Bytes behind the body are carried unseen.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/operation.rs",
+          "find": "if length != rest.len() as u64",
+          "replace": "if length > rest.len() as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/operation.rs",
+          "function": "tag_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_number_is_taken_for_an_operation": {
+      "defect": "A field that is not length-delimited is taken for an operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/operation.rs",
+          "find": "!is_placed(tag) || field % 8 != 2",
+          "replace": "!is_placed(tag)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/operation.rs",
+          "function": "tag_of",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

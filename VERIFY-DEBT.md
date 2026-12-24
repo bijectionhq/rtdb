@@ -7949,3 +7949,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes `verification/run.py` on `refusal_reading` with its controls; the build of every crate that calls `Anomaly::with_context` or `Anomaly::moved`; `cargo test --locked -p rtdb-value --lib error`.
 - **A lookup in an ordered map has a contract (value, 2026-12-24, by reading).** New area `map_lookup` over `lookup.rs`. Its law for `u64` keys is the example for other key types.
   Owes `verification/run.py` on `map_lookup` with its controls; `cargo test --locked -p rtdb-value --lib lookup`.
+- **The framing of a critical operation is read under contract (format, 2026-12-24, by reading).** `log_record/operation.rs` replaces the reader that used `prost`. The rules `record-extension` and `reservation-order` follow the code to its new place. A padded or cut number is told by a text of its own; the code is the same.
+  Owes the Verus area `record_operation` with its three controls, `shell_gate.py` and `mutants.py` on `record-extension` and `reservation-order`, the build of `rtdb-format` and `cargo test --locked -p rtdb-format --lib log_record`.

@@ -1,5 +1,6 @@
 //! RTDB's versioned plaintext log records.
 
+mod operation;
 mod wire;
 
 use reservation::ReservationRecord;
@@ -31,35 +32,8 @@ impl Schema for Record {
     }
 }
 
-/// The assigned tags of the durable operation family.
-const PLACED_TAGS: &[u32] = &[47, 48, 49, 50, 52, 56, 57, 58, 60, 62, 63, 64, 65, 66, 67, 68, 71, 72, 73];
-
-fn extension_tag(bytes: &[u8]) -> Result<u32> {
-    use prost::encoding::{WireType, decode_key, decode_varint, encode_key, encode_varint};
-
-    let mut payload = bytes;
-    let (tag, wire) = decode_key(&mut payload).map_err(|error| invalid(error.to_string()))?;
-    if tag == 59 {
-        return Err(invalid("The log record carries a retired reservation event"));
-    }
-    if matches!(tag, 69 | 70) {
-        return Err(invalid("The log record carries a retired C9 field"));
-    }
-    if !PLACED_TAGS.contains(&tag) || wire != WireType::LengthDelimited {
-        return Err(invalid("The log record carries an unknown or invalid operation"));
-    }
-    let length = decode_varint(&mut payload).map_err(|error| invalid(error.to_string()))?;
-    if usize::try_from(length).ok() != Some(payload.len()) {
-        return Err(invalid("The log record must contain exactly one complete operation field"));
-    }
-    let mut prefix = Vec::new();
-    encode_key(tag, wire, &mut prefix);
-    encode_varint(length, &mut prefix);
-    if !bytes.starts_with(&prefix) {
-        return Err(invalid("Noncanonical operation field framing"));
-    }
-    Ok(tag)
-}
+/// The tag of an operation whose framing is complete and canonical.
+fn extension_tag(bytes: &[u8]) -> Result<u32> { operation::tag_of(bytes).map_err(|why| invalid(why.reason())) }
 
 /// The base view of a continuing log entry.
 #[derive(Clone, Debug, Eq, PartialEq)]
