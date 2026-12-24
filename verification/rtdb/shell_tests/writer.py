@@ -460,7 +460,7 @@ class WriterShellTests(ShellCase):
             ("follower application uses exactly the checked record effects",
              "effects: tx.effects,", "effects: Vec::new(),"),
             ("follower application uses exactly the checked record effects",
-             "let effects = &tx.effects;", "let effects = &Vec::new();"),
+             "taints(&meta, tx, &tx.effects, write, position,", "taints(&meta, tx, &[], write, position,"),
             ("catalog failure precedes head and notice installation",
              "let head = super::publication::apply_effects(head, taints,",
              "self.head = Held::opened(head.clone()); let head = super::publication::apply_effects(head, taints,"),

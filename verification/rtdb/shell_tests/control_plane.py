@@ -5342,7 +5342,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "tenure-fences", "an untouched database writes no fence snapshot (R84 F4)",
-            "if !self.fence_floors.0.is_empty() {", ("if true {",),
+            "if !fence_floors.0.is_empty() {", ("if true {",),
         )
 
     def test_tenure_fences_gate_both_arms_at_the_same_ordered_predecessor(self):

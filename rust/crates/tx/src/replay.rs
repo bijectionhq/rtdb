@@ -2031,6 +2031,12 @@ impl Committed {
     pub fn apply_staged_group(&mut self, log: &SegmentLog, frames: &mut [StagedFrame<'_>]) -> Result<Option<Vec<Receipt>>> {
         let Some(last) = frames.last() else { return Ok(None); };
         if self.prepared_census.is_some() || !self.stream_fixed { return Ok(None); }
+        // An erase acts on the head that it leaves, so it is replayed where it does not stand alone.
+        if frames.len() > 1 && frames.iter().any(|frame| {
+            crate::transact::state::tells_an_erase(frame.batch.write(), frame.batch.transaction().effects())
+        }) {
+            return Ok(None);
+        }
         let mut standing = self.standing;
         let mut predecessor = self.transactions.head().snapshot().tx_basis();
         let mut staging = self.transactions.head().meta.staging_root();

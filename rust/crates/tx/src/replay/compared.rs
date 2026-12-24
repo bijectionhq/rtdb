@@ -22,9 +22,23 @@ pub struct Served {
 }
 
 impl Committed {
+    /// What is compared. Every part of the state is named here, so a new one is compared or has a reason why not.
     pub fn served(&self) -> Served {
-        let owed = self.transactions.owed_notice().map(|owed| (owed.at().0, owed.before().map(|before| before.0)));
-        Served { through: self.head, head: self.transactions.head().clone(), owed }
+        let Self {
+            transactions, head,
+            // The settings of the process, its buffers and its readers.
+            frame_facts: _, head_extension: _, readable_schemas: _, wal_schemas: _, wal_emitted: _, erase_reader: _, buffers: _,
+            // How far and from which image this state read its log. A replay from another root answers otherwise.
+            floor: _, log_floor: _, recorded_cut: _, forked: _, pending_fork: _, records: _, entry_sections: _, charges: _,
+            stream_fixed: _, root: _, imported_digest: _, root_history: _, root_publishes: _, opened_before_publish: _,
+            unrooted_publication: _, since_root: _, tail: _, consumed: _, opened: _, resident_frames: _, chain: _, prepared_census: _,
+            // They move only with `head`, and each record is checked against them.
+            epoch: _, standing: _, stream: _,
+            // A pending cut is of the log's control records, and the witness is told at [`Served::differences`].
+            cut: _, witnessed: _,
+        } = self;
+        let owed = transactions.owed_notice().map(|owed| (owed.at().0, owed.before().map(|before| before.0)));
+        Served { through: *head, head: transactions.head().clone(), owed }
     }
 }
 

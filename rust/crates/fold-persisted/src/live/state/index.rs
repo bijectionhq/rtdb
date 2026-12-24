@@ -381,19 +381,24 @@ impl LiveIndex {
             next.active.sections.insert(key.clone(), LiveSection { entries, complete });
         }
 
-        let last_writes = Arc::make_mut(&mut next.last_writes);
+        // The tables of the active segment have the rows already (`with_writes`). A write changes no other part of the index.
+        let Self {
+            clock: next_clock, active: LiveSegment { span, rows, tables: _, last_rows_at, sections: _ }, last_writes, batches, batch_times,
+            sealed: _, config: _, history: _, point_routes: _,
+        } = &mut next;
+        let last_writes = Arc::make_mut(last_writes);
         for &(staged, at) in &placed {
             let TransactionKey { system_time, .. } = staged.tx_key();
             for (table, write) in &staged.tables {
                 last_writes.insert(table.clone(), staged.tx_key());
-                if write.row_count() > 0 { next.active.last_rows_at.insert(table.clone(), at); }
+                if write.row_count() > 0 { last_rows_at.insert(table.clone(), at); }
             }
-            next.active.rows = next.active.rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
-            next.batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
-            next.batch_times.insert(at, system_time);
+            *rows = rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
+            batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
+            batch_times.insert(at, system_time);
         }
-        next.active.span = Some((self.active.span.map_or(first.tx_key(), |(first, _)| first), last.tx_key()));
-        next.clock = clock;
+        *span = Some((self.active.span.map_or(first.tx_key(), |(first, _)| first), last.tx_key()));
+        *next_clock = clock;
         Ok(next)
     }
 

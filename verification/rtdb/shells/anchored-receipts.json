@@ -121,7 +121,7 @@
         "a snapshot derives a table's iids from its lineage keys": "pub\\s+fn\\s+iids\\(\\&self,\\s+table:\\s+\\&TableRef\\)\\s+\\->\\s+TableIids\\s+\\{\\s+self\\.visible\\.lineage_keys\\.table\\(table\\)\\s+\\}",
         "a stated address is the address of its row before it is staged": "fn stated_iid\\([^\\n]*\\{\\s*if !RowIids::new\\(self\\.iids\\(table\\), self\\.placement\\(table\\)\\)\\.states\\(id, locality, stated\\) \\{\\s*return Err\\([\\s\\S]*?pub fn delete_placed\\([\\s\\S]*?let iid = self\\.stated_iid\\(table, id, locality, stated\\)\\?;[\\s\\S]*?pub fn erase_placed\\([\\s\\S]*?let iid = self\\.stated_iid\\(table, id, locality, stated\\)\\?;\\s*self\\.erase_iid\\(table, iid\\)",
         "a typed put lies at the address of its id": "pub fn append_funded_put_document\\([\\s\\S]*?iid: self\\.row_iid\\(table, id, cells\\)\\?, system_from: self\\.tx_key\\.system_time",
-        "a committed write is applied by the group step, whose clock gives the basis": "pub fn with_applied\\(&self, write: &StagedWrite\\) -> Result<Self> \\{ self\\.with_applied_group\\(&\\[write\\]\\) \\}[\\s\\S]*?visible\\.durable = Arc::new\\(visible\\.durable\\.apply_group\\(writes\\)\\?\\);[\\s\\S]*?visible\\.basis = visible\\.durable\\.latest_completed_tx\\(\\);"
+        "a committed write is applied by the group step, whose clock gives the basis": "pub fn with_applied\\(&self, write: &StagedWrite\\) -> Result<Self> \\{ self\\.with_applied_group\\(&\\[write\\]\\) \\}[\\s\\S]*?\\*durable = Arc::new\\(durable\\.apply_group\\(writes\\)\\?\\);[\\s\\S]*?\\*basis = durable\\.latest_completed_tx\\(\\);"
       }
     },
     {

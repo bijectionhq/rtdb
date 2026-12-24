@@ -1,0 +1,90 @@
+{
+  "summary": "The state after a commit, or after a group of commits, is the state after a replay of the same records, and every key whose value changed is touched by a write that the conflict check keeps. One struct names each part of the state that a record changes, and it is taken apart without a rest pattern.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/state.rs",
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/fold-persisted/src/head.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::one_step::GroupChange::first": "rust/crates/tx/src/transact/one_step.rs",
+    "proof::one_step::GroupChange::then": "rust/crates/tx/src/transact/one_step.rs",
+    "proof::laws::a_plain_replay": "verification/verus/one_step/laws.rs",
+    "proof::laws::a_commit_is_its_replay": "verification/verus/one_step/laws.rs",
+    "proof::laws::a_changed_key_is_seen": "verification/verus/one_step/laws.rs",
+    "proof::laws::the_write_that_changed": "verification/verus/one_step/laws.rs",
+    "proof::laws::an_erase_stands_alone": "verification/verus/one_step/laws.rs"
+  },
+  "controls": {
+    "a_write_of_a_group_is_left_out": {
+      "defect": "A group installs the metadata of a record without its rows, so the change of one client is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/one_step.rs",
+          "find": "        all.push(rows);\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall",
+          "replace": "        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/one_step.rs",
+          "function": "GroupChange::then",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_write_is_left_out": {
+      "defect": "A commit alone installs no rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/one_step.rs",
+          "find": "        all.push(rows);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(all@",
+          "replace": "        #[cfg(verus_keep_ghost)]\n        proof! { assert(all@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/one_step.rs",
+          "function": "GroupChange::first",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_metadata_stays_that_of_the_first_record": {
+      "defect": "A group keeps the metadata of an earlier record, so the head after it differs from the replayed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/one_step.rs",
+          "find": "        let Self { records, rows: earlier_rows, meta: _, events: earlier_events, owed: earlier_owed } = self;\n        let RecordChange { records: next, rows, meta, events, owed } = change;",
+          "replace": "        let Self { records, rows: earlier_rows, meta, events: earlier_events, owed: earlier_owed } = self;\n        let RecordChange { records: next, rows, meta: _, events, owed } = change;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/one_step.rs",
+          "function": "GroupChange::then",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_joins_a_group": {
+      "defect": "An erase joins a group, so the catalog hears of it over the head of a later record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/one_step.rs",
+          "find": "if earlier_events.len() != 0 || events.len() != 0 || earlier_owed.is_some() || owed.is_some() { return None; }",
+          "replace": "if earlier_events.len() != 0 || earlier_owed.is_some() || owed.is_some() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/one_step.rs",
+          "function": "GroupChange::then",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -1166,6 +1166,7 @@ The table says what is registered. A run record says what passed.
 | [`numbers`](../verus/numbers/area.json) | 26 | 19 | `rust/crates/value/src/coord/line.rs`, `rust/crates/value/src/counter.rs`, `rust/crates/value/src/stretch.rs`, `rust/crates/value/src/timestamp.rs` |
 | [`object_key_order`](../verus/object_key_order/area.json) | 5 | 3 | `rust/crates/blob/src/key/order.rs` |
 | [`one_parent`](../verus/one_parent/area.json) | 6 | 3 | `rust/crates/format/src/run_index/one_parent.rs` |
+| [`one_step`](../verus/one_step/area.json) | 7 | 4 | `rust/crates/tx/src/transact/one_step.rs` |
 | [`one_table`](../verus/one_table/area.json) | 2 | 2 | `rust/crates/fold-persisted/src/keyed.rs` |
 | [`open_units`](../verus/open_units/area.json) | 4 | 3 | `rust/crates/typed/src/erase/open_units.rs` |
 | [`order_key`](../verus/order_key/area.json) | 9 | 9 | `rust/crates/value/src/order/key.rs` |

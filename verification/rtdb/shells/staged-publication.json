@@ -100,7 +100,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a checkpoint records a held staging directory and its charge": "if self\\.staging != StagingRoot::EMPTY \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.staging\\)\\?\\);"
+        "a checkpoint records a held staging directory and its charge": "if \\*staging != StagingRoot::EMPTY \\{\\s*sections\\.push\\(Framed::encode\\(staging\\)\\?\\);"
       }
     },
     {

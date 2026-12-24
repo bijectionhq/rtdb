@@ -14,7 +14,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "an empty named globals map writes no section (R87 R94 N1)": "if !self\\.global_generations\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.global_generations\\)\\?\\);"
+        "an empty named globals map writes no section (R87 R94 N1)": "if !global_generations\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(global_generations\\)\\?\\);"
       }
     },
     {

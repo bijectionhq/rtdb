@@ -23,7 +23,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "PO-1 an unstamped checkpoint omits the cover register": "if !self\\.custody_edep\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.custody_edep\\)\\?\\);\\s*\\}"
+        "PO-1 an unstamped checkpoint omits the cover register": "if !custody_edep\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(custody_edep\\)\\?\\);\\s*\\}"
       }
     },
     {

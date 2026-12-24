@@ -15,6 +15,7 @@ use super::candidate::valid_lower;
 use super::cut_step::{CutSource, claim_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
+use super::one_step::{GroupChange, RecordChange};
 use crate::index_derive::EpochRows;
 use crate::text_place_step::{self, Asked, rows_to_read};
 use super::db_writer::{
@@ -1296,6 +1297,9 @@ pub struct TransactState {
     index_reads: Option<ReadSet>,
 }
 
+/// What one record changes in a [`TransactState`].
+type StateChange<'a> = RecordChange<Records, &'a StagedWrite, Arc<DbHead>, (rtdb_value::coord::Version, CatalogEvent), OwedNotice>;
+
 /// A decision's view of the state it decides at: the (speculative) head and the reads fetched for it.
 pub(crate) struct View<'a> {
     pub(crate) head: &'a HeadState,
@@ -1889,11 +1893,7 @@ impl TransactState {
         if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
             return Err(invalid_record());
         }
-        let (taints, owed) = taints(&meta, tx, &tx.effects, write, position, self.head.snapshot().lineage_keys())?;
-        let head = HeadState::new(self.head.snapshot().with_applied(write)?, Arc::clone(self.head.catalog()), meta)
-            .with_applied_version(self.head.applied_version());
-        let owed = self.owing(owed)?;
-        self.install_head(checked.into_records(), head, taints, owed)?;
+        self.install(GroupChange::first(self.change(checked, write, meta)?), None)?;
         Ok(tx.receipt.clone())
     }
 
@@ -1905,12 +1905,9 @@ impl TransactState {
         rows: &crate::replay::BoundRows<'_>,
         witness_lo: Option<Timestamp>,
     ) -> Result<Vec<Receipt>> {
-        let Some(last) = frames.last() else { return Ok(Vec::new()); };
         let mut left: Option<HeadState> = None;
         let mut receipts = Vec::with_capacity(frames.len());
-        let mut all_taints = Vec::new();
-        let (mut group_owed, mut named) = (self.owed.clone(), self.head.meta.newest_own_erase());
-        let mut group: Option<Records> = None;
+        let mut group: Option<GroupChange<_, _, _, _, _>> = None;
 
         for (at, frame) in frames.iter().enumerate() {
             let tx = frame.batch.transaction();
@@ -1919,38 +1916,25 @@ impl TransactState {
             let before = left.as_ref().unwrap_or(&self.head);
             let checked = Checked::after(before, position, tx)?;
             left = if at + 1 < frames.len() { Some(checked.left(before, frame.meta)?) } else { None };
-            let records = checked.into_records();
-            group = Some(match group {
-                Some(earlier) => earlier.then(records).ok_or_else(invalid_record)?,
-                None => records,
-            });
-            if db_writer::tx_key(cut)? != frame.batch.write().tx_key() {
+            let write = *rows.as_slice().get(at).ok_or_else(invalid_record)?;
+            if db_writer::tx_key(cut)? != write.tx_key() {
                 return Err(invalid_record());
             }
-            let (frame_taints, owed) = taints(frame.meta, tx, &tx.effects, frame.batch.write(), position, self.head.snapshot().lineage_keys())?;
-            if !frame_taints.is_empty() {
-                all_taints.extend(frame_taints);
-            }
-            fold_owed(&mut group_owed, named, owed)?;
-            named = frame.meta.newest_own_erase();
+            let change = self.change(checked, write, Arc::clone(frame.meta))?;
+            group = Some(match group {
+                Some(earlier) => earlier.then(change, Records::then).ok_or_else(invalid_record)?,
+                None => GroupChange::first(change),
+            });
             receipts.push(tx.receipt.clone());
         }
 
-        let last_meta = match witness_lo {
-            Some(lo) if last.meta.witnessed_lo() < Some(lo) => Arc::new(last.meta.witnessed(lo)),
-            _ => Arc::clone(last.meta),
-        };
-        let snapshot = self.head.snapshot().with_applied_group(rows.as_slice())?;
-        let head = HeadState::new(snapshot, Arc::clone(self.head.catalog()), last_meta);
-        self.install_head(group.ok_or_else(invalid_record)?, head, all_taints, group_owed)?;
+        let Some(group) = group else { return Ok(receipts); };
+        self.install(group, witness_lo)?;
         Ok(receipts)
     }
 
     fn install_record(&mut self, checked: Checked<'_>) -> Result<Arc<StagedWrite>> {
         let tx = checked.tx();
-        let receipt = &tx.receipt;
-        let effects = &tx.effects;
-        let cut = receipt.timed_cut();
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
         let (judged, (meta, sections)) = Judged::stage(tx, |tx| {
@@ -1961,16 +1945,39 @@ impl TransactState {
         if tx.appended.as_ref().is_some_and(|appended| !appended.routed && *appended != sections) {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
-        let (taints, owed) = taints(&meta, tx, effects, &write, cut.basis.position(), self.head.snapshot().lineage_keys())?;
-        let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta)
-            .with_applied_version(self.head.applied_version());
-        let owed = self.owing(owed)?;
-        self.install_head(checked.into_records(), head, taints, owed)?;
+        self.install(GroupChange::first(self.change(checked, &write, meta)?), None)?;
         Ok(write)
     }
 }
 
 impl TransactState {
+    /// What `checked` changes in this state, where `write` holds the rows staged from it and `meta` is the metadata it leaves.
+    fn change<'a>(&self, checked: Checked<'_>, write: &'a StagedWrite, meta: Arc<DbHead>) -> Result<StateChange<'a>> {
+        let tx = checked.tx();
+        let position = tx.receipt.basis.position();
+        let (events, owed) = taints(&meta, tx, &tx.effects, write, position, self.head.snapshot().lineage_keys())?;
+        Ok(RecordChange { records: checked.into_records(), rows: write, meta, events, owed })
+    }
+
+    /// The one step that records take, however many there are and whoever decided them. `witness_lo` is the keeper bound that
+    /// the frames of a promoted group carried. A replay folds it before the record.
+    fn install(
+        &mut self, group: GroupChange<Records, &StagedWrite, Arc<DbHead>, (rtdb_value::coord::Version, CatalogEvent), OwedNotice>,
+        witness_lo: Option<Timestamp>,
+    ) -> Result<()> {
+        // The settings are those of the process. The reads were fetched for one record at one head and serve no other.
+        let Self { head, owed, memory: _, adapter_receipt_retention: _, legal_erasure_bound: _, index_reads: _ } = &*self;
+        let GroupChange { records, rows, meta, events, owed: notice } = group;
+        let meta = match witness_lo {
+            Some(lo) if meta.witnessed_lo() < Some(lo) => Arc::new(meta.witnessed(lo)),
+            _ => meta,
+        };
+        let next = head.recorded(&rows, meta)?;
+        let mut owing = owed.clone();
+        fold_owed(&mut owing, head.meta.newest_own_erase(), notice)?;
+        self.install_head(records, next, events, owing)
+    }
+
     /// A rejected catalog step must leave the predecessor available for replay.
     fn install_head(
         &mut self, records: Records, head: HeadState, taints: Vec<(rtdb_value::coord::Version, CatalogEvent)>, owed: OwedErase<OwedNotice>,
@@ -1991,17 +1998,10 @@ impl TransactState {
 
     /// The notice the latest erase folded here owes, until a later erase replaces it.
     pub fn owed_notice(&self) -> Option<&Erase<OwedNotice>> { self.owed.notice() }
-
-    /// What is owed once a record over this head, which owes `notice`, is folded.
-    fn owing(&self, notice: Option<OwedNotice>) -> Result<OwedErase<OwedNotice>> {
-        let mut owed = self.owed.clone();
-        fold_owed(&mut owed, self.head.meta.newest_own_erase(), notice)?;
-        Ok(owed)
-    }
 }
 
 /// Folds what one record owes, over a head whose newest erase is `before`. The next head may join this erase with that one, and
-/// then no longer names it. Every path that installs a record goes through here, one record at a time.
+/// then no longer names it.
 fn fold_owed(owed: &mut OwedErase<OwedNotice>, before: Option<rtdb_value::coord::Version>, notice: Option<OwedNotice>) -> Result<()> {
     let Some(notice) = notice else { return Ok(()) };
     if owed.apply(notice.at().0, before.map(|at| at.0), notice) { Ok(()) } else { Err(invalid_record()) }
@@ -2024,7 +2024,8 @@ fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Res
     let mut edits = vec![(Position(1), CatalogEvent::Advance)];
     edits.extend(events.into_iter().map(|event| (Position(2), event)));
     let notice = notice.map(|rows| rows.due(Timestamp(60), None));
-    let owed = state.owing(notice)?;
+    let mut owed = state.owed.clone();
+    fold_owed(&mut owed, state.head.meta.newest_own_erase(), notice)?;
     assert!(state.install_head(records(), next.clone(), edits, owed).is_err());
     assert!(Arc::ptr_eq(state.head().catalog(), head.catalog()));
     assert!(state.owed_notice().is_none());
@@ -2068,6 +2069,11 @@ fn an_erase_owes_the_place_digest_of_each_row_it_names() {
     assert_eq!(erased_places(&effects, &keys), owed.into());
 }
 
+/// Whether a record has something to tell the catalog and the ledger. Such a record is installed alone.
+pub(crate) fn tells_an_erase(write: &StagedWrite, effects: &[Effect]) -> bool {
+    write.has_erases() || effects.iter().any(Effect::records_erasure)
+}
+
 /// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the
 /// merge (DEC-E8), with the notice its erase owes: every table it erases rows of and, for a custody group it revokes, the
 /// revocation, which taints each file whose custody index may hold the group's protected rows, whose clear columns the
@@ -2079,7 +2085,7 @@ fn taints(
     after: &DbHead, tx: &ResolvedTransact, effects: &[Effect], write: &StagedWrite, position: u64,
     keys: &rtdb_keys::lineage::LineageKeys,
 ) -> Result<(Vec<(rtdb_value::coord::Version, CatalogEvent)>, Option<OwedNotice>)> {
-    if !write.has_erases() && !effects.iter().any(Effect::records_erasure) {
+    if !tells_an_erase(write, effects) {
         return Ok((Vec::new(), None));
     }
     let at = rtdb_value::coord::Version(position);

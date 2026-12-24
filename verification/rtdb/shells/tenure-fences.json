@@ -154,7 +154,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "an untouched database writes no fence snapshot (R84 F4)": "if !self\\.fence_floors\\.0\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.fence_floors\\)\\?\\);\\s*\\}"
+        "an untouched database writes no fence snapshot (R84 F4)": "if !fence_floors\\.0\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(fence_floors\\)\\?\\);\\s*\\}"
       }
     },
     {

@@ -281,6 +281,13 @@ impl HeadState {
             .preserving(self.basis)
     }
 
+    /// The head once the records of `writes` are folded, which leave `meta`. Their erases act on it afterwards ([`Self::step`]).
+    pub fn recorded(&self, writes: &[&crate::live::StagedWrite], meta: Arc<DbHead>) -> Result<Self> {
+        let Self { rows, meta: _, basis } = self;
+        let IndexRows { snapshot, catalog } = &**rows;
+        Ok(Self::new(snapshot.with_applied_group(writes)?, Arc::clone(catalog), meta).with_applied_version(basis.head().version()))
+    }
+
     /// The head of a database no flush has published yet: a catalog named under `database id` and an empty live index.
     /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
     #[allow(clippy::expect_used, reason = "The one entry is the batch-time table, whose name is a supported constant.")]

@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "restore binds the erase section to the recorded head": "(?s)let witness = Framed::encode\\(&self\\.witness\\)\\?;.*?HeadCut::anchored\\(self\\.cut, witness\\.bytes\\(\\), lineage\\.bytes\\(\\), erasure\\.bytes\\(\\)\\).*?let witness = snapshots\\.section\\(HeadWitness::NAME\\).*?let erase_section = snapshots\\.section\\(Erasure::NAME\\).*?if HeadCut::anchored\\(cut, witness\\.bytes\\(\\), section\\.bytes\\(\\), erase_section\\.bytes\\(\\)\\) != anchor \\{\\s*return Err\\(invalid\\(.*?if erasure\\.last_erase\\(\\) > cut\\.basis\\.position\\(\\) \\{\\s*return Err\\(invalid\\("
+        "restore binds the erase section to the recorded head": "(?s)let witness = Framed::encode\\(witness\\)\\?;.*?HeadCut::anchored\\(\\*cut, witness\\.bytes\\(\\), lineage\\.bytes\\(\\), erasure\\.bytes\\(\\)\\).*?let witness = snapshots\\.section\\(HeadWitness::NAME\\).*?let erase_section = snapshots\\.section\\(Erasure::NAME\\).*?if HeadCut::anchored\\(cut, witness\\.bytes\\(\\), section\\.bytes\\(\\), erase_section\\.bytes\\(\\)\\) != anchor \\{\\s*return Err\\(invalid\\(.*?if erasure\\.last_erase\\(\\) > cut\\.basis\\.position\\(\\) \\{\\s*return Err\\(invalid\\("
       }
     },
     {

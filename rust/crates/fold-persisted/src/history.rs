@@ -864,63 +864,70 @@ impl IndexHead {
         crate::meta::require_limits(&self.limits, &self.definitions, &self.retention)
     }
 
+    /// Every register but the limits, which are this process's. A replay is compared with a writer by these sections, so a
+    /// register that is missing here would differ unseen.
     fn snapshots(&self) -> Result<Vec<Section>> {
-        let witness = Framed::encode(&self.witness)?;
-        let lineage = Framed::encode(&self.lineage)?;
-        let erasure = Framed::encode(&self.erasure)?;
+        let Self {
+            cut, witness, lineage, definitions, retention, admitted, erasure, grouped_expiry_carries, text_epochs, row_addresses,
+            staging, catalog, generation_floors, global_generations, owner_counters, custody_edep, revocations, fence_floors, live,
+            limits: _, structural_epochs, decided_through, index_rows, cold_index, instant_series,
+        } = self;
+        let witness = Framed::encode(witness)?;
+        let lineage = Framed::encode(lineage)?;
+        let erasure = Framed::encode(erasure)?;
         let mut sections = vec![
-            Framed::encode(&HeadCut::anchored(self.cut, witness.bytes(), lineage.bytes(), erasure.bytes()))?,
-            self.admitted.section()?,
+            Framed::encode(&HeadCut::anchored(*cut, witness.bytes(), lineage.bytes(), erasure.bytes()))?,
+            admitted.section()?,
             witness,
             lineage,
-            Framed::encode(&self.definitions)?,
-            Framed::encode(&self.retention)?,
+            Framed::encode(definitions)?,
+            Framed::encode(retention)?,
             erasure,
-            Framed::encode(&self.text_epochs)?,
-            Framed::encode(&self.catalog)?,
-            Framed::encode(&self.live)?,
+            Framed::encode(text_epochs)?,
+            Framed::encode(catalog)?,
+            Framed::encode(live)?,
         ];
-        if self.staging != StagingRoot::EMPTY {
-            sections.push(Framed::encode(&self.staging)?);
+        if *staging != StagingRoot::EMPTY {
+            sections.push(Framed::encode(staging)?);
         }
-        if self.row_addresses.signed_from().is_some() {
-            sections.push(Framed::encode(&self.row_addresses)?);
+        if row_addresses.signed_from().is_some() {
+            sections.push(Framed::encode(row_addresses)?);
         }
-        if !self.grouped_expiry_carries.is_empty() {
-            sections.push(Framed::encode(&self.grouped_expiry_carries)?);
+        if !grouped_expiry_carries.is_empty() {
+            sections.push(Framed::encode(grouped_expiry_carries)?);
         }
-        if !self.global_generations.is_empty() {
-            sections.push(Framed::encode(&self.global_generations)?);
+        if !global_generations.is_empty() {
+            sections.push(Framed::encode(global_generations)?);
         }
-        if !self.owner_counters.is_empty() {
-            sections.push(Framed::encode(&self.owner_counters)?);
+        if !owner_counters.is_empty() {
+            sections.push(Framed::encode(owner_counters)?);
         }
-        if !self.custody_edep.is_empty() {
-            sections.push(Framed::encode(&self.custody_edep)?);
+        if !custody_edep.is_empty() {
+            sections.push(Framed::encode(custody_edep)?);
         }
-        if !self.generation_floors.0.is_empty() {
-            sections.push(Framed::encode(&self.generation_floors)?);
+        if !generation_floors.0.is_empty() {
+            sections.push(Framed::encode(generation_floors)?);
         }
-        if !self.revocations.is_empty() {
-            sections.push(Framed::encode(&self.revocations)?);
+        if !revocations.is_empty() {
+            sections.push(Framed::encode(revocations)?);
         }
-        if !self.fence_floors.0.is_empty() {
-            sections.push(Framed::encode(&self.fence_floors)?);
+        if !fence_floors.0.is_empty() {
+            sections.push(Framed::encode(fence_floors)?);
         }
-        if self.structural_epochs != StructuralEpochHistory::default() {
-            sections.push(Framed::encode(&self.structural_epochs)?);
+        if *structural_epochs != StructuralEpochHistory::default() {
+            sections.push(Framed::encode(structural_epochs)?);
         }
-        if self.decided_through.is_known() {
-            sections.push(Framed::encode(&self.decided_through)?);
+        if decided_through.is_known() {
+            sections.push(Framed::encode(decided_through)?);
         }
-        if self.index_rows.is_known() {
-            sections.push(Framed::encode(&self.index_rows)?);
+        if index_rows.is_known() {
+            sections.push(Framed::encode(index_rows)?);
         }
-        if !self.cold_index.is_empty() {
-            sections.push(Framed::encode(&self.cold_index)?);
+        if !cold_index.is_empty() {
+            sections.push(Framed::encode(cold_index)?);
         }
-        if !self.instant_series.is_empty() {
-            sections.push(Framed::encode(&self.instant_series)?);
+        if !instant_series.is_empty() {
+            sections.push(Framed::encode(instant_series)?);
         }
         Ok(sections)
     }

@@ -738,30 +738,37 @@ impl Snapshot {
         let Some(last) = writes.last() else { return Ok(self.clone()) };
         let mut next = self.clone();
         next.mutate_visible(|visible| {
-            if !visible.layered.is_empty() {
+            // A record changes the rows, the registry, the basis and the time cap. The files, the masks and the bounds of one read
+            // stand, and no overlay does. `HeadState::new` projects the masks and the archives from the metadata.
+            let VisibleState {
+                durable, table_catalog, basis, caps, layered,
+                trie_catalog: _, staged_times: _, transaction_time: _, read_floor: _, lineage_keys: _, erased: _, admitted: _,
+                label_columns: _, drops: _, remask: _, memos: _,
+            } = visible;
+            if !layered.is_empty() {
                 return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write applies under no staged overlay"));
             }
-            let mut expected = visible.basis;
+            let mut expected = *basis;
             for write in writes {
                 if write.predecessor() != expected {
                     return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write does not follow the snapshot basis"));
                 }
                 expected = Some(write.tx_key());
             }
-            visible.durable = Arc::new(visible.durable.apply_group(writes)?);
+            *durable = Arc::new(durable.apply_group(writes)?);
             let mut catalog_owned: Option<TableCatalog> = None;
             for write in writes {
-                let catalog_ref = catalog_owned.as_ref().unwrap_or(&visible.table_catalog);
+                let catalog_ref = catalog_owned.as_ref().unwrap_or(&**table_catalog);
                 if write.registers_tables(catalog_ref) {
                     catalog_owned = Some(write.register_tables(catalog_ref)?);
                 }
             }
             if let Some(catalog) = catalog_owned {
-                visible.table_catalog = Arc::new(catalog);
+                *table_catalog = Arc::new(catalog);
             }
             // The clock that ordered the writes gives the basis, so the two cannot part.
-            visible.basis = visible.durable.latest_completed_tx();
-            visible.caps.time = Some(last.tx_key().system_time);
+            *basis = durable.latest_completed_tx();
+            caps.time = Some(last.tx_key().system_time);
             Ok(())
         })?;
         Ok(next)
