@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_format::{iid_native::before, key_bound::byte_bounds_meet, page_ids, selection_meets};
+use rtdb_format::{iid_native::before, intervals_meet, key_bound::byte_bounds_meet, page_ids, selection_meets};
 use rtdb_value::{id::Iid, timestamp::Timestamp};
 
 use super::page_times::PageTimes;
@@ -15,7 +15,7 @@ use super::page_times::PageTimes;
 #[cfg(verus_keep_ghost)]
 use super::page_times::Held;
 #[cfg(verus_keep_ghost)]
-use rtdb_format::{iid_block::selected, iid_bounds::between, key_bound};
+use rtdb_format::{iid_block::{disjoint, selected}, iid_bounds::between, key_bound};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
 #[cfg(verus_keep_ghost)]
@@ -42,6 +42,8 @@ pub(crate) enum Rows<'q> {
     Between(Iid, Iid),
     /// These, in increasing order.
     Each(&'q [Iid]),
+    /// Those within one of these intervals, which are in increasing order and lie apart.
+    Within(&'q [(Iid, Iid)]),
 }
 
 /// Only versions that are current somewhere from `floor` on.
@@ -101,6 +103,16 @@ impl Rows<'_> {
         match self {
             Rows::Between(first, last) => between(first.0@, id, last.0@),
             Rows::Each(few) => exists|i: int| 0 <= i < few@.len() && (#[trigger] few@[i]).0@ == id,
+            Rows::Within(spans) => exists|i: int| 0 <= i < spans@.len() && between((#[trigger] spans@[i]).0.0@, id, spans@[i].1.0@),
+        }
+    }
+
+    /// The ids or the intervals that the read names are in increasing order.
+    pub(crate) open spec fn ordered(self) -> bool {
+        match self {
+            Rows::Between(_, _) => true,
+            Rows::Each(few) => selected(few@),
+            Rows::Within(spans) => disjoint(spans@),
         }
     }
 }
@@ -112,10 +124,7 @@ impl Standing {
 }
 
 impl Looks<'_> {
-    /// The ids that the read names are in increasing order.
-    pub(crate) open spec fn sound(self) -> bool {
-        self.rows matches Rows::Each(few) ==> selected(few@)
-    }
+    pub(crate) open spec fn sound(self) -> bool { self.rows.ordered() }
 
     /// The read looks for the version.
     pub(crate) open spec fn wants(self, version: Stored) -> bool {
@@ -187,14 +196,29 @@ impl<'q> Looks<'q> {
 impl Rows<'_> {
     /// Whether a page of `bounds` may hold one of the rows.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires *self matches Rows::Each(few) ==> selected(few@),
+        requires self.ordered(),
         ensures !out ==> forall|id: Seq<u8>| #[trigger] page_ids::admits(bounds, id) ==> !self.has(id),
     ))]
-    fn meet(&self, bounds: Option<(Iid, Iid)>) -> bool {
+    pub(crate) fn meet(&self, bounds: Option<(Iid, Iid)>) -> bool {
         match self {
             Rows::Between(first, last) => overlap(bounds, first, last),
             Rows::Each(few) => match bounds {
                 Some((least, most)) => selection_meets(few, &least, &most),
+                None => true,
+            },
+            Rows::Within(spans) => match bounds {
+                Some((least, most)) => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert forall|id: Seq<u8>, i: int| #[trigger] page_ids::admits(bounds, id) && 0 <= i < spans@.len()
+                            && between((#[trigger] spans@[i]).0.0@, id, spans@[i].1.0@)
+                            implies !lex::before(spans@[i].1.0@, least.0@) && !lex::before(most.0@, spans@[i].0.0@) by {
+                            lex::chained(least.0@, id, spans@[i].1.0@);
+                            lex::chained(spans@[i].0.0@, id, most.0@);
+                        }
+                    }
+                    intervals_meet(spans, &least, &most)
+                }
                 None => true,
             },
         }
@@ -243,8 +267,65 @@ pub(crate) fn current_until(file: Option<i64>, page: Option<i64>) -> Option<i64>
     }
 }
 
+/// The instant from which no version is current on a page of two parts. What one part does not record, the page does not know.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(until) ==> here is Some && there is Some
+        && forall|end: int| end <= here->Some_0 || end <= there->Some_0 ==> #[trigger] at_most(end, until),
+))]
+pub(crate) fn joined_until(here: Option<i64>, there: Option<i64>) -> Option<i64> {
+    match (here, there) {
+        (Some(here), Some(there)) => Some(if here < there { there } else { here }),
+        _ => None,
+    }
+}
+
+/// Whether a page may hold a put with a key in one of `ranges`. `bounds` are the ends of its keys, or None where they are
+/// not known. An empty second end leaves a range unbounded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out ==> bounds matches Some(ends) && forall|key: Seq<u8>| #[trigger] key_bound::encloses((ends.0@, ends.1@), key)
+        ==> !asked(ranges@, ranges@.len() as int, key),
+))]
+pub(crate) fn keys_meet(bounds: Option<(&[u8], &[u8])>, ranges: &[(&[u8], &[u8])]) -> bool {
+    let Some(ends) = bounds else { return true; };
+    let mut at: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= ranges@.len(),
+            forall|key: Seq<u8>| #[trigger] key_bound::encloses((ends.0@, ends.1@), key) ==> !asked(ranges@, at as int, key),
+        decreases ranges@.len() - at,
+    ))]
+    while at < ranges.len() {
+        let (lo, hi) = ranges[at];
+        if byte_bounds_meet(ends, lo, hi) { return true; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|key: Seq<u8>| #[trigger] key_bound::encloses((ends.0@, ends.1@), key) implies !asked(ranges@, at + 1, key) by {
+                if asked(ranges@, at + 1, key) {
+                    let r = choose|r: int| 0 <= r < at + 1 && in_range(#[trigger] ranges@[r], key);
+                    if r < at {
+                        assert(asked(ranges@, at as int, key));
+                    } else {
+                        key_bound::a_key_in_range_keeps_its_page((ends.0@, ends.1@), key, lo@, hi@);
+                    }
+                }
+            }
+        }
+        at += 1;
+    }
+    false
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+pub(crate) open spec fn in_range(range: (&[u8], &[u8]), key: Seq<u8>) -> bool {
+    !lex::before(key, range.0@) && (range.1@.len() == 0 || lex::before(key, range.1@))
+}
+
+/// One of the first `count` ranges has the key.
+pub(crate) open spec fn asked(ranges: Seq<(&[u8], &[u8])>, count: int, key: Seq<u8>) -> bool {
+    exists|r: int| 0 <= r < count && in_range(#[trigger] ranges[r], key)
+}
 
 pub(crate) open spec fn at_most(end: int, until: i64) -> bool { end <= until }
 
@@ -386,6 +467,21 @@ mod tests {
     fn only_a_summary_that_can_be_read_says_that_a_page_names_no_key() {
         let named = [IdSummary::Unread, IdSummary::NoColumn, IdSummary::Column(None), IdSummary::Column(Some(0)), IdSummary::Column(Some(2))];
         assert_eq!(named.map(IdSummary::may_name), [true, false, true, false, true]);
+    }
+
+    #[test]
+    fn a_page_is_left_out_of_a_feed_only_by_the_keys_that_it_records() {
+        let ranges: [(&[u8], &[u8]); 2] = [(b"b", b"d"), (b"m", b"")];
+        assert!(keys_meet(None, &ranges));
+        for (least, most, meets) in [(b"a", b"a", false), (b"a", b"b", true), (b"d", b"l", false), (b"c", b"c", true), (b"e", b"z", true)] {
+            assert_eq!(keys_meet(Some((least, most)), &ranges), meets, "{least:?} {most:?}");
+        }
+        assert!(!keys_meet(Some((b"a", b"z")), &[]));
+    }
+
+    #[test]
+    fn a_page_of_two_parts_ends_with_the_later_one() {
+        assert_eq!([joined_until(Some(3), Some(5)), joined_until(Some(5), Some(3)), joined_until(Some(3), None)], [Some(5), Some(5), None]);
     }
 
     #[test]

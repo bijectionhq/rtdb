@@ -4,6 +4,7 @@
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs"
   ],
   "flags": [
@@ -29,7 +30,9 @@
     "proof::laws::a_file_left_out_holds_no_row_of_a_window": "verification/verus/page_choice/laws.rs",
     "proof::laws::a_passed_file_has_no_batch_at_or_below_the_target": "verification/verus/page_choice/laws.rs",
     "proof::laws::a_plain_read_looks_for_every_version": "verification/verus/page_choice/laws.rs",
-    "proof::page_choice::IdSummary::may_name": "rust/crates/fold-persisted/src/persisted/page_choice.rs"
+    "proof::page_choice::IdSummary::may_name": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::page_choice::joined_until": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::page_choice::keys_meet": "rust/crates/fold-persisted/src/persisted/page_choice.rs"
   },
   "controls": {
     "a_page_without_known_keys_is_passed_over": {
@@ -173,8 +176,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
-          "find": "        at += 1;\n    }\n    false\n",
-          "replace": "        at = windows.len();\n    }\n    false\n"
+          "find": "overlap(recorded, first, last) { return true; }\n                at += 1;\n    }\n    false\n",
+          "replace": "overlap(recorded, first, last) { return true; }\n                at = windows.len();\n    }\n    false\n"
         }
       ],
       "expect": [
@@ -335,6 +338,74 @@
           "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
           "function": "may_name",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_interval_stands_for_all": {
+      "defect": "A read of several places leaves out a page that only a later place names.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "intervals_meet(spans, &least, &most)",
+          "replace": "!spans.is_empty() && overlap(bounds, &spans[0].0, &spans[0].1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_of_two_parts_ends_with_the_earlier_one": {
+      "defect": "A page is left out by the end of one of its parts, though a version of the other one still stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "Some(if here < there { there } else { here })",
+          "replace": "Some(if here < there { here } else { there })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "joined_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_that_records_no_keys_is_left_out_of_a_feed": {
+      "defect": "The feed leaves out a page that does not record the ends of its keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "let Some(ends) = bounds else { return true; };",
+          "replace": "let Some(ends) = bounds else { return false; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "keys_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_range_after_the_first_one_is_not_asked": {
+      "defect": "The feed asks the first of its ranges alone, and leaves out a page with a key of another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "if byte_bounds_meet(ends, lo, hi) { return true; }",
+          "replace": "if at == 0 && byte_bounds_meet(ends, lo, hi) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "keys_meet",
+          "category": "assertion failed"
         }
       ]
     }

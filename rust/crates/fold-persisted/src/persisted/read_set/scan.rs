@@ -1,6 +1,7 @@
 #![allow(clippy::disallowed_types, reason = "The live versions are a membership test and are never walked.")]
 
 use super::*;
+use crate::persisted::page_choice::Rows;
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_fold_core::erasure::Slot;
 use rtdb_history::row_deadline::{ended_slot::{Slice, has_ended}, removal::ShownRow, restored_wake::may_have_consumed};
@@ -722,15 +723,17 @@ pub enum EventSelection<'a> {
     Intervals { iids: &'a [(Iid, Iid)], keys: &'a [(&'a [u8], &'a [u8])] },
 }
 
-impl EventSelection<'_> {
-    /// Whether an id between `first` and `last` may be one the read wants. A read skips a file, a branch or a row on it.
-    pub(crate) fn meets(self, first: Iid, last: Iid) -> bool {
+impl<'a> EventSelection<'a> {
+    fn rows(self) -> Rows<'a> {
         match self {
-            Self::Span(lower, upper) => first <= upper && lower <= last,
-            Self::Intervals { iids, .. } => rtdb_format::intervals_meet(iids, &first, &last),
-            Self::Selected(iids) => rtdb_format::selection_meets(iids, &first, &last),
+            Self::Span(lower, upper) => Rows::Between(lower, upper),
+            Self::Intervals { iids, .. } => Rows::Within(iids),
+            Self::Selected(iids) => Rows::Each(iids),
         }
     }
+
+    /// Whether an id between `first` and `last` may be one the read wants. A read skips a file, a branch or a row on it.
+    pub(crate) fn meets(self, first: Iid, last: Iid) -> bool { self.rows().meet(Some((first, last))) }
 
     /// Below the live lookup threshold we can still prune per identity while
     /// routing each persisted file only once for the whole selection.

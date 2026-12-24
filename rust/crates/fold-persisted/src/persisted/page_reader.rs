@@ -1502,8 +1502,7 @@ impl RoutedPages {
             let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
             if !self.pages.contains_key(data_page_index) { continue; }
             let stats = columns.statistics()?;
-            let possible = stats.root_column("_id").and_then(|column| column.byte_bounds())
-                .is_none_or(|bounds| keys.iter().any(|&(lo, hi)| rtdb_format::metadata::byte_bounds_meet(bounds, lo, hi)));
+            let possible = page_choice::keys_meet(stats.root_column("_id").and_then(|column| column.byte_bounds()), keys);
             *admitted.entry(*data_page_index).or_insert(false) |= possible;
         }
         self.pages.retain(|page, _| admitted.get(page).copied().unwrap_or(true));
@@ -2100,7 +2099,7 @@ impl KeyedPage {
         );
         self.iids = rtdb_format::page_ids::joined(self.iids, other.iids);
         self.times = self.times.joined(other.times);
-        self.current_until = self.current_until.zip(other.current_until).map(|(left, right)| left.max(right));
+        self.current_until = page_choice::joined_until(self.current_until.map(|until| until.0), other.current_until.map(|until| until.0)).map(Timestamp);
         self.names_keys |= other.names_keys;
     }
 
@@ -2138,7 +2137,7 @@ fn current_until(metadata: &MetadataFile) -> Vec<Option<Timestamp>> {
                 if let Some(until) = until.get_mut(*child) { *until = above; }
             },
             MetadataNode::RecencyBranch(children) => for (upper, child) in children {
-                if let Some(until) = until.get_mut(*child) { *until = Some(above.map_or(*upper, |above| above.min(*upper))); }
+                if let Some(until) = until.get_mut(*child) { *until = page_choice::current_until(Some(upper.0), above.map(|above| above.0)).map(Timestamp); }
             },
         }
     }

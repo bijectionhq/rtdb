@@ -42,7 +42,7 @@ pub mod iid_native;
 
 #[path = "../../../rust/crates/format/src/iid_block.rs"]
 pub mod iid_block;
-pub use iid_block::selection_meets;
+pub use iid_block::{intervals_meet, selection_meets};
 
 #[path = "../../../rust/crates/format/src/trie/partition_step.rs"]
 mod partition_step;
