@@ -2409,13 +2409,13 @@ mod tests {
         assert_eq!(owed(9).await, Unsettled::Due(Timestamp(150)), "the later erase was asked for earlier");
 
         let archive = marks.purge_archive(store.as_ref());
-        archive.prepare(issuer, 8, &entry(issuer), receipt(issuer, 8)).await.unwrap();
+        archive.prepare(issuer, 8, &entry(issuer), receipt(issuer, 8), 0).await.unwrap();
         assert_eq!(owed(8).await, Unsettled::Due(Timestamp(200)), "a proposal settles nothing");
         archive.publish(issuer, 8, &entry(issuer)).await.unwrap().unwrap();
         assert_eq!(owed(8).await, Unsettled::Nothing);
         assert_eq!(owed(9).await, Unsettled::Due(Timestamp(150)));
         assert_eq!(owed(12).await, Unsettled::Due(Timestamp(120)));
-        archive.prepare(issuer, 12, &entry(issuer), receipt(issuer, 12)).await.unwrap();
+        archive.prepare(issuer, 12, &entry(issuer), receipt(issuer, 12), 0).await.unwrap();
         archive.publish(issuer, 12, &entry(issuer)).await.unwrap().unwrap();
         assert_eq!(owed(12).await, Unsettled::Due(Timestamp(150)), "a settled erase does not hide an older one");
     }
@@ -3426,7 +3426,7 @@ mod tests {
         let log = settled.evidence.surfaces.iter_mut().find(|line| line.surface == StoreSurface::Log).unwrap();
         *log = destroyed_log_line(settled.erased, [5; 32], [4; 32], &settled.evidence.databases, Timestamp(80));
         let archive = marks.purge_archive(store.as_ref());
-        archive.prepare(root, 8, &erase, settled).await.unwrap();
+        archive.prepare(root, 8, &erase, settled, 0).await.unwrap();
         archive.publish(root, 8, &erase).await.unwrap().unwrap();
         assert_eq!(marks.earliest_unsettled(store.as_ref(), root, Version(8)).await.unwrap(), Unsettled::Nothing);
 

@@ -1,5 +1,5 @@
 // What a disposal may conclude about the erases of the database that it ends.
-use crate::{register::Ruling, step::{Standing, beside_debts, giving_up, owed, owing, preparing, withdrawing}, word::{Asked, Word, waits, word}};
+use crate::{register::Ruling, step::{Standing, beside_debts, giving_up, owed, owing, preparing, proposing, withdrawing}, word::{Asked, Word, waits, word}};
 use vstd::prelude::*;
 
 verus! {
@@ -102,6 +102,15 @@ fn a_debt_after_the_last_word_is_told<P: Clone, L>(held: Standing<P, L>, late: L
         let withdraw = beside_debts(Some(&next), withdrawing(Some(&next.receipt)));
         let again = giving_up(Some(&next), judged);
         assert(propose is Keep && withdraw is Keep && again is Keep);
+    }
+}
+
+/// LAST-WORD-11: no receipt is proposed whose evidence was read before a root was owed.
+fn no_proposal_passes_over_a_debt<P: Clone, L>(read: Option<&Standing<P, L>>, receipt: &P, late: L) {
+    let judged = owed(read);
+    if let Ruling::Write(owes) = owing(read, late) {
+        let proposal = proposing(Some(&owes), receipt, judged);
+        assert(proposal is Keep);
     }
 }
 

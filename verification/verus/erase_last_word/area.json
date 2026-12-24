@@ -1,5 +1,5 @@
 {
-  "summary": "What becomes of an erase whose issuer ended, before the ledger and the progress go: its receipt, a wait, or a record that the content is destroyed and which lines have no proof. The disposal pass reads the facts. A legal hold and content that may be left are never ended by time, and every other wait ends at the legal deadline at the latest. The receipt is given up at its own register before the record is stored, and neither is ever replaced by the other. A relative that publishes a root over files of an older mask moves a count at that register first, so a word that was judged without that root does not land. After the word the debt stands beside it.",
+  "summary": "What becomes of an erase whose issuer ended, before the ledger and the progress go: its receipt, a wait, or a record that the content is destroyed and which lines have no proof. The disposal pass reads the facts. A legal hold and content that may be left are never ended by time, and every other wait ends at the legal deadline at the latest. The receipt is given up at its own register before the record is stored, and neither is ever replaced by the other. A relative that publishes a root over files of an older mask moves a count at that register first, so a word that was judged without that root does not land. After the word the debt stands beside it. A receipt is not proposed either over a root that its evidence did not know.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection/last_word.rs",
     "rust/crates/erase-ledger/src/purge_archive.rs"
@@ -29,7 +29,9 @@
     "proof::step::beside_debts": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
     "proof::step::owing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
     "proof::laws::no_word_passes_over_a_debt": "verification/verus/erase_last_word/laws.rs",
-    "proof::laws::a_debt_after_the_last_word_is_told": "verification/verus/erase_last_word/laws.rs"
+    "proof::laws::a_debt_after_the_last_word_is_told": "verification/verus/erase_last_word/laws.rs",
+    "proof::step::proposing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+    "proof::laws::no_proposal_passes_over_a_debt": "verification/verus/erase_last_word/laws.rs"
   },
   "controls": {
     "a_receipt_clears_the_debts": {
@@ -254,6 +256,23 @@
         {
           "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
           "function": "owing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_proposal_lands_over_a_root_owed_since": {
+      "defect": "A status reads that an erase settled, a relative owes a root, and the receipt is proposed and published after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "    if owed(held) != judged { return Ruling::Keep; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "proposing",
           "category": "postcondition not satisfied"
         }
       ]

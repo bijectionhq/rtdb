@@ -85,12 +85,13 @@ impl ErasureRecords<'_> {
     pub(crate) async fn publish_settled(&self, committed: &CommittedErase) -> Result<bool> {
         use rtdb_typed::purge::ErasureState;
         if self.published(committed).await?.is_some() { return Ok(true); }
+        let judged = self.debts(committed).await?;
         let state = match self.state(committed.basis, committed, |_| 0).await {
             Err(error) if error.code == crate::errors::ERASE_STAGING_HELD => return Ok(false),
             state => state?,
         };
         if !matches!(state, ErasureState::Purged { .. }) { return Ok(false); }
-        let answered = self.archive_settled(committed.basis.position(), committed, state, std::future::ready(Ok(()))).await?;
+        let answered = self.archive_settled(committed.basis.position(), committed, judged, state, std::future::ready(Ok(()))).await?;
         Ok(matches!(answered, ErasureState::Purged { .. }))
     }
 
@@ -116,8 +117,8 @@ impl ErasureRecords<'_> {
         Ok(Some(GaveUp::GivenUp))
     }
 
-    /// How many roots relatives owed to `committed`. Read it before [`Self::missing_lines`].
-    pub(crate) async fn debts(&self, committed: &CommittedErase) -> Result<u64> {
+    /// How many roots relatives owed to `committed`. Read it before [`Self::state`] and [`Self::missing_lines`].
+    pub async fn debts(&self, committed: &CommittedErase) -> Result<u64> {
         match self.purge_archive() {
             Some(archive) => archive.debts(self.issuer, committed.basis.position()).await,
             None => Ok(0),

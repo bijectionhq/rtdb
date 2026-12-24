@@ -88,9 +88,9 @@ impl<'a> ErasureRecords<'a> {
         Ok(entry.map(|entry| CommittedErase { basis: Basis::new(self.issuer.into_bytes(), position), entry }))
     }
 
-    /// Whether the erase at `position` waits for an audit: the newest one failed, or a pass wrote after it.
+    /// Whether the erase at `position` waits for an audit: the newest one failed, a pass wrote after it, or a relative owes a root.
     pub async fn audit_owed(&self, position: u64) -> Result<bool> {
-        Ok(EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?.audit_owed())
+        Ok(EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?.waits_for_audit())
     }
 
     fn purge_archive(&self) -> Option<PurgeArchive<'a>> {
@@ -262,12 +262,12 @@ impl<'a> ErasureRecords<'a> {
         }
     }
 
-    /// The answer for `committed`, whose live settlement is `state`: purged only once its receipt is published, and then
+    /// The answer for `committed`, whose live settlement is `state`, read after the count `judged` of [`Self::debts`]: purged only once its receipt is published, and then
     /// what that receipt says, which another caller may have published first. A store without masking marks keeps no
     /// archive, and its live settlement is the answer.
     /// Either the armed worker or this caller can complete publication of the exact proposal.
     pub async fn archive_settled(
-        &self, position: u64, committed: &CommittedErase, state: ErasureState, arm: impl Future<Output = Result<()>>,
+        &self, position: u64, committed: &CommittedErase, judged: u64, state: ErasureState, arm: impl Future<Output = Result<()>>,
     ) -> Result<ErasureState> {
         let Some(archive) = self.purge_archive() else { return Ok(state) };
         let ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence } = state else { return Ok(state) };
@@ -283,10 +283,11 @@ impl<'a> ErasureRecords<'a> {
             erased, requested_at, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default(),
         };
         if !receipt.is_settled() { return Ok(pending); }
-        archive.prepare(self.issuer, position, committed.entry(), receipt).await?;
+        archive.prepare(self.issuer, position, committed.entry(), receipt, judged).await?;
         arm.await?;
-        // An audit that failed since `state` was read recorded that first and withdraws the proposal after it. So either this
-        // read sees the failure, or the publication meets the withdrawal, or that pass meets the published receipt.
+        // An audit that failed since `state` was read recorded that first and withdraws the proposal after it, and so does a
+        // relative that owes a root. So either this read sees it, or the publication meets the withdrawal, or the other one
+        // meets the published receipt.
         let published = if self.audit_owed(position).await? {
             archive.withdraw(self.issuer, position, committed.entry()).await?
         } else {

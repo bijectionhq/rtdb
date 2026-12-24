@@ -58,7 +58,7 @@ pub(super) fn withdrawing<P>(held: Option<&Receipt<P>>) -> Ruling<Receipt<P>, Pu
 }
 
 /// The record of the register. A debt is a root that a relative publishes over files that can still hold what the erase covers
-/// ([`owing`]). Each one moves the count, so a last word that was judged before it does not land.
+/// ([`owing`]). Each one moves the count, so neither a last word nor a proposal that was judged before it lands.
 #[cfg_attr(not(verus_keep_ghost), derive(serde::Serialize, serde::Deserialize), serde(deny_unknown_fields))]
 pub(super) struct Standing<P, L> {
     pub(super) owed: u64,
@@ -105,6 +105,26 @@ pub(super) fn beside_debts<P, L, R>(held: Option<&Standing<P, L>>, ruling: Rulin
         Ruling::Write(receipt) => Ruling::Write(Standing { owed: owed(held), receipt, late: None }),
         Ruling::Refuse(refusal) => Ruling::Refuse(refusal),
     }
+}
+
+/// Proposes `receipt` where none stands and no root was owed since `judged`, the count that was read before the evidence of the
+/// receipt. A proposal over another count could hide a root that the evidence did not know, so nothing is written then.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Ruling::Keep => judged != debts(held) || (held matches Some(held) && !(held.receipt is Withdrawn)),
+    Ruling::Write(next) => {
+        &&& judged == debts(held) && next.owed == judged && next.late is None
+        &&& held matches Some(held) ==> held.receipt is Withdrawn
+        &&& next.receipt matches Receipt::Prepared(proposed) && cloned::<P>(*receipt, proposed)
+    },
+    Ruling::Refuse(_) => false,
+}))]
+pub(super) fn proposing<P: Clone, L>(held: Option<&Standing<P, L>>, receipt: &P, judged: u64) -> Ruling<Standing<P, L>, Published> {
+    if owed(held) != judged { return Ruling::Keep; }
+    let proposed = match held {
+        Some(held) => preparing(Some(&held.receipt), receipt),
+        None => preparing(None, receipt),
+    };
+    beside_debts(held, proposed)
 }
 
 /// Counts one more root that is owed to the erase. A proposal goes, since it was made without that root. A published receipt

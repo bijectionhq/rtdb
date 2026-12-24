@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 mod receipt_step;
 
-use receipt_step::{Published, Stays, beside_debts, giving_up, owed, owing, preparing, withdrawing};
+use receipt_step::{Published, Stays, beside_debts, giving_up, owed, owing, proposing, withdrawing};
 
 type Receipt = receipt_step::Receipt<ArchivedPurge>;
 /// Each database that owed a root after the receipt was given up, with the time of its first such root.
@@ -195,15 +195,15 @@ impl<'a> PurgeArchive<'a> {
         Ok(receipt)
     }
 
-    pub async fn prepare(&self, issuer: Uuid, position: u64, entry: &Entry, receipt: ArchivedPurge) -> Result<()> {
+    /// Proposes `receipt`. `judged` is the count of [`Self::debts`] that was read before its evidence. Where a root was owed since,
+    /// nothing is proposed, and the erase has to be judged again.
+    pub async fn prepare(&self, issuer: Uuid, position: u64, entry: &Entry, receipt: ArchivedPurge, judged: u64) -> Result<()> {
         if rtdb_effects::buggify!("erase_ledger.purge_archive.yield_before_prepare", 120_000) {
             rtdb_effects::yield_now().await;
         }
         self.check_live(&receipt, issuer, position, entry)?;
         let key = self.key(issuer, position)?;
-        match self.registers.exchange(place(&key), Attempts::UpTo(1), |held: Option<&Standing>| {
-            beside_debts(held, preparing(held.map(|held| &held.receipt), &receipt))
-        }).await? {
+        match self.registers.exchange(place(&key), Attempts::UpTo(1), |held: Option<&Standing>| proposing(held, &receipt, judged)).await? {
             // Losing this write is safe: publish opens and checks the winner at this same key.
             Exchanged::Written(_) | Exchanged::Kept(_) | Exchanged::Contended | Exchanged::Refused(Published) => Ok(()),
             Exchanged::Unsettled => Err(unsettled(&key)),
@@ -224,7 +224,7 @@ impl<'a> PurgeArchive<'a> {
         }
     }
 
-    /// How many roots were owed to the erase ([`Self::owe`]). Read it before the evidence that a last word is judged on.
+    /// How many roots were owed to the erase ([`Self::owe`]). Read it before the evidence that a receipt or a last word is judged on.
     pub async fn debts(&self, issuer: Uuid, position: u64) -> Result<u64> {
         let held = read::<Standing>(self.registers, &self.key(issuer, position)?).await?;
         Ok(owed(held.as_ref().map(|record| &record.value)))
@@ -374,17 +374,17 @@ pub(crate) mod tests {
         assert!(!repeated.is_settled());
         let archive = PurgeArchive::new(registers.objects(), "domain", None);
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
-        assert!(archive.prepare(issuer, 9, &entry(issuer), original.clone()).await.is_err());
+        assert!(archive.prepare(issuer, 9, &entry(issuer), original.clone(), 0).await.is_err());
         let mut other = entry(issuer);
         other.erase_ordinals = [2, 8].into();
-        assert!(archive.prepare(issuer, 8, &other, original.clone()).await.is_err());
-        archive.prepare(issuer, 8, &entry(issuer), original.clone()).await.unwrap();
+        assert!(archive.prepare(issuer, 8, &other, original.clone(), 0).await.is_err());
+        archive.prepare(issuer, 8, &entry(issuer), original.clone(), 0).await.unwrap();
         assert!(archive.publish(issuer, 8, &other).await.is_err());
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
 
         let later = ArchivedPurge { observed: Timestamp(91), ..original.clone() };
         let reopened = PurgeArchive::new(registers.objects(), "domain", None);
-        reopened.prepare(issuer, 8, &entry(issuer), later).await.unwrap();
+        reopened.prepare(issuer, 8, &entry(issuer), later, 0).await.unwrap();
         assert_eq!(reopened.publish(issuer, 8, &entry(issuer)).await.unwrap(), Some(original.clone()));
         assert_eq!(archive.publish(issuer, 8, &entry(issuer)).await.unwrap(), Some(original.clone()));
         assert!(archive.publish(issuer, 8, &other).await.is_err());
@@ -398,13 +398,13 @@ pub(crate) mod tests {
         let issuer = Uuid::from_u128(1);
         let (entry, early) = (entry(issuer), receipt(issuer, 8));
         assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), None);
-        archive.prepare(issuer, 8, &entry, early.clone()).await.unwrap();
+        archive.prepare(issuer, 8, &entry, early.clone(), 0).await.unwrap();
         for _ in 0..2 { assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), None); }
         assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None);
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
 
         let audited_again = ArchivedPurge { observed: Timestamp(95), ..early };
-        archive.prepare(issuer, 8, &entry, audited_again.clone()).await.unwrap();
+        archive.prepare(issuer, 8, &entry, audited_again.clone(), 0).await.unwrap();
         assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), Some(audited_again.clone()));
         assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), Some(audited_again.clone()));
         assert_eq!(archive.read(issuer, 8).await.unwrap(), Some(audited_again));
@@ -417,19 +417,19 @@ pub(crate) mod tests {
         let archive = PurgeArchive::new(registers.objects(), "domain", None);
         let issuer = Uuid::from_u128(1);
         let entry = entry(issuer);
-        archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8), 0).await.unwrap();
         assert!(!archive.given_up(issuer, 8).await.unwrap(), "a proposal is no such word");
         for _ in 0..2 {
             assert_eq!(archive.give_up(issuer, 8, 0).await.unwrap(), GaveUp::GivenUp);
             assert!(archive.given_up(issuer, 8).await.unwrap());
         }
         assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None, "the proposal of another node is lost");
-        archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8), 0).await.unwrap();
         assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), None);
         assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None);
         assert_eq!(archive.give_up(issuer, 8, 0).await.unwrap(), GaveUp::GivenUp);
 
-        archive.prepare(issuer, 9, &entry, receipt(issuer, 9)).await.unwrap();
+        archive.prepare(issuer, 9, &entry, receipt(issuer, 9), 0).await.unwrap();
         let published = archive.publish(issuer, 9, &entry).await.unwrap();
         assert!(published.is_some());
         assert_eq!(archive.give_up(issuer, 9, 0).await.unwrap(), GaveUp::Published);
@@ -443,15 +443,20 @@ pub(crate) mod tests {
         let archive = PurgeArchive::new(registers.objects(), "domain", None);
         let [issuer, relative] = [1, 2].map(Uuid::from_u128);
         let entry = entry(issuer);
-        archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8), 0).await.unwrap();
         let judged = archive.debts(issuer, 8).await.unwrap();
         archive.owe(issuer, 8, relative, Timestamp(20)).await.unwrap();
         assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None, "the proposal did not know of the root");
         assert_eq!(archive.give_up(issuer, 8, judged).await.unwrap(), GaveUp::OwedSince);
         assert!(!archive.given_up(issuer, 8).await.unwrap());
 
+        // A receipt whose evidence was read before the root is not proposed, and nothing is published.
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8), judged).await.unwrap();
+        assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None);
+
         // A proposal and its withdrawal do not bring the old count back.
-        archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
+        let known = archive.debts(issuer, 8).await.unwrap();
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8), known).await.unwrap();
         archive.withdraw(issuer, 8, &entry).await.unwrap();
         assert_eq!(archive.give_up(issuer, 8, judged).await.unwrap(), GaveUp::OwedSince);
         let judged = archive.debts(issuer, 8).await.unwrap();
@@ -462,7 +467,7 @@ pub(crate) mod tests {
         assert!(archive.given_up(issuer, 8).await.unwrap());
         assert_eq!(archive.owed_late(issuer, 8).await.unwrap(), [(DatabaseId::from_uuid(relative), Timestamp(30))].into());
 
-        archive.prepare(issuer, 9, &entry, receipt(issuer, 9)).await.unwrap();
+        archive.prepare(issuer, 9, &entry, receipt(issuer, 9), 0).await.unwrap();
         let published = archive.publish(issuer, 9, &entry).await.unwrap();
         archive.owe(issuer, 9, relative, Timestamp(20)).await.unwrap();
         assert_eq!(archive.read(issuer, 9).await.unwrap(), published, "a published receipt stays");
@@ -489,17 +494,17 @@ pub(crate) mod tests {
         let mut reordered = original.clone();
         reordered.evidence.databases.swap(1, 2);
         sign_log(&mut reordered);
-        assert!(archive.prepare(issuer, 8, &scoped, reordered).await.is_err());
+        assert!(archive.prepare(issuer, 8, &scoped, reordered, 0).await.is_err());
         let mut partial = original.clone();
         partial.evidence.durable_settlement.as_mut().unwrap().members.remove(&child);
-        assert!(archive.prepare(issuer, 8, &scoped, partial).await.is_err());
-        archive.prepare(issuer, 8, &scoped, original.clone()).await.unwrap();
+        assert!(archive.prepare(issuer, 8, &scoped, partial, 0).await.is_err());
+        archive.prepare(issuer, 8, &scoped, original.clone(), 0).await.unwrap();
         let changed = Entry { scope: vec![issuer.into_bytes(), lost.0], ..scoped.clone() };
         let mut challenger = original.clone();
         let claims = &mut challenger.evidence.durable_settlement.as_mut().unwrap().members;
         claims.remove(&child);
         claims.insert(lost, MemberDischarge::Disposed { at: 8, end: 13 });
-        archive.prepare(issuer, 8, &changed, challenger).await.unwrap();
+        archive.prepare(issuer, 8, &changed, challenger, 0).await.unwrap();
         assert!(archive.publish(issuer, 8, &changed).await.is_err());
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
         assert_eq!(archive.publish(issuer, 8, &scoped).await.unwrap(), Some(original.clone()));
@@ -545,8 +550,8 @@ pub(crate) mod tests {
         let local = PurgeArchive::new(registers.objects(), "domain", None);
         let recovery = PurgeArchive::new(registers.objects(), "domain", Some("east".into()));
         let proposed = receipt(issuer, 8);
-        assert!(recovery.prepare(issuer, 8, &entry(issuer), proposed.clone()).await.is_err());
-        local.prepare(issuer, 8, &entry(issuer), proposed).await.unwrap();
+        assert!(recovery.prepare(issuer, 8, &entry(issuer), proposed.clone(), 0).await.is_err());
+        local.prepare(issuer, 8, &entry(issuer), proposed, 0).await.unwrap();
         assert!(recovery.publish(issuer, 8, &entry(issuer)).await.is_err());
         let required = Entry { recovery_bucket: Some("east".into()), ..entry(issuer) };
         assert!(local.publish(issuer, 8, &required).await.is_err());
@@ -557,9 +562,9 @@ pub(crate) mod tests {
         let mut complete = receipt(issuer, 9);
         let replica = SurfaceLine { surface: StoreSurface::Replica, ..complete.evidence.surfaces[2].clone() };
         complete.evidence.surfaces.push(replica);
-        assert!(recovery.prepare(issuer, 9, &required, complete.clone()).await.is_err());
+        assert!(recovery.prepare(issuer, 9, &required, complete.clone(), 0).await.is_err());
         complete.recovery_bucket = required.recovery_bucket.clone();
-        recovery.prepare(issuer, 9, &required, complete.clone()).await.unwrap();
+        recovery.prepare(issuer, 9, &required, complete.clone(), 0).await.unwrap();
         let other = PurgeArchive::new(registers.objects(), "domain", Some("west".into()));
         assert!(other.publish(issuer, 9, &required).await.is_err());
         assert!(local.publish(issuer, 9, &required).await.is_err());
@@ -601,7 +606,7 @@ pub(crate) mod tests {
         let mut pending = receipt(issuer, 8);
         pending.evidence.surfaces[0].state = SurfaceState::Pending;
         let archive = PurgeArchive::new(registers.objects(), "domain", None);
-        assert!(archive.prepare(issuer, 8, &entry(issuer), pending).await.is_err());
+        assert!(archive.prepare(issuer, 8, &entry(issuer), pending, 0).await.is_err());
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
     }
 }

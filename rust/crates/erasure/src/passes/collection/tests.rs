@@ -3143,7 +3143,7 @@ mod erase_retirement {
         // The audit of a later pass fails between the reading of the settlement and the publication.
         let settled = live().await;
         assert!(matches!(settled, ErasureState::Purged { .. }));
-        let answer = records.archive_settled(8, &committed, settled, async {
+        let answer = records.archive_settled(8, &committed, 0, settled, async {
             record_found(&cell, 8, &[failed([2; 16])]).await;
             Ok(())
         }).await.unwrap();
@@ -3158,7 +3158,7 @@ mod erase_retirement {
         assert!(matches!(live().await, ErasureState::Pending { .. }));
         record_found(&cell, 8, &[passed([[2; 16], [4; 16]].into())]).await;
         assert_eq!(collector.resume_archive(DATABASE, 8, 1).await.unwrap(), crate::ArchiveVisit::Pending, "the old proposal stays withdrawn");
-        let answer = records.archive_settled(8, &committed, live().await, async { Ok(()) }).await.unwrap();
+        let answer = records.archive_settled(8, &committed, 0, live().await, async { Ok(()) }).await.unwrap();
         assert!(matches!(answer, ErasureState::Purged { .. }));
 
         // From now on the answer stays. The ledger entry stays as well, until an audit has passed again.
@@ -3232,7 +3232,7 @@ mod erase_retirement {
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = cell.erasure.purge_archive().unwrap();
         let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await, 0).await.unwrap();
         archive.publish(DATABASE, 8, &entry).await.unwrap();
         record_child_clear(&cell, 8, 25).await;
         lineage::record_child(&cell.store, DATABASE, Uuid::from_u128(110), lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
@@ -3253,7 +3253,7 @@ mod erase_retirement {
         let plain = cell.erasure.clone().with_retirement_windows(None);
         let archive = plain.purge_archive().unwrap();
         let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await, 0).await.unwrap();
         archive.publish(DATABASE, 8, &entry).await.unwrap();
         record_child_clear(&cell, 8, 25).await;
         end_images(&cell, DATABASE, 8).await;
@@ -3718,7 +3718,7 @@ mod erase_retirement {
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = cell.erasure.purge_archive().unwrap();
         let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await, 0).await.unwrap();
         archive.publish(DATABASE, 8, &entry).await.unwrap();
         record_child_clear(&cell, 8, 25).await;
         end_images(&cell, DATABASE, 8).await;
@@ -3751,7 +3751,7 @@ mod erase_retirement {
 
         let archive = plain.purge_archive().unwrap();
         let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await, 0).await.unwrap();
         archive.publish(DATABASE, 8, &entry).await.unwrap();
         record_child_clear(&cell, 8, 25).await;
         end_images(&cell, DATABASE, 8).await;
@@ -3776,7 +3776,7 @@ mod erase_retirement {
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = cell.erasure.purge_archive().unwrap();
         let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await, 0).await.unwrap();
         archive.publish(DATABASE, 8, &entry).await.unwrap();
         record_child_clear(&cell, 8, 25).await;
         witness_from(&cell.world, EXPIRED);
@@ -3841,7 +3841,7 @@ mod erase_retirement {
         let archive = cell.erasure.purge_archive().unwrap();
         let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
         let receipt = observed_receipt(&cell, 8).await;
-        archive.prepare(DATABASE, 8, &entry, receipt.clone()).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, receipt.clone(), 0).await.unwrap();
         archive.publish(DATABASE, 8, &entry).await.unwrap();
         record_child_clear(&cell, 8, 25).await;
         witness_from(&cell.world, EXPIRED);
@@ -3995,7 +3995,7 @@ mod erase_retirement {
             if !imported {
                 assert!(matches!(state, ErasureState::Purged { .. }));
                 assert_eq!(records.published(&committed).await.unwrap(), None, "a settled erase is not told purged before its receipt is published");
-                let told = records.archive_settled(8, &committed, state, async { Ok(()) }).await.unwrap();
+                let told = records.archive_settled(8, &committed, 0, state, async { Ok(()) }).await.unwrap();
                 let ErasureState::Purged { evidence, .. } = &told else { panic!("the receipt is published") };
                 let stated = cell.store.keys().lineages().home_kind();
                 assert!(stated.is_some() && evidence.key_home == stated, "the receipt says where its keys lay");
@@ -4010,7 +4010,7 @@ mod erase_retirement {
                 assert_eq!(records.published(&committed).await.unwrap(), Some(told));
                 continue;
             }
-            assert_eq!(records.archive_settled(8, &committed, state.clone(), async { panic!("a pending erase has no receipt") }).await.unwrap(), state);
+            assert_eq!(records.archive_settled(8, &committed, 0, state.clone(), async { panic!("a pending erase has no receipt") }).await.unwrap(), state);
             let ErasureState::Pending { replica_unavailable_regions, .. } = state else { panic!("the lost region holds its copies") };
             assert_eq!(replica_unavailable_regions, std::collections::BTreeMap::from([("east".to_owned(), Timestamp(17)), ("west".to_owned(), Timestamp(19))]));
 
@@ -4106,7 +4106,7 @@ mod erase_retirement {
         assert!(!records.purge_landed(8).await.unwrap());
         let partial = records.state(erased, &committed, |_| 3).await.unwrap();
         assert!(matches!(partial, ErasureState::Pending { .. }));
-        assert_eq!(records.archive_settled(8, &committed, partial.clone(), async {
+        assert_eq!(records.archive_settled(8, &committed, 0, partial.clone(), async {
             panic!("a covered child without disposal cannot arm publication")
         }).await.unwrap(), partial);
         let restart = || cell.reclamation(DATABASE);
@@ -4130,7 +4130,7 @@ mod erase_retirement {
         let archive = cell.erasure.purge_archive().unwrap();
         let (invite, delivery) = tokio::sync::oneshot::channel();
         let (issuer, position) = tokio::select! {
-            result = records.archive_settled(8, &committed, state.clone(), async move {
+            result = records.archive_settled(8, &committed, 0, state.clone(), async move {
                 invite.send((DATABASE, 8)).unwrap();
                 std::future::pending().await
             }) => panic!("publication escaped the arm cut: {result:?}"),
@@ -4172,7 +4172,7 @@ mod erase_retirement {
         settlement.key_shredded_positions.insert(12);
         let archive = cell.erasure.purge_archive().unwrap();
         let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &entry, historical).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, historical, 0).await.unwrap();
         archive.publish(DATABASE, 8, &entry).await.unwrap();
         witness_from(&cell.world, EXPIRED);
         let reclamation = cell.reclamation(DATABASE);
@@ -4211,7 +4211,7 @@ mod erase_retirement {
         let archive = plain.purge_archive().unwrap();
         assert_eq!(Reclamation::over(&plain, cell.keeper_time(DATABASE)).retire_erases(DATABASE).await.unwrap().pending, 0);
         let committed = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &committed, historical.clone()).await.unwrap();
+        archive.prepare(DATABASE, 8, &committed, historical.clone(), 0).await.unwrap();
         assert!(archive.read(DATABASE, 8).await.unwrap().is_none());
         witness_from(&cell.world, EXPIRED);
         assert_eq!(restart().resume_archive(DATABASE, 8, 0).await.unwrap(), ArchiveVisit::Reviewed);
@@ -4307,7 +4307,7 @@ mod erase_retirement {
         let historical = observed_receipt(&cell, 8).await;
         let archive = cell.erasure.purge_archive().unwrap();
         let committed = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &committed, historical).await.unwrap();
+        archive.prepare(DATABASE, 8, &committed, historical, 0).await.unwrap();
         witness_from(&cell.world, EXPIRED);
         assert_eq!(restart().resume_archive(DATABASE, 8, 1).await.unwrap(), ArchiveVisit::Reviewed);
 
@@ -4392,7 +4392,7 @@ mod erase_retirement {
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = storage.purge_archive().unwrap();
         let committed = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &committed, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.prepare(DATABASE, 8, &committed, observed_receipt(&cell, 8).await, 0).await.unwrap();
         lineage::record_loss(&cell.store, DATABASE, CHILD, 8, None, lineage::BornOn::default()).await.unwrap();
         witness_from(&cell.world, EXPIRED);
         assert_eq!(restart().resume_archive(DATABASE, 8, 0).await.unwrap(), ArchiveVisit::Reviewed);
@@ -4468,7 +4468,7 @@ mod erase_retirement {
         keys.publish().await.unwrap();
         assert!(archive.read(DATABASE, position).await.unwrap().is_none());
         let committed = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, position).await.unwrap();
-        archive.prepare(DATABASE, position, &committed, historical.clone()).await.unwrap();
+        archive.prepare(DATABASE, position, &committed, historical.clone(), 0).await.unwrap();
         archive.publish(DATABASE, position, &committed).await.unwrap();
         witness_from(&cell.world, EXPIRED);
         let restart = || cell.reclamation(DATABASE);
@@ -4513,7 +4513,7 @@ mod erase_retirement {
         assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
         let settled = observed_receipt(&cell, position).await;
         let committed = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, position).await.unwrap();
-        archive.prepare(DATABASE, position, &committed, settled.clone()).await.unwrap();
+        archive.prepare(DATABASE, position, &committed, settled.clone(), 0).await.unwrap();
         archive.publish(DATABASE, position, &committed).await.unwrap();
         assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
@@ -4590,7 +4590,7 @@ mod erase_retirement {
         let archive = cell.erasure.purge_archive().unwrap();
         let settled = observed_receipt(&cell, position).await;
         let committed = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, position).await.unwrap();
-        archive.prepare(DATABASE, position, &committed, settled).await.unwrap();
+        archive.prepare(DATABASE, position, &committed, settled, 0).await.unwrap();
         archive.publish(DATABASE, position, &committed).await.unwrap();
         witness_from(&cell.world, EXPIRED);
         record_child_clear(&cell, position, 25).await;

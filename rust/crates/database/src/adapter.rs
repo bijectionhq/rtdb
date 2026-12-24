@@ -285,6 +285,7 @@ impl DatabaseHandle {
         let state = match records.published(&committed).await? {
             Some(purged) => purged,
             None => {
+                let judged = records.debts(&committed).await?;
                 let live = records.state(erased, &committed, backups).await?;
                 let position = erased.position();
                 // The pass that owed the audit may have lost its due to another one that finished.
@@ -294,7 +295,7 @@ impl DatabaseHandle {
                     dues.arm_erase(issuer, site.database).await?;
                 }
                 let review = rtdb_writer::due::AfterErase::review_archive(issuer, position);
-                records.archive_settled(position, &committed, live, async {
+                records.archive_settled(position, &committed, judged, live, async {
                     let Some(dues) = dues else { return Ok(()) };
                     dues.arm_after_erase(issuer, review, site.database).await
                 }).await?

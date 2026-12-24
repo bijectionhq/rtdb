@@ -312,8 +312,9 @@ impl World {
         let records = rtdb_erasure::settlement::ErasureRecords::new(cell.store.as_ref(), "test", DATABASE, cell.storage.masking_marks());
         let committed = records.committed(position).await.unwrap().unwrap();
         let erased = rtdb_value::coord::Cut::new(DATABASE.into_bytes(), position);
+        let judged = records.debts(&committed).await.unwrap();
         let state = records.state(erased, &committed, |_| 0).await.unwrap();
-        records.archive_settled(position, &committed, state, async { Ok(()) }).await.unwrap();
+        records.archive_settled(position, &committed, judged, state, async { Ok(()) }).await.unwrap();
         for _ in 0..4 {
             cell.at(cell.time.load(Ordering::SeqCst) + 100_000_000_000);
             cell.past_lease();

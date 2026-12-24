@@ -1612,7 +1612,7 @@ impl Collector {
         let published = async {
             let archive = marks.purge_archive(store);
             let progress = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
-            if progress.evidence(issuer, position).await?.audit_owed() {
+            if progress.evidence(issuer, position).await?.waits_for_audit() {
                 archive.withdraw(issuer, position, &entry).await
             } else {
                 archive.publish(issuer, position, &entry).await

@@ -279,6 +279,9 @@ impl EraseEvidence {
         self.audits.owed_after(&self.writers().into_iter().collect::<Vec<_>>())
     }
 
+    /// Whether no receipt may be published before another audit: one is owed, or a relative owes a root that none judged.
+    pub fn waits_for_audit(&self) -> bool { self.audit_owed() || self.owes_a_root() }
+
     /// Whether an audit under the family mask `mask` passed after every rewrite and every failed audit of the erase.
     pub(crate) fn audited_under(&self, mask: &[u8; 32]) -> bool {
         self.audits.passed_under(mask) && !self.audit_owed()
