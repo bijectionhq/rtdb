@@ -176,7 +176,7 @@ pub(super) enum AfterCutControl {
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
-        reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
+        reply: super::asked::Deciding<Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>>,
     },
     AbandonParts {
         admission: PublicationAdmission,
@@ -658,7 +658,7 @@ impl AfterCutControl {
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
                     db.write_view().submit_seal(receipt).await
                 }.await;
-                finish(db, status, reply, result);
+                finish(db, status, reply.into_reply(), result);
             }
             Self::AbandonParts { admission, id, manifest, reply } => {
                 let result = db.abandon_publication(admission, &id, manifest).await;
@@ -819,18 +819,19 @@ impl WriterHandle {
 
     async fn call_control<T>(&self, control: impl FnOnce(Reply<T>) -> WriterControl) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.answered(asked::boxed(reply, control, Submission::Control), result, asked::Asked::Step).await
+        self.answered(asked::boxed(reply, control, Submission::Control), result).await
     }
 
     pub(super) async fn call_after_cut<T>(&self, control: impl FnOnce(Reply<T>) -> AfterCutControl) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.answered(asked::boxed(reply, control, Submission::AfterCut), result, asked::Asked::Step).await
+        self.answered(asked::boxed(reply, control, Submission::AfterCut), result).await
     }
 
     /// [`Self::call_after_cut`] for the control that decides a publication: a lost answer leaves its outcome unknown.
-    async fn call_publication<T>(&self, control: impl FnOnce(Reply<T>) -> AfterCutControl) -> Result<T> {
+    /// No other call can make the reply that such a control carries.
+    async fn call_publication<T>(&self, control: impl FnOnce(asked::Deciding<Reply<T>>) -> AfterCutControl) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.answered(asked::boxed(reply, control, Submission::AfterCut), result, asked::Asked::Publication).await
+        self.answered(asked::decided(reply, control, Submission::AfterCut), result).await
     }
 
     /// What is recorded under `key`. [`crate::errors::TRANSACTION_PENDING`] says that it is not settled, and asking again

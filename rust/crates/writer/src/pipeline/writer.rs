@@ -1470,11 +1470,12 @@ impl WriterHandle {
     }
     async fn request<T>(&self, submission: impl FnOnce(Reply<T>) -> Submission) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.answered(asked::handed(reply, submission), result, asked::Asked::Step).await
+        self.answered(asked::step(reply, submission), result).await
     }
 
-    /// Queues `submission` and waits for its answer. `asked` says what a lost answer leaves unknown.
-    async fn answered<T>(&self, submission: Submission, result: oneshot::Receiver<Result<T>>, asked: asked::Asked) -> Result<T> {
+    /// Queues a submission and waits for its answer. The submission says what a lost answer leaves unknown.
+    async fn answered<T>(&self, queued: asked::Queued<Submission>, result: oneshot::Receiver<Result<T>>) -> Result<T> {
+        let (submission, asked) = queued.split();
         self.input.send(submission).await.map_err(|_| self.unsent())?;
         result.await.map_err(|_| asked::told(asked::Loss::Unanswered(asked), no_writer, pipeline_closed, outcome_unknown))?
     }
