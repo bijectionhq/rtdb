@@ -290,7 +290,7 @@ pub(crate) fn try_filter_batch_parallel(
                             .saturating_add(width.saturating_mul(size_of::<usize>()));
                         let _scratch = memory.reserve(scratch_bytes)?;
                         let all_cols: Vec<usize> = (0..width).collect();
-                        let rows: Vec<(usize, usize)> = span.map(|r| (0, r)).collect();
+                        let rows = rtdb_columnar::picks::laid_out(std::slice::from_ref(&span), kept);
                         current = gather_rows(&[&current], &rows, &all_cols, GatherCustody::Compact, memory)?;
                     } else {
                         current = current.select_predicate(&selection, memory)?;

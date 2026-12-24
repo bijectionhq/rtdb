@@ -4124,6 +4124,21 @@ verification/verus/due_kind/laws.rs	-	verus	keep	r-w1-core	What holds for every 
 verification/verus/due_kind/laws.rs	due_kind	verus	keep	r-w1-core	What holds for every due of one kind: whether it moves with its database, outlives the disposal, keeps its token when retimed, and when an operator is told that it keeps failing (due_kind)	design	active
 verification/verus/due_kind/proof.rs	-	verus	keep	r-w1-core	What holds for every due of one kind: whether it moves with its database, outlives the disposal, keeps its token when retimed, and when an operator is told that it keeps failing (due_kind)	design	active
 verification/verus/due_kind/proof.rs	due_kind	verus	keep	r-w1-core	What holds for every due of one kind: whether it moves with its database, outlives the disposal, keeps its token when retimed, and when an operator is told that it keeps failing (due_kind)	design	active
+rust/crates/columnar/src/picks.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
+rust/crates/columnar/src/batch.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+rust/crates/columnar/src/gather.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+rust/crates/columnar/src/interleave.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+rust/crates/query-operators/src/hash_spill.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+rust/crates/query-operators/src/keys/selection.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+rust/crates/query-operators/src/sort/batches.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+rust/crates/query-operators/src/vectorized_filter.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+rust/crates/query-scan/src/projection.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+verification/verus/picked_rows/area.json	-	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
+verification/verus/picked_rows/area.json	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
+verification/verus/picked_rows/laws.rs	-	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
+verification/verus/picked_rows/laws.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
+verification/verus/picked_rows/proof.rs	-	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
+verification/verus/picked_rows/proof.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
 rust/crates/columnar/src/row_runs.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/batch.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/spans.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active

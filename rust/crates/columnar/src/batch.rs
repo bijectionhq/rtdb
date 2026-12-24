@@ -367,10 +367,7 @@ impl SelectedRows {
         match self {
             Self::Span(span) => Some((0, span.start + rows.start..span.start + rows.end)),
             Self::Picks(cells) => {
-                let cells = cells.get(rows)?;
-                let &(source, start) = cells.first()?;
-                let end = start.checked_add(cells.len())?;
-                cells.iter().copied().eq((start..end).map(|row| (source, row))).then_some((source, start..end))
+                crate::picks::run_of(cells.get(rows)?)
             }
             Self::Apply(selection) => selection.contiguous(rows),
             Self::Expanded { expansion, rows: span, input } => {

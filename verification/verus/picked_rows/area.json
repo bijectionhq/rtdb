@@ -1,0 +1,253 @@
+{
+  "summary": "Rows picked from pages. Rows that count as one slice read as that slice of their page. A pick outside its page is refused, and no other one. The rows of one span of each page are these parts of the pages, one after another. Rows that are named over the pages they use, each listed once, read as before.",
+  "caller_sources": [
+    "rust/crates/columnar/src/batch.rs",
+    "rust/crates/columnar/src/gather.rs",
+    "rust/crates/columnar/src/interleave.rs",
+    "rust/crates/query-operators/src/hash_spill.rs",
+    "rust/crates/query-operators/src/keys/selection.rs",
+    "rust/crates/query-operators/src/sort/batches.rs",
+    "rust/crates/query-operators/src/vectorized_filter.rs",
+    "rust/crates/query-scan/src/projection.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::picks::run_of": "rust/crates/columnar/src/picks.rs",
+    "proof::picks::all_held": "rust/crates/columnar/src/picks.rs",
+    "proof::picks::laid_out": "rust/crates/columnar/src/picks.rs",
+    "proof::picks::by_first_use": "rust/crates/columnar/src/picks.rs",
+    "proof::laws::a_run_reads_as_a_slice": "verification/verus/picked_rows/laws.rs",
+    "proof::laws::spans_read_as_their_parts": "verification/verus/picked_rows/laws.rs",
+    "proof::laws::laid_out_spans_read_as_their_parts": "verification/verus/picked_rows/laws.rs",
+    "proof::laws::renamed_pages_read_the_same_rows": "verification/verus/picked_rows/laws.rs"
+  },
+  "controls": {
+    "a_run_goes_over_to_another_page": {
+      "defect": "Rows of two pages count as one slice where their places follow one another.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "if rows[at].0 != page || rows[at].1 != start + at {",
+          "replace": "if rows[at].1 != start + at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "run_of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_run_has_a_gap": {
+      "defect": "Rows of one page count as a slice though a row between them was not picked.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "if rows[at].0 != page || rows[at].1 != start + at {",
+          "replace": "if rows[at].0 != page {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "run_of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_run_ends_a_row_late": {
+      "defect": "The slice that is lent has one row more than was picked.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "    Some((page, start..end))\n",
+          "replace": "    Some((page, start..(if end < usize::MAX { end + 1 } else { end })))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "run_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_row_is_lent": {
+      "defect": "Rows that are one slice are never told to be one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "    Some((page, start..end))\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "run_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_row_behind_the_last_is_held": {
+      "defect": "A pick may name the row behind the last one of its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "if page >= pages || row >= length(page) {",
+          "replace": "if page >= pages || row > length(page) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "all_held",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "every_span_starts_at_its_page": {
+      "defect": "The rows of a span are taken from the first row of the page on.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "            out.push((page, row));\n",
+          "replace": "            out.push((page, row - start));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "laid_out",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_span_is_taken_from_the_first_page": {
+      "defect": "The rows of every span are taken from the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "            out.push((page, row));\n",
+          "replace": "            out.push((0, row));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "laid_out",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_page_known_before_reads_the_first": {
+      "defect": "A page that was named before is read as the first one of the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "            Some(slot) => slot,\n",
+          "replace": "            Some(_) => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "by_first_use",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_is_listed_at_every_use": {
+      "defect": "The place of a new page is not kept, so the next use lists the page again.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "                slots.insert(page, slot);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "by_first_use",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_row_of_a_page_is_refused": {
+      "defect": "A pick of the first row of a page is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "if page >= pages || row >= length(page) {",
+          "replace": "if page >= pages || row >= length(page) || row == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/picks.rs",
+          "function": "all_held",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_slice_is_lent_from_the_first_row": {
+      "defect": "The slice is lent from the first row of the page on.",
+      "mutate": [
+        {
+          "file": "verification/verus/picked_rows/laws.rs",
+          "find": "            assert(read(pages, rows@) =~= pages[run.0 as int].subrange(run.1.start as int, run.1.end as int));\n        }\n    }\n    out\n",
+          "replace": "            assert(read(pages, rows@) =~= pages[run.0 as int].subrange(run.1.start as int, run.1.end as int));\n        }\n    }\n    match out { Some(run) => Some((run.0, 0..rows.len())), None => None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/picked_rows/laws.rs",
+          "function": "a_run_reads_as_a_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_misses_its_last_row": {
+      "defect": "The last row of a copy is missing.",
+      "mutate": [
+        {
+          "file": "verification/verus/picked_rows/laws.rs",
+          "find": "    laid_out(spans, count)\n",
+          "replace": "    let mut out = laid_out(spans, count);\n    let _ = out.pop();\n    out\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/picked_rows/laws.rs",
+          "function": "laid_out_spans_read_as_their_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "renamed_pages_lose_their_rows": {
+      "defect": "The rows are lost when their pages are listed anew.",
+      "mutate": [
+        {
+          "file": "verification/verus/picked_rows/laws.rs",
+          "find": "        assert(read(own, out.1@) =~= read(pages, rows@));\n    }\n    out\n",
+          "replace": "        assert(read(own, out.1@) =~= read(pages, rows@));\n    }\n    (out.0, Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/picked_rows/laws.rs",
+          "function": "renamed_pages_read_the_same_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

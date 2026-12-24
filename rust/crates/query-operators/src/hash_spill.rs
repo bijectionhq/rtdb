@@ -233,11 +233,11 @@ impl HashWriter {
         } else {
             let width = self.layout.schema.len();
             let scratch = frame.rows * size_of::<(usize, usize)>()
-                + frame.pages.len() * size_of::<&ColumnBatch>() + width * size_of::<usize>();
+                + frame.pages.len() * (size_of::<&ColumnBatch>() + size_of::<std::ops::Range<usize>>()) + width * size_of::<usize>();
             let _reservation = memory.reserve(scratch)?;
             let pages = frame.pages.iter().collect::<Vec<_>>();
-            let picks = pages.iter().enumerate().flat_map(|(page, batch)| (0..batch.len).map(move |row| (page, row)))
-                .collect::<Vec<_>>();
+            let spans: Vec<_> = pages.iter().map(|page| 0..page.len).collect();
+            let picks = rtdb_columnar::picks::laid_out(&spans, frame.rows);
             let fields: Vec<_> = (0..width).collect();
             let batch = gather_rows(&pages, &picks, &fields, GatherCustody::Compact, memory)?;
             frame.pages.clear();

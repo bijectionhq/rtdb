@@ -8,11 +8,10 @@ use rtdb_value::error::{Anomaly, Result};
 /// Interleaves cells of arrays sharing one layout; a dense union gathers each leg's children in bulk, where Arrow's
 /// generic path would extend the union one cell at a time.
 pub fn interleave(arrays: &[&dyn Array], cells: &[(usize, usize)]) -> Result<ArrayRef> {
-    if let Some(&(source, start)) = cells.first()
+    if let Some((source, rows)) = crate::picks::run_of(cells)
         && let Some(array) = arrays.get(source)
-        && rtdb_value::slice_bound::within(start, cells.len(), array.len())
-        && cells.iter().enumerate().all(|(offset, &(index, row))| index == source && row == start + offset) {
-        return Ok(array.slice(start, cells.len()));
+        && rows.end <= array.len() {
+        return Ok(array.slice(rows.start, rows.len()));
     }
     match arrays.first().map(|array| array.data_type()) {
         Some(DataType::Union(fields, arrow_schema::UnionMode::Dense)) =>

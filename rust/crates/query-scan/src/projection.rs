@@ -128,9 +128,8 @@ fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str, memo
     // A contiguous slice retains the source allocation. Keep its original
     // reservation attached even when the query runs under a smaller budget.
     if let [Some((array, field, logical, Some(owner)))] = children.as_slice()
-        && let Some(&(0, start)) = cells.first()
-        && rtdb_value::slice_bound::within(start, cells.len(), array.len())
-        && cells.iter().enumerate().all(|(offset, &(source, row))| source == 0 && row == start + offset)
+        && let Some((0, rows)) = rtdb_columnar::picks::run_of(cells)
+        && rows.end <= array.len()
     {
         // Keep the source row range for nested arrays so fragment encoding can
         // skip children that the selected rows do not reference.
@@ -141,7 +140,7 @@ fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str, memo
         let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
         let bytes = headers.checked_add(logical_bytes).ok_or_else(size_error)?;
         let charge = memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(owner)))?;
-        let column = Column::Arrow { array: array.slice(start, cells.len()), field: Arc::clone(field), logical: logical.clone() };
+        let column = Column::Arrow { array: array.slice(rows.start, rows.len()), field: Arc::clone(field), logical: logical.clone() };
         return Ok((column, Some(charge)));
     }
     Ok((gather_cells(children, cells, name)?, None))

@@ -21,6 +21,8 @@ pub mod ipc;
 pub mod kernel;
 mod hash;
 pub mod memory;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod picks;
 mod read_allocation;
 mod read_check;
 mod run_ends;

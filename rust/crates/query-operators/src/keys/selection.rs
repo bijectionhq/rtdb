@@ -29,9 +29,7 @@ pub(super) fn select_keys(batch: &ColumnBatch, rows: &[(usize, usize)], memory: 
 }
 
 fn contiguous_key_span(batch: &ColumnBatch, rows: &[(usize, usize)]) -> Option<Range<usize>> {
-    let Some(&(0, start)) = rows.first() else { return None; };
-    let end = start.checked_add(rows.len()).filter(|&end| end <= batch.len)?;
-    rows.iter().copied().eq((start..end).map(|row| (0, row))).then_some(start..end)
+    rtdb_columnar::picks::run_of(rows).filter(|(page, span)| *page == 0 && span.end <= batch.len).map(|(_, span)| span)
 }
 
 fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {

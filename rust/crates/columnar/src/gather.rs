@@ -4,7 +4,7 @@ use arrow_schema::DataType;
 use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use crate::memory::sole_charge;
-use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, gather_column_cells, invalid, scalar_layout, size_error};
+use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, gather_column_cells, invalid, picks, scalar_layout, size_error};
 
 pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
     use std::mem::size_of;
@@ -71,7 +71,7 @@ pub fn gather_batch_spans(mut sources: Vec<Arc<ColumnBatch>>, spans: &[Range<usi
     let bytes = rows.checked_mul(std::mem::size_of::<(usize, usize)>())
         .and_then(|bytes| bytes.checked_add(width.checked_mul(std::mem::size_of::<usize>())?)).ok_or_else(size_error)?;
     let _selection = memory.reserve(bytes)?;
-    let picks = spans.iter().cloned().enumerate().flat_map(|(index, span)| span.map(move |row| (index, row))).collect::<Vec<_>>();
+    let picks = picks::laid_out(spans, rows);
     let positions = (0..width).collect::<Vec<_>>();
     gather_rows(&sources, &picks, &positions, GatherCustody::Compact, memory).map(Some)
 }
@@ -132,14 +132,14 @@ pub enum GatherCustody {
 }
 
 /// Gathers nonempty positions in already resolved batches without building row objects.
-#[allow(clippy::indexing_slicing, reason = "The check refuses every row outside its source before `source` runs.")]
+#[allow(clippy::indexing_slicing, reason = "`all_held` asks only for the lengths of its pages, and refuses every row outside its source before one is read.")]
 pub fn gather_rows(
     sources: &[impl Borrow<ColumnBatch>], rows: &[(usize, usize)], positions: &[usize],
     custody: GatherCustody, memory: &Arc<MemoryBudget>,
 ) -> Result<ColumnBatch> {
-    let source = |batch: usize| sources[batch].borrow();
+    let source = |batch: usize| -> &ColumnBatch { sources[batch].borrow() };
     if rows.is_empty() || sources.iter().map(|source| source.borrow()).any(|source| positions.iter().any(|&position| position >= source.columns.len()))
-        || rows.iter().any(|&(batch, row)| sources.get(batch).is_none_or(|source| row >= source.borrow().len))
+        || !picks::all_held(rows, sources.len(), |batch| source(batch).len)
     {
         return Err(invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch"));
     }

@@ -7,7 +7,7 @@ use std::{cmp::Ordering, mem::size_of, sync::Arc};
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
-use rtdb_columnar::gather::{GatherCustody, gather_rows};
+use rtdb_columnar::{gather::{GatherCustody, gather_rows}, picks::{self, Pick}};
 use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::{ScalarColumn, ScalarKey}};
 use rtdb_value::{
     algebra::heap,
@@ -361,7 +361,7 @@ impl BatchSort {
             }
             #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "`positions` names runs that gave a row to this page, and a run keeps its batch until the page is gathered.")]
             let source = |lane: usize| runs[lane].batch().expect("a selected lane owns its batch");
-            let batch = gather(positions.iter().copied(), projection, context.memory(), source)?;
+            let batch = gather(&positions, projection, context.memory(), source)?;
             for run in &mut runs {
                 run.release_if_drained();
             }
@@ -787,12 +787,12 @@ impl MemoryRun {
         }
         let context = plan.work.as_ref();
         let count = self.order.len().min(maximum);
-        let _scratch = context.memory().reserve(256 + count.saturating_mul(std::mem::size_of::<(usize, usize)>()))?;
+        let _scratch = context.memory().reserve(256 + count.saturating_mul(2 * std::mem::size_of::<(usize, usize)>()))?;
         #[allow(clippy::indexing_slicing, reason = "`order` holds places in `positions`.")]
-        let positions = self.order.as_slice().iter().take(count).map(|&index| self.positions[index]);
+        let positions: Vec<_> = self.order.as_slice().iter().take(count).map(|&index| self.positions[index]).collect();
         #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "A page stays until the last of its rows in `order` is out.")]
         let page = |source: usize| &self.batches[source].as_ref().expect("selected page still exists").batch;
-        let batch = gather(positions, columns, context.memory(), page)?;
+        let batch = gather(&positions, columns, context.memory(), page)?;
         for index in self.order.by_ref().take(count) {
             let &(source, _) = self.positions.get(index).ok_or_else(absent_row)?;
             let slot = self.batches.get_mut(source).ok_or_else(absent_row)?;
@@ -807,35 +807,23 @@ impl MemoryRun {
 }
 
 fn gather<'a>(
-    positions: impl ExactSizeIterator<Item = (usize, usize)> + Clone,
+    positions: &[Pick],
     columns: &[usize],
     memory: &Arc<MemoryBudget>,
     batch: impl Fn(usize) -> &'a ColumnBatch,
 ) -> Result<ColumnBatch> {
-    if let Some((source, start)) = positions.clone().next()
-        && let Some(end) = start.checked_add(positions.len())
-        && positions.clone().zip(start..end).all(|(position, row)| position == (source, row))
+    if let Some((source, span)) = picks::run_of(positions)
         && let Some(page) = rtdb_columnar::gather::retain_scalar_span(
             batch(source),
-            start..end,
+            span,
             columns,
             memory,
         )?
     {
         return Ok(page);
     }
-    let mut slots = std::collections::BTreeMap::new();
-    let mut sources = Vec::new();
-    let rows = positions
-        .map(|(source, row)| {
-            let slot = *slots.entry(source).or_insert_with(|| {
-                let slot = sources.len();
-                sources.push(batch(source));
-                slot
-            });
-            (slot, row)
-        })
-        .collect::<Vec<_>>();
+    let (pages, rows) = picks::by_first_use(positions);
+    let sources: Vec<_> = pages.into_iter().map(batch).collect();
     gather_rows(&sources, &rows, columns, GatherCustody::Compact, memory)
 }
 
@@ -1119,7 +1107,7 @@ fn sorted_span_shares_one_source_charge_and_preserves_projection_layout() {
         .collect();
     let source = ColumnBatch::settled(columns, 1024, memory.reserve(1 << 16).unwrap()).unwrap();
     let original = memory.used_bytes();
-    let page = gather((256..768).map(|row| (0, row)), &[1, 0, 1], &memory, |_| &source).unwrap();
+    let page = gather(&picks::laid_out(std::slice::from_ref(&(256..768)), 512), &[1, 0, 1], &memory, |_| &source).unwrap();
     assert_eq!(page.len, 512);
     assert!(memory.used_bytes() < 2 * original);
     drop(source);
@@ -1157,7 +1145,7 @@ fn sparse_sorted_span_releases_large_variable_width_backing() {
         logical: Some(logical),
     };
     let source = ColumnBatch::settled(vec![column], 2, memory.reserve(1 << 19).unwrap()).unwrap();
-    let page = gather(std::iter::once((0, 1)), &[0], &memory, |_| &source).unwrap();
+    let page = gather(&[(0, 1)], &[0], &memory, |_| &source).unwrap();
     drop(source);
     assert!(memory.used_bytes() < 8192);
     assert_eq!(page.columns[0].value(0).unwrap(), Value::Utf8("kept".into()));
