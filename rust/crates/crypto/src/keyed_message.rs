@@ -192,19 +192,19 @@ pub fn place<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], group: &[u8], tag:
     run.end()
 }
 
-/// The digest of `value` under `name`, a column or a constraint of `schema.table`.
+/// The digest of `cell` under `name`, a column or a constraint of `schema.table`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == key.digest(value_message(domain@, schema@, table@, name@, value@)),
+    ensures out@ == key.digest(value_message(domain@, schema@, table@, name@, cell@)),
 ))]
-pub fn value<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], schema: &[u8], table: &[u8], name: &[u8], value: &[u8]) -> [u8; 32] {
+pub fn value<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], schema: &[u8], table: &[u8], name: &[u8], cell: &[u8]) -> [u8; 32] {
     let mut run = key.begin();
     run.take(domain);
     take_framed(&mut run, schema);
     take_framed(&mut run, table);
     take_framed(&mut run, name);
-    take_framed(&mut run, value);
+    take_framed(&mut run, cell);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(run.taken() =~= value_message(domain@, schema@, table@, name@, value@)); }
+    proof! { assert(run.taken() =~= value_message(domain@, schema@, table@, name@, cell@)); }
     run.end()
 }
 
