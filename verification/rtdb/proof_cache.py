@@ -476,8 +476,8 @@ class CaseRecord:
 
 LEAN_SERVICE = "http://127.0.0.1:4227/lean-v2"
 # The program that serves it to CI. A development Mac has it from Bijection's tools/caches/setup.
-LEAN_SERVICE_LINUX = "tools/turbocache-4/turbocache-linux-amd64"
-LEAN_SERVICE_LINUX_SHA256 = "69645a4c8392b755ac9f5c5c63150f143c0ed923e323076192fa1bcf7fc05d38"
+LEAN_SERVICE_LINUX = "tools/turbocache-5/turbocache-linux-amd64"
+LEAN_SERVICE_LINUX_SHA256 = "c04f34585508094df1976c53484760e0d4789ae516a05da0d4066a98d364a906"
 LAKE_CONFIG = f"""\
 [[cache.service]]
 name = "bijection"
