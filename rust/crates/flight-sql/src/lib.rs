@@ -9,6 +9,7 @@ mod execute;
 mod actions;
 pub mod ingest;
 mod upload;
+mod messages;
 mod metadata;
 mod protocol;
 mod server;

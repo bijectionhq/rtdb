@@ -33,12 +33,13 @@ tokio-util.workspace = true
 zeroize.workspace = true
 arrow-flight = { version = "=58.4.1", features = ["flight-sql"] }
 tonic = "=0.14.5"
+tonic-prost = "=0.14.5"
+http.workspace = true
 async-stream.workspace = true
 hmac = "=0.12.1"
 
 [dev-dependencies]
 serde_json.workspace = true
-http.workspace = true
 rtdb-auth = { workspace = true, features = ["test-support"] }
 rtdb-outbound.workspace = true
 rtdb-format.workspace = true

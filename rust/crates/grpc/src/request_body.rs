@@ -37,14 +37,20 @@ impl RequestMemory {
     }
 
     /// For callers whose message arrives before they are admitted: together they hold a part of `memory` and leave the
-    /// rest to admitted work. Two messages of `largest` bytes always fit that part, as far as `memory` itself allows.
+    /// rest to admitted work. A message of `largest` bytes always fits that part while it is decoded, when it is charged a
+    /// second time, beside another that arrives, as far as `memory` itself allows.
     pub fn unadmitted(memory: &Arc<MemoryBudget>, largest: usize) -> Self {
         let limit = memory.limit_bytes();
         Self {
             small: memory.scope_with_limit((limit / 16).max(2 * SMALL)),
-            large: memory.scope_with_limit((limit / 4).max(largest.saturating_mul(2))),
+            large: memory.scope_with_limit((limit / 4).max(largest.saturating_mul(3))),
         }
     }
+
+    /// Where a codec charges the messages of one such call before it decodes them.
+    pub fn decoding(&self) -> DecodeMemory { DecodeMemory { memory: self.clone(), held: Some(Arc::default()) } }
+
+    fn of_size(&self, bytes: usize) -> &Arc<MemoryBudget> { if bytes > SMALL { &self.large } else { &self.small } }
 
     /// `request` with its body charged here. `may_open_silent` is for a call that holds no place among the concurrent
     /// calls: it may wait as long as it likes before its first message.
@@ -57,7 +63,7 @@ impl RequestMemory {
 /// Where a codec charges a message before it decodes it, for the memory that the decoded message may take.
 #[derive(Clone)]
 pub struct DecodeMemory {
-    memory: Arc<MemoryBudget>,
+    memory: RequestMemory,
     /// What the last message took, for as long as the call lives. Absent where the charge ends with the decoding.
     held: Option<Arc<Mutex<Option<Arc<MemoryReservation>>>>>,
 }
@@ -67,7 +73,7 @@ const ALONE_BYTES: usize = 256 * 1024 * 1024;
 
 impl DecodeMemory {
     pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Self {
-        Self { memory: Arc::clone(memory), held: Some(Arc::default()) }
+        RequestMemory::admitted(memory).decoding()
     }
 
     /// A budget of its own, for a call that no admission let in: an operator's, or one that a cell ingress forwards.
@@ -79,12 +85,17 @@ impl DecodeMemory {
 
     /// Charges `bytes` for the next message, in place of the one before. The codec holds the answer while it decodes.
     pub fn charge(&self, bytes: usize) -> Result<Arc<MemoryReservation>, Anomaly> {
-        let Some(held) = &self.held else { return self.memory.reserve(bytes) };
+        let Some(held) = &self.held else { return self.memory.of_size(bytes).reserve(bytes) };
         let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
         *held = None;
-        let charge = self.memory.reserve(bytes)?;
+        let charge = self.memory.of_size(bytes).reserve(bytes)?;
         *held = Some(Arc::clone(&charge));
         Ok(charge)
+    }
+
+    /// Gives back the charge that the call holds, whose message another budget pays for from here.
+    pub fn release(&self) {
+        if let Some(held) = &self.held { *held.lock().unwrap_or_else(PoisonError::into_inner) = None; }
     }
 }
 
@@ -151,8 +162,7 @@ impl MeteredBody {
         {
             return if bytes >= charge.bytes() { charge.grow_to(bytes) } else { charge.shrink_to(bytes) }.map_err(anomaly);
         }
-        let memory = if large { &self.memory.large } else { &self.memory.small };
-        let charge = memory.reserve(bytes).map_err(anomaly)?;
+        let charge = self.memory.of_size(bytes).reserve(bytes).map_err(anomaly)?;
         self.charge = Some((large, charge));
         Ok(())
     }
@@ -219,6 +229,9 @@ mod tests {
         drop(call.clone().charge(700).unwrap());
         assert_eq!(node.used_bytes(), 700, "the second message replaces the first");
         assert!(call.charge(1001).is_err());
+        drop(call.charge(500).unwrap());
+        call.release();
+        assert_eq!(node.used_bytes(), 0);
         drop(call.charge(500).unwrap());
         drop(call);
         assert_eq!(node.used_bytes(), 0);
