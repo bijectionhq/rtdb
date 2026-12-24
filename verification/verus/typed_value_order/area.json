@@ -1,0 +1,146 @@
+{
+  "summary": "The canonical order of typed values, by which rows, groups, pages and extrema compare. Over the exact numbers and every kind that an ordered index holds it is one total order: mirrored and transitive, also between integers and decimals of different scales. The scalar that an index encodes is read from the value itself, and the stored bytes of two values sort as the values do. Every NaN is one value above all other floats, and the two zeros are two neighbours.",
+  "caller_sources": [
+    "rust/crates/typed/src/model.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "model",
+    "--verify-module",
+    "index_value",
+    "--verify-module",
+    "alike",
+    "--verify-module",
+    "value_order",
+    "--verify-module",
+    "outside",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::model::Value::ordered_scalar": "rust/crates/typed/src/model/index_value.rs",
+    "proof::alike::one_key_comes_first": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+    "proof::alike::integers_are_decimals": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+    "proof::alike::alike": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+    "proof::value_order::compare_values": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+    "proof::laws::three_keys_are_a_chain": "verification/verus/typed_value_order/laws.rs",
+    "proof::laws::one_rank_has_one_comparison": "verification/verus/typed_value_order/laws.rs",
+    "proof::laws::the_order_of_values_is_mirrored": "verification/verus/typed_value_order/laws.rs",
+    "proof::laws::the_order_of_values_is_transitive": "verification/verus/typed_value_order/laws.rs",
+    "proof::laws::a_tie_is_one_value": "verification/verus/typed_value_order/laws.rs",
+    "proof::laws::two_values_compare_as_their_keys": "verification/verus/typed_value_order/laws.rs",
+    "proof::laws::stored_bytes_sort_as_values": "verification/verus/typed_value_order/laws.rs",
+    "proof::laws::a_reader_compares_as_the_index_sorts": "verification/verus/typed_value_order/laws.rs",
+    "proof::laws::the_odd_floats_have_one_place": "verification/verus/typed_value_order/laws.rs"
+  },
+  "controls": {
+    "a_float_loses_its_word": {
+      "defect": "Every float of an index has one key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/index_value.rs",
+          "find": "Scalar::Float64(float.order_key())",
+          "replace": "Scalar::Float64(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/index_value.rs",
+          "function": "ordered_scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_id_is_kept_as_bytes": {
+      "defect": "An id has the key of a byte string.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/index_value.rs",
+          "find": "Scalar::Id(bytes.as_slice())",
+          "replace": "Scalar::Binary(bytes.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/index_value.rs",
+          "function": "ordered_scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_walks_backwards": {
+      "defect": "A reader compares two indexed values the other way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+          "find": "                compare_scalars(a, b)\n",
+          "replace": "                compare_scalars(b, a)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+          "function": "alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_integer_takes_the_scale_of_the_decimal": {
+      "defect": "An integer beside a decimal is read with places.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+          "find": "compare_decimals(i128::from(*n), 0, *unscaled, *scale)",
+          "replace": "compare_decimals(i128::from(*n), *scale, *unscaled, *scale)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+          "function": "alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_kinds_change_places_in_the_index": {
+      "defect": "The keys of bytes sort after those of instants, and the values before them.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "find": "        Key::Binary(_) => 6u8,\n        Key::Timestamp(_) => 7u8,",
+          "replace": "        Key::Binary(_) => 7u8,\n        Key::Timestamp(_) => 6u8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_value_order/laws.rs",
+          "function": "two_values_compare_as_their_keys",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "integers_sort_downwards_in_the_index": {
+      "defect": "The keys of integers fall where the numbers rise.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "find": "        (Key::Int64(x), Key::Int64(y)) => x < y,",
+          "replace": "        (Key::Int64(x), Key::Int64(y)) => x > y,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+          "function": "integers_are_decimals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

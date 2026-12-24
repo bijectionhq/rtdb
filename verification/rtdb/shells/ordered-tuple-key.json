@@ -30,7 +30,16 @@
         "rust/crates/typed/src/query/tuple_expr.rs"
       ],
       "require": {
-        "two indexed values compare as the scalars of their keys": "fn alike\\((?:(?!\\n\\}\\n)[\\s\\S])*?_ => match \\(left\\.ordered_scalar\\(\\), right\\.ordered_scalar\\(\\)\\) \\{\\s*\\(Some\\(left\\), Some\\(right\\)\\) => rtdb_value::index_key::compare_scalars\\(left, right\\),\\s*_ => left\\.cmp\\(right\\),"
+        "two exact numbers compare by the verified decimal order, in 128 bits or as numerals": "fn compare_decimals\\(left: i128, left_scale: u8, right: i128, right_scale: u8\\) -> Ordering \\{\\s*decimal_order::decimals\\(left, i32::from\\(left_scale\\), right, i32::from\\(right_scale\\)\\)\\s*\\.or_else\\(\\|\\| decimal_order::numerals\\(\\s*left\\.to_string\\(\\)\\.as_bytes\\(\\), i64::from\\(left_scale\\), right\\.to_string\\(\\)\\.as_bytes\\(\\), i64::from\\(right_scale\\),\\s*\\)\\)",
+        "a value without a key has its own order": "fn unkeyed\\(left: &Value, right: &Value\\) -> Ordering \\{ left\\.cmp\\(right\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/model.rs"
+      ],
+      "require": {
+        "a typed float compares and is stored by one word": "fn order_key\\(self\\) -> u64 \\{\\s*rtdb_value::float_order::f64_key\\(f64::from\\(self\\.0\\)\\)\\s*\\}[\\s\\S]*?impl Ord for \\$name \\{\\s*fn cmp\\(&self, other: &Self\\) -> Ordering \\{[^}]*self\\.order_key\\(\\)\\.cmp\\(&other\\.order_key\\(\\)\\)"
       }
     }
   ]

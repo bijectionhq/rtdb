@@ -19,9 +19,11 @@
 //!   [`ScalarError::TypeInexact`]. `Int64` division is SQL's: it truncates toward zero and refuses a zero divisor as
 //!   [`ScalarError::ByZero`] (verified `rtdb_value::division::quotient`, Lean `RTDB.Query.Arithmetic`), as every
 //!   integer division in RTDB does.
+mod alike;
 mod rescale;
 mod value_order;
 
+use alike::alike;
 pub use value_order::compare_values;
 
 use crate::{
@@ -436,23 +438,8 @@ pub fn same_value_domain(left: &Value, right: &Value) -> bool {
     )
 }
 
-/// The order of two values of one rank that are neither nulls nor timestamps ([`compare_values`]): exact numbers by value
-/// across scales, two values that an ordered index holds as the scalars that it encodes, so a walk of the index meets one
-/// column's values in this order (Verus `ordered_selection`, READ-KEY-7), and any others by `Value::cmp`.
-fn alike(left: &Value, right: &Value) -> Ordering {
-    match (left, right) {
-        (
-            Value::Decimal { scale: s1, unscaled: u1 },
-            Value::Decimal { scale: s2, unscaled: u2 },
-        ) => compare_decimals(*u1, *s1, *u2, *s2),
-        (Value::Decimal { scale, unscaled }, Value::Int64(n)) => compare_decimals(*unscaled, *scale, i128::from(*n), 0),
-        (Value::Int64(n), Value::Decimal { scale, unscaled }) => compare_decimals(i128::from(*n), 0, *unscaled, *scale),
-        _ => match (left.ordered_scalar(), right.ordered_scalar()) {
-            (Some(left), Some(right)) => rtdb_value::index_key::compare_scalars(left, right),
-            _ => left.cmp(right),
-        },
-    }
-}
+/// The order of two values of one kind that is no number and that no ordered index holds.
+fn unkeyed(left: &Value, right: &Value) -> Ordering { left.cmp(right) }
 
 /// The one form of an exact number: an integer where the value is one that `Int64` holds, and otherwise the decimal
 /// with no trailing zero (verified `decimal_order::reduced`). Two exact numbers have the same form exactly where

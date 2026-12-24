@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use rtdb_index::total::Overflow;
 
 mod declared_name;
+mod index_value;
 pub(crate) mod valid_time;
 
 pub use valid_time::ValidTime;
@@ -80,7 +81,7 @@ macro_rules! total_float {
         pub struct $name(pub $float);
 
         impl $name {
-            fn order_key(self) -> u64 {
+            pub(crate) fn order_key(self) -> u64 {
                 rtdb_value::float_order::f64_key(f64::from(self.0))
             }
         }
@@ -293,12 +294,6 @@ impl Value {
             Self::Point { lon, lat } => FieldValue::Point { lon: lon.0, lat: lat.0 },
             Self::Geometry(wkb) => FieldValue::Geometry(wkb),
         }
-    }
-
-    /// What an ordered index holds of this value, and `None` where it holds none. A vector's field would copy it.
-    pub(crate) fn ordered_scalar(&self) -> Option<rtdb_value::index_key::Scalar<'_>> {
-        if matches!(self, Self::Vector(_)) { return None; }
-        rtdb_value::index_key::ordered_scalar(&self.field())
     }
 
     /// The bytes this value holds in memory beyond its own slot, as a clone of it allocates them.

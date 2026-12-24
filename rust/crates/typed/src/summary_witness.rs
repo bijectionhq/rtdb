@@ -86,7 +86,7 @@ impl MinimumWitness {
             let Some(value) = prefix.fields.remove(&self.column) else { return true; };
             if value.is_null() { continue; }
             let rows = entry.signed_summary().rows;
-            match self.value.as_ref().map(|minimum| value.cmp(minimum)) {
+            match self.value.as_ref().map(|minimum| compare_values(&value, minimum)) {
                 None | Some(std::cmp::Ordering::Less) => *lower.entry(value).or_default() += rows,
                 Some(std::cmp::Ordering::Equal) => {
                     ties += rows;

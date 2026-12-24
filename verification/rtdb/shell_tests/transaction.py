@@ -5827,9 +5827,14 @@ class TransactionShellTests(ShellCase):
             ("the encoder writes the scalar that values compare by",
              "append_field(ordered_scalar(value), out)",
              ("append_field(scalar(value, |bits| bits), out)",)),
-            ("two indexed values compare as the scalars of their keys",
-             "(Some(left), Some(right)) => rtdb_value::index_key::compare_scalars(left, right),",
-             ("(Some(_), Some(_)) => left.cmp(right),",)),
+            ("two exact numbers compare by the verified decimal order, in 128 bits or as numerals",
+             "decimal_order::decimals(left, i32::from(left_scale), right, i32::from(right_scale))",
+             ("decimal_order::decimals(left, i32::from(right_scale), right, i32::from(left_scale))",)),
+            ("a value without a key has its own order",
+             "fn unkeyed(left: &Value, right: &Value) -> Ordering { left.cmp(right) }",
+             ("fn unkeyed(left: &Value, right: &Value) -> Ordering { right.cmp(left) }",)),
+            ("a typed float compares and is stored by one word",
+             "self.order_key().cmp(&other.order_key())", ("f64::from(self.0).total_cmp(&f64::from(other.0))",)),
         ):
             self.check_rejected_replacements("ordered-tuple-key", law, original, mutants)
 
