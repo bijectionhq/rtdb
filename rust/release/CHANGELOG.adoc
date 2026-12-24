@@ -8,7 +8,7 @@ Take these steps in this order.
 Each one names the section or the reason below.
 
 . *Find out whether the step is a reset.*
-It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 12 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
+It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 13 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
 Then make a new cell or new databases with this build alone, and stop here: a rolling release does not work, and there is no migration.
 . *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, the refused `UPDATE` and `PATCH` of a row that carries an erasure unit outside the typed tables ("Erasure units on native writes"), and the forks for which there is no way back.
 There is no way back to the earlier build once this one has recorded a drop, the disposal of an ended census member, or a pass of an erase.
@@ -499,6 +499,8 @@ A database of any earlier build is refused at its opening.
 * The commit that says in the record where a removal has no limit and that an enrollment takes every place: the fold encoder is 11.
 A database of any earlier build is refused at its opening.
 * The commit that says in the record that an erase spares no hold and how far a delete reaches: the fold encoder is 12.
+A database of any earlier build is refused at its opening.
+* The commit that says in the record that a definition names no label column and that a total has no bound: the fold encoder is 13.
 A database of any earlier build is refused at its opening.
 
 === `PATCH` with records of different fields, or two records of one row

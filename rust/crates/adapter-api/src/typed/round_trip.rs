@@ -525,8 +525,18 @@ fn decimal_totals_round_trip_their_declaration_rows_and_wire_coefficients() {
     assert_eq!(definition(&wire).unwrap().def, def);
     let mut invalid_policy = wire.clone();
     let Some(proto::index_def::Kind::Total(total)) = &mut invalid_policy.indexes[0].kind else { unreachable!() };
-    total.overflow = 77;
+    total.overflow = Some(77);
     assert!(definition(&invalid_policy).is_err());
+    let lost = |lose: fn(&mut proto::index_def::Total)| {
+        let mut wire = wire.clone();
+        let Some(proto::index_def::Kind::Total(total)) = &mut wire.indexes[0].kind else { unreachable!() };
+        lose(total);
+        definition(&wire).unwrap_err().message().to_owned()
+    };
+    assert_eq!(lost(|total| total.limit = None), "total.limit is missing", "a lost bound does not let every spend through");
+    assert_eq!(lost(|total| total.keeps_erased = None), "total.keeps_erased is missing");
+    assert_eq!(lost(|total| total.on_expire = None), "total.on_expire is missing");
+    assert_eq!(lost(|total| total.overflow = None), "total.overflow is missing");
 
     assert!(!def.columns[2].ty.admits(&Value::Decimal { scale: 3, unscaled: 12 }));
     assert!(!def.columns[2].ty.admits(&Value::Decimal { scale: 4, unscaled: 10i128.pow(38) }));
@@ -809,7 +819,10 @@ fn a_totals_bound_round_trips_through_its_declaration() {
         def.indexes = vec![total(max.map(|max| rtdb_typed::model::TotalBound::new("amount".into(), max, Vec::new())))];
         let wire = protobuf(definition_to_wire(&def, None));
         let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };
-        assert_eq!(total_wire.bound.as_ref().map(|bound| bound.max), max);
+        assert_eq!(match total_wire.limit.as_ref().unwrap() {
+            proto::index_def::total::Limit::Bound(bound) => bound.max,
+            proto::index_def::total::Limit::Unbounded(_) => None,
+        }, max);
         assert_eq!(definition(&wire).unwrap().def, def);
     }
 }

@@ -13,7 +13,7 @@ use rtdb_typed::submit::Instant;
 use rtdb_wire::told::reach::{reach, Reach};
 
 use crate::family::proto::{
-    self, erase_units::Spared, mutation::{BindingRef, Retract}, retract_bound, typed_valid_time, BoundedAdd, Empty, EraseUnits,
+    self, erase_units::Spared, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, BoundedAdd, Empty, EraseUnits,
     FieldDelta, HeldErasureLosses, LegalHold, PutRow, RetractBound, TypedValidTime,
 };
 
@@ -22,6 +22,16 @@ use crate::family::proto::{
 pub(crate) struct Ends<T> {
     pub(crate) from: Option<Reach<T>>,
     pub(crate) to: Option<Reach<T>>,
+}
+
+/// What a total says about its limits, each part as it was sent.
+#[derive(Clone, Copy)]
+pub(crate) struct TotalForm<'a> {
+    pub(crate) keeps_erased: Option<bool>,
+    pub(crate) overflow: Option<i32>,
+    pub(crate) on_expire: Option<i32>,
+    /// `Everything` lets every spend through.
+    pub(crate) bound: Option<Reach<&'a Bound>>,
 }
 
 /// The two ends of a valid time.
@@ -144,6 +154,25 @@ pub(crate) fn valid_message(from: i64, to: Option<i64>) -> TypedValidTime {
             Reach::Everything => typed_valid_time::End::Unbounded(Empty {}),
             Reach::To(to) => typed_valid_time::End::To(to),
         }),
+    }
+}
+
+/// The limits of a total. A bound that was lost is told apart from a total without one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.keeps_erased == wire.keeps_erased, out.overflow == wire.overflow, out.on_expire == wire.on_expire,
+    out.bound is None <==> wire.limit is None,
+    (out.bound matches Some(Reach::Everything)) <==> (wire.limit matches Some(Limit::Unbounded(_))),
+    out.bound matches Some(Reach::To(bound)) ==> wire.limit == Some(Limit::Bound(*bound)),
+))]
+pub(crate) fn total(wire: &Total) -> TotalForm<'_> {
+    let Total { group_by: _, sums: _, keeps_erased, overflow, on_expire, limit } = wire;
+    TotalForm {
+        keeps_erased: *keeps_erased, overflow: *overflow, on_expire: *on_expire,
+        bound: match limit {
+            Some(Limit::Unbounded(_)) => Some(Reach::Everything),
+            Some(Limit::Bound(bound)) => Some(Reach::To(bound)),
+            None => None,
+        },
     }
 }
 

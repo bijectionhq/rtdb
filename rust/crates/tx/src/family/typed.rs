@@ -12,8 +12,8 @@ use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{array, each_once, invalid, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, PutTimes, ValidEnds}, narrow, proto, required, table_of, table_ref, unboxed};
-use super::proto::{erase_units::Spared, write::delete::Valid};
+use super::{array, each_once, invalid, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, PutTimes, TotalForm, ValidEnds}, narrow, proto, required, table_of, table_ref, unboxed};
+use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
@@ -162,15 +162,21 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
         kind: Some(match &index.kind {
             IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
             IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, bound } => Kind::Total(Total {
-                group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
-                bound: bound.as_ref().map(|bound| proto::typed_index_def::total::Bound {
-                    sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
+                group_by: group_by.clone(), sums: sums.clone(), keeps_erased: Some(*keeps_erased),
+                limit: Some(match bound {
+                    None => Limit::Unbounded(proto::Empty {}),
+                    Some(bound) => Limit::Bound(proto::typed_index_def::total::Bound {
+                        sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
+                    }),
                 }),
-                overflow: (*overflow == Overflow::Clamp).then_some(proto::Overflow::Clamp as i32),
-                on_expire: match on_expire {
+                overflow: Some(match overflow {
+                    Overflow::Refuse => proto::Overflow::Refuse,
+                    Overflow::Clamp => proto::Overflow::Clamp,
+                } as i32),
+                on_expire: Some(match on_expire {
                     rtdb_typed::model::OnExpire::Drop => proto::typed_index_def::total::OnExpire::Drop,
                     rtdb_typed::model::OnExpire::Fold => proto::typed_index_def::total::OnExpire::Fold,
-                } as i32,
+                } as i32),
             }),
             IndexKind::Text { column, .. } => Kind::Text(column.clone()),
             IndexKind::Vector { column, router: RouterScheme::LearnedPerPlace, .. } => Kind::Vector(column.clone()),
@@ -219,20 +225,24 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
         name: required(index.name, "an index's name")?,
         kind: match kind {
             Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
-            Kind::Total(total) => IndexKind::Total {
-                group_by: total.group_by, sums: total.sums, keeps_erased: total.keeps_erased,
-                bound: total.bound.map(|bound| rtdb_typed::model::TotalBound::new(bound.sum, bound.max, bound.scope)),
-                on_expire: match proto::typed_index_def::total::OnExpire::try_from(total.on_expire) {
+            Kind::Total(total) => { let TotalForm { keeps_erased, overflow, on_expire, bound } = kept_fields::total(&total); IndexKind::Total {
+                keeps_erased: required(keeps_erased, "whether a total keeps what was erased")?,
+                bound: limit_of("the bound of a total", bound).map_err(|refused| invalid(refused.to_string()))?.map(|bound| {
+                    let max = required(bound.max, "the most of a total's bound")?;
+                    Ok::<_, rtdb_value::error::Anomaly>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
+                }).transpose()?,
+                on_expire: match proto::typed_index_def::total::OnExpire::try_from(required(on_expire, "a total's expiry policy")?) {
                     Ok(proto::typed_index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
                     Ok(proto::typed_index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
                     Err(_) => return Err(invalid("A total requires a recognized expiry policy")),
                 },
-                overflow: match total.overflow.map(proto::Overflow::try_from) {
-                    None | Some(Ok(proto::Overflow::Refuse)) => Overflow::Refuse,
-                    Some(Ok(proto::Overflow::Clamp)) => Overflow::Clamp,
-                    Some(Ok(proto::Overflow::Unspecified) | Err(_)) => return Err(invalid("A total requires a recognized overflow policy")),
+                overflow: match proto::Overflow::try_from(required(overflow, "a total's overflow policy")?) {
+                    Ok(proto::Overflow::Refuse) => Overflow::Refuse,
+                    Ok(proto::Overflow::Clamp) => Overflow::Clamp,
+                    Ok(proto::Overflow::Unspecified) | Err(_) => return Err(invalid("A total requires a recognized overflow policy")),
                 },
-            },
+                group_by: total.group_by, sums: total.sums,
+            } }
             Kind::Text(column) => IndexKind::Text {
                 column,
                 analyzer: index.text_analyzer.map(TryInto::try_into).transpose()
@@ -274,7 +284,10 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&Visibility>) -> prot
         indexes: def.indexes.iter().map(index_def).collect(),
         valid_mode: Some(def.valid_mode as i32),
         expires: Some(def.expires),
-        visibility_column: visibility.map(|visibility| visibility.column.clone()),
+        visible_by: Some(match visibility {
+            Some(visibility) => VisibleBy::VisibilityColumn(visibility.column.clone()),
+            None => VisibleBy::NoneNamed(proto::Empty {}),
+        }),
         placed_by_key_place: Some(def.place_by.is_some()),
         uncovered_fields: Vec::new(),
         domain: def.domain.as_ref().map(|domain| proto::TypedDomainDecl {
@@ -296,6 +309,14 @@ fn domain_of(domain: proto::TypedDomainDecl) -> Result<rtdb_value::domain::Domai
     };
     decl.validate()?;
     Ok(decl)
+}
+
+/// The label column that a stored definition names, or none.
+fn visibility_of(def: &proto::TypedTableDef) -> Result<Option<Visibility>> {
+    Ok(match required(def.visible_by.as_ref(), "whether a definition names a label column")? {
+        VisibleBy::VisibilityColumn(column) => Some(Visibility { column: column.clone() }),
+        VisibleBy::NoneNamed(_) => None,
+    })
 }
 
 pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef> {
@@ -1167,7 +1188,7 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     let debits = bound_debits_of(mutation.bound_debits)?;
     Ok(match kind {
         Kind::Define(mut def) => {
-            let visibility = def.visibility_column.take().map(|column| Visibility { column });
+            let visibility = visibility_of(&def)?;
             let uncovered_fields = uncovered_fields(std::mem::take(&mut def.uncovered_fields))?;
             let def = table_def_of(Some(def))?;
             if !uncovered_fields.is_empty() {
@@ -1179,7 +1200,7 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         }
         Kind::PrepareIndex(stage) => {
             let definition = required(stage.def, "a stage's target definition")?;
-            if definition.visibility_column.is_some() || !definition.uncovered_fields.is_empty() {
+            if visibility_of(&definition)?.is_some() || !definition.uncovered_fields.is_empty() {
                 return Err(invalid("A stage retains the table's visibility and coverage"));
             }
             let def = table_def_of(Some(definition))?;
@@ -1852,7 +1873,7 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
     Ok(match required(write.kind, "a write's kind")? {
         Kind::Define(define) => {
             let mut def = required(define.def, "a typed table definition")?;
-            let visibility = def.visibility_column.take().map(|column| Visibility { column });
+            let visibility = visibility_of(&def)?;
             let uncovered_fields = uncovered_fields(std::mem::take(&mut def.uncovered_fields))?;
             let def = table_def_of(Some(def))?;
             def.validate().map_err(invalid)?;
@@ -2446,6 +2467,18 @@ mod definition_round_trip {
         assert_eq!(decoded, def);
         let lost = proto::TypedTableDef { placed_by_key_place: None, ..table_def(&def, None) };
         assert!(table_def_of(Some(lost)).is_err(), "a definition says where its rows are");
+        let kept = table_def(&def, None);
+        let at = kept.indexes.iter().position(|index| index.name.as_deref() == Some("by_note_total")).unwrap();
+        let lost = |lose: fn(&mut proto::typed_index_def::Total)| {
+            let mut kept = kept.clone();
+            let Some(proto::typed_index_def::Kind::Total(total)) = &mut kept.indexes[at].kind else { panic!("a total") };
+            lose(total);
+            table_def_of(Some(kept)).is_err()
+        };
+        assert!(lost(|total| total.limit = None), "a lost bound does not let every spend through");
+        assert!(lost(|total| total.keeps_erased = None) && lost(|total| total.on_expire = None) && lost(|total| total.overflow = None));
+        assert_eq!(visibility_of(&kept).unwrap(), None);
+        assert!(visibility_of(&proto::TypedTableDef { visible_by: None, ..kept }).is_err(), "a lost label column is not a table that all see");
     }
 
     #[test]

@@ -16,7 +16,7 @@ use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, labels::Vis
 use tonic::Status;
 
 use crate::{
-    carried::{series_span, span_message, SpanForm}, data::v1 as proto, status::{field_refused, invalid_request_status},
+    carried::{self, series_span, span_message, SpanForm, TotalForm}, data::v1 as proto, status::{field_refused, invalid_request_status},
     told::{field::present, reach::limit_of},
 };
 
@@ -305,8 +305,11 @@ pub struct DecodedDefinition {
 }
 
 pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
-    use proto::index_def::Kind;
-    let visibility = def.visibility.as_ref().map(|vis| Visibility { column: vis.column.clone() });
+    use proto::{index_def::Kind, table_def::{Placement, VisibleBy}};
+    let visibility = match present("definition.visible_by", def.visible_by.as_ref()).map_err(field_refused)? {
+        VisibleBy::Visibility(vis) => Some(Visibility { column: vis.column.clone() }),
+        VisibleBy::NoneNamed(_) => None,
+    };
     let uncovered_fields: std::collections::BTreeSet<_> = def.uncovered_fields.iter().cloned().collect();
     if uncovered_fields.len() != def.uncovered_fields.len() { return Err(invalid("duplicate uncovered field")); }
     let def = TableDef {
@@ -335,22 +338,24 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
             }
             let kind = match kind {
                 Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
-                Kind::Total(total) => IndexKind::Total {
-                    group_by: total.group_by.clone(), sums: total.sums.clone(), keeps_erased: total.keeps_erased,
-                    bound: total.bound.as_ref().map(|bound| {
-                        rtdb_typed::model::TotalBound::new(bound.sum.clone(), bound.max, bound.scope.clone())
-                    }),
-                    on_expire: match proto::index_def::total::OnExpire::try_from(total.on_expire) {
+                Kind::Total(total) => { let TotalForm { keeps_erased, overflow, on_expire, bound } = carried::total(total); IndexKind::Total {
+                    group_by: total.group_by.clone(), sums: total.sums.clone(),
+                    keeps_erased: present("total.keeps_erased", keeps_erased).map_err(field_refused)?,
+                    bound: limit_of("total.limit", bound).map_err(field_refused)?.map(|bound| {
+                        let max = present("total.bound.max", bound.max).map_err(field_refused)?;
+                        Ok::<_, Status>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
+                    }).transpose()?,
+                    on_expire: match proto::index_def::total::OnExpire::try_from(present("total.on_expire", on_expire).map_err(field_refused)?) {
                         Ok(proto::index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
                         Ok(proto::index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
                         Err(_) => return Err(invalid("a total requires a recognized expiry policy")),
                     },
-                    overflow: match proto::Overflow::try_from(total.overflow) {
+                    overflow: match proto::Overflow::try_from(present("total.overflow", overflow).map_err(field_refused)?) {
                         Ok(proto::Overflow::Refuse) => Overflow::Refuse,
                         Ok(proto::Overflow::Clamp) => Overflow::Clamp,
                         Err(_) => return Err(invalid("a total requires a recognized overflow policy")),
                     },
-                },
+                } }
                 Kind::Text(column) => IndexKind::Text {
                     column: column.clone(),
                     analyzer: index.text_analyzer.clone().map(TryInto::try_into).transpose()
@@ -372,8 +377,11 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
             Ok(IndexDef { name: index.name.clone(), kind })
         }).collect::<Result<_, Status>>()?,
         valid_mode: def.valid_mode.try_into().map_err(invalid)?,
-        expires: def.expires,
-        place_by: def.place_by.as_ref().map(|_| PlaceBy::place()),
+        expires: present("definition.expires", def.expires).map_err(field_refused)?,
+        place_by: match present("definition.placement", def.placement.as_ref()).map_err(field_refused)? {
+            Placement::PlaceBy(_) => Some(PlaceBy::place()),
+            Placement::Home(_) => None,
+        },
         domain: def.domain.as_ref().map(domain_decl).transpose()?,
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
@@ -385,7 +393,7 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
 }
 
 pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>, uncovered_fields: &std::collections::BTreeSet<String>) -> proto::TableDef {
-    use proto::index_def::{Kind, Ordered, Total};
+    use proto::{index_def::{total::Limit, Kind, Ordered, Total}, table_def::{Placement, VisibleBy}};
     proto::TableDef {
         table: Some(table_to_wire(&def.table)),
         columns: def.columns.iter().map(|column| proto::ColumnDef {
@@ -399,18 +407,21 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
             kind: Some(match &index.kind {
                 IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
                 IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, bound } => Kind::Total(Total {
-                    group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
-                    bound: bound.as_ref().map(|bound| proto::index_def::total::Bound {
-                        sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
+                    group_by: group_by.clone(), sums: sums.clone(), keeps_erased: Some(*keeps_erased),
+                    limit: Some(match bound {
+                        None => Limit::Unbounded(proto::Empty {}),
+                        Some(bound) => Limit::Bound(proto::index_def::total::Bound {
+                            sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
+                        }),
                     }),
-                    on_expire: match on_expire {
+                    on_expire: Some(match on_expire {
                         rtdb_typed::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,
                         rtdb_typed::model::OnExpire::Fold => proto::index_def::total::OnExpire::Fold,
-                    } as i32,
-                    overflow: match overflow {
+                    } as i32),
+                    overflow: Some(match overflow {
                         Overflow::Refuse => proto::Overflow::Refuse,
                         Overflow::Clamp => proto::Overflow::Clamp,
-                    } as i32,
+                    } as i32),
                 }),
                 IndexKind::Text { column, .. } => Kind::Text(column.clone()),
                 IndexKind::Vector { column, .. } => Kind::Vector(column.clone()),
@@ -446,9 +457,15 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
             },
         }).collect(),
         valid_mode: def.valid_mode as i32,
-        expires: def.expires,
-        visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
-        place_by: def.place_by.as_ref().map(|_| proto::table_def::PlaceBy::default()),
+        expires: Some(def.expires),
+        visible_by: Some(match visibility {
+            Some(column) => VisibleBy::Visibility(proto::table_def::Visibility { column: column.to_owned() }),
+            None => VisibleBy::NoneNamed(proto::Empty {}),
+        }),
+        placement: Some(match &def.place_by {
+            Some(_) => Placement::PlaceBy(proto::table_def::PlaceBy::default()),
+            None => Placement::Home(proto::Empty {}),
+        }),
         uncovered_fields: uncovered_fields.iter().cloned().collect(),
         domain: def.domain.as_ref().map(domain_decl_to_wire),
     }
@@ -1254,10 +1271,19 @@ mod tests {
         assert!(refused(&nested), "a Not over an unknown operator selects no row");
     }
 
+    /// A definition without columns that names no label column and places no row.
+    fn bare(table: &TableName) -> proto::TableDef {
+        proto::TableDef {
+            table: Some(table_to_wire(table)), expires: Some(false),
+            visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
+            placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+        }
+    }
+
     #[test]
     fn stage_and_describe_round_trip_without_row_selection() {
         let table = TableName::new("app", "notes").unwrap();
-        let def = definition(&proto::TableDef { table: Some(table_to_wire(&table)), ..Default::default() }).unwrap().def;
+        let def = definition(&bare(&table)).unwrap().def;
         let lease = StageLease { owner: b"owner".to_vec(), expires_at_micros: 300 };
         let request = prepare_index_to_wire(&def, &lease);
         let Some(proto::mutation::Op::PrepareIndex(wire)) = request.op else { panic!("stage") };
@@ -1284,15 +1310,20 @@ mod tests {
     fn a_public_definition_round_trips_its_presence_only_placement() {
         let table = TableName::new("app", "placed").unwrap();
         let wire = proto::TableDef {
-            table: Some(table_to_wire(&table)),
-            place_by: Some(proto::table_def::PlaceBy::default()),
-            ..Default::default()
+            placement: Some(proto::table_def::Placement::PlaceBy(proto::table_def::PlaceBy::default())),
+            ..bare(&table)
         };
         let DecodedDefinition { def, .. } = definition(&wire).unwrap();
         assert_eq!(def.place_by, Some(PlaceBy::place()));
         assert_eq!(definition_to_wire(&def, None), wire);
-        let unplaced = proto::TableDef { place_by: None, ..wire.clone() };
-        assert_eq!(definition(&unplaced).unwrap().def.place_by, None);
+        assert_eq!(definition(&bare(&table)).unwrap().def.place_by, None);
+        for (field, lost) in [
+            ("definition.placement", proto::TableDef { placement: None, ..wire.clone() }),
+            ("definition.visible_by", proto::TableDef { visible_by: None, ..wire.clone() }),
+            ("definition.expires", proto::TableDef { expires: None, ..wire }),
+        ] {
+            assert_eq!(definition(&lost).unwrap_err().message(), format!("{field} is missing"));
+        }
     }
 
     #[test]
@@ -1313,7 +1344,7 @@ mod tests {
                 name: "by_p".into(), kind: Some(proto::index_def::Kind::Spatial("p".into())),
                 spatial_partition_fields: vec!["region".into()], ..Default::default()
             }],
-            ..Default::default()
+            ..bare(&table)
         };
         let DecodedDefinition { def, visibility, .. } = definition(&wire).unwrap();
         assert_eq!(visibility, None);

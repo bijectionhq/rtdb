@@ -1,14 +1,14 @@
 // What a message says after it has crossed the wire, where a slip destroys something. The code that holds the generated
 // structs carries the fields by name, and the tables of rtdb-wire and rtdb-typed alone say what they mean.
-use crate::carried::{bound_message, bound_says, entry_ids, erase_hold, fork, id_range, retract, series_span, span_message, window, window_message};
+use crate::carried::{bound_message, bound_says, entry_ids, erase_hold, fork, id_range, retract, series_span, span_message, total, window, window_message};
 use crate::cut::{named_form, named_of, one_cut, Named, NamedForm};
 use crate::holds::{
     one_region_ruling, one_statement, placed, region_form, region_of, statement_form, statement_of, Placement, RegionForm, RegionRuling,
     Ruling, RulingForm, Statement, StatementForm,
 };
 use crate::cell::v1::{ForkFilterEntry, ForkRequest, IdRange};
-use crate::data::v1::{EraseUnits, Retract};
-use crate::family::proto::{mutation::Retract as KeptRetract, EraseUnits as KeptErase};
+use crate::data::v1::{index_def::Total, EraseUnits, Retract};
+use crate::family::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, EraseUnits as KeptErase};
 use crate::folded_fields;
 use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
 use crate::kept_fields;
@@ -193,6 +193,15 @@ fn an_erase_without_its_hold_is_refused(sent: &EraseUnits, kept: &KeptErase)
 {
     let sent = limit_of("erase.spared", erase_hold(sent));
     let kept = limit_of("the hold of an erase", kept_fields::erase_hold(kept));
+    assert(sent is Err && kept is Err);
+}
+
+/// A total that lost its bound is refused, on the wire and in the record. It never lets every spend through.
+fn a_total_without_its_bound_is_refused(sent: &Total, kept: &KeptTotal)
+    requires sent.limit is None, kept.limit is None,
+{
+    let sent = limit_of("total.limit", total(sent).bound);
+    let kept = limit_of("the bound of a total", kept_fields::total(kept).bound);
     assert(sent is Err && kept is Err);
 }
 

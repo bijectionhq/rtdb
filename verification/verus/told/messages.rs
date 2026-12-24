@@ -59,6 +59,18 @@ pub mod data {
             use super::Empty;
             pub enum Upper { To(Vec<u8>), IdEnd(Empty) }
         }
+        pub mod index_def {
+            pub struct Total {
+                pub group_by: u8, pub sums: u8, pub keeps_erased: Option<bool>, pub overflow: Option<i32>, pub on_expire: Option<i32>,
+                pub limit: Option<total::Limit>,
+            }
+            pub mod total {
+                use crate::messages::data::v1::Empty;
+                /// Carried whole.
+                pub struct Bound { pub sum: String, pub max: Option<u64> }
+                pub enum Limit { Bound(Bound), Unbounded(Empty) }
+            }
+        }
         pub mod instant_series_edit {
             pub struct Span { pub from_micros: Option<i64>, pub end: Option<span::End> }
             pub mod span {
@@ -170,6 +182,18 @@ pub mod kept {
         use super::Empty;
         #[derive(Clone, Copy)]
         pub enum Kind { At(i64), CommitTimePlusMicros(i64), Unbounded(Empty) }
+    }
+    pub mod typed_index_def {
+        pub struct Total {
+            pub group_by: u8, pub sums: u8, pub keeps_erased: Option<bool>, pub overflow: Option<i32>, pub on_expire: Option<i32>,
+            pub limit: Option<total::Limit>,
+        }
+        pub mod total {
+            use crate::messages::kept::Empty;
+            /// Carried whole.
+            pub struct Bound { pub sum: String, pub max: Option<u64> }
+            pub enum Limit { Bound(Bound), Unbounded(Empty) }
+        }
     }
     pub struct TypedValidTime { pub from: Option<i64>, pub end: Option<typed_valid_time::End> }
     pub mod typed_valid_time {

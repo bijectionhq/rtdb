@@ -3999,7 +3999,7 @@ class TransactionShellTests(ShellCase):
         redefine = "a redefine moves a bound's maximum and never its sum or its scope, which its parents are keyed by (SHARD-v2 R59)"
         fixed = "a bound's sum and scope are the whole of what a redefine keeps fixed: the maximum is free, so lowering it reclaims (SHARD-v2 R59)"
         additive = "a total without a bound encodes as it did before (SHARD-v2 R59, additive)"
-        data = "data.v1 carries a total's bound both ways, additively (SHARD-v2 R59)"
+        data = "data.v1 carries a total's bound both ways, and an unbounded total says so (SHARD-v2 R59)"
         recorded = "a recorded definition carries a total's bound both ways (SHARD-v2 R59)"
         for law, original, mutants in (
             (valid, "bound.as_ref().is_none_or(|bound| bound.fits(group_by, sums,", ("bound.as_ref().is_none_or(|bound| true || bound.fits(group_by, sums,",)),
@@ -4011,11 +4011,10 @@ class TransactionShellTests(ShellCase):
             ("a redefine cannot begin a bound whose total counts erased rows (P11)",
              "matches!(index.kind, IndexKind::Total { keeps_erased: true, .. })", ("false",)),
             (additive, "#[serde(default, skip_serializing_if = \"Option::is_none\")]\n        bound: Option<TotalBound>", ("#[serde(default)]\n        bound: Option<TotalBound>",)),
-            (data, "bound: total.bound.as_ref().map(|bound| {", ("bound: None, /* rtdb_typed::model::TotalBound {",)),
-            (data, "bound: bound.as_ref().map(|bound| proto::index_def::total::Bound {", ("bound: None, /* proto::index_def::total::Bound {",)),
-            (recorded, "bound: bound.as_ref().map(|bound| proto::typed_index_def::total::Bound {", ("bound: None, /* proto::typed_index_def::total::Bound {",)),
-            (recorded, "bound: total.bound.map(|bound| rtdb_typed::model::TotalBound::new(bound.sum, bound.max, bound.scope))",
-             ("bound: None", "bound: total.bound.map(|bound| rtdb_typed::model::TotalBound::new(bound.sum, 0, bound.scope))")),
+            (data, 'bound: limit_of("total.limit", bound).map_err(field_refused)?.map(|bound| {', ("bound: None, /* .map(|bound| {",)),
+            (data, "Some(bound) => Limit::Bound(proto::index_def::total::Bound {", ("Some(_) => Limit::Unbounded(proto::Empty {}), /* {",)),
+            (recorded, "Some(bound) => Limit::Bound(proto::typed_index_def::total::Bound {", ("Some(_) => Limit::Unbounded(proto::Empty {}), /* {",)),
+            (recorded, "let max = required(bound.max, \"the most of a total's bound\")?;", ("let max = 0;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

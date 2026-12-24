@@ -2350,7 +2350,11 @@ mod tests {
                 retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![3; 16].into())) }),
                 mutations: vec![proto::Mutation {
                     bound_debits: Vec::new(),
-                    op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
+                    op: Some(proto::mutation::Op::Define(proto::TableDef {
+                        table: Some(table()), expires: Some(false),
+                        visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
+                        placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+                    })),
                 }],
                 within: Some(proto::HistoryWindow::open()), ..Default::default()
             };
@@ -3449,7 +3453,9 @@ mod tests {
                     bound_debits: Vec::new(),
                     op: Some(proto::mutation::Op::Define(proto::TableDef {
                         table: Some(typed_wire::table_to_wire(&table)),
-                        visibility: Some(proto::table_def::Visibility { column: "_place".into() }),
+                        expires: Some(false),
+                        visible_by: Some(proto::table_def::VisibleBy::Visibility(proto::table_def::Visibility { column: "_place".into() })),
+                        placement: Some(proto::table_def::Placement::Home(proto::Empty {})),
                         ..Default::default()
                     })),
                 }],
@@ -3514,7 +3520,8 @@ mod tests {
                     let mut read = Arc::new(bound).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
                     let reply = read.next().await.unwrap().unwrap();
                     assert!(matches!(&reply.answers[0].answer, Some(proto::answer::Answer::Count(n)) if *n == count));
-                    assert_eq!(reply.definitions[0].visibility.as_ref().unwrap().column, "_place");
+                    assert!(matches!(&reply.definitions[0].visible_by,
+                        Some(proto::table_def::VisibleBy::Visibility(label)) if label.column == "_place"));
                 }
                 let bound = make_call(rights).await.bind_read(replica(Arc::clone(&writer), &request)).unwrap();
                 let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);

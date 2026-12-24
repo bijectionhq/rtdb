@@ -2053,7 +2053,11 @@ mod writer_scope {
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![3; 16].into())) }),
             mutations: vec![proto::Mutation {
                 bound_debits: Vec::new(),
-                op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
+                op: Some(proto::mutation::Op::Define(proto::TableDef {
+                    table: Some(table()), expires: Some(false),
+                    visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
+                    placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+                })),
             }],
             within: Some(proto::HistoryWindow::open()), ..Default::default()
         };

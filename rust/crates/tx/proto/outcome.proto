@@ -946,16 +946,19 @@ message TypedIndexDef {
     }
     repeated string group_by = 1;
     repeated string sums = 2;
-    bool keeps_erased = 3;
-    // Omitted means Refuse, including for previously recorded definitions.
+    // The next four are required.
+    optional bool keeps_erased = 3;
     optional Overflow overflow = 4;
-    OnExpire on_expire = 5;
-    // SHARD-v2 R59: the bound a total declares, mirroring data.v1 IndexDef.Total.bound.
-    Bound bound = 6;
+    optional OnExpire on_expire = 5;
+    // SHARD-v2 R59: the bound a total declares, mirroring data.v1 IndexDef.Total.limit.
+    oneof limit {
+      Bound bound = 6;
+      Empty unbounded = 7;
+    }
     message Bound {
       string sum = 1;
-      // Zero is a valid maximum. Only an absent Bound means unbounded.
-      uint64 max = 2;
+      // Required. Zero is a valid maximum.
+      optional uint64 max = 2;
       repeated string scope = 3;
       reserved 4;
       reserved "cleared_reader_scopes";
@@ -994,7 +997,11 @@ message TypedTableDef {
   repeated TypedIndexDef indexes = 3;
   optional ValidMode valid_mode = 4;
   optional bool expires = 5;
-  optional string visibility_column = 6;
+  // Required, so that a table that lost its label column is not one that every reader sees.
+  oneof visible_by {
+    string visibility_column = 6;
+    Empty none_named = 12;
+  }
   // True when the table is placed across owners by its key's `_place` component (SHARD-v2), absent for a table at Home.
   // `place_by_column = 7` named a column that could only be `_place` and was never adopted (hard cutover).
   reserved 7;

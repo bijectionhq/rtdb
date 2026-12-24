@@ -214,25 +214,32 @@ message IndexDef {
     // Each Decimal sum uses its declared column's scale.
     repeated string sums = 2;
     // Keep only aggregate contributions outside erasable unit coverage.
-    bool keeps_erased = 3;
+    // Required, false as well: without it an erase takes its part out of the sums.
+    optional bool keeps_erased = 3;
     // Applied to each final sum outside the signed 128-bit coefficient range.
     // Refuse returns NumericValueOutOfRange. Clamp uses the nearest endpoint.
-    Overflow overflow = 4;
+    // Required.
+    optional Overflow overflow = 4;
     // Fold retains the admitted contribution after an event's lifetime.
-    OnExpire on_expire = 5;
+    // Required.
+    optional OnExpire on_expire = 5;
     // An optional bound on the total (SHARD-v2 R59, R45's capacity condition
     // over a declared total). After reclaim at one cut, a spend that does not
     // fit is refused to a cleared writer or committed as debt for an uncleared
     // writer. Refunds and credits are negative amounts and are never refused.
-    // The quantity is read through an ordinary Total read. Absent: the total
-    // is unbounded.
-    Bound bound = 6;
+    // The quantity is read through an ordinary Total read.
+    // Required: a total that lost its bound is refused, and never lets every spend through.
+    oneof limit {
+      Bound bound = 6;
+      Empty unbounded = 7;
+    }
     message Bound {
       // One of sums, an Int64 column; empty bounds the total's row count.
       string sum = 1;
       // Zero through int64 max. At zero, positive spends do not fit.
       // Lowering it on a redefine reclaims every block.
-      uint64 max = 2;
+      // Required.
+      optional uint64 max = 2;
       // A subset of group_by: each distinct value of these columns is its own
       // bound. Empty is one bound over the whole total. A redefine cannot
       // change sum or scope.
@@ -294,7 +301,7 @@ enum ValidMode {
 // Only the app schema is defined by a submit; sys.held is built in.
 message TableDef {
   message Visibility { string column = 1; }
-  // Presence places each row of the table, and of its index tables, across owners by the `_place` component of the
+  // Places each row of the table, and of its index tables, across owners by the `_place` component of the
   // row's key (SHARD-v2), so a row's place is fixed by its key.
   // The message names no column: a string that accepted only `_place` would make an illegal state representable.
   // `column = 1` was never adopted and is withdrawn (hard cutover).
@@ -313,17 +320,25 @@ message TableDef {
   // longer shown and is then deleted, but its versions and index entries stay
   // in the history until the history floor passes them, and there is no purge
   // receipt. To have a value gone, erase its unit.
-  bool expires = 5;
+  // Required, false as well.
+  optional bool expires = 5;
   // The Binary label column, including intrinsic _place.
   // A label must not hold personal data. The labels of erased rows stay stored
   // after the erase, because they decide which readers are told of it. Where
   // _place is the label column, this holds for every place of the table.
   // A definition can establish a stable visibility column before the table has rows.
-  // Omission preserves any visibility already declared.
-  Visibility visibility = 6;
+  // Required. `none_named` keeps the column that the table has, and a first definition with it has none.
+  // A definition that says neither is refused: every reader sees the rows of a table without a label column.
+  oneof visible_by {
+    Visibility visibility = 6;
+    Empty none_named = 11;
+  }
   // Placement is part of the table's definition and never changes: a define that adds, changes or drops it is refused.
-  // Omission leaves the table unplaced at Home, as a table defined before this field.
-  PlaceBy place_by = 7;
+  // Required. `home` leaves the table unplaced.
+  oneof placement {
+    PlaceBy place_by = 7;
+    Empty home = 12;
+  }
   // Fields outside unit coverage for kept summaries, fixed by the first define.
   // Omission on a redefine preserves the original declaration.
   repeated string uncovered_fields = 8;

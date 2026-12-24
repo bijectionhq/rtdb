@@ -85,6 +85,7 @@
     "proof::carried::fence_range": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::series_span": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::span_message": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::total": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::erase_hold": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::binding_flags": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::add": "rust/crates/adapter-api/src/carried.rs",
@@ -94,6 +95,7 @@
     "proof::kept_fields::retract": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::valid_ends": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::valid_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::total": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::erase_hold": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::put_times": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::add": "rust/crates/tx/src/family/kept_fields.rs",
@@ -124,6 +126,7 @@
     "proof::laws::a_kept_series_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_valid_time_crosses": "verification/verus/told/laws.rs",
     "proof::laws::an_erase_without_its_hold_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_total_without_its_bound_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_fork_never_widens_by_silence": "verification/verus/told/laws.rs",
     "proof::laws::a_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_removal_crosses": "verification/verus/told/laws.rs",
@@ -1650,6 +1653,91 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "a_fork_never_widens_by_silence",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_lost_bound_is_none": {
+      "defect": "A total that lost its bound lets every spend through.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "            Some(Limit::Bound(bound)) => Some(Reach::To(bound)),\n            None => None,",
+          "replace": "            Some(Limit::Bound(bound)) => Some(Reach::To(bound)),\n            None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_lost_bound_is_none": {
+      "defect": "A stored total that lost its bound lets every spend through at a replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "            Some(Limit::Bound(bound)) => Some(Reach::To(bound)),\n            None => None,",
+          "replace": "            Some(Limit::Bound(bound)) => Some(Reach::To(bound)),\n            None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_two_policies_are_swapped": {
+      "defect": "The policy of a total at an overflow is read from the field of its expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "overflow: *overflow, on_expire: *on_expire,",
+          "replace": "overflow: *on_expire, on_expire: *overflow,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_two_kept_policies_are_swapped": {
+      "defect": "The stored policy of a total at an overflow is read from the field of its expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "overflow: *overflow, on_expire: *on_expire,",
+          "replace": "overflow: *on_expire, on_expire: *overflow,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_total_promises_nothing": {
+      "defect": "The reader of a total does not say when its bound is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "    out.bound is None <==> wire.limit is None,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_total_without_its_bound_is_refused",
           "category": "assertion failed"
         }
       ]

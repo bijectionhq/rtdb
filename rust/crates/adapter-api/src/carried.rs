@@ -21,7 +21,7 @@ use crate::{
         fork_filter_entry::Ids, fork_request::{BoundTo, Inherits}, id_range, seal_terminal_request::Cause, ForkFilter, ForkFilterEntry, ForkRequest, IdRange,
         RestoreRequest, SealTerminalRequest},
     data::v1::{
-        changes_open, erase_units::Spared, history_window::{End, Start}, instant_series_edit::{span, Span}, seal_fence_range::Upper, sealed_changes_request, valid_time_bound::Bound,
+        changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, seal_fence_range::Upper, sealed_changes_request, valid_time_bound::Bound,
         BoundedAdd, ChangesOpen, Cut, Empty, EraseUnits, FenceId, FieldDelta, HistoryWindow, Hold, Lineage, NamedCut, PinFeedRequest,
         RaiseFloorRequest, Retract, SealFenceRange, SealedChangesRequest, UnitBindingRef, ValidTimeBound,
     },
@@ -112,6 +112,16 @@ pub struct RangeForm<'a> {
 pub struct SpanForm {
     pub from: Option<i64>,
     pub to: Option<Reach<i64>>,
+}
+
+/// What a total says about its limits, each part as it was sent.
+#[derive(Clone, Copy)]
+pub struct TotalForm<'a> {
+    pub keeps_erased: Option<bool>,
+    pub overflow: Option<i32>,
+    pub on_expire: Option<i32>,
+    /// `Everything` lets every spend through.
+    pub bound: Option<Reach<&'a BoundOfTotal>>,
 }
 
 #[derive(Clone, Copy)]
@@ -485,6 +495,25 @@ pub fn span_message(from: i64, to: Option<i64>) -> Span {
     Span {
         from_micros: Some(from),
         end: Some(match reach(to) { Reach::Everything => span::End::Unbounded(Empty {}), Reach::To(to) => span::End::ToMicros(to) }),
+    }
+}
+
+/// The limits of a total. A bound that was lost is told apart from a total without one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.keeps_erased == wire.keeps_erased, out.overflow == wire.overflow, out.on_expire == wire.on_expire,
+    out.bound is None <==> wire.limit is None,
+    (out.bound matches Some(Reach::Everything)) <==> (wire.limit matches Some(Limit::Unbounded(_))),
+    out.bound matches Some(Reach::To(bound)) ==> wire.limit == Some(Limit::Bound(*bound)),
+))]
+pub fn total(wire: &Total) -> TotalForm<'_> {
+    let Total { group_by: _, sums: _, keeps_erased, overflow, on_expire, limit } = wire;
+    TotalForm {
+        keeps_erased: *keeps_erased, overflow: *overflow, on_expire: *on_expire,
+        bound: match limit {
+            Some(Limit::Unbounded(_)) => Some(Reach::Everything),
+            Some(Limit::Bound(bound)) => Some(Reach::To(bound)),
+            None => None,
+        },
     }
 }
 
