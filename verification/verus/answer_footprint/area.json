@@ -1,0 +1,245 @@
+{
+  "summary": "What a held answer keeps of the read that made it. Its digest needs the ranges, the label epochs and the instant of the read, and not the values of a summary. The live matcher goes back on exactly those ranges, and is refused where no part or more than one has ranges over its section. The judge of an expiry reads the instant that the read judged at, and a census that passed the check is never overlooked beside another part.",
+  "caller_sources": [
+    "rust/crates/index-witness/src/witness.rs",
+    "rust/crates/index/src/section.rs",
+    "rust/crates/typed/src/recorded_answer.rs",
+    "rust/crates/typed/src/witness_expiry.rs",
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::parts::census_alone": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::Sections::is_census": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::Sections::allows_coalescing": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::Sections::orders": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::place_selection": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::is_place_selection": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::place_census_premise": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::place_census_range_premise": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::first_rows": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::first_summary": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::row_scope": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::into_answer_ranges": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::live_summary": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::summary_projection": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::restore_live_summary": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::set_live_at": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::rows_live_at": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::key::SectionKey::same": "rust/crates/index/src/section/key.rs",
+    "proof::key::SectionKey::clone": "rust/crates/index/src/section/key.rs",
+    "proof::laws::a_held_summary_is_live_again": "verification/verus/answer_footprint/laws.rs",
+    "proof::laws::an_unclear_section_is_refused": "verification/verus/answer_footprint/laws.rs",
+    "proof::laws::a_judged_instant_is_read_back": "verification/verus/answer_footprint/laws.rs",
+    "proof::laws::no_census_is_overlooked": "verification/verus/answer_footprint/laws.rs"
+  },
+  "controls": {
+    "a_census_beside_another_part_passes": {
+      "defect": "A census that is not the first part passes the check, and its judge overlooks it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "if projections[i].sections.is_census() {",
+          "replace": "if i == 0 && projections[i].sections.is_census() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "census_alone",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_page_of_a_census_is_none": {
+      "defect": "A page of a census passes for an ordinary part.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "matches!(self, Self::PlaceCensus(_) | Self::PlaceCensusRange(_)) }",
+          "replace": "matches!(self, Self::PlaceCensus(_)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "is_census",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ranges_of_a_summary_are_widened": {
+      "defect": "Widened ranges change the domain of the arithmetic of a summary.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "matches!(self, Self::OrderedRanges(_) | Self::ExactVector(_)",
+          "replace": "matches!(self, Self::OrderedRanges(_) | Self::Summary(..) | Self::ExactVector(_)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "allows_coalescing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_section_of_another_generation_is_taken": {
+      "defect": "The matcher goes on ranges that were read under another definition of the table.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key.rs",
+          "find": "identity && self.generation == other.generation",
+          "replace": "identity"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_section_of_another_index_is_taken": {
+      "defect": "The matcher goes on ranges of another index of the table.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key.rs",
+          "find": "let identity = self.identity == other.identity;",
+          "replace": "let identity = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key.rs",
+          "function": "same",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_second_ranges_win": {
+      "defect": "Two parts have ranges over the section, and the matcher goes on one of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "                    return Err(super::refused());\n                }\n                selected = Some(i);",
+          "replace": "                }\n                selected = Some(i);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "restore_live_summary",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_matcher_drops_the_instant": {
+      "defect": "The restored part forgets the instant that the read judged expiry at.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "projection.sections = Arc::new(Sections::Summary(section, summary));",
+          "replace": "projection.sections = Arc::new(Sections::Summary(section, summary)); projection.live_at = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "restore_live_summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_keeps_its_summary": {
+      "defect": "The dependency of a digest keeps the values of the summary.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "projection.sections = Arc::new(Sections::OrderedRanges(section.clone()));",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "into_answer_ranges",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "grants_are_read_after_the_cut": {
+      "defect": "The grants of a registry pass for read at the later instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "if !matches!(&*projection.sections, Sections::Membership(_)) { projection.live_at = Some(instant); }",
+          "replace": "projection.live_at = Some(instant);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "set_live_at",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_selection_forgets_its_instant": {
+      "defect": "A read without parts forgets the instant that it judged expiry at.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "if count == 0 { self.selection_live_at = Some(instant); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "set_live_at",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_rows_are_judged_at_the_cut": {
+      "defect": "A row that had ended when the read ran counts as in the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "if self.is_place_selection() { return self.selection_live_at; }",
+          "replace": "if self.is_place_selection() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "rows_live_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_passes_for_the_whole_census": {
+      "defect": "A census premise is looked for only where another part stands beside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "        if self.projections.len() != 1 { return None; }\n        match &*self.projections[0].sections {\n            Sections::PlaceCensusRange(premise) => Some(premise),",
+          "replace": "        if self.projections.len() < 2 { return None; }\n        match &*self.projections[0].sections {\n            Sections::PlaceCensusRange(premise) => Some(premise),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "place_census_range_premise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

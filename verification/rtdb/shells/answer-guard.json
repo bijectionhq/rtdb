@@ -233,10 +233,10 @@
     },
     {
       "paths": [
-        "rust/crates/index-witness/src/witness.rs"
+        "rust/crates/index-witness/src/witness/parts.rs"
       ],
       "require": {
-        "answer range projection drops summary values and retains original keys and clocks": "(?s)pub fn into_answer_ranges\\(mut self\\) -> Self \\{\\s*for projection in &mut self\\.projections \\{\\s*if let Sections::Summary\\(section, _\\) = projection\\.sections\\.as_ref\\(\\) \\{\\s*projection\\.sections = Arc::new\\(Sections::OrderedRanges\\(section\\.clone\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*self\\s*\\}"
+        "answer range projection drops summary values and retains original keys and clocks": "pub fn into_answer_ranges\\(mut self\\) -> Self \\{[\\s\\S]*?let\\s+projection\\s+=\\s+\\&mut\\s+self\\.projections\\[i\\];\\s+if\\s+let\\s+Sections::Summary\\(section,\\s+_\\)\\s+=\\s+\\&\\*projection\\.sections\\s+\\{\\s+projection\\.sections\\s+=\\s+Arc::new\\(Sections::OrderedRanges\\(section\\.clone\\(\\)\\)\\);\\s+\\}"
       }
     },
     {

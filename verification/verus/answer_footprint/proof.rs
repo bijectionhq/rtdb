@@ -1,0 +1,43 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_index;
+extern crate self as rtdb_text_epochs;
+extern crate self as rtdb_value;
+
+// A part that no checked function looks into has an opaque carrier of its own here, so each varies on its own.
+pub struct Payload<const FIELD: usize>(Vec<u8>);
+
+pub mod error {
+    pub type Anomaly = crate::Payload<0>;
+    pub type Result<T> = std::result::Result<T, Anomaly>;
+}
+pub mod footprint { pub type Footprint = crate::Payload<1>; }
+pub mod epochs { pub type TextEpochs = crate::Payload<2>; }
+type MembershipRange = Payload<3>;
+type PlaceCensusPremise = Payload<4>;
+type PlaceCensusRangePremise = Payload<5>;
+type TotalTime = Payload<6>;
+
+mod refusal {
+    use vstd::prelude::*;
+
+    verus! {
+    pub fn refused() -> crate::error::Anomaly { crate::Payload(Vec::new()) }
+    }
+}
+use refusal::refused;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../rust/crates/value/src/id/table.rs"]
+mod table;
+pub mod id { pub use crate::table::TableRef; }
+#[path = "../../../rust/crates/index/src/section/key.rs"]
+mod key;
+pub mod section { pub use crate::key::SectionKey; }
+#[path = "../../../rust/crates/index-witness/src/witness/parts.rs"]
+mod parts;
+
+mod laws;
+
+fn main() {}

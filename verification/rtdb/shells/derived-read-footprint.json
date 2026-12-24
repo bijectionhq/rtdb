@@ -18,10 +18,10 @@
     },
     {
       "paths": [
-        "rust/crates/index-witness/src/witness.rs"
+        "rust/crates/index-witness/src/witness/parts.rs"
       ],
       "require": {
-        "held live restoration replaces the matcher on the original authenticated section ranges": "(?s)pub fn restore_live_summary.*?Sections::OrderedRanges\\(key\\) if key == &section.*?if selected\\.next\\(\\)\\.is_some\\(\\) \\{ return Err\\(DerivedReadToken::invalid\\(\\)\\); \\}.*?projection\\.sections = Arc::new\\(Sections::Summary\\(section, summary\\)\\);"
+        "held live restoration replaces the matcher on the original authenticated section ranges": "Self::OrderedRanges\\(key\\)\\s+=>\\s+key\\.same\\(section\\),[\\s\\S]*?pub\\s+fn\\s+restore_live_summary\\([\\s\\S]*?if\\s+self\\.projections\\[i\\]\\.sections\\.orders\\(\\&section\\)\\s+\\{\\s+if\\s+selected\\.is_some\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(super::refused\\(\\)\\);[\\s\\S]*?let\\s+projection\\s+=\\s+\\&mut\\s+self\\.projections\\[at\\];\\s+projection\\.sections\\s+=\\s+Arc::new\\(Sections::Summary\\(section,\\s+summary\\)\\);"
       }
     },
     {

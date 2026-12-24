@@ -827,7 +827,7 @@ class TransactionShellTests(ShellCase):
             (held, "if held.recipe != recipe_digest(recipe)", ("if false",)),
             (held, "if kind == RecordedKind::LiveAggregate || held.witness.footprint().memberships().next().is_none()",
              ("if held.witness.footprint().memberships().next().is_none()",)),
-            (restore, "Sections::OrderedRanges(key) if key == &section)", ("Sections::OrderedRanges(_))",)),
+            (restore, "Self::OrderedRanges(key) => key.same(section),", ("Self::OrderedRanges(_) => true,",)),
             (restore, "projection.sections = Arc::new(Sections::Summary(section, summary));", ("let _ = summary;",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
@@ -2245,7 +2245,7 @@ class TransactionShellTests(ShellCase):
         shell = "stream-order"
         for law, original, replacement in (
             ("at one shard only home's aligned nonnegative offset is accepted",
-             "if self.offset >= 0 && self == Self::aligned(self.offset) {", "if self == Self::aligned(self.offset) {"),
+             "if self.offset >= 0 && self.ordinal == 0 && matches!(self.stream, FrameStream::Home) {", "if self.ordinal == 0 && matches!(self.stream, FrameStream::Home) {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
