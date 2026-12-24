@@ -1,0 +1,88 @@
+//! The members whose resolution the unit postings of an erase wait for.
+//!
+//! An entry of an erase by unit takes the posting of a row whole. A member below its issuer can hold other versions of the row
+//! under that posting, and it names them only when it resolves the erase, however long it sleeps. A pass looks at the members
+//! before it plans, and again right before it writes: one that was born, restored or woken in between counts as well.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rtdb_erase_ledger::erase_ledger::Entry;
+use rtdb_lineage::lineage::{self, Birth};
+use rtdb_typed::seek::is_units;
+use rtdb_value::error::{Anomaly, Result};
+use uuid::Uuid;
+
+use super::{plan::{ErasePlan, Member, family, in_subtree}, taken_step::{Standing, may_take, waits_for}};
+use crate::passes::collector::Collector;
+
+/// The erases by unit whose rows an entry of `issuer` names, and which its members resolve each for itself.
+pub(super) struct PostingWait<'a> {
+    collector: &'a Collector,
+    issuer: Uuid,
+    erases: BTreeSet<(Uuid, u64)>,
+}
+
+impl<'a> PostingWait<'a> {
+    /// The wait of the entry of `issuer` at `position`: for its own erase by unit, for one that it resolves, and for one of
+    /// which it names a part. An erase of whole rows waits for nobody.
+    pub(super) fn of(collector: &'a Collector, issuer: Uuid, position: u64, entry: &Entry) -> Self {
+        let own = (!entry.units.is_empty() && entry.resolves.is_empty()).then_some((issuer, position));
+        let named = entry.resolves.iter().copied().chain(entry.part_of).map(|(database, at)| (Uuid::from_bytes(database), at));
+        Self { collector, issuer, erases: own.into_iter().chain(named).collect() }
+    }
+
+    /// The living members below the issuer whose newest root does not show one of the erases resolved, as they stand now.
+    /// None where the postings may go.
+    pub(super) async fn members(&self) -> Result<BTreeSet<Uuid>> {
+        if self.erases.is_empty() { return Ok(BTreeSet::new()); }
+        let store = self.collector.storage.store().as_ref();
+        let plan = ErasePlan::over(&self.collector.storage);
+        let scope = plan.scope(self.issuer).await?;
+        let members = plan.members(self.issuer, &scope).await?;
+        let family = match members.iter().find(|member| member.database == self.issuer) {
+            Some(own) => family(self.issuer, &own.losses(store).await?),
+            None => BTreeSet::from([self.issuer]),
+        };
+        let mut replaced = BTreeSet::new();
+        for member in &members {
+            if let Some(birth) = lineage::lineage(store, member.database).await?.born_of && birth.birth == Birth::DeclaredLoss {
+                replaced.insert(birth.database);
+            }
+        }
+        let mut standing = BTreeMap::new();
+        for member in members.iter().filter(|member| member.database != self.issuer && in_subtree(&family, member)) {
+            let ended = replaced.contains(&member.database) || self.collector.ended(member.database).await?;
+            let unposted = !member.catalog.table_catalog().tables().keys().any(is_units);
+            standing.insert(member.database, Standing { ended, unposted, resolved: !ended && !unposted && self.resolved(member).await? });
+        }
+        if may_take(&standing.values().copied().collect::<Vec<_>>()) { return Ok(BTreeSet::new()); }
+        Ok(standing.into_iter().filter(|(_, member)| waits_for(*member)).map(|(database, _)| database).collect())
+    }
+
+    /// Whether the newest root of `member` shows each of the erases resolved. An erase leaves the ledger only after every
+    /// member's review of it ended, so a retired one is resolved.
+    async fn resolved(&self, member: &Member) -> Result<bool> {
+        if member.owing { return Ok(false); }
+        let Some(image) = self.collector.storage.open_head(&member.catalog)? else { return Ok(false) };
+        for &(issuer, position) in &self.erases {
+            let resolutions = match self.collector.resolutions(member.database, issuer, position).await {
+                Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => continue,
+                read => read?,
+            };
+            if !resolutions.shown(&image) { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    /// Refuses where the postings would have to wait after all, right before a pass that takes them writes.
+    pub(super) async fn require_nobody(&self) -> Result<()> {
+        let members = self.members().await?;
+        if members.is_empty() { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::ERASE_MEMBER_UNRESOLVED,
+            format!("{} databases below {} have not resolved its erase, so it leaves the unit postings: {:?}",
+                members.len(), self.issuer, named(&members))))
+    }
+}
+
+/// The members that a message names. A family can have thousands.
+pub(super) fn named(members: &BTreeSet<Uuid>) -> Vec<Uuid> { members.iter().take(32).copied().collect() }

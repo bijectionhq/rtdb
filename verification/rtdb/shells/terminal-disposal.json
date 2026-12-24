@@ -214,7 +214,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "erasure rewrites and judges punctures against the ledger deadline even on held roots": "(?s)let mut outcome = match swap\\.rebuild\\(&erased, &family, writer_epoch, &members, &covered, entry\\.erase_by, &mut content, &intent\\)\\.await.*?erase_ledger::record_punctured\\(marking\\.as_ref\\(\\), &domain, issuer, position\\)\\.await\\?;.*?swap\\.judge_punctures\\(marking\\.as_ref\\(\\), &domain, issuer, position, entry\\.erase_by, &mut outcome\\)\\.await\\?;"
+        "erasure rewrites and judges punctures against the ledger deadline even on held roots": "(?s)let mut outcome = match swap\\.rebuild\\(&erased, &wait, &family, writer_epoch, &members, &covered, entry\\.erase_by, &mut content, &intent\\)\\.await.*?erase_ledger::record_punctured\\(marking\\.as_ref\\(\\), &domain, issuer, position\\)\\.await\\?;.*?swap\\.judge_punctures\\(marking\\.as_ref\\(\\), &domain, issuer, position, entry\\.erase_by, &mut outcome\\)\\.await\\?;"
       }
     }
   ]

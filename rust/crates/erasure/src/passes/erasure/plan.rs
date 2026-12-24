@@ -98,6 +98,8 @@ pub(super) struct Erased<'a> {
     pub(super) closed_units: &'a [[u8; 32]],
     /// Later entries name rows of these units ([`erase_ledger::Entry::rows_owed`]).
     pub(super) rows_owed: bool,
+    /// The unit postings stay, because a member has not resolved the erase ([`super::posting_wait`]).
+    pub(super) leaves_postings: bool,
 }
 
 /// One issuer's common-prefix evidence, read from the durable birth manifests of the family.
@@ -377,7 +379,8 @@ impl Erased<'_> {
         Ok(found)
     }
 
-    /// Includes every table that could carry a tainted generation, even if its own row versions all survive.
+    /// Includes every table that could carry a tainted generation, even if its own row versions all survive. The posting tables
+    /// are left out of the rewrite and of its audit while a member has to find its rows by them.
     pub(super) async fn tables(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Visited> {
         let mut tables = self.subjects.table_refs();
         let unnamed = self.unnamed_files(plan, members).await?;
@@ -416,6 +419,7 @@ impl Erased<'_> {
                 }
             }
         }
+        if self.leaves_postings { tables.retain(|table| !rtdb_typed::seek::is_units(table)); }
         Ok(Visited { tables: tables.into_iter().collect(), unnamed: unnamed.into_values().flatten().collect(), unseen })
     }
 
@@ -1401,7 +1405,7 @@ mod tests {
     async fn every_derived_file_the_footprint_reaches_that_was_planned_before_the_erase_is_held_whatever_its_kind() {
         let table = TableRef::new("public", "docs");
         let subjects = ErasedSubjects { t_e: Timestamp(100), version: 0, tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into(), versions: Default::default() };
-        let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects, closed_units: &[], rows_owed: false };
+        let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects, closed_units: &[], rows_owed: false, leaves_postings: false };
 
         let reached = publication::File {
             index_backfills: vec![backfill(2, None), backfill(4, Some(9))],

@@ -1,7 +1,8 @@
 {
-  "summary": "Whether the whole erase of a unit posting hides it from the database that reads. A member that resolves an erase finds every posting, unless the erase was decided in its own history, so it names each version of a closed unit that no entry names. Which postings are stored when it reads, and that an entry names each version that stood in the history where it was decided, stay with the callers.",
+  "summary": "Which versions of a closed unit an entry names before the unit posting goes. A member that resolves an erase finds every posting, unless the erase was decided in its own history, so it names each version that no entry names. A pass takes the postings only when every living member below the issuer has resolved the erase. That an entry names each version that stood in the history where it was decided, and which members there are when the pass writes, stay with the callers.",
   "caller_sources": [
-    "rust/crates/fold-core/src/erasure/mask.rs"
+    "rust/crates/fold-core/src/erasure/mask.rs",
+    "rust/crates/erasure/src/passes/erasure/posting_wait.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -10,7 +11,10 @@
     "proof::posting_step::under_erase": "rust/crates/fold-core/src/erasure/posting_step.rs",
     "proof::laws::a_hidden_posting_has_its_version_named": "verification/verus/resolved_posting/laws.rs",
     "proof::laws::a_version_that_a_restore_undid_in_the_issuer_is_found": "verification/verus/resolved_posting/laws.rs",
-    "proof::laws::an_ordinary_read_finds_no_erased_posting": "verification/verus/resolved_posting/laws.rs"
+    "proof::laws::an_ordinary_read_finds_no_erased_posting": "verification/verus/resolved_posting/laws.rs",
+    "proof::taken_step::waits_for": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "proof::taken_step::may_take": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "proof::laws::a_posting_goes_only_after_every_version_is_named": "verification/verus/resolved_posting/laws.rs"
   },
   "controls": {
     "an_ancestors_erase_hides_the_shared_postings": {
@@ -60,6 +64,40 @@
         {
           "file": "rust/crates/fold-core/src/erasure/posting_step.rs",
           "function": "under_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pass_takes_a_posting_while_one_member_has_not_resolved": {
+      "defect": "A pass takes the postings although one living member has not resolved the erase. That member then finds no row that it wrote again.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "return false;",
+          "replace": "return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "function": "may_take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sleeping_member_counts_as_resolved": {
+      "defect": "A living member that has not resolved the erase is not waited for.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "&& !member.unposted }",
+          "replace": "&& !member.unposted && false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "function": "waits_for",
           "category": "postcondition not satisfied"
         }
       ]

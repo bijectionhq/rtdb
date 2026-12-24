@@ -383,6 +383,38 @@
     },
     {
       "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "a pass asks which members have not resolved an erase before it plans, and covers nothing while one has not": "let wait = posting_wait::PostingWait::of\\(self, issuer, position, &entry\\);\\s*let awaited = wait\\.members\\(\\)\\.await\\?;\\s*let erased = Erased \\{[^}]*leaves_postings: !awaited\\.is_empty\\(\\),\\s*\\};[\\s\\S]*?\\} else if !awaited\\.is_empty\\(\\) \\{[\\s\\S]*?\\} else if outcome\\.audit\\.as_ref\\(\\)\\.is_none_or\\(EraseAudit::passed\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
+      ],
+      "require": {
+        "a pass that waits for a member visits no unit posting": "if self\\.leaves_postings \\{ tables\\.retain\\(\\|table\\| !rtdb_typed::seek::is_units\\(table\\)\\); \\}\\s*Ok\\(Visited \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/swap.rs"
+      ],
+      "require": {
+        "a pass that takes the postings asks for the members again right before it writes": "if !erased\\.leaves_postings && !ring_edits\\.is_empty\\(\\) \\{ wait\\.require_nobody\\(\\)\\.await\\?; \\}\\s*attempt\\.swapped = true;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/posting_wait.rs"
+      ],
+      "require": {
+        "the postings wait for every living member below the issuer, as its newest root shows it": "let scope = plan\\.scope\\(self\\.issuer\\)\\.await\\?;\\s*let members = plan\\.members\\(self\\.issuer, &scope\\)\\.await\\?;[\\s\\S]*?members\\.iter\\(\\)\\.filter\\(\\|member\\| member\\.database != self\\.issuer && in_subtree\\(&family, member\\)\\)[\\s\\S]*?resolved: !ended && !unposted && self\\.resolved\\(member\\)\\.await\\? \\}\\);[\\s\\S]*?if may_take\\(&standing\\.values\\(\\)\\.copied\\(\\)\\.collect::<Vec<_>>\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {

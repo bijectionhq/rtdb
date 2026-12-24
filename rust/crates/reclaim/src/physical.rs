@@ -92,6 +92,7 @@ incidents! {
     ClosedUnitsShort, CLOSED_UNITS_SHORT_TOTAL, "rtdb_erasure_closed_units_short_total";
     LedgerSilent, LEDGER_SILENT_TOTAL, "rtdb_erasure_ledger_silent_total";
     AuditFailed, AUDIT_FAILED_TOTAL, "rtdb_erasure_audit_failed_total";
+    PostingsHeldLate, POSTINGS_HELD_LATE_TOTAL, "rtdb_erasure_postings_held_late_total";
     ReachedAfterPurge, REACHED_AFTER_PURGE_TOTAL, "rtdb_erasure_reached_after_purge_total";
 }
 

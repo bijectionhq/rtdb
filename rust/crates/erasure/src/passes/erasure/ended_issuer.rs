@@ -56,7 +56,7 @@ impl Collector {
         let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain, issuer, position };
         let auditor = ErasureAudit::over(&self.storage);
         let mut content = auditor.content_audit(&subjects, &entry.units, evidence.audited, Some(record));
-        let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units, rows_owed: entry.rows_owed };
+        let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units, rows_owed: entry.rows_owed, leaves_postings: false };
         let judged = self.relatives_searched(&erased, &auditor, &mut content).await;
         // What was read clean is kept, also where a later relative failed.
         content.checkpoint().await?;

@@ -1598,6 +1598,21 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_a_pass_leaves_the_postings_until_every_member_resolved(self):
+        for law, original, mutants in (
+            ("a pass asks which members have not resolved an erase before it plans, and covers nothing while one has not",
+             "leaves_postings: !awaited.is_empty(),", ("leaves_postings: false,",)),
+            ("a pass asks which members have not resolved an erase before it plans, and covers nothing while one has not",
+             "} else if !awaited.is_empty() {", ("} else if false {",)),
+            ("a pass that waits for a member visits no unit posting",
+             "if self.leaves_postings { tables.retain(", ("if false { tables.retain(",)),
+            ("a pass that takes the postings asks for the members again right before it writes",
+             "wait.require_nobody().await?;", ("",)),
+            ("the postings wait for every living member below the issuer, as its newest root shows it",
+             "self.resolved(member).await? });", ("true });",)),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, mutants)
+
     def test_a_resolution_finds_the_members_own_postings(self):
         for law, original, mutants in (
             ("a resolution lets an ancestor's erase of a posting hide no posting",

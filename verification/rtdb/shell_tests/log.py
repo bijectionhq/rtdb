@@ -1414,7 +1414,7 @@ class LogShellTests(ShellCase):
             "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
             judge, (judge.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
         )
-        rewrite = "swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await {"
+        rewrite = "swap.rebuild(&erased, &wait, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await {"
         self.check_rejected_replacements(
             "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
             rewrite, (rewrite.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),

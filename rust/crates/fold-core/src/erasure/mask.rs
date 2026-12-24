@@ -452,7 +452,8 @@ impl ErasedIids {
         let (iid, upper) = page.iids;
         if iid != upper { return false; }
         let (_, newest) = page.system_from;
-        // The erase that took the posting destroyed its key.
+        // The erase that took the posting destroyed its key. That happens only after each living member resolved it (Verus area
+        // `resolved_posting`), so such a page is met by a member that reads below its own resolution.
         self.erased.get(&iid).is_some_and(|mark| mark.covers(newest, u64::MAX, u64::MAX))
             || self.taken.get(&iid).is_some_and(|t_e| newest <= *t_e)
     }

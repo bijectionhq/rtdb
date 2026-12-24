@@ -36,7 +36,7 @@ another table (`checked`: `units_are_posted` in `Appendable::after`, without whi
 native write with a unit has no posting, and no entry names it. `whole`
 holds for another database's erase because `for_family_resolution_reads` lets it hide no posting. It holds for the member's own
 erase because that record names each version of the row that carries the unit. That the posting is still stored when the member
-resolves is a premise: a pass of the issuer that ran before can have taken it out of the files. A dropped table and an earlier generation count: a drop removes
+resolves holds because a pass takes the postings only after every living member resolved (Verus `resolved_posting`). A dropped table and an earlier generation count: a drop removes
 no posting, and `carrying_versions` reads every generation. Outside this law: a version that a restore in place undid, which no
 entry names and which the purge finds in the files (`UndoneRows`).
 -/

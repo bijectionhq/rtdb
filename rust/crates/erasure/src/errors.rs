@@ -15,6 +15,8 @@ pub const ERASE_BIRTH_UNDER_WAY: Code = Code::new("rtdb.multi/erase-birth-under-
 pub const ERASE_ISSUER_UNROOTED: Code = Code::new("rtdb.multi/erase-issuer-unrooted", Kind::Busy(BusyKind::Busy));
 pub const ERASE_JOB: Code = Code::new("rtdb.multi/erase-job", Kind::Fault(FaultKind::Internal));
 pub const ERASE_STAGING_HELD: Code = Code::new("rtdb.erasure/erase-staging-held", Kind::Busy(BusyKind::EraseStagingHeld));
+/// A living member of the family has not resolved the erase yet, so the unit postings stay and the pass is not finished.
+pub const ERASE_MEMBER_UNRESOLVED: Code = Code::new("rtdb.multi/erase-member-unresolved", Kind::Busy(BusyKind::Busy));
 pub const ERASE_RECOVERY_BEHIND: Code = Code::new("rtdb.multi/erase-recovery-behind", Kind::Busy(BusyKind::Busy));
 pub const ERASE_PROGRESS: Code = Code::new("rtdb.multi/erase-progress", Kind::Fault(FaultKind::Internal));
 pub use rtdb_reclaim::physical::ERASURE_INCIDENT;

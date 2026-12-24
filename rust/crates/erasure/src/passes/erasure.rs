@@ -32,12 +32,15 @@ mod member_due;
 mod pass_state;
 pub(crate) mod patch;
 pub(crate) mod plan;
+mod posting_wait;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod retained;
 mod retractions;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod searched_step;
 mod swap;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod taken_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod unseen;
 pub(in crate::passes) mod upload_claim;
@@ -579,6 +582,9 @@ pub struct EraseOutcome {
     /// The issuer has no root at or past the erase yet that an audit read by unit. The erase is neither passed nor failed: the
     /// work of the pass counts, and a pass over the next root has to follow.
     pub unsearched: bool,
+    /// The members that have not resolved the erase, which its unit postings wait for. The rows are rewritten, and the pass is not
+    /// finished: it recorded no coverage, and one after the last resolution takes the postings.
+    pub awaited: BTreeSet<Uuid>,
     /// The files it refused to patch, by data object: the reached pages of each punctured with no successor, whose rows
     /// a patch cannot read.
     pub lost: BTreeMap<ObjectKey, BTreeSet<u32>>,
@@ -728,6 +734,9 @@ pub enum ErasureIncident {
     /// The entry `entry` of a census declaration of `database` names the key or the place of a row the erase at `position` of
     /// `issuer` erased, and no live row has it. The erase stays pending until an operator replaces the declaration.
     CensusKeyErased { issuer: Uuid, position: u64, database: Uuid, entry: census_names::CensusEntry },
+    /// Within [`DEADLINE_MARGIN`] of `erase_by`, the unit postings that the erase at `position` of `issuer` covers are still
+    /// stored, because `waits_for` databases have not resolved it, `members` among them. They hold digests of units, and no value.
+    PostingsHeldLate { issuer: Uuid, position: u64, erase_by: Timestamp, waits_for: usize, members: Vec<Uuid> },
     /// `regions`, which the family of `database` was imported from, still hold their own copies, and no operator has
     /// stated that they are destroyed. `erase` is the erase that waits for them, with its deadline, within
     /// [`DEADLINE_MARGIN`] of it. It is absent where `database` itself is dropped: its disposal reaches this storage domain
@@ -870,6 +879,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, ?entry,
                     "A census entry names an erased row or its place, so the erase waits. Replace the census register without it, once. The replaced declaration leaves with the roots cut after the history floor passed that edit, and RaiseFloor to a later commit does that at once");
                 (IncidentKind::CensusKeyErased, Some(*database))
+            }
+            Self::PostingsHeldLate { issuer, position, erase_by, waits_for, members } => {
+                tracing::error!(metric = IncidentKind::PostingsHeldLate.metric(), %issuer, position, erase_by = erase_by.0, waits_for,
+                    ?members, "Databases below the issuer have not resolved an erase whose deadline is near, so its unit postings are still stored. Open each of `members`, so that it resolves the erase and publishes a root, or drop it");
+                (IncidentKind::PostingsHeldLate, Some(*issuer))
             }
             Self::LostRegionHeld { database, erase, regions } => {
                 tracing::warn!(metric = IncidentKind::LostRegionHeld.metric(), %database, position = ?erase.map(|(at, _)| at),
@@ -1055,6 +1069,10 @@ impl Collector {
     /// An erase by unit that no root at or past it was read for is not finished either ([`EraseOutcome::unsearched`]). The pass
     /// ends well, since only the next root can end the search, and near the deadline it pages. Its due has to stay.
     ///
+    /// An erase by unit takes no unit posting before each living member below the issuer has resolved it. Until then the pass
+    /// fails with [`ERASE_MEMBER_UNRESOLVED`](crate::errors::ERASE_MEMBER_UNRESOLVED) after it rewrote everything else, and near
+    /// the deadline [`ErasureIncident::PostingsHeldLate`] names the members.
+    ///
     /// A pass that is asked to stop ([`rtdb_effects::act::stops`]) returns after the position it is at. The positions after it
     /// have no outcome then, and its due stays.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
@@ -1198,6 +1216,7 @@ impl Collector {
         let mut retired_pending = Vec::new();
         let mut staged_pending = Vec::new();
         let mut joined_pending = Vec::new();
+        let mut unresolved = BTreeMap::new();
         let mut incidents = Vec::new();
         let mut settled_one = false;
         for (&position, state) in inventory.iter_mut() {
@@ -1233,7 +1252,11 @@ impl Collector {
             let clean = std::mem::take(&mut prior.audited);
             let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, closed_units, clean, Some(record));
-            let erased = Erased { issuer, position, subjects: &subjects, closed_units, rows_owed: entry.rows_owed };
+            let wait = posting_wait::PostingWait::of(self, issuer, position, &entry);
+            let awaited = wait.members().await?;
+            let erased = Erased {
+                issuer, position, subjects: &subjects, closed_units, rows_owed: entry.rows_owed, leaves_postings: !awaited.is_empty(),
+            };
             let facts = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
             // A fork that joined between two passes is judged before this one walks it, so its own forks need no walk.
             let joins = walks::Joins::unwalked(self.storage.store().as_ref(), &scope, &prior).await?;
@@ -1264,7 +1287,7 @@ impl Collector {
                 records.write(issuer, position, &claim).await?;
                 marks.publish().await?;
             }
-            let mut outcome = match swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await {
+            let mut outcome = match swap.rebuild(&erased, &wait, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await {
                 Ok(outcome) => outcome,
                 Err(error) => {
                     let _ = content.checkpoint().await;
@@ -1372,6 +1395,21 @@ impl Collector {
             }
             if !outcome.lost.is_empty() {
                 *state = PassState::Blocked(entry.erase_by, crate::errors::ERASURE_INCIDENT.name);
+            } else if !awaited.is_empty() {
+                // Nothing counts as covered while the postings stand, so the pass after the last resolution walks every member.
+                let (waits_for, members) = (awaited.len(), posting_wait::named(&awaited));
+                tracing::warn!(%issuer, position, erase_by = entry.erase_by.0, waits_for, ?members,
+                    "An erase leaves the unit postings until these databases have resolved it");
+                let reason = if within_margin(&self.time, entry.erase_by).await {
+                    ErasureIncident::PostingsHeldLate { issuer, position, erase_by: entry.erase_by, waits_for, members }
+                        .raise(self.storage.incidents());
+                    crate::errors::ERASURE_INCIDENT
+                } else {
+                    crate::errors::ERASE_MEMBER_UNRESOLVED
+                };
+                if matches!(state, PassState::Loaded(_)) { *state = PassState::Blocked(entry.erase_by, reason.name); }
+                unresolved.insert(position, waits_for);
+                outcome.awaited = awaited;
             } else if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
                 // Proved for every later root of each database, so it is kept even where this pass settles nothing.
                 if let Some(audited) = &audited {
@@ -1432,6 +1470,10 @@ impl Collector {
         if !retired_pending.is_empty() {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
                 format!("Disposal of a previously claimed family member for {issuer}'s erases at {retired_pending:?} has not settled")));
+        }
+        if !unresolved.is_empty() {
+            return Err(Anomaly::from_code(crate::errors::ERASE_MEMBER_UNRESOLVED,
+                format!("The unit postings of {issuer}'s erases wait for databases that have not resolved them, so many for each position: {unresolved:?}")));
         }
         if !joined_pending.is_empty() {
             return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_UNFINISHED,

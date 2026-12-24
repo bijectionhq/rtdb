@@ -21,6 +21,7 @@ use super::{
     fold::{Followers, fold_file},
     patch::{FileView, Patcher, PublishedDependencies, WrittenPatch, published_dependencies},
     plan::{ErasePlan, Erased, Member, PassCoverage, SegmentPages, SourceCuts, in_subtree},
+    posting_wait::PostingWait,
 };
 use crate::{ErasureStorage, passes::collection::DiscardedRings};
 use crate::progress::{EraseProgress, EraseProgressRecords};
@@ -282,7 +283,7 @@ impl<'a> EraseSwap<'a> {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn rebuild(
-        &mut self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &PassCoverage,
+        &mut self, erased: &Erased<'_>, wait: &PostingWait<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &PassCoverage,
         erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>,
     ) -> Result<EraseOutcome> {
         let mut rebuilds = 0;
@@ -302,7 +303,7 @@ impl<'a> EraseSwap<'a> {
             let lease_until = self.above_closed.lease(natural_lease);
             let uploads = UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until);
             let mut attempt = Attempt { uploads, send_deadline, swapped: false };
-            let done = self.erase(erased, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
+            let done = self.erase(erased, wait, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
             if !matches!(done, Ok(SwapAttempt::Done(_))) && !attempt.swapped
                 && let Err(error) = self.discard(erased.issuer, &attempt.uploads).await
             {
@@ -488,7 +489,7 @@ impl<'a> EraseSwap<'a> {
     /// The metadata and sections of each view still need their own reach test even if another root shares its data.
     #[allow(clippy::too_many_arguments)]
     async fn erase(
-        &mut self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &PassCoverage,
+        &mut self, erased: &Erased<'_>, wait: &PostingWait<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &PassCoverage,
         erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>, attempt: &mut Attempt,
     ) -> Result<SwapAttempt> {
         let plan = ErasePlan::over(&self.storage);
@@ -716,6 +717,8 @@ impl<'a> EraseSwap<'a> {
         {
             return Ok(SwapAttempt::Closed(closed));
         }
+        // Every member that the plan saw has resolved the erase, so this swap takes the postings. One may have joined since.
+        if !erased.leaves_postings && !ring_edits.is_empty() { wait.require_nobody().await?; }
         attempt.swapped = true;
         let mut landed = LandedSwaps::default();
         let mut ambiguous = BTreeSet::new();

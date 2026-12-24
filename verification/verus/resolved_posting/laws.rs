@@ -1,4 +1,5 @@
 use crate::posting_step::{Posting, decided_here, under_erase};
+use crate::taken_step::{Standing, answered, may_take};
 use vstd::prelude::*;
 
 verus! {
@@ -36,6 +37,32 @@ pub(crate) fn an_ordinary_read_finds_no_erased_posting(shared: Option<u64>, eras
 {
     let posting = under_erase(false, shared, erased_at);
     assert(hides(posting, erased_at, version));
+}
+
+// LAW: a posting goes only after each version of its unit is named that stands in the history of a living member. `stands` says
+// which versions the files of a member post, and `named` which ones an entry of the member or of a database above it names. The
+// first premise is what `a_hidden_posting_has_its_version_named` gives for a member that has resolved: it found each version by
+// its posting, or an entry named it. So the postings had to be there when it resolved, and the pass did not take them before.
+pub(crate) fn a_posting_goes_only_after_every_version_is_named(
+    members: &[Standing], Ghost(stands): Ghost<spec_fn(int, u64) -> bool>, Ghost(named): Ghost<spec_fn(int, u64) -> bool>,
+) -> (taken: bool)
+    requires
+        forall|i: int, version: u64| 0 <= i < members@.len() && members@[i].resolved && #[trigger] stands(i, version) ==> named(i, version),
+        forall|i: int, version: u64| 0 <= i < members@.len() && members@[i].unposted ==> !#[trigger] stands(i, version),
+    ensures
+        taken ==> forall|i: int, version: u64|
+            0 <= i < members@.len() && !members@[i].ended && #[trigger] stands(i, version) ==> named(i, version),
+{
+    let taken = may_take(members);
+    proof {
+        if taken {
+            assert forall|i: int, version: u64|
+                0 <= i < members@.len() && !members@[i].ended && #[trigger] stands(i, version) implies named(i, version) by {
+                assert(answered(members@[i]));
+            }
+        }
+    }
+    taken
 }
 
 }

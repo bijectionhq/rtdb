@@ -10907,3 +10907,5 @@ verification/verus/moved_head/laws.rs	-	verus	keep	r-w1-core	What may follow a h
 verification/verus/moved_head/laws.rs	moved_head	verus	keep	r-w1-core	What may follow a head that moved	design	active
 verification/verus/moved_head/proof.rs	-	verus	keep	r-w1-core	What may follow a head that moved	design	active
 verification/verus/moved_head/proof.rs	moved_head	verus	keep	r-w1-core	What may follow a head that moved	design	active
+rust/crates/erasure/src/passes/erasure/taken_step.rs	resolved_posting	verus	keep	r-w1-core	a posting goes only after every living member resolved the erase (resolved_posting)	design	active
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	resolved_posting	verus	keep	r-w1-core	a posting goes only after every living member resolved the erase (resolved_posting)	design	active

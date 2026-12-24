@@ -664,6 +664,15 @@ Near the deadline a search that is still owed pages like any other open erase.
 A page whose key is destroyed counts as clean. So the fact says that no reader opens a missed row, and not that the row is absent.
 A receipt or a record of settled erases from before this rule proves nothing about the search. An installation that has some is reset.
 
+**The unit postings go last.**
+A member finds its own rows by the unit postings when it resolves an erase, and one posting stands for every version of its row. The entry of the issuer names only the versions of the issuer's own history, but it takes the posting whole.
+A member can hold others: it wrote the row again after it was forked, or a restore in place undid versions in the issuer that the member keeps. So a pass leaves the postings until each living member below the issuer shows the erase resolved in its newest root (`posting_wait.rs`, verified `taken_step::may_take`).
+Rows, index sections and sketches are rewritten at once. Until the last member resolved, the pass records no coverage and ends with `rtdb.multi/erase-member-unresolved`, so no receipt is issued, and its due runs it again. A posting holds digests of units and no value.
+The pass looks at the members before it plans and again right before it writes, so a member that was born, restored or woken in between counts. A birth between that second look and the last write of the swap is left to the next pass, as every member that joined is.
+A member that ended is not waited for, nor is a lost database whose declared successor has a root. A member without any posting table has none to find.
+Each such pass logs how many members it waits for and names them. From the deadline margin on it raises `rtdb_erasure_postings_held_late_total` with the names, seven days before the deadline.
+The members are woken for the erase as before, within 13 hours.
+
 The writerless boundary root does not wait for a family erase to be resolved, because it has no writer to resolve it.
 Its files keep the database's own versions that carry such a unit (`LineageErasures::before_resolution`), and every reader hides them by the family mask.
 Whoever writes next resolves the erase and names them: the database's own writer if the loss is refused, the successor's writer if it is declared.

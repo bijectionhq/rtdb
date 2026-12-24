@@ -103,6 +103,11 @@ impl Resolutions {
         };
         Some(ordered.max(named))
     }
+
+    /// Whether `image` is at or past the version that its history orders the erase at.
+    pub(super) fn shown(&self, image: &DbHead) -> bool {
+        super::frame_bound::reflected(image.head().basis.version().0, self.order(image)).is_some()
+    }
 }
 
 /// The version from which `image` holds nothing the erase of `resolutions` covers, where it is at or past it. Refused while

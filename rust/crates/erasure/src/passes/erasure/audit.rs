@@ -434,7 +434,7 @@ impl<'a> ErasureAudit<'a> {
             let closed_units = entry.units.as_slice();
             let clean = EraseProgressRecords::new(self.storage.store().as_ref(), domain).audited(issuer, position).await?;
             let mut content = self.content_audit(&subjects, closed_units, clean, None);
-            let erased = Erased { issuer, position, subjects: &subjects, closed_units, rows_owed: entry.rows_owed };
+            let erased = Erased { issuer, position, subjects: &subjects, closed_units, rows_owed: entry.rows_owed, leaves_postings: false };
             audits.insert(position, self.audit_erased_content(&erased, &family, &mut content).await?.0);
         }
         Ok(audits)

@@ -515,6 +515,12 @@ Two causes end only by an action of the app or its operator. The erase status na
 `holds` tells what stands now. An empty list does not say that nothing holds the erase, and an entry of a kind that the client does not know still holds it.
 |`RtdbErasureImagesHeldLate`
 
+|`rtdb_erasure_postings_held_late_total`
+|Less than seven days before the deadline of an erase, its unit postings are still stored, because databases below the issuer have not resolved it. The rows are rewritten already, and a posting holds digests of units only, but no receipt is issued before.
+The error log names the issuer, how many databases it waits for in `waits_for`, and up to 32 of them in `members`. Before that time each pass logs the same as a warning.
+What to do: find out why each database in `members` cannot open or cannot publish a root, and repair that. Opening it once is enough. If nobody needs it any more, drop it.
+|`RtdbErasurePostingsHeldLate`
+
 |`rtdb_erasure_recovery_point_lost_total`
 |**From now on the database has no whole recovery point.** If its region is lost, its recovery history cannot give it back. Reads and writes go on, and an image that was certified before stays.
 A stored object is damaged and has no whole copy, so no new point can be completed. None was ever complete. An erase never withdraws the last complete point today: that needs a recorded decision of the custodian of the legal holds, which no stored form carries yet.
