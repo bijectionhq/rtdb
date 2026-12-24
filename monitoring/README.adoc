@@ -114,8 +114,8 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |`pgwire_connections_refused_total`
 |PostgreSQL wire connections refused because the server's sessions and pending queue were full.
 
-|`rtdb_net_accept_accepted_total`, `_refused_permits_total`, `_errors_total`, `_handshake_failures_total`, `_alpn_mismatches_total`
-|Each listener's accept loop: connections accepted, refused at its connection limit, accept errors, failed handshakes and protocol mismatches.
+|`rtdb_net_accept_accepted_total`, `_refused_permits_total`, `_errors_total`, `_handshake_failures_total`, `_alpn_mismatches_total`, `_silent_total`, `_unread_total`
+|Each listener's accept loop: connections accepted, refused at its connection limit, accept errors, failed handshakes and protocol mismatches, and peers that sent no first byte or stopped reading. Control's operator listener is `listener="operator"`.
 
 |`rtdb_trace_dropped_total`, `rtdb_trace_exported_total`, `rtdb_trace_failed_total`
 |Spans dropped before export, accepted by the OTLP endpoint, and failed or rejected, while tracing is enabled.

@@ -2671,3 +2671,20 @@ class ProtocolsShellTests(ShellCase):
              ".add_service(WholeAnswers::of(self.clone()))", ".add_service(self.clone())"),
         ):
             self.check_forbidden_replacements("whole-stream", law, original, (mutant,))
+
+    def test_one_listener_mutants(self):
+        for law, original, mutant in (
+            ("the listener gives a place as its step says",
+             "Arrival::Refuse | Arrival::Close => None,", "Arrival::Refuse | Arrival::Close => self.permits.clone().try_acquire_owned().ok(),"),
+            ("every accepted stream has its limits before it is served",
+             "            stream.inner = Box::new(Patient::new(stream.inner, &self.config, self.metrics.clone(), self.monotonic.clone()));\n", ""),
+            ("a wait is counted and ended by the step",
+             "self.since = listen_step::waiting(self.since, waits, now);", "self.since = waits.then_some(now);"),
+        ):
+            self.check_rejected_replacements("one-listener", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "one-listener", "a connection accepted outside the one listener",
+            "    accept.run(move |stream| {\n        let (admission, admitted)",
+            ("    let stream = listener.accept().await?;\n    accept.run(move |stream| {\n        let (admission, admitted)",
+             "    axum::serve(listener, router).await?;\n    accept.run(move |stream| {\n        let (admission, admitted)"),
+        )

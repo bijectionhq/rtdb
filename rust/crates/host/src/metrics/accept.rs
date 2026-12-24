@@ -8,12 +8,14 @@ use rtdb_value::error::Result;
 use crate::metrics::{MetricRegistration, MetricScope, ObservedSeries, Registry};
 
 /// The counter names, in the order [`totals`] reads them.
-const SERIES: [&str; 5] = [
+const SERIES: [&str; 7] = [
     "rtdb.net.accept.accepted",
     "rtdb.net.accept.refused_permits",
     "rtdb.net.accept.errors",
     "rtdb.net.accept.handshake_failures",
     "rtdb.net.accept.alpn_mismatches",
+    "rtdb.net.accept.silent",
+    "rtdb.net.accept.unread",
 ];
 
 fn totals(accept: &AcceptMetrics) -> Vec<u64> {
@@ -23,6 +25,8 @@ fn totals(accept: &AcceptMetrics) -> Vec<u64> {
         accept.accept_errors.load(Ordering::Relaxed),
         accept.handshake_failures(),
         accept.alpn_mismatches(),
+        accept.silent(),
+        accept.unread(),
     ]
 }
 
@@ -56,6 +60,8 @@ mod tests {
         pgwire.refused_permits.fetch_add(2, Ordering::Relaxed);
         pgwire.accept_errors.fetch_add(1, Ordering::Relaxed);
         probe.alpn_mismatches.fetch_add(4, Ordering::Relaxed);
+        probe.silent.fetch_add(5, Ordering::Relaxed);
+        probe.unread.fetch_add(6, Ordering::Relaxed);
         let count = |rows: &[CatalogMetric], name: &str, listener: &str| rows.iter().find_map(|row| match row {
             CatalogMetric::Counter { name: row_name, tags, count } if row_name == name && tags["listener"] == listener => Some(*count),
             _ => None,
@@ -66,6 +72,8 @@ mod tests {
         assert_eq!(count(rows.rows(), "rtdb.net.accept.errors", "pgwire"), Some(1.0));
         assert_eq!(count(rows.rows(), "rtdb.net.accept.handshake_failures", "pgwire"), Some(0.0));
         assert_eq!(count(rows.rows(), "rtdb.net.accept.alpn_mismatches", "probe"), Some(4.0));
+        assert_eq!(count(rows.rows(), "rtdb.net.accept.silent", "probe"), Some(5.0));
+        assert_eq!(count(rows.rows(), "rtdb.net.accept.unread", "probe"), Some(6.0));
         drop(rows);
         drop(pgwire_registration);
         let rows = registry.metrics().unwrap();
