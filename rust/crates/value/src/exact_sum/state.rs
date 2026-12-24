@@ -248,7 +248,7 @@ proof fn shared_limbs(left: Seq<u64>, right: Seq<u64>, from: nat, n: nat)
     if n > from { shared_limbs(left, right, from, (n - 1) as nat); }
 }
 
-proof fn empty_limbs(limbs: Seq<u64>, from: nat, n: nat)
+pub(super) proof fn empty_limbs(limbs: Seq<u64>, from: nat, n: nat)
     requires from <= n, n <= limbs.len(), forall|i: int| from <= i < n ==> limbs[i] == 0,
     ensures low(limbs, n) == low(limbs, from),
     decreases n,
@@ -698,26 +698,27 @@ impl ExactSum {
     }
 }
 
+/// Adds `more` to `limbs`, modulo their size.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures same(
-        low(final(limbs)@, LIMBS as nat), low(old(limbs)@, LIMBS as nat) + low(more@, LIMBS as nat), place(LIMBS as nat),
+        low(final(limbs)@, N as nat), low(old(limbs)@, N as nat) + low(more@, N as nat), place(N as nat),
     ),
 ))]
-fn add_limbs(limbs: &mut [u64; LIMBS], more: &[u64; LIMBS]) {
+pub(super) fn add_limbs<const N: usize>(limbs: &mut [u64; N], more: &[u64; N]) {
     let mut carry = false;
     let mut i = 0usize;
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost was = limbs@; }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= LIMBS,
-            limbs@.len() == LIMBS,
-            was.len() == LIMBS,
-            forall|j: int| i <= j < LIMBS ==> limbs@[j] == was[j],
+            i <= N,
+            limbs@.len() == N,
+            was.len() == N,
+            forall|j: int| i <= j < N ==> limbs@[j] == was[j],
             low(limbs@, i as nat) + (if carry { 1int } else { 0int }) * place(i as nat) == low(was, i as nat) + low(more@, i as nat),
-        decreases LIMBS - i,
+        decreases N - i,
     ))]
-    while i < LIMBS {
+    while i < N {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost before = limbs@;
@@ -738,7 +739,7 @@ fn add_limbs(limbs: &mut [u64; LIMBS], more: &[u64; LIMBS]) {
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        let all = LIMBS as nat;
+        let all = N as nat;
         let turns = if carry { -1int } else { 0int };
         assert(turns * place(all) == -((if carry { 1int } else { 0int }) * place(all))) by (nonlinear_arith)
             requires turns == if carry { -1int } else { 0int };

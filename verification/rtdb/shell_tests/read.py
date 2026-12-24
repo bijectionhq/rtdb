@@ -1121,6 +1121,20 @@ class ReadShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("one-refusal", law, original, (mutant,))
 
+    def test_a_sum_is_judged_at_its_total(self):
+        for law, original, mutant in (
+            ("a decimal is added to the exact sum", "state.add_decimal(rtdb_lang::decimal_term(decimal_value(value)?, *scale)?)",
+             "state.add_decimal(rtdb_lang::decimal_term(decimal_value(value)?, 0)?)"),
+            ("no partial sum is judged", "sum.add(coefficient);\n        self.accumulator = ScalarState::DecimalSum(sum);",
+             "sum.add(coefficient);\n        sum.integer().ok_or_else(overflow)?;\n        self.accumulator = ScalarState::DecimalSum(sum);"),
+            ("no partial sum of durations is judged", "sum.add_integer(value);\n        self.accumulator = ScalarState::Duration(sum, output);",
+             "sum.add_integer(value);\n        sum.integer().ok_or_else(overflow)?;\n        self.accumulator = ScalarState::Duration(sum, output);"),
+            ("the total is judged at the end", "rtdb_lang::decimal_total(sum.narrowed().ok_or_else(overflow)?, precision, scale, bit_width)?",
+             "rtdb_lang::decimal_total(sum.narrowed().unwrap_or_default(), precision, scale, bit_width)?"),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("judged-totals", law, original, (mutant,))
+
     def test_embedded_submit_dispatches_authenticated_census_premises(self):
         law = "the embedded Submit judge recognizes the authenticated place census premise (R77)"
         for original in (

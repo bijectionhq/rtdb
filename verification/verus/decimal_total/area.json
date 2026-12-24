@@ -1,0 +1,139 @@
+{
+  "summary": "The exact sum that SUM and AVG over decimals and durations keep: 384 bits hold every partial sum of fewer than 2^64 rows, the total is judged once at the end, and so the answer and the refusal are a function of the multiset of the rows.",
+  "caller_sources": [
+    "rust/crates/value/src/exact_sum.rs",
+    "rust/crates/query-operators/src/reduction.rs",
+    "rust/crates/lang/src/value_ops.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::coefficients::six": "rust/crates/value/src/exact_sum/coefficients.rs",
+    "proof::coefficients::its_sign_is_repeated": "rust/crates/value/src/exact_sum/coefficients.rs",
+    "proof::coefficients::one_writing": "rust/crates/value/src/exact_sum/coefficients.rs",
+    "proof::coefficients::sign_of": "rust/crates/value/src/exact_sum/coefficients.rs",
+    "proof::coefficients::CoefficientSum::zero": "rust/crates/value/src/exact_sum/coefficients.rs",
+    "proof::coefficients::CoefficientSum::add": "rust/crates/value/src/exact_sum/coefficients.rs",
+    "proof::coefficients::CoefficientSum::narrowed": "rust/crates/value/src/exact_sum/coefficients.rs",
+    "proof::laws::the_order_is_free": "verification/verus/decimal_total/laws.rs",
+    "proof::laws::no_partial_sum_is_too_large": "verification/verus/decimal_total/laws.rs",
+    "proof::laws::within_its_rows": "verification/verus/decimal_total/laws.rs",
+    "proof::laws::a_state_gives_the_outcome": "verification/verus/decimal_total/laws.rs",
+    "proof::state::add_limbs": "rust/crates/value/src/exact_sum/state.rs"
+  },
+  "controls": {
+    "a_negative_row_adds_a_large_number": {
+      "defect": "The two upper limbs of a negative row are left empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "find": "coefficient[3], sign, sign];",
+          "replace": "coefficient[3], 0, 0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "function": "add",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_sign_is_read_one_bit_off": {
+      "defect": "The least number of 256 bits is read as positive.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "find": "fn sign_of(top: u64) -> u64 { if top >= 0x8000_0000_0000_0000 {",
+          "replace": "fn sign_of(top: u64) -> u64 { if top > 0x8000_0000_0000_0000 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "function": "sign_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_total_of_320_bits_is_cut": {
+      "defect": "The highest limb is not asked, so a total that needs it is cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "find": "        if limbs[4] == sign && limbs[5] == sign { Some(out) }",
+          "replace": "        if limbs[4] == sign { Some(out) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "function": "narrowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sum_starts_at_one": {
+      "defect": "The sum of no row is not zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "find": "Self { limbs: [0; 6] }",
+          "replace": "Self { limbs: [1; 6] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "function": "zero",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_carry": {
+      "defect": "A carry is not passed to the next limb.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "let (sum, next) = add_limb(limbs[i], more[i], carry);",
+          "replace": "let (sum, next) = add_limb(limbs[i], more[i], false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_limbs",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_row_weighs_more": {
+      "defect": "An earlier row weighs more than a later one, so the total depends on the order.",
+      "mutate": [
+        {
+          "file": "verification/verus/decimal_total/laws.rs",
+          "find": "|sum: int, row: [u64; 4]| sum + written(row@, 4)",
+          "replace": "|sum: int, row: [u64; 4]| 2 * sum + written(row@, 4)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decimal_total/laws.rs",
+          "function": "the_order_is_free",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/decimal_total/laws.rs",
+          "function": "within_its_rows",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/decimal_total/laws.rs",
+          "function": "a_state_gives_the_outcome",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

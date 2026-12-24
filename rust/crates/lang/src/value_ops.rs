@@ -567,33 +567,35 @@ pub(crate) fn decimal_add_sub(left: &Value, right: &Value, subtract: bool) -> Op
     })())
 }
 
-/// Accumulates one decimal cell into an aggregate sum without losing precision.
-pub fn decimal_sum(
-    previous: Option<&DecimalValue>,
-    input: &DecimalValue,
-    precision: i32,
-    scale: i32,
-    bit_width: u16,
-) -> Result<DecimalValue> {
-    let maximum = physical_digits(bit_width)?;
-    for value in previous.into_iter().chain([input]) {
-        physical_digits(value.bit_width)?;
-        if value.unscaled.len() != usize::from(value.bit_width / 8) {
-            return Err(overflow());
-        }
-    }
-    if previous.is_some_and(|value| {
-        value.precision != precision || value.scale != scale || value.bit_width != bit_width
-    }) {
+/// What a decimal adds to a sum at `scale`: its coefficient there, in 256 bits of two's complement, the lowest limb
+/// first. One that needs more bits is an overflow by itself, whatever stands beside it.
+pub fn decimal_term(input: &DecimalValue, scale: i32) -> Result<[u64; 4]> {
+    let most = physical_digits(256)?;
+    physical_digits(input.bit_width)?;
+    if input.unscaled.len() != usize::from(input.bit_width / 8) || input.scale > scale {
         return Err(overflow());
     }
-    let left = previous.map(coefficient).unwrap_or_default();
-    let right = coefficient(input);
-    let result_scale = scale.max(input.scale);
-    let maximum = maximum.max(digits(&left)).max(digits(&right)) + 1;
-    let result = align(left, i64::from(result_scale) - i64::from(scale), maximum)?
-        + align(right, i64::from(result_scale) - i64::from(input.scale), maximum)?;
-    store_coefficient(result, precision, scale, bit_width)
+    if input.scale == scale {
+        return limbs(&input.unscaled);
+    }
+    limbs(&align(coefficient(input), i64::from(scale) - i64::from(input.scale), most)?.to_signed_bytes_be())
+}
+
+/// The total of a sum as a decimal of this type, or an overflow where its width does not hold the total.
+pub fn decimal_total(total: [u64; 4], precision: i32, scale: i32, bit_width: u16) -> Result<DecimalValue> {
+    let bytes: Vec<u8> = total.iter().rev().flat_map(|limb| limb.to_be_bytes()).collect();
+    store_coefficient(BigInt::from_signed_bytes_be(&bytes), precision, scale, bit_width)
+}
+
+/// The limbs of a two's complement number, the lowest first, from its bytes, the highest first.
+fn limbs(bytes: &[u8]) -> Result<[u64; 4]> {
+    if bytes.len() > 32 { return Err(overflow()); }
+    let sign = if bytes.first().is_some_and(|first| *first >= 0x80) { u64::MAX } else { 0 };
+    let mut limbs = [sign; 4];
+    for (limb, part) in limbs.iter_mut().zip(bytes.rchunks(8)) {
+        *limb = part.iter().fold(sign, |number, byte| number << 8 | u64::from(*byte));
+    }
+    Ok(limbs)
 }
 
 /// Rounds a decimal to binary64, retaining signed underflow and IEEE infinities.

@@ -844,6 +844,29 @@ async fn decimal_sum_accepts_wide_precision_and_rejects_physical_overflow() {
 }
 
 #[tokio::test]
+async fn a_decimal_sum_does_not_depend_on_the_order_of_its_rows() {
+    let most = 10_i128.pow(38) - 1;
+    let narrow = scalar(ScalarType::Decimal { precision: 38, scale: 0, bit_width: 128 });
+    let wide = LogicalType::from_legs([
+        scalar(ScalarType::Decimal { precision: 38, scale: 0, bit_width: 128 }),
+        scalar(ScalarType::Decimal { precision: 38, scale: 38, bit_width: 128 }),
+    ]);
+    // At scale 38 six of these rows pass 256 bits, as two pass 128 bits at scale 0.
+    for (ty, past) in [(narrow, 2), (wide, 6)] {
+        let total = |rows: Vec<i128>| decimal_total(ty.clone(), rows.into_iter().map(|row| decimal_cell(row, 38, 0, 128)).collect());
+        let rising: Vec<i128> = [vec![most; past], vec![-most; past], vec![7]].concat();
+        let paired: Vec<i128> = [[most, -most].repeat(past), vec![7]].concat();
+        let falling: Vec<i128> = rising.iter().rev().copied().collect();
+        let expected = total(paired).await.unwrap();
+        assert_eq!(total(rising).await.unwrap(), expected);
+        assert_eq!(total(falling).await.unwrap(), expected);
+        for rows in [[vec![most; past], vec![-1]].concat(), [vec![-1], vec![most; past]].concat(), vec![-most; past]] {
+            assert_eq!(total(rows).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR);
+        }
+    }
+}
+
+#[tokio::test]
 async fn unnest_keeps_list_order_and_outer_ordinality_is_null() {
     let ty = LogicalType::list(scalar(ScalarType::I64));
     let input = values(0, "xs", ty, vec![Value::list(vec![Value::I64(4), Value::I64(5)]), Value::list(vec![])]);

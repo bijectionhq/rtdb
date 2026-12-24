@@ -20,6 +20,9 @@
 mod answer;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod coefficients;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod digits;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -32,6 +35,7 @@ mod ratio;
 mod state;
 mod wide;
 
+pub use coefficients::CoefficientSum;
 pub use state::{ExactSum, LinearSum};
 use answer::Chosen;
 use magnitude::negated;
@@ -161,6 +165,21 @@ impl LinearSum {
     }
 }
 
+impl CoefficientSum {
+    pub fn add_integer(&mut self, value: i128) {
+        let sign = (value >> 127) as u64;
+        self.add([value as u64, (value >> 64) as u64, sign, sign]);
+    }
+
+    /// The total as an i128, or nothing where it needs more bits.
+    pub fn integer(&self) -> Option<i128> {
+        let [low, high, third, fourth] = self.narrowed()?;
+        let value = (u128::from(high) << 64 | u128::from(low)) as i128;
+        let sign = (value >> 127) as u64;
+        (third == sign && fourth == sign).then_some(value)
+    }
+}
+
 /// Exact fixed-width base-10 decimal accumulator for series buckets and rollups.
 ///
 /// Every admitted 38-digit decimal (`scale ∈ 0..=38`, `|unscaled| < 10^38`) is
@@ -186,23 +205,13 @@ impl DecimalSum {
         if unscaled < 0 {
             addend = negated(addend);
         }
-        self.add_limbs(addend);
+        state::add_limbs(&mut self.limbs, &addend);
     }
 
     /// Merge another decimal sum.
     pub fn merge(&mut self, other: &Self) {
         self.contributors = self.contributors.saturating_add(other.contributors);
-        self.add_limbs(other.limbs);
-    }
-
-    fn add_limbs(&mut self, addend: [u64; DEC_LIMBS]) {
-        let mut carry = false;
-        for (limb, rhs) in self.limbs.iter_mut().zip(addend) {
-            let (sum, first) = limb.overflowing_add(rhs);
-            let (sum, second) = sum.overflowing_add(u64::from(carry));
-            *limb = sum;
-            carry = first || second;
-        }
+        state::add_limbs(&mut self.limbs, &other.limbs);
     }
 
     pub fn contributors(&self) -> u64 { self.contributors }
@@ -281,6 +290,33 @@ mod tests {
         let mut exact = ExactSum::default();
         for &(value, weight) in values { exact.add_float(value, weight); }
         exact.value()
+    }
+
+    #[test]
+    fn a_total_of_coefficients_is_judged_once_whatever_the_order() {
+        use super::CoefficientSum;
+        let (most, least) = (i128::MAX, i128::MIN);
+        for (rows, total) in [
+            ([most, most, -most], Some(most)), ([most, -most, most], Some(most)), ([-most, most, most], Some(most)),
+            ([most, 1, 0], None), ([0, 1, most], None), ([least, -1, 1], Some(least)), ([least, 1, -1], Some(least)),
+            ([least, -1, 0], None), ([least, least, most], None), ([-1, 0, 1], Some(0)), ([-5, 2, 0], Some(-3)),
+        ] {
+            let mut sum = CoefficientSum::zero();
+            for row in rows { sum.add_integer(row); }
+            assert_eq!(sum.integer(), total, "{rows:?}");
+            assert!(sum.narrowed().is_some(), "{rows:?}");
+        }
+        // The same at the ends of 256 bits.
+        let (most, least, one) = ([u64::MAX, u64::MAX, u64::MAX, u64::MAX >> 1], [0, 0, 0, 1 << 63], [1, 0, 0, 0]);
+        let minus = [u64::MAX; 4];
+        for (rows, total) in [
+            ([most, one, minus], Some(most)), ([minus, most, one], Some(most)), ([most, one, one], None),
+            ([least, minus, one], Some(least)), ([least, minus, minus], None), ([most, least, one], Some([0; 4])),
+        ] {
+            let mut sum = CoefficientSum::zero();
+            for row in rows { sum.add(row); }
+            assert_eq!(sum.narrowed(), total, "{rows:?}");
+        }
     }
 
     #[test]

@@ -15,7 +15,7 @@ use rtdb_value::{
     division,
     error::Result,
     errors::OVERFLOW_ERROR,
-    exact_sum::{LinearSum, Total},
+    exact_sum::{CoefficientSum, LinearSum, Total},
     uri::UriParts,
     extremum::replaces,
     junction,
@@ -135,9 +135,11 @@ pub enum ScalarState {
     I64(i64),
     F32(f32),
     F64(f64),
-    /// The exact sum of a duration SUM or AVG in its unit (an `i128`, kept as bytes like `Decimal128` so the state
-    /// stays eight-byte aligned). Only the finished value narrows to a duration.
-    Duration([u8; 16], TimeUnit),
+    /// The exact sum of a duration SUM or AVG in its unit. Only the finished value narrows to a duration.
+    Duration(CoefficientSum, TimeUnit),
+    /// The exact sum of a decimal SUM at the scale of its result. Only the finished total narrows to the result's width.
+    DecimalSum(CoefficientSum),
+    /// The extremum of decimals of 128 bits.
     Decimal128([u8; 16]),
     TemporalExtremum(i64),
     Boolean(bool),
@@ -253,15 +255,15 @@ impl ScalarAccumulator {
         Ok(())
     }
 
-    pub fn add_decimal128(&mut self, coefficient: i128) -> Result<()> {
-        let sum = match self.accumulator {
-            ScalarState::Empty => coefficient,
-            ScalarState::Decimal128(sum) => i128::from_ne_bytes(sum).checked_add(coefficient).ok_or_else(|| {
-                rtdb_value::error::Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
-            })?,
+    /// Adds one coefficient at the scale of the result. No partial sum is refused.
+    pub fn add_decimal(&mut self, coefficient: [u64; 4]) -> Result<()> {
+        let mut sum = match self.accumulator {
+            ScalarState::Empty => CoefficientSum::zero(),
+            ScalarState::DecimalSum(sum) => sum,
             _ => return Err(sum_state()),
         };
-        self.accumulator = ScalarState::Decimal128(sum.to_ne_bytes());
+        sum.add(coefficient);
+        self.accumulator = ScalarState::DecimalSum(sum);
         Ok(())
     }
 
@@ -351,13 +353,13 @@ impl ScalarAccumulator {
         if input > output { return Err(sum_state()); }
         // An i64 times a unit ratio of at most 10^9 fits an i128.
         let value = i128::from(value) * i128::from(output.units_per_second() / input.units_per_second());
-        let sum = match self.accumulator {
-            ScalarState::Empty => value,
-            ScalarState::Duration(previous, unit) if unit == output =>
-                i128::from_ne_bytes(previous).checked_add(value).ok_or_else(overflow)?,
+        let mut sum = match self.accumulator {
+            ScalarState::Empty => CoefficientSum::zero(),
+            ScalarState::Duration(previous, unit) if unit == output => previous,
             _ => return Err(sum_state()),
         };
-        self.accumulator = ScalarState::Duration(sum.to_ne_bytes(), output);
+        sum.add_integer(value);
+        self.accumulator = ScalarState::Duration(sum, output);
         Ok(())
     }
 
@@ -534,7 +536,8 @@ impl ScalarAccumulator {
                 // `Aggregates.averageQuotient`). A mean lies within its inputs' bounds (`averageQuotient_between`),
                 // so it narrows unless an input, converted to the output unit, already leaves the duration range.
                 ScalarState::Duration(sum, unit) => {
-                    let mean = division::quotient(i128::from_ne_bytes(sum), i128::from(self.count)).map_err(|_| overflow())?;
+                    // With fewer than 2^64 rows, the mean of a sum of more than 128 bits is no duration of 64 bits.
+                    let mean = division::quotient(sum.integer().ok_or_else(overflow)?, i128::from(self.count)).map_err(|_| overflow())?;
                     Value::Duration { value: duration_narrowed(mean)?, unit }
                 }
                 _ => self.average_double().map_or(Value::Null, Value::F64),
@@ -553,7 +556,7 @@ impl ScalarAccumulator {
                 ScalarState::I64(sum) => Value::I64(*sum),
                 ScalarState::F32(sum) => Value::F32(*sum),
                 ScalarState::F64(sum) => Value::F64(*sum),
-                ScalarState::Duration(sum, unit) => Value::Duration { value: duration_narrowed(i128::from_ne_bytes(*sum))?, unit: *unit },
+                ScalarState::Duration(sum, unit) => Value::Duration { value: duration_narrowed(sum.integer().ok_or_else(overflow)?)?, unit: *unit },
                 ScalarState::TemporalExtremum(value) => match without_nullability(ty) {
                     LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => {
                         if let Some(zone) = timezone { output.reserve(zone.len())?; }
@@ -566,6 +569,11 @@ impl ScalarAccumulator {
                     _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a temporal extremum output type")),
                 },
                 ScalarState::Boolean(value) => Value::Bool(*value),
+                ScalarState::DecimalSum(sum) => {
+                    let Some((precision, scale, bit_width)) = decimal_type(ty) else { return Err(sum_state()); };
+                    output.reserve(usize::from(bit_width / 8))?;
+                    Value::Decimal(rtdb_lang::decimal_total(sum.narrowed().ok_or_else(overflow)?, precision, scale, bit_width)?)
+                }
                 ScalarState::Decimal128(coefficient) => {
                     let Some((precision, scale, 128)) = decimal_type(ty) else { return Err(sum_state()); };
                     output.reserve(16)?;
@@ -674,42 +682,19 @@ impl<'a> SumFactory<'a> {
     pub fn add(&self, state: &mut ScalarAccumulator, value: &Value, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         use ScalarType as S;
         if matches!(value, Value::Null | Value::Undefined) { return Ok(()); }
-        let next = match self.output {
+        match self.output {
             LogicalType::Scalar(S::I32 | S::I64) =>
-                return state.add_numeric(NumericCell::Integer(signed_integer(value)?), self.output, memory),
-            LogicalType::Scalar(S::F32) => {
-                return state.add_numeric(NumericCell::Float32(vector_float(value)?), self.output, memory);
-            }
-            LogicalType::Scalar(S::F64) => return state.add_numeric(NumericCell::contributor(value)?, self.output, memory),
-            LogicalType::Scalar(S::Decimal { precision, scale, bit_width }) => {
-                let input = decimal_value(value)?;
-                if *bit_width == 128 && *scale >= 0 && !matches!(state.accumulator, ScalarState::Retained(..))
-                    && input.bit_width == 128 && input.scale == *scale
-                    && let Ok(coefficient) = input.unscaled.as_slice().try_into()
-                {
-                    return state.add_decimal128(i128::from_be_bytes(coefficient));
-                }
-                let compact;
-                let previous = match state.accumulator {
-                    ScalarState::Decimal128(coefficient) => {
-                        compact = decimal128_value(i128::from_ne_bytes(coefficient), *precision, *scale)?;
-                        Some(&compact)
-                    }
-                    _ => state.accumulator.retained().map(decimal_value).transpose()?,
-                };
-                Value::Decimal(rtdb_lang::decimal_sum(previous, input, *precision, *scale, *bit_width)?)
-            }
+                state.add_numeric(NumericCell::Integer(signed_integer(value)?), self.output, memory),
+            LogicalType::Scalar(S::F32) => state.add_numeric(NumericCell::Float32(vector_float(value)?), self.output, memory),
+            LogicalType::Scalar(S::F64) => state.add_numeric(NumericCell::contributor(value)?, self.output, memory),
+            LogicalType::Scalar(S::Decimal { scale, .. }) =>
+                state.add_decimal(rtdb_lang::decimal_term(decimal_value(value)?, *scale)?),
             LogicalType::Scalar(S::Duration(output)) => match value {
-                Value::Duration { value, unit } => return state.add_duration(*value, *unit, *output),
-                _ => return Err(sum_state()),
+                Value::Duration { value, unit } => state.add_duration(*value, *unit, *output),
+                _ => Err(sum_state()),
             },
-            _ => return Err(sum_state()),
-        };
-        match &mut state.accumulator {
-            ScalarState::Retained(value, _) if value.retained_bytes()? == next.retained_bytes()? => *value = next,
-            accumulator => *accumulator = ScalarState::retain(next, memory)?,
+            _ => Err(sum_state()),
         }
-        Ok(())
     }
 }
 

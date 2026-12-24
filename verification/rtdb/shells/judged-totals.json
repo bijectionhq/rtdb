@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/query-operators/src/reduction.rs"
+      ],
+      "require": {
+        "a decimal is added to the exact sum": "state\\.add_decimal\\(rtdb_lang::decimal_term\\(decimal_value\\(value\\)\\?,\\ \\*scale\\)\\?\\)",
+        "no partial sum is judged": "sum\\.add\\(coefficient\\);\\\n\\ \\ \\ \\ \\ \\ \\ \\ self\\.accumulator\\ =\\ ScalarState::DecimalSum\\(sum\\);",
+        "no partial sum of durations is judged": "sum\\.add_integer\\(value\\);\\\n\\ \\ \\ \\ \\ \\ \\ \\ self\\.accumulator\\ =\\ ScalarState::Duration\\(sum,\\ output\\);",
+        "the total is judged at the end": "rtdb_lang::decimal_total\\(sum\\.narrowed\\(\\)\\.ok_or_else\\(overflow\\)\\?,\\ precision,\\ scale,\\ bit_width\\)\\?"
+      }
+    }
+  ]
+}

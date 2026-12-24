@@ -148,6 +148,8 @@
 -- An INTEGER or BIGINT SUM keeps signed intermediate differences exact and reports overflow only if its final value is out of the result range.
 -- A correlated aggregate that runs as a grouped join may total groups that no outer row asks for, and a SUM that overflows in such a group may refuse the statement.
 -- A DOUBLE SUM is the exact sum rounded once; a REAL SUM rounds each input to REAL and the exact sum once to DOUBLE and then to REAL.
+-- A SUM or AVG over decimals or durations keeps its exact sum and judges it once, at the end. No partial sum is refused, so the answer and the refusal depend on the rows and not on their order.
+-- A decimal that needs more than 256 bits at the scale of the result refuses the SUM by itself.
 -- An SQL SUM refuses a finite total outside the range of its floating type, so an infinite total means an infinite input. XTQL gives the infinity.
 -- An exact zero sum is positive zero, a NaN input gives NaN, and opposite infinities give NaN.
 -- A numeric AVG is the exact sum divided by the count of non-null inputs, rounded once to DOUBLE, on every execution path.

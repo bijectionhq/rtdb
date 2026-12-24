@@ -1782,7 +1782,7 @@ fn duration_average_skips_a_null_in_an_admitted_union() {
     states.sum_page(rows, GroupMapping::Global(3), |_| true, Some(0), &factory, &execution.context).unwrap();
     states.count_page(rows, GroupMapping::Global(3), |_| true, Some(0), &execution.context).unwrap();
     drop(pressure);
-    assert!(matches!(states.values[0].accumulator, ScalarState::Duration(sum, TimeUnit::Millisecond) if i128::from_ne_bytes(sum) == 2009));
+    assert!(matches!(states.values[0].accumulator, ScalarState::Duration(sum, TimeUnit::Millisecond) if sum.integer() == Some(2009)));
     assert_eq!(states.values[0].count, 2);
 }
 
@@ -2275,8 +2275,8 @@ fn decimal_and_duration_group_sums_fit_in_the_reserved_state() {
             decimal_sum.add(decimal, &nine, memory).unwrap();
             duration_sum.add(duration, &millis, memory).unwrap();
         }
-        assert!(matches!(decimal.accumulator, ScalarState::Decimal128(bytes) if i128::from_ne_bytes(bytes) == 18));
-        assert!(matches!(duration.accumulator, ScalarState::Duration(sum, TimeUnit::Millisecond) if i128::from_ne_bytes(sum) == 2 * i128::from(i64::MAX)));
+        assert!(matches!(decimal.accumulator, ScalarState::DecimalSum(sum) if sum.integer() == Some(18)));
+        assert!(matches!(duration.accumulator, ScalarState::Duration(sum, TimeUnit::Millisecond) if sum.integer() == Some(2 * i128::from(i64::MAX))));
     }
 }
 
@@ -2300,7 +2300,7 @@ async fn a_decimal_sum_over_only_nulls_is_null() {
 }
 
 #[test]
-fn decimal_sum_switches_to_scale_alignment_and_reports_physical_overflow() {
+fn a_decimal_sum_aligns_scales_and_refuses_only_its_total() {
     let execution = execution(8);
     let memory = &execution.context.memory;
     let decimal = LogicalType::Scalar(ScalarType::Decimal { precision: 4, scale: 2, bit_width: 128 });
@@ -2311,11 +2311,18 @@ fn decimal_sum_switches_to_scale_alignment_and_reports_physical_overflow() {
     let mut mixed = ScalarAccumulator::default();
     sum.add(&mut mixed, &number(5, 2), memory).unwrap();
     sum.add(&mut mixed, &number(2, 1), memory).unwrap();
-    assert_eq!(mixed.accumulator.retained(), Some(&number(25, 2)));
+    assert!(matches!(mixed.accumulator, ScalarState::DecimalSum(sum) if sum.integer() == Some(25)));
 
     let mut wide = ScalarAccumulator::default();
     sum.add(&mut wide, &number(i128::MAX, 2), memory).unwrap();
-    assert_eq!(sum.add(&mut wide, &number(1, 2), memory).unwrap_err().code.name, "rtdb.lang/overflow-error");
+    sum.add(&mut wide, &number(1, 2), memory).unwrap();
+    let total = |state: &ScalarAccumulator| {
+        let ScalarState::DecimalSum(sum) = state.accumulator else { panic!("Expected a decimal sum") };
+        rtdb_lang::decimal_total(sum.narrowed().unwrap(), 4, 2, 128).map(Value::Decimal)
+    };
+    assert_eq!(total(&wide).unwrap_err().code.name, "rtdb.lang/overflow-error");
+    sum.add(&mut wide, &number(-1, 2), memory).unwrap();
+    assert_eq!(total(&wide).unwrap(), number(i128::MAX, 2));
 }
 
 #[tokio::test]
