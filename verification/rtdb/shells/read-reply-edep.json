@@ -78,7 +78,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "R103 a refused point read has already observed its cut and mask": "(?s)let version = cut\\.basis\\.version\\(\\);\\s*let evidence = head\\.owner_read_evidence\\(\\);\\s*work\\.observe_cover\\(evidence\\.edep_at\\(version\\)\\?\\)\\?;.*?let observation = tokens\\.open_count_answer\\(request, &mut admission\\)\\.await\\?;\\s*head\\.fold\\(\\).check_answer_erasure\\(observation\\.erasure\\(\\)\\)\\?;"
+        "R103 a refused point read has already observed its cut and mask": "(?s)let version = cut\\.basis\\.version\\(\\);\\s*let evidence = head\\.owner_read_evidence\\(\\);\\s*work\\.observe_cover\\(evidence\\.edep_at\\(version\\)\\?\\)\\?;.*?let observation = tokens\\.open_count_answer\\(request, &mut admission\\)\\.await\\?;\\s*head\\.fold\\(\\).check_answer_erasure\\(observation\\.erasure\\(\\), observation\\.witness\\(\\)\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\?;"
       }
     },
     {

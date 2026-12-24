@@ -3126,6 +3126,7 @@ class WriterShellTests(ShellCase):
         )
         catch_up = "self.database.catch_up(through).await?;"
         refresh = "self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;"
+        leave = "self.database.leave_settled_rows(cold).await?;\n            "
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
             ("", "self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;\n        " + catch_up),
@@ -3135,8 +3136,8 @@ class WriterShellTests(ShellCase):
             "self.database.require_replay_from(opened)?;", ("", "self.database.require_replay_from(opened).ok();"),
         )
         self.check_rejected_replacements(
-            "multi-replay", "writer activation follows replay and an epoch check", "} else {\n            " + refresh,
-            ("} else {\n", "} else {\n            " + refresh.replace("await?;", "await.ok();")),
+            "multi-replay", "writer activation follows replay and an epoch check", "} else {\n            " + leave + refresh,
+            ("} else {\n" + leave, "} else {\n            " + refresh, "} else {\n            " + leave + refresh.replace("await?;", "await.ok();")),
         )
         silent = "put_silent_mark_back(writer_epoch).await {\n            "
         self.check_rejected_replacements(

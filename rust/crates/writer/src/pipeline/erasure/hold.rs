@@ -352,7 +352,12 @@ impl FamilyCapture {
             }
             pending.extend(children);
             if member == database {
-                let head = with_capture_masks(issuer, self.erasure_reader.require_reading()?.erasures());
+                let read = self.erasure_reader.require_reading()?;
+                let mut head = with_capture_masks(issuer, read.erasures());
+                // The undone intervals are read from older roots, so the capture hides the rows of settled erases there too.
+                if !read.erasures().left_out(None).is_empty() {
+                    head = with_capture_masks(&head, self.whole_masks_of(member, issuer.meta.descent()).await?.as_ref());
+                }
                 self.capture_undone_cuts(member, &head, units, admission, &mut captured).await?;
                 self.capture_hold_head(&head, units, admission, &mut captured).await?;
                 continue;
@@ -363,21 +368,7 @@ impl FamilyCapture {
             let sibling = family_member_address(log.sibling(member)).await?;
             let state = self.read_family_member(sibling, fence.family(), instance, self.hold_lease).await?;
             let head = state.transactions.head();
-            let descent = head.meta.descent();
-            let chain = rtdb_maintenance::jobs::lineage_chain(
-                self.domain_objects.as_ref(),
-                member,
-                descent,
-            );
-            let reader = ErasureReader::new(
-                Arc::clone(&self.store),
-                self.domain.clone(),
-                member,
-                self.masking_marks.clone(),
-            );
-            let masks = reader
-                .refresh(chain, AncestorMarks::Fresh)
-                .await?;
+            let masks = self.whole_masks_of(member, head.meta.descent()).await?;
             let head = with_capture_masks(head, &masks);
             // H.19 G10: every settled member's undone intervals, over its retained history at its settled cut.
             self.capture_undone_cuts(member, &head, units, admission, &mut captured).await?;
@@ -386,6 +377,14 @@ impl FamilyCapture {
         }
         fence.seal_capture(store).await?;
         Ok(captured)
+    }
+
+    /// Every erase that reaches `member`, with all of its rows. A capture reads them for itself, also where the open database
+    /// left some in the ledger.
+    async fn whole_masks_of(&self, member: Uuid, descent: lineage::Descent) -> Result<Arc<rtdb_fold_core::erasure::LineageErasures>> {
+        let chain = rtdb_maintenance::jobs::lineage_chain(self.domain_objects.as_ref(), member, descent);
+        ErasureReader::new(Arc::clone(&self.store), self.domain.clone(), member, self.masking_marks.clone())
+            .refresh(chain, AncestorMarks::Fresh).await
     }
 
     /// Reads the held versions from every interval that a restore undid (§2.10-H.19 G10).

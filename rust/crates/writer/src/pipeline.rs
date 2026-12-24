@@ -1047,6 +1047,14 @@ impl WriterCore {
         rtdb_maintenance::jobs::lineage_chain(self.options.domain_objects.as_ref(), self.options.database, descent).await
     }
 
+    /// Leaves the rows of settled erases in the ledgers of the chain that were not read yet, for an opening from `root`
+    /// ([`erasure::leave_settled_rows`]).
+    async fn leave_settled_rows(&self, root: &rtdb_fold_persisted::durable_roots::ColdRoot) -> Result<()> {
+        let chain = self.chain_of(self.require_prefix()?.transactions.head().meta.descent()).await?;
+        erasure::leave_settled_rows(&self.erasure_reader, self.store.as_ref(), &chain, root).await;
+        Ok(())
+    }
+
     /// Whether a job planned against `planned` applied something else than what counts of the erase ledgers of the
     /// database's lineage chain through `descent`: it may carry versions a newer erase hides into a new object, or have
     /// left out rows for an ancestor's entry that no read applies.

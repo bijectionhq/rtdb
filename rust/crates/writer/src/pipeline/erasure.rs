@@ -28,6 +28,20 @@ pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>) -> Resul
     Ok(head.with_lineage_erasures(Arc::clone(read.erasures())).with_erasure_reader(Arc::clone(reader), read.mark().clone()))
 }
 
+/// Leaves the rows of the settled erases of `chain` in the ledgers that `reader` has not read yet, where `root` is published
+/// after each ledger said how far it is settled ([`ErasureReader::leave_settled`]). A fork that opens from its birth, and any
+/// other root that the database did not publish itself, reads every row.
+pub(super) async fn leave_settled_rows(
+    reader: &ErasureReader, store: &rtdb_unit_store::unit_store::UnitStore, chain: &[Uuid],
+    root: &rtdb_fold_persisted::durable_roots::ColdRoot,
+) {
+    use rtdb_fold_persisted::durable_roots::{ColdRoot, RegisteredRetainedRoot};
+
+    let ColdRoot::Root(root) = root else { return };
+    let published = RegisteredRetainedRoot::is_published_now(store, reader.database(), root.through, root.root_publish.root);
+    reader.leave_settled(chain, published).await;
+}
+
 /// The `Hot` tenure a writerless recovery observed: `segment` is the one the head named, with its whole genesis, at the
 /// writer epoch `epoch`.
 pub(super) struct HotTenure<'a> {

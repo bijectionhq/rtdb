@@ -12,7 +12,7 @@ use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerErasure, AnswerOb
 use rtdb_typed::{reservation::{AfterConflict, DecidingConflict, Footprint, MAX_FOOTPRINT_BYTES}, submit::Guard};
 use rtdb_unit_store::{crypt::tokens, crypt::tokens::TokenIssuer, ephemeral::EphemeralCustody};
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
-use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut as Basis, PageToken, Version}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
 use rtdb_typed::place_census::{Cursor as PlaceCensusCursor, PageToken as PlaceCensusPageToken};
 
@@ -163,7 +163,7 @@ impl ReadTokens {
         let handle = AnswerHandle::from_bytes(&address)?;
         let body = self.answers.redeem(handle).await?;
         charge.extend(body.len().saturating_mul(4))?;
-        let check_erasure = |erasure: &AnswerErasure| head.check_answer_erasure(erasure);
+        let check_erasure = |erasure: &AnswerErasure, at: Version| head.check_answer_erasure(erasure, at);
         let recipe = match recipe {
             Some(recipe) => Some(tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?),
             None => None,
@@ -221,7 +221,7 @@ impl ReadTokens {
     /// Seals the footprint of a failed guard under the same reader authority that submitted it.
     pub async fn seal_reservation_conflict(
         &self, evidence: DecidingConflict, guard: &Guard, scope: &ReaderScope,
-        check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
+        check_erasure: impl FnOnce(&AnswerErasure, Version) -> Result<()>,
     ) -> Result<Vec<u8>> {
         if evidence.database != *self.database_id.as_bytes() || evidence.scope != scope.read_fingerprint() {
             return Err(ReservationConflictToken::invalid());
@@ -242,7 +242,7 @@ impl ReadTokens {
                 let answer = rtdb_tx::transact::open_adapter_answer(self.database_id, self.keys.as_ref(), &self.answers, sealed, recipe).await?;
                 let witness = answer.witness();
                 witness.check_context(evidence.database, evidence.incarnation, scope)?;
-                check_erasure(answer.erasure())?;
+                check_erasure(answer.erasure(), witness.cut().basis.version())?;
                 Footprint::Signed { predicate: answer.query().predicate.clone(), dependency: witness.footprint().clone() }
             }
         };
@@ -379,7 +379,7 @@ mod tests {
         let predicate = Predicate { table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
             families: Default::default(), valid: ValidSelect::All, filter: None };
         let guard = Guard::Absent { predicate: predicate.clone() };
-        let sealed = tokens.seal_reservation_conflict(evidence.clone(), &guard, &scope, |_| Ok(())).await.unwrap();
+        let sealed = tokens.seal_reservation_conflict(evidence.clone(), &guard, &scope, |_, _| Ok(())).await.unwrap();
         let payload = super::tokens::open_read_token::<ReservationConflictToken>(id, &Key, &sealed).await.unwrap();
         let footprints = Footprint::decode_all(&payload[DecidingConflict::HEADER_BYTES..]).unwrap();
         assert_eq!(footprints.len(), 1);
@@ -397,10 +397,10 @@ mod tests {
             }),
             ..predicate
         } };
-        let literal = tokens.seal_reservation_conflict(evidence.clone(), &literal_union, &scope, |_| Ok(())).await.unwrap();
+        let literal = tokens.seal_reservation_conflict(evidence.clone(), &literal_union, &scope, |_, _| Ok(())).await.unwrap();
         let literal = super::tokens::open_read_token::<ReservationConflictToken>(id, &Key, &literal).await.unwrap();
         assert_eq!(literal, payload);
-        assert!(tokens.seal_reservation_conflict(evidence, &guard, &ReaderScope::PublicOnly, |_| Ok(())).await.is_err());
+        assert!(tokens.seal_reservation_conflict(evidence, &guard, &ReaderScope::PublicOnly, |_, _| Ok(())).await.is_err());
     }
 
     #[tokio::test]
@@ -414,7 +414,7 @@ mod tests {
         let predicate = Predicate { table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
             families: Default::default(), valid: ValidSelect::All, filter: None };
         let guard = Guard::Absent { predicate: predicate.clone() };
-        let sealed = tokens.seal_reservation_conflict(evidence, &guard, &scope, |_| Ok(())).await.unwrap();
+        let sealed = tokens.seal_reservation_conflict(evidence, &guard, &scope, |_, _| Ok(())).await.unwrap();
         let opened = tokens.open_reservation_conflict(&sealed, [2; 32], &scope, 3, 4..=5).await.unwrap();
         assert_eq!(opened.deciding(), Some(ConflictId { predecessor: 4, attempt: [5; 32] }));
         assert_eq!(opened.footprint().unwrap()[0].predicate(), &predicate);

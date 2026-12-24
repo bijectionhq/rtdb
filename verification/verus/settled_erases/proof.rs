@@ -16,6 +16,12 @@ mod family;
 #[path = "../../../rust/crates/erase-ledger/src/settled/page.rs"]
 mod page;
 
+#[path = "../../../rust/crates/erase-ledger/src/settled/opening.rs"]
+mod opening;
+
+#[path = "../../../rust/crates/fold-core/src/erasure/left_step.rs"]
+mod left_step;
+
 mod laws;
 
 fn main() {}

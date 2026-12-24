@@ -194,8 +194,22 @@ impl Entry {
     /// versions, the units it closed, and, for an erase `issuer` issued itself, the family erase every other member
     /// owes a resolution; for a member's resolution, the family erases it resolves.
     fn read_into(&self, erased: &mut LineageErasures, issuer: Uuid, position: u64, subjects: &ErasedSubjects) -> Result<()> {
-        let deadline = self.inflight()?.deadline(self.t_e);
         erased.record_boundaries(*issuer.as_bytes(), subjects);
+        self.read_beside_rows(erased, issuer, position)
+    }
+
+    /// [`Self::read_into`] for an entry whose rows stay in the ledger ([`LineageErasures::leave_out`]), but for `held`, those of
+    /// the tables that [`asks_beside_files`] names.
+    fn read_leaving_rows(&self, erased: &mut LineageErasures, issuer: Uuid, position: u64, held: &ErasedSubjects) -> Result<()> {
+        erased.record_boundaries(*issuer.as_bytes(), held);
+        let left = self.tables.iter().map(|(table, _)| table).filter(|table| !asks_beside_files(table));
+        erased.leave_out(*issuer.as_bytes(), position, self.t_e, left);
+        self.read_beside_rows(erased, issuer, position)
+    }
+
+    /// All that this entry says beside its rows.
+    fn read_beside_rows(&self, erased: &mut LineageErasures, issuer: Uuid, position: u64) -> Result<()> {
+        let deadline = self.inflight()?.deadline(self.t_e);
         if let Some(dependency) = self.custody_edep {
             erased.record_custody_edep(*issuer.as_bytes(), position, dependency);
         }
@@ -234,6 +248,11 @@ impl Entry {
     }
 
 }
+
+/// Whether the masks of `table` are asked about a row that no file named. The lifecycle row of a router names its model, and a
+/// fork from a cut before the erase of the model keeps the row as it was. The masks alone say there that the model is erased, so
+/// an opening always holds them. The models are few.
+fn asks_beside_files(table: &TableRef) -> bool { *table == rtdb_index::generation::router_models_table() }
 
 /// Of which kind the evidence of a member's discharge is. A new kind of discharge has to be placed here.
 fn evidence_of(discharge: &rtdb_typed::purge::MemberDischarge) -> finished::Evidence {
@@ -1645,6 +1664,8 @@ struct LedgerCache {
     current: Option<Reading>,
     /// The opening root owns the ordered jobs. Refresh only merges this projection.
     birth_masks: LineageErasures,
+    /// Through which entry the rows of each ledger stay in the bucket, once the opening said so. It never changes afterwards.
+    left_through: BTreeMap<Uuid, Option<u64>>,
     charge: Option<Arc<MemoryReservation>>,
 }
 
@@ -1754,6 +1775,44 @@ impl ErasureReader {
             cache.current = None;
         }
         Ok(())
+    }
+
+    /// Leaves the rows of the settled erases of each ledger of `chain` in the bucket, for an opening that has not read that
+    /// ledger yet. `root_published` says whether the root that the database opens from is still published. It is asked only
+    /// after every ledger said how far it is settled, and only where one says so
+    /// ([`crate::settled::opening::left_through`]). A ledger that was read or asked before keeps its word.
+    ///
+    /// Nothing here can keep a database closed. Where one of the two is not known, every row is read as before.
+    pub async fn leave_settled(&self, chain: &[Uuid], root_published: impl Future<Output = Result<bool>>) {
+        let unread: Vec<Uuid> = {
+            let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            chain.iter().copied().filter(|db| !cache.ledgers.contains_key(db) && !cache.left_through.contains_key(db)).collect()
+        };
+        let mut settled = BTreeMap::new();
+        for db in unread {
+            match crate::settled::frontier(self.store.as_ref(), &self.domain, db).await {
+                Ok(frontier) => { settled.insert(db, frontier); }
+                Err(error) => tracing::warn!(database = %self.own, ledger = %db, %error, "How far an erase ledger is settled is not known. All of its rows are read"),
+            }
+        }
+        if settled.values().all(Option::is_none) { return; }
+        let published = match root_published.await {
+            Ok(published) => published,
+            Err(error) => {
+                tracing::warn!(database = %self.own, %error, "Whether the opened root is still published is not known. Every erased row is read");
+                false
+            }
+        };
+        let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (db, settled) in settled {
+            if cache.ledgers.contains_key(&db) { continue; }
+            cache.left_through.entry(db).or_insert_with(|| crate::settled::opening::left_through(settled, published));
+        }
+    }
+
+    /// Through which entry the rows of the ledger of `db` stay in the bucket.
+    fn left_through(&self, db: Uuid) -> Option<u64> {
+        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).left_through.get(&db).copied().flatten()
     }
 
     /// Confirm the exact cached mask without advancing the writer's reader or borrowing it across I/O.
@@ -1959,7 +2018,14 @@ impl ErasureReader {
                         (CapturedLedger { positions: Vec::new(), retired, masks }, positions.as_slice())
                     }
                 };
+                let left = self.left_through(*db);
                 for &position in suffix {
+                    if crate::settled::opening::leaves_rows(left, position) {
+                        let held = BTreeSet::from([rtdb_index::generation::router_models_table()]);
+                        let (entry, held) = open_subjects_of(store, domain, *db, position, Some(&held)).await?;
+                        entry.read_leaving_rows(&mut ledger.masks, *db, position, &held)?;
+                        continue;
+                    }
                     let (entry, subjects) = open_subjects(store, domain, *db, position).await?;
                     entry.read_into(&mut ledger.masks, *db, position, &subjects)?;
                 }
@@ -2788,6 +2854,49 @@ mod tests {
         let (_, read) = reader.left_out_rows(*issuer.as_bytes(), 4, None).await.unwrap();
         assert_eq!(read.tables.keys().collect::<Vec<_>>(), [&docs, &notes]);
         assert_eq!(reader.left_out_rows(*issuer.as_bytes(), 5, None).await.unwrap_err().code, crate::errors::ERASES_NOT_KNOWN);
+    }
+
+    /// Unrun. The entry at 4 is settled and the one at 9 is not.
+    #[tokio::test]
+    async fn an_opening_leaves_settled_rows_only_over_a_published_root_and_never_more_later() {
+        use crate::settled::{Review, Step, raise};
+
+        let (store, issuer) = (rtdb_unit_store::memory::writer(), Uuid::from_u128(74));
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let (docs, models, unit) = (TableRef::new("public", "docs"), rtdb_index::generation::router_models_table(), [7; 32]);
+        for position in [4, 9] {
+            let row = Iid([position as u8; 16]);
+            write(store.as_ref(), "test", issuer, position, Timestamp(position as i64), Timestamp(80), &[(docs.clone(), row, 0), (models.clone(), row, 0)],
+                &[], &[unit], &[], &[issuer], None, EraseInflight::default()).await.unwrap();
+            marks.advance(&store, issuer, position).await.unwrap();
+        }
+        let settle = async |position, number| {
+            let review = [Step::Receipt, Step::Sources, Step::Deadlines, Step::Images, Step::Family].into_iter()
+                .fold(Review::of(position, number), |review, step| review.passed(step, true).unwrap());
+            assert!(raise(store.as_ref(), store.as_ref(), "test", issuer, review).await.unwrap().is_some());
+        };
+        let open = async |published: Result<bool>| {
+            let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), issuer, Some(marks.clone()));
+            reader.leave_settled(&[issuer], std::future::ready(published)).await;
+            let masks = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
+            assert!(masks.closes(&unit), "a closed unit stays closed");
+            (reader, masks)
+        };
+        assert!(open(Ok(true)).await.1.left_out(None).is_empty(), "nothing is settled");
+        settle(4, 1).await;
+        let (reader, short) = open(Ok(true)).await;
+        assert_eq!(short.left_out(None), [(issuer.into_bytes(), 4)].into());
+        assert!(short.table(&models).unwrap().mark(Iid([4; 16])).is_some() && short.named_rows(&models, |_| true).is_ok(), "a lifecycle row may name the model");
+        assert!(short.hold_erase_at(&[], 4) && short.table(&docs).unwrap().mark(Iid([9; 16])).is_some());
+        for published in [Ok(false), Err(Anomaly::gone("the register does not answer"))] {
+            let whole = open(published).await.1;
+            assert!(whole.left_out(None).is_empty() && whole.table(&docs).unwrap().mark(Iid([4; 16])).is_some());
+            assert_eq!(whole.read_fingerprint(), short.read_fingerprint(), "no cursor ends because rows were left out");
+        }
+        settle(9, 2).await;
+        reader.leave_settled(&[issuer], std::future::ready(Ok(true))).await;
+        let later = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
+        assert_eq!(later.left_out(None), [(issuer.into_bytes(), 4)].into(), "an open database leaves out no more");
     }
 
     #[tokio::test]

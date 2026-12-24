@@ -219,7 +219,7 @@ pub(super) fn answer_changed(
     scope: &rtdb_value::labels::ReaderScope, time: Timestamp,
     replay: Option<(&super::answer_replay::AnswerReplays, &(Vec<u8>, rtdb_value::hash::Digest))>,
 ) -> Result<WitnessCheck> {
-    if view.head.check_answer_erasure(answer.erasure()).is_err() {
+    if view.head.check_answer_erasure(answer.erasure(), answer.witness().cut().basis.version()).is_err() {
         return Ok(WitnessCheck::Invalid);
     }
     // The local witness path refuses placed admissions before it can

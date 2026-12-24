@@ -16,6 +16,7 @@ use rtdb_value::{error::Result, ordered_hex::parse_u64_hex16};
 use uuid::Uuid;
 
 mod family;
+pub(crate) mod opening;
 mod order;
 pub mod page;
 

@@ -9947,3 +9947,8 @@ verification/verus/listed_turns/laws.rs	-	verus	keep	r-w1-core	what an image lis
 verification/verus/listed_turns/laws.rs	listed_turns	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active
 verification/verus/listed_turns/proof.rs	-	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active
 verification/verus/listed_turns/proof.rs	listed_turns	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active
+rust/crates/erase-ledger/src/settled/opening.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	design	active
+rust/crates/fold-core/src/erasure/left_step.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	design	active
+rust/crates/erase-ledger/src/erase_ledger.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	inferred	active
+rust/crates/fold-core/src/erasure/mask.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	inferred	active
+rust/crates/writer/src/pipeline/erasure.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	inferred	active

@@ -3488,8 +3488,22 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "masks never answer that no erase named a row while they left a row of the table in the ledger",
-            "Some((_, left)) => Err(left),", ("Some(_) => Ok(None),",),
+            "super::left_step::answered(left, self.boundaries.get(table))", ("Ok(self.boundaries.get(table))",),
         )
+        for law, original, mutants in (
+            ("an opening asks whether its root is published only after each ledger said how far it is settled",
+             "let published = match root_published.await {", ("let published = match Ok::<bool, Anomaly>(true) {",)),
+            ("an open database never leaves out more rows than its opening did",
+             "cache.left_through.entry(db).or_insert_with(|| crate::settled::opening::left_through(settled, published));",
+             ("cache.left_through.insert(db, crate::settled::opening::left_through(settled, published));",)),
+            ("the rows of learned models are always read", ".filter(|table| !asks_beside_files(table));", (";",)),
+            ("only a root that the register names as published leaves rows in the ledger",
+             "let ColdRoot::Root(root) = root else { return };\n    let published = RegisteredRetainedRoot::is_published_now(store, reader.database(), root.through, root.root_publish.root);",
+             ("let published = std::future::ready(Ok(true));",)),
+            ("a reader decides what it leaves in the ledgers before it reads them",
+             "if let Some(opening) = &database.seat.opening_root { database.leave_settled_rows(opening.root.root()).await?; }\n", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
         self.check_rejected_replacements(
             shell, "closed and straddling spans refuse delivery",
             ".ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,",

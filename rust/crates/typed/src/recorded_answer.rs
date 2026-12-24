@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use bincode::Options;
 use rtdb_value::{
-    coord::TimedCut, error::{IncorrectKind, Kind, Result}, hash::Digest, id::TableRef, labels::{ReaderScope, RowAccess},
+    coord::{TimedCut, Version}, error::{IncorrectKind, Kind, Result}, hash::Digest, id::TableRef, labels::{ReaderScope, RowAccess},
     timestamp::Timestamp, unit_digest::UnitDigest,
 };
 use serde::{Deserialize, Serialize};
@@ -110,6 +110,9 @@ impl AnswerErasure {
         if self.intersects(closed, hidden) { return Err(AnswerReadToken::invalid()); }
         Ok(())
     }
+
+    /// Whether it names a version of `table`.
+    pub fn reads(&self, table: &TableRef) -> bool { self.versions.contains_key(table) }
 
     pub(crate) fn contains_unit(&self, unit: &UnitDigest) -> bool {
         self.units.contains(unit)
@@ -829,9 +832,9 @@ impl RecordedAnswer {
 
     /// An authenticated recipe can register the dependency of a committed answer for live matching.
     pub fn into_live_witness(
-        mut self, check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
+        mut self, check_erasure: impl FnOnce(&AnswerErasure, Version) -> Result<()>,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<crate::filter::Filter>)> {
-        check_erasure(&self.erasure)?;
+        check_erasure(&self.erasure, self.witness.cut().basis.version())?;
         if !self.query.staged.is_empty() || matches!(self.query.shape, Shape::InstantSeries { .. }) {
             return Err(AnswerReadToken::invalid());
         }
@@ -846,7 +849,7 @@ impl RecordedAnswer {
 
     /// Validates the live dependency after its custody and optional recipe have been authenticated.
     pub fn open_live_witness(
-        handle: AnswerHandle, body: &[u8], recipe: Option<&[u8]>, check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
+        handle: AnswerHandle, body: &[u8], recipe: Option<&[u8]>, check_erasure: impl FnOnce(&AnswerErasure, Version) -> Result<()>,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<crate::filter::Filter>)> {
         match recipe {
             Some(recipe) => Self::open_recorded(handle, body, recipe)?.into_live_witness(check_erasure),
@@ -856,14 +859,14 @@ impl RecordedAnswer {
 
     /// An indexed PlaceSet can register its committed ranges directly from its handle.
     fn open_held_membership_witness(
-        handle: AnswerHandle, body: &[u8], check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
+        handle: AnswerHandle, body: &[u8], check_erasure: impl FnOnce(&AnswerErasure, Version) -> Result<()>,
     ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
         let (held, kind) = RecordedBody::open(handle, body)?;
         if kind == RecordedKind::LiveAggregate || held.witness.footprint().memberships().next().is_none()
         {
             return Err(AnswerReadToken::invalid());
         }
-        check_erasure(&held.erasure)?;
+        check_erasure(&held.erasure, held.witness.cut().basis.version())?;
         Ok(held.witness)
     }
 
@@ -1039,14 +1042,14 @@ mod tests {
         let (handle, body, recipe) = answer.record_parts().unwrap();
         assert_eq!(RecordedAnswer::open_recorded(handle, &body, &recipe).unwrap(), answer);
         for supplied_recipe in [Some(recipe.as_slice()), None] {
-            assert_eq!(RecordedAnswer::open_live_witness(handle, &body, supplied_recipe, |_| Ok(())).unwrap().0.cut(), cut);
+            assert_eq!(RecordedAnswer::open_live_witness(handle, &body, supplied_recipe, |_, _| Ok(())).unwrap().0.cut(), cut);
             for presented in [
                 AnswerHandle::from_body(handle.position, b"other body"),
                 AnswerHandle::from_body(handle.position + 1, &body),
             ] {
                 let invalid = AnswerReadToken::invalid().code;
                 assert_eq!(RecordedAnswer::open_recorded(presented, &body, &recipe).unwrap_err().code, invalid);
-                assert_eq!(RecordedAnswer::open_live_witness(presented, &body, supplied_recipe, |_| Ok(())).unwrap_err().code, invalid);
+                assert_eq!(RecordedAnswer::open_live_witness(presented, &body, supplied_recipe, |_, _| Ok(())).unwrap_err().code, invalid);
             }
         }
     }

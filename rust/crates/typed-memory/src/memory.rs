@@ -1901,7 +1901,7 @@ impl MemoryDatabase {
         let erased = ledger.closed_units(DatabaseId(self.id));
         let answers = self.answers.lock().expect("memory answer holds");
         let held = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
-        let check_erasure = |erasure: &AnswerErasure| erasure.check(|unit| erased.contains(unit), |_, _| false);
+        let check_erasure = |erasure: &AnswerErasure, _: rtdb_value::coord::Version| erasure.check(|unit| erased.contains(unit), |_, _| false);
         let (witness, filter) = RecordedAnswer::open_live_witness(
             handle, &held.body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
         )?;

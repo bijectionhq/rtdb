@@ -604,6 +604,7 @@ impl SeatLifecycle<'_> {
         if !read_stands(at_recorded, database.require_prefix()?.head.0, through.0) {
             return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
         }
+        if let Some(opening) = &database.seat.opening_root { database.leave_settled_rows(opening.root.root()).await?; }
         if at_recorded || !seated {
             database.erasure_work().refresh_ledgers_now().await?;
         } else {
@@ -864,11 +865,10 @@ impl SeatLifecycle<'_> {
                 if !preload_own_ledgers {
                     return Ok(false);
                 }
-                let chain = async {
-                    let lost = rtdb_lineage::lineage::loss_links(store.as_ref(), [db_id]).await?;
-                    Ok::<_, Anomaly>(rtdb_lineage::lineage::through_losses(db_id, Vec::new(), &lost))
-                };
-                match erasure_reader.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
+                let lost = rtdb_lineage::lineage::loss_links(store.as_ref(), [db_id]).await?;
+                let chain = rtdb_lineage::lineage::through_losses(db_id, Vec::new(), &lost);
+                super::erasure::leave_settled_rows(&erasure_reader, store.as_ref(), &chain, cold).await;
+                match erasure_reader.refresh(std::future::ready(Ok(chain)), rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
                     Ok(_) => Ok::<bool, Anomaly>(true),
                     // This writer puts a lost mark back once its prefix is installed.
                     Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => Ok(false),
@@ -967,6 +967,7 @@ impl SeatLifecycle<'_> {
         if masks_current {
             self.database.publish_exact_mirror();
         } else {
+            self.database.leave_settled_rows(cold).await?;
             self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;
         }
         if self.database.erasure().put_silent_mark_back(writer_epoch).await {
