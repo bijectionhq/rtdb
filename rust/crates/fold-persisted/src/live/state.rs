@@ -13,6 +13,7 @@ use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_format::batch::owned_event_batch;
 use rtdb_format::trie::{EventRow, MemoryHashTrie, TrieConfig, TrieNode, base4_bucket};
+use rtdb_index::moved_entry::Stamp;
 use rtdb_index::projection::VersionId;
 use {
     rtdb_value::{coord::{DatabaseId, Version}, position::{TransactionKey, TxId}, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},

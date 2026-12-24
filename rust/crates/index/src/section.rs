@@ -21,6 +21,7 @@ use rtdb_value::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_place};
 use rtdb_value::{byte_reader::Reader, error::{Anomaly, Result}, field::array as take};
 use sha2::{Digest, Sha256};
 
+use super::moved_entry::{self, EntryStamps, Stamp};
 use super::projection::VersionId;
 use blocks::BLOCK as SUMMARY_BLOCK_ENTRIES;
 
@@ -142,6 +143,36 @@ impl SignedEntry {
             Sign::Plus => summary,
             Sign::Minus => summary.negate(),
         }
+    }
+
+    fn stamps(&self) -> EntryStamps {
+        EntryStamps {
+            written: Stamp { position: self.at, time: self.time },
+            version: Stamp { position: self.version.version, time: self.version.system_from },
+        }
+    }
+
+    /// Whether the record at `old` wrote this entry, so that [`Self::restamp`] can move it. `sliced` says that the section keeps
+    /// the version and the valid slice in its keys.
+    pub fn carries(&self, old: Stamp, sliced: bool) -> bool {
+        moved_entry::moved(self.stamps(), old, old).is_some()
+            && (!sliced || self.version.version != old.position || moved_entry::holds_version(&self.key, &self.version.to_bytes()))
+    }
+
+    /// Moves this entry from the record at `old` to the one at `new`, as the derivation gives it there. `false` where it does
+    /// not carry `old` ([`Self::carries`]); it is unchanged then.
+    #[must_use]
+    pub fn restamp(&mut self, old: Stamp, new: Stamp, sliced: bool) -> bool {
+        let Some(EntryStamps { written, version: Stamp { position: version, time: system_from } }) =
+            moved_entry::moved(self.stamps(), old, new) else { return false };
+        let moved = VersionId { version, system_from, ..self.version };
+        if sliced && self.version.version == old.position
+            && !moved_entry::replace_version(&mut self.key, &self.version.to_bytes(), &moved.to_bytes())
+        {
+            return false;
+        }
+        (self.at, self.time, self.version) = (written.position, written.time, moved);
+        true
     }
 
     fn order(&self) -> (&[u8], VersionId, u64, Sign) { (&self.key, self.version, self.at, self.sign) }

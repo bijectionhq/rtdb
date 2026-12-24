@@ -426,38 +426,11 @@ impl StagedWrite {
         }
 
         // Patch derived IndexDelta entries (occupancy + non-temporal ordered/total sections) in place.
-        let old_time = old_system_time.0;
-        let new_time = tx_key.system_time.0;
+        let old = Stamp { position: old_position, time: old_system_time.0 };
+        let new = Stamp { position: new_position, time: tx_key.system_time.0 };
         for (section_key, entries) in &mut self.index {
             let sliced = sliced_sections.contains(section_key);
-            for entry in entries {
-                if entry.at != old_position || entry.time != old_time {
-                    return Ok(None);
-                }
-                entry.at = new_position;
-                entry.time = new_time;
-                if entry.version.version == old_position {
-                    if entry.version.system_from != old_time {
-                        return Ok(None);
-                    }
-                    if sliced {
-                        let Some(ver_start) = entry.key.len().checked_sub(VersionId::ENCODED + 16) else { return Ok(None) };
-                        let mut old_ver = Vec::with_capacity(VersionId::ENCODED);
-                        entry.version.encode(&mut old_ver);
-                        let Some(slice) = entry.key.get_mut(ver_start..)
-                            .and_then(|tail| tail.first_chunk_mut::<{ VersionId::ENCODED }>()) else { return Ok(None) };
-                        if slice.as_slice() != old_ver.as_slice() { return Ok(None); }
-                        entry.version.version = new_position;
-                        entry.version.system_from = new_time;
-                        let mut new_ver = Vec::with_capacity(VersionId::ENCODED);
-                        entry.version.encode(&mut new_ver);
-                        slice.copy_from_slice(&new_ver);
-                    } else {
-                        entry.version.version = new_position;
-                        entry.version.system_from = new_time;
-                    }
-                }
-            }
+            if !entries.iter_mut().all(|entry| entry.restamp(old, new, sliced)) { return Ok(None); }
         }
 
         let labels = self.labels;

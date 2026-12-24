@@ -1147,6 +1147,7 @@ The table says what is registered. A run record says what passed.
 | [`memory_reservation`](../verus/memory_reservation/area.json) | 27 | 26 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/room.rs`, `rust/crates/value/src/budget.rs`, `rust/crates/value/src/container_bytes.rs` |
 | [`message_frame`](../verus/message_frame/area.json) | 7 | 7 | `rust/crates/columnar/src/ipc/message_frame.rs` |
 | [`metric_stepping`](../verus/metric_stepping/area.json) | 2 | 3 | `rust/crates/host/src/metric_export/stepping.rs` |
+| [`moved_entry`](../verus/moved_entry/area.json) | 6 | 5 | `rust/crates/index/src/moved_entry.rs` |
 | [`named_cut`](../verus/named_cut/area.json) | 4 | 3 | `rust/crates/fold-persisted/src/history/named_cut.rs` |
 | [`named_step`](../verus/named_step/area.json) | 6 | 5 | `rust/crates/fold-persisted/src/history/named_line/named_step.rs`, `rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs` |
 | [`native_order`](../verus/native_order/area.json) | 6 | 6 | `rust/crates/value/src/float_bits.rs`, `rust/crates/value/src/native_order.rs` |

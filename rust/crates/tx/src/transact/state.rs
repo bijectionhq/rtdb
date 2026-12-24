@@ -584,24 +584,11 @@ impl PreparedAppend {
         }
 
         // Verify derived IndexDelta contains only known sections and consistent (old_pos, old_time) stamps.
+        let old = rtdb_index::moved_entry::Stamp { position: old_pos, time: old_time.0 };
         for (section_key, entries) in write.index() {
             if !allowed_sections.contains(section_key) { return Ok(None); }
             let sliced = sliced_sections.contains(section_key);
-            for entry in entries {
-                if entry.at != old_pos || entry.time != old_time.0 { return Ok(None); }
-                if entry.version.version == old_pos {
-                    if entry.version.system_from != old_time.0 { return Ok(None); }
-                    if sliced {
-                        let Some(ver_start) = entry.key.len().checked_sub(rtdb_index::projection::VersionId::ENCODED + 16)
-                            else { return Ok(None) };
-                        let mut ver_bytes = Vec::with_capacity(rtdb_index::projection::VersionId::ENCODED);
-                        entry.version.encode(&mut ver_bytes);
-                        if entry.key.get(ver_start..ver_start + rtdb_index::projection::VersionId::ENCODED) != Some(ver_bytes.as_slice()) {
-                            return Ok(None);
-                        }
-                    }
-                }
-            }
+            if !entries.iter().all(|entry| entry.carries(old, sliced)) { return Ok(None); }
         }
 
         // Classify every non-receipt table in write.tables(), validate placement/types/headers, and capture census events.

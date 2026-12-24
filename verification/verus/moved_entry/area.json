@@ -1,0 +1,106 @@
+{
+  "summary": "An index entry of a record that moves to another position gets the stamps and the key that the derivation gives there. An entry that another record wrote is refused, and a retraction keeps the earlier version that it ends.",
+  "caller_sources": [
+    "rust/crates/index/src/section.rs",
+    "rust/crates/fold-persisted/src/live/state/staged.rs",
+    "rust/crates/tx/src/transact/state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::moved_entry::moved": "rust/crates/index/src/moved_entry.rs",
+    "proof::moved_entry::holds_version": "rust/crates/index/src/moved_entry.rs",
+    "proof::moved_entry::replace_version": "rust/crates/index/src/moved_entry.rs",
+    "proof::laws::a_moved_entry_is_the_derived_one": "verification/verus/moved_entry/laws.rs",
+    "proof::laws::an_entry_of_another_record_is_refused": "verification/verus/moved_entry/laws.rs",
+    "proof::laws::a_moved_key_is_the_derived_one": "verification/verus/moved_entry/laws.rs"
+  },
+  "controls": {
+    "the_version_keeps_the_old_position": {
+      "defect": "A moved entry still names a version at the position that another record took.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "find": "    Some(EntryStamps { written: new, version: new })\n",
+          "replace": "    Some(EntryStamps { written: new, version: entry.version })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retraction_names_the_new_version": {
+      "defect": "A retraction of an earlier version names the version of the moved record, so the earlier one stays visible.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "find": "return Some(EntryStamps { written: new, version: entry.version }); }",
+          "replace": "return Some(EntryStamps { written: new, version: new }); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_of_another_time_is_moved": {
+      "defect": "The time of the record that wrote the entry is not asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "find": "    if entry.written.position != old.position || entry.written.time != old.time { return None; }\n",
+          "replace": "    if entry.written.position != old.position { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_byte_is_not_compared": {
+      "defect": "A key that differs in the last byte of the version counts as one that holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "find": "    while at < VERSION {\n        if key[start + at]",
+          "replace": "    while at < VERSION - 1 {\n        if key[start + at]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "function": "holds_version",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_key_keeps_the_old_version": {
+      "defect": "The key of a sliced section keeps the bytes of the old version.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "find": "        key[start + at] = new[at];\n",
+          "replace": "        key[start + at] = old[at];\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "function": "replace_version",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}
