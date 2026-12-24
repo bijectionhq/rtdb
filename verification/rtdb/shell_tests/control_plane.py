@@ -1373,21 +1373,27 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
     def test_a_named_database_generation_survives_disposal_and_advances_on_rebuild(self):
-        for law, original, mutants, occurrences in (
+        for law, original, mutants in (
             ("a replacement advances the durable generation of a name",
-             "previous_generation: *generation, generation: next_name_generation(*generation)?,",
-             ("previous_generation: *generation, generation: *generation,",), 2),
+             "previous_generation: *previous_generation, generation: next_name_generation(*generation)?,",
+             ("previous_generation: *previous_generation, generation: *generation,",)),
+            ("a replacement advances the durable generation of a name",
+             "predecessor: Predecessor::Retained,\n                    previous_generation: *generation, generation: next_name_generation(*generation)?,",
+             ("predecessor: Predecessor::Retained,\n                    previous_generation: *generation, generation: *generation,",)),
+            ("a replacement advances the durable generation of a name",
+             "pool: pool.clone(), predecessor,\n                        previous_generation: *generation, generation: next_name_generation(*generation)?,",
+             ("pool: pool.clone(), predecessor,\n                        previous_generation: *generation, generation: *generation,",)),
             ("a later claim advances the durable generation left by disposal",
              "Some(RouteNameBinding::Vacant { generation }) => next_name_generation(*generation)?,",
-             ("Some(RouteNameBinding::Vacant { .. }) => first_name_generation(),",), 1),
+             ("Some(RouteNameBinding::Vacant { .. }) => first_name_generation(),",)),
             ("disposing a name retains its numeric generation under the observed tag",
              "self.route_names().cas(&key, Some(&binding.tag), &RouteNameBinding::Vacant { generation }).await?;",
-             ("self.route_names().delete_tagged(&key, &binding.tag).await?;",), 1),
+             ("self.route_names().delete_tagged(&key, &binding.tag).await?;",)),
             ("the named incarnation orders the same observed restore marker below the durable birth generation",
              "let generation = (u128::from(birth.get()) << 64) | u128::from(marker);",
-             ("let generation = u128::from(marker);", "let generation = u128::from(birth.get()) << 64;"), 1),
+             ("let generation = u128::from(marker);", "let generation = u128::from(birth.get()) << 64;")),
         ):
-            self.check_rejected_replacements("route-journal", law, original, mutants, occurrences=occurrences)
+            self.check_rejected_replacements("route-journal", law, original, mutants)
 
     def test_one_route_appender_per_pool_orders_under_its_tenure(self):
         for law, original, mutants in (
@@ -3384,9 +3390,13 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "S3 allocation records only an upload ID before the parts worker runs",
-            "let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();\n        let key = token.key().clone();",
-            ("let upload_id = String::new();\n        let key = token.key().clone();",),
-            occurrences=2,
+            "let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();\n        let key = token.key().clone();\n        let operation_id",
+            ("let upload_id = String::new();\n        let key = token.key().clone();\n        let operation_id",),
+        )
+        self.check_rejected_replacements(
+            shell, "S3 cancels the upload that its own token names",
+            "let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();\n        let key = token.key().clone();\n        let physical",
+            ("let upload_id = String::new();\n        let key = token.key().clone();\n        let physical",),
         )
         self.check_rejected_replacements(
             shell, "only an open attempt may reuse an immutable unit",

@@ -2388,10 +2388,6 @@ class HistoryShellTests(ShellCase):
               "fn fence_time(&self, frame: &VerifiedOpening, next: &VerifiedOpening) -> Result<FenceTime>;")),
             ("frame-facts", "every aligned projection refuses uninstalled critical frames typed",
              "if header.requires_extension() {", ("if false {",)),
-            ("frame-facts", "every aligned projection refuses uninstalled critical frames typed",
-             "        require_aligned(header)?;",
-             ("        return Ok(FrameClock::Untimed);", "        return Ok(None);",
-              "        return Ok(Version(0));")),
             ("frame-facts", "a verified opening has private fields and is built after seal authentication",
              "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, replication)?;",
              ("", "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, Replication::LocalSingleKeeper)?;")),
@@ -2403,8 +2399,19 @@ class HistoryShellTests(ShellCase):
             ("archive-floor-coordinates", "archive floor matching authenticates line then requires a Home anchor",
              "match found.cmp(&version) {", ("match found.cmp(&Version(at.0)) {",)),
         ):
-            occurrences = 5 if original == "        require_aligned(header)?;" else 1
-            self.check_rejected_replacements(shell, law, original, mutants, occurrences=occurrences)
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for projection, answer, unread in (
+            ("home_version", "Version", "Version(0)"),
+            ("clock", "FrameClock", "FrameClock::Untimed"),
+            ("restore_commitment", "Option<RestoreCommitment>", "None"),
+            ("fence_time", "FenceTime", "FenceTime::Skip"),
+            ("birth", "Option<crate::lineage::Birth>", "None"),
+        ):
+            before = f"fn {projection}(&self, frame: &VerifiedOpening) -> Result<{answer}> {{\n        let header = &frame.opening().header;\n"
+            self.check_rejected_replacements(
+                "frame-facts", "every aligned projection refuses uninstalled critical frames typed",
+                before + "        require_aligned(header)?;", (before, before + f"        return Ok({unread});"),
+            )
         self.check_forbidden_replacements(
             "frame-facts", "evidence services obtain frame facts through the installed interpreter",
             "log.facts().clock(&frame)?", ("frame.opening().header.system_time()",),

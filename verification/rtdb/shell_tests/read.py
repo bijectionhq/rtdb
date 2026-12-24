@@ -712,12 +712,23 @@ class ReadShellTests(ShellCase):
             ("a second store binding refuses the opener", "parent_roots.read_objects(Arc::clone(&store))?;", "let _ = parent_roots.read_objects(Arc::clone(&store));"),
             ("replacement detaches the old poll and selects the seated verifier", "seat: Some(seat), tail: Arc::default(),", "seat: Some(seat),"),
             ("a cold follower opens under its own log verifier", "replication: own_log.verifier.replication(),", "replication: logkeeper_contract::Replication::Standard,"),
-            ("the follower carries the seat profile into the opener", "replication: seat.replication,", "replication: logkeeper_contract::Replication::Standard,"),
             ("the installed writer takes its new log seat", "database.db_log = database.db_log.seated(seat);", "database.db_log = database.db_log.clone();"),
         ):
+            self.check_rejected_replacements("view-cache", law, original, (mutant,))
+        both = "the opener of a serving node and that of an analytical reader carry the seat profile"
+        reader = (
+            "keyrings, {}, cache, effects, Some(&incidents))?;\n    opened.units = seat.checking_statements(opened.units);\n"
+            "    let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));\n"
+            "    "
+        )
+        for law, before in (
+            (both, "let opener = "),
+            ("the follower carries the seat profile into the opener", reader.replace("{}", "memory")),
+            (both, reader.replace("{}", "analytical_memory")),
+        ):
+            original = before + "DatabaseOpener::new(OpenerParts {\n        replication: seat.replication,"
             self.check_rejected_replacements(
-                "view-cache", law, original, (mutant,),
-                occurrences=3 if original == "replication: seat.replication," else 1,
+                "view-cache", law, original, (original.replace("seat.replication", "logkeeper_contract::Replication::Standard"),),
             )
 
     def test_residence_rejects_sealing_outside_the_discovered_lineage(self):

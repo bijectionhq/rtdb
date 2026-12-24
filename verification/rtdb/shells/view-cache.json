@@ -113,7 +113,8 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the follower carries the seat profile into the opener": "(?s)fn follower_opener\\((?:(?!\\n\\}).)*?DatabaseOpener::new\\(OpenerParts \\{\\s*replication: seat\\.replication,\\s*interpreters: runtime\\.interpreters\\(\\),"
+        "the follower carries the seat profile into the opener": "(?s)fn follower_opener\\((?:(?!\\n\\}).)*?DatabaseOpener::new\\(OpenerParts \\{\\s*replication: seat\\.replication,\\s*interpreters: runtime\\.interpreters\\(\\),",
+        "the opener of a serving node and that of an analytical reader carry the seat profile": "(?s)fn node_domain\\((?:(?!\\n\\}).)*?let opener = DatabaseOpener::new\\(OpenerParts \\{\\s*replication: seat\\.replication,\\s*interpreters: runtime\\.interpreters\\(\\),.*?fn analytical_reader_opener\\((?:(?!\\n\\}).)*?DatabaseOpener::new\\(OpenerParts \\{\\s*replication: seat\\.replication,\\s*interpreters: runtime\\.interpreters\\(\\),"
       }
     },
     {
