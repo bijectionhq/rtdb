@@ -1522,6 +1522,14 @@ impl WriterCore {
                 "A definite refusal of this key settled the pins it armed; it is not run again under that key"));
         }
         let armed = self.require_prefix()?.transactions.head().meta.arm_fence(request.key.as_bytes());
+        // Every later frame carries the newest witness, so a request whose fence it has reached can never be sealed again.
+        let witnessed = self.db_log.seat().and_then(|seat| seat.witnessed.latest_safe_lower())
+            .map(|lower| Timestamp(lower.as_micros()));
+        if let Some(armed) = armed && rtdb_history::history_pin::past_fence(armed, witnessed) {
+            return Err(Anomaly::from_code(crate::errors::PIN_REQUEST_OUTSIDE_FENCE,
+                "The fence of a history pin armed on this submission has passed, so it is not run again under that key")
+                .with_context("fence", armed.fence.0.into()));
+        }
         require_within_arm_fence(armed, rtdb_tx::time_window::TimeWindow::of(request).before)
     }
 

@@ -129,7 +129,7 @@
         "rust/crates/writer/src/speculation/candidate.rs"
       ],
       "require": {
-        "a candidate queues the batch, the cut and the metadata of the decision whose record it holds": "let cut = prepared\\.cut\\(\\);\\s*let meta = Arc::clone\\(prepared\\.meta\\(\\)\\);\\s*let \\(batch, decision\\) = StagedBatch::from_decision\\(prepared\\)\\?;\\s*let pending = InFlight::new\\(cut, identity, batch, meta\\);\\s*Ok\\(Self \\{ generation, predecessor, pending, footprint, decision: HeadDecision\\(decision\\) \\}\\)"
+        "a candidate queues the batch, the cut and the metadata of the decision whose record it holds": "let cut = prepared\\.cut\\(\\);\\s*let meta = Arc::clone\\(prepared\\.meta\\(\\)\\);\\s*let \\(batch, decision\\) = StagedBatch::from_decision\\(prepared\\)\\?;\\s*let pending = InFlight::new\\(cut, identity, batch, meta\\);\\s*let decision = HeadDecision::over\\(&predecessor, decision\\);\\s*Ok\\(Self \\{ generation, predecessor, pending, footprint, decision \\}\\)"
       }
     },
     {

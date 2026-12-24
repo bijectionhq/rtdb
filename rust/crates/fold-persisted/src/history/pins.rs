@@ -25,7 +25,7 @@ use rtdb_history::history_pin::{
     fold_cursor_pin, fold_pin, past_fence, placement_stands_until, settle_pin,
     settling_key,
 };
-use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::history::DbHead;
 
@@ -56,14 +56,20 @@ impl DbHead {
     /// This head after the receipt of the transaction keyed `transaction_key` settled the pins it arms: a refusal frees
     /// the placements it carried, a commit records them and frees the recorded pins it releases. Writer, followers and
     /// roots fold the receipt alike, so they settle alike.
-    pub fn settle_pins(&self, transaction_key: &[u8], committed: bool) -> Self {
+    /// Refuses the commit of a request that a refusal fenced and whose fence still holds: its placements are freed, so no order
+    /// of the log has both. The fence of a request whose refusal freed no placement is not kept, so that case is not seen here.
+    pub fn settle_pins(&self, transaction_key: &[u8], committed: bool) -> Result<Self> {
         let request = settling_key(transaction_key);
+        if committed && self.request_refused(&request, None) {
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER,
+                "A transaction committed after the history pins armed on it were settled as its refusal"));
+        }
         if !self.index.retention.pins.values().any(|pin| pin.settling.is_some_and(|settling| settling.request == request)) {
-            return self.clone();
+            return Ok(self.clone());
         }
         let mut head = self.clone();
         std::sync::Arc::make_mut(&mut head.index).retention.settle_pins(&request, committed);
-        head
+        Ok(head)
     }
 
     /// Whether a pin arms a settlement on the transaction keyed `transaction_key`: what a definite refusal of that
@@ -322,8 +328,8 @@ mod tests {
         let other_class = pin_at(&both, 3, "read", 5, 100, None)?;
         assert_eq!(other_class.pin_register(&[], None).occupancy.read, 1);
         for (head, survivor) in [
-            (both.settle_pins(b"append", true), "new"),
-            (both.settle_pins(b"append", false), "old"),
+            (both.settle_pins(b"append", true)?, "new"),
+            (both.settle_pins(b"append", false)?, "old"),
             (both.witnessed(Timestamp(50)), "old"),
         ] {
             let read = head.pin_register(&asked, None);
@@ -345,15 +351,15 @@ mod tests {
         assert!(both.arms_pins(b"append") && !both.arms_pins(b"another append"));
         assert!(both.arms_placements(b"append") && !armed(&DbHead::genesis([1; 16]), "released", SettlesOn::Commit)?.arms_placements(b"append"));
 
-        let refused = both.settle_pins(b"append", false);
+        let refused = both.settle_pins(b"append", false)?;
         assert!(refused.pin("placement").is_none(), "the refusal frees the placement its append carried");
         assert!(refused.pin("released").is_some_and(|pin| pin.settling.is_none()), "a refused release leaves the pin held");
 
-        let committed = both.settle_pins(b"append", true);
+        let committed = both.settle_pins(b"append", true)?;
         assert!(committed.pin("placement").is_some_and(|pin| pin.settling.is_none()), "the commit records the placement");
         assert!(committed.pin("released").is_none(), "the commit frees the pin it releases");
 
-        assert_eq!(both.settle_pins(b"another append", false).pins().count(), 2, "another receipt settles nothing");
+        assert_eq!(both.settle_pins(b"another append", false)?.pins().count(), 2, "another receipt settles nothing");
         let renewed = both.fold_control(&control_section(&HistoryPin {
             name: "placement".into(), time: 5, expires: 120, after: None, original_at: None, cursor_started: None,
             class: PinClass::Durable, settling: None, account: None,
@@ -407,6 +413,9 @@ mod tests {
         assert!(settled.pin_request_refused(b"append", Some(Timestamp(99))), "until the freed placement would have expired");
         assert!(settled.pin("other").is_some_and(|pin| pin.settling.is_some()), "another request's arming waits for its own fence");
         assert!(settled.arm_fence(b"append").is_none());
+        let late = settled.settle_pins(b"append", true).err().map(|error| error.code);
+        assert_eq!(late, Some(crate::errors::TRANSACTION_ORDER), "a commit after its fence settled it contradicts the log");
+        assert_eq!(settled.settle_pins(b"append", false)?.snapshots()?, settled.snapshots()?, "a refusal agrees with it");
         Ok(())
     }
 

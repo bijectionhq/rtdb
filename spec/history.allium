@@ -1047,6 +1047,9 @@ rule PinFenceSettlement {
     -- An arming names its submission's fence: the instant by which that submission is ordered or never.
     -- A fresh attempt under an armed key is ordered only if its window's before is at or below the earliest fence armed on it; an absent before or a later one is refused rtdb.writer/pin-request-outside-fence (OutOfWindow, embedded OutsideWindow Late), definitely, so the pins armed on it settle as that refusal does (PinRefusalFence).
     -- So once the folded keeper-witnessed lower bound reaches the fence, no grant orders the submission: every grant at or after that fold is at or past the bound (TimeWindowFilledAtGrant: the floor of every timed ask covers both witnessed bounds), and every earlier grant's receipt is folded first and has already disarmed its pins.
+    -- A frame carries the witnesses taken when it is sealed, which can be newer than the decision it records, and the fold takes them first.
+    -- So the frame of a submission with an armed pin is sealed only while the newest witness is below the earliest fence.
+    -- Otherwise the submission and the writes of its group are withdrawn unsent, and a repeat of the submission is refused rtdb.writer/pin-request-outside-fence.
     -- Folding that bound settles every submission still armed past its fence as a definite refusal with no receipt: it frees the placements armed on its refusal, keeps the pins armed on its commit, disarmed, and fences the key until the latest expiry among the placements it freed.
     -- The settlement is judged only at the folded bound, on the writer, its followers and every replay alike, never at a bound a caller fetched: a fresh bound may pass the fence while a grant below it is still unfolded.
     -- Both engines check the fence even on an unchanged renewal before returning its original cut.
@@ -1064,6 +1067,7 @@ rule PinFenceSettlement {
     -- A crash of the holder's process, a lost release and an abandoned holder are the same case: the holder never sends again, and the register decides from what it recorded.
     -- Submit and Publish use the same receipt key for the same principal and retry key.
     -- The writer checks the fence against the typed submission's own window before either form can apply.
+    -- The fold refuses the log (rtdb/transaction-order) where a submission commits while its key is still fenced by a refusal. It cannot see this where the refusal freed no placement.
     -- A receipt that applies a submission the fence already settled would be revoked; the outside-fence refusal and the key fence rule it out (RTDB.Core.PinSettlement armed_waits_only_until_its_fence, fence_settled_never_recorded; control unfenced_arm_lapses).
     when: PinWitnessFolded(pin, witnessed_lo)
     requires: pin.armed and witnessed_lo >= pin.fence

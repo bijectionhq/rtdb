@@ -821,17 +821,18 @@ pub(crate) fn stage(
     memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let staged = stage_unsettled(base, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories)?;
-    Ok(Staged { meta: settled_pins(staged.meta, record.settles), ..staged })
+    Ok(Staged { meta: settled_pins(staged.meta, record.settles)?, ..staged })
 }
 
 /// The metadata after a folded receipt settled the history pins its transaction arms
 /// ([`rtdb_fold_persisted::history::DbHead::settle_pins`]). The transaction committed when it took its `then` effects
 /// and its adapter, if any, applied the primary arm. A written adapter alternative also has a `then` receipt,
 /// but it did not record the primary arm's placements or releases.
-fn settled_pins(meta: Arc<DbHead>, receipt: &crate::model::Receipt) -> Arc<DbHead> {
+/// Refuses a commit whose request the pins settled as refused: such a log contradicts itself, and nothing is folded from it.
+fn settled_pins(meta: Arc<DbHead>, receipt: &crate::model::Receipt) -> Result<Arc<DbHead>> {
     let committed = matches!(receipt.outcome, crate::transaction_api::settlement::Outcome::Then)
         && receipt.adapter.as_ref().is_none_or(rtdb_typed::submit::Evidence::applied_primary);
-    Arc::new(meta.settle_pins(receipt.key.as_bytes(), committed))
+    Ok(Arc::new(meta.settle_pins(receipt.key.as_bytes(), committed)?))
 }
 
 #[allow(clippy::too_many_arguments)]

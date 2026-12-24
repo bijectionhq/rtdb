@@ -437,6 +437,13 @@ impl Authority {
             }
             return Err(AttemptError::BeforeAppend(missed_deadline()));
         }
+        // A replay folds the witnesses of a frame before its record, so a decision must not follow a witness that settled its
+        // key. `lower` was read after every frame took its witnesses, so it is at or above each of them, and at or above those
+        // of every earlier frame. The other writes of the group are withdrawn with it, and each may be asked again.
+        let fence = frames.iter().filter_map(|frame| frame.write.decision.as_ref()?.settles_before()).min();
+        if fence.is_some_and(|fence| lower >= fence) {
+            return Err(AttemptError::BeforeAppend(super::submission::withdrawn()));
+        }
         let append = if application_batch || frames.iter().any(|frame| frame.write.records_client_command()) {
             // Only a full stock tells erasure apart from other client work, so only then is the group read for it.
             let mut erasure = !self.budget.evidence_has_room;
