@@ -7,7 +7,7 @@ use crate::{
     validation::accepts,
     wire,
 };
-use vstd::{laws_cmp::obeys_cmp, prelude::*};
+use vstd::prelude::*;
 
 verus! {
 
@@ -173,7 +173,7 @@ pub(super) fn readback<F: Fn(&[u8]) -> Option<String>>(frames: &[Framed], text: 
 }
 
 pub(super) fn reload<F: Fn(&[u8]) -> Option<String>>(entry: Entry, text: F, top: bool) -> (out: Entry)
-    requires obeys_cmp::<&str>(), crate::submessage::utf8(text), admitted(entry.frames(), accepts()),
+    requires crate::submessage::utf8(text), admitted(entry.frames(), accepts()),
     ensures same(entry.frames(), out.frames()), admitted(out.frames(), accepts()),
 {
     let decoded = readback(entry.sections(), text, top);
@@ -187,7 +187,7 @@ pub(super) fn installed<F: Fn(&[u8]) -> Option<String> + Copy>(
     entry: Entry, names: &[&str], text: F,
 ) -> (out: Entry)
     requires
-        obeys_cmp::<&str>(), crate::submessage::utf8(text), admitted(entry.frames(), accepts()),
+        crate::submessage::utf8(text), admitted(entry.frames(), accepts()),
         placement::page(entry.frames(), names@, false).len() > 0,
     ensures
         admitted(out.frames(), accepts()),
@@ -279,7 +279,7 @@ impl Layout<'_> {
 pub(super) fn catalog<F: Fn(&[u8]) -> Option<String> + Copy>(
     layout: Layout, payload: Vec<u8>, text: F,
 ) -> (out: Entry)
-    requires obeys_cmp::<&str>(), crate::submessage::utf8(text), layout.can_place(),
+    requires crate::submessage::utf8(text), layout.can_place(),
     ensures answer(out.frames(), layout.family@) == Some((layout.family@, layout.schema.0, payload@)),
 {
     let Layout { mut others, slot, family, schema, names } = layout;
