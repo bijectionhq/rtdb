@@ -265,12 +265,19 @@ message Cell {
     sint64 tx_time_offset_micros = 4;
   }
 }
-// An absent lower bound is the beginning of time and an absent upper bound is the end of time.
+// Both bounds are required. A bound that was left out is refused, and is never the beginning or the end of time.
 message Interval {
-  optional sint64 from_micros = 1;
-  optional sint64 to_micros = 2;
-  optional sint64 from_tx_offset_micros = 3;
-  optional sint64 to_tx_offset_micros = 4;
+  oneof from {
+    sint64 from_micros = 1;
+    // From the time of the transaction.
+    sint64 from_tx_offset_micros = 3;
+    google.protobuf.Empty beginning_of_time = 5;
+  }
+  oneof to {
+    sint64 to_micros = 2;
+    sint64 to_tx_offset_micros = 4;
+    google.protobuf.Empty end_of_time = 6;
+  }
 }
 message Row {
   reserved 2, 3;
@@ -280,7 +287,18 @@ message Row {
   map<string, Cell> cells = 1;
 }
 message Put { reserved 1; reserved "branch"; string table = 2; repeated Row rows = 3; bool if_absent = 4; }
-message Delete { reserved 1; reserved "branch"; string table = 2; repeated Cell ids = 3; Interval valid = 4; }
+message Delete {
+  reserved 1;
+  reserved "branch";
+  string table = 2;
+  repeated Cell ids = 3;
+  // Required: the part of the rows' valid time that ends.
+  oneof ends {
+    Interval valid = 4;
+    // From the time of the transaction on.
+    google.protobuf.Empty from_commit = 5;
+  }
+}
 message Erase { reserved 1; reserved "branch"; string table = 2; repeated Cell ids = 3; }
 message Schema { bytes arrow_schema_ipc = 1; }
 enum IndexKind {

@@ -14,7 +14,7 @@ use {
 use rtdb_session::txn::ClientKey;
 use tonic::Status;
 
-use rtdb_wire::v1 as proto;
+use rtdb_wire::{told::field::{present, Refused}, v1 as proto};
 
 pub type IndexSpecValidator<'a> = &'a dyn Fn(
     &KindId,
@@ -148,7 +148,10 @@ fn decode_op(op: proto::Op, branch: &mut Branch, memory: &Arc<MemoryBudget>, val
                 .into_iter()
                 .map(|id| entity(Some(id), memory))
                 .collect::<Result<_, _>>()?,
-            valid: delete.valid.map(interval).transpose()?,
+            valid: match present("delete.ends", delete.ends).map_err(lost)? {
+                proto::delete::Ends::Valid(valid) => Some(interval(valid)?),
+                proto::delete::Ends::FromCommit(()) => None,
+            },
         },
         WireOp::Erase(erase) => RowWrite::Erase {
             table: table(&erase.table)?,
@@ -333,15 +336,23 @@ fn valid_bound(value: Value) -> Result<Timestamp, Status> {
 }
 
 fn interval(valid: proto::Interval) -> Result<ValidTime, Status> {
-    let bound = |instant, offset, default| match (instant, offset) {
-        (Some(_), Some(_)) => Err(status::incorrect("A bound cannot be both literal and transaction-relative")),
-        (None, Some(offset)) => Ok(ValidTimeBound::TransactionMicros(offset)),
-        (instant, None) => Ok(ValidTimeBound::Instant(instant.map_or(default, Timestamp))),
+    use proto::interval::{From as Start, To as End};
+    let from = match present("valid.from", valid.from).map_err(lost)? {
+        Start::FromMicros(at) => ValidTimeBound::Instant(Timestamp(at)),
+        Start::FromTxOffsetMicros(offset) => ValidTimeBound::TransactionMicros(offset),
+        Start::BeginningOfTime(()) => ValidTimeBound::Instant(Timestamp::MIN),
     };
-    ValidTime::new(
-        bound(valid.from_micros, valid.from_tx_offset_micros, Timestamp::MIN)?,
-        bound(valid.to_micros, valid.to_tx_offset_micros, Timestamp::MAX)?,
-    ).map_err(rtdb_wire::grpc::anomaly)
+    let to = match present("valid.to", valid.to).map_err(lost)? {
+        End::ToMicros(at) => ValidTimeBound::Instant(Timestamp(at)),
+        End::ToTxOffsetMicros(offset) => ValidTimeBound::TransactionMicros(offset),
+        End::EndOfTime(()) => ValidTimeBound::Instant(Timestamp::MAX),
+    };
+    ValidTime::new(from, to).map_err(rtdb_wire::grpc::anomaly)
+}
+
+/// The refusal of a request that left out a field that it has to say.
+fn lost(refused: Refused) -> Status {
+    status::incorrect(&refused.to_string())
 }
 
 fn cell(cell: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Cell, Status> {
@@ -705,10 +716,19 @@ mod tests {
             ].into_iter().collect(),
         }, &memory).unwrap();
         assert_eq!(written(row.valid, Timestamp(20)), Written::Over(Timestamp(20), Timestamp(80)));
-        let delete = interval(proto::Interval { from_tx_offset_micros: Some(-10), to_micros: Some(50), ..Default::default() }).unwrap();
+        use proto::interval::{From as Start, To as End};
+        let delete = interval(proto::Interval { from: Some(Start::FromTxOffsetMicros(-10)), to: Some(End::ToMicros(50)) }).unwrap();
         assert_eq!(written(Some(delete), Timestamp(20)), Written::Over(Timestamp(10), Timestamp(50)));
         assert_eq!(written(Some(delete), Timestamp::MIN), Written::OutOfRange);
-        assert!(interval(proto::Interval { from_tx_offset_micros: Some(0), from_micros: Some(50), ..Default::default() }).is_err());
+        let whole = proto::Interval { from: Some(Start::BeginningOfTime(())), to: Some(End::EndOfTime(())) };
+        for lost in [proto::Interval { from: None, ..whole.clone() }, proto::Interval { to: None, ..whole }] {
+            assert_eq!(interval(lost).unwrap_err().code(), tonic::Code::InvalidArgument, "a lost bound is not the end of time");
+        }
+        let delete = |ends| decode_branch(vec![proto::Op { op: Some(proto::op::Op::Delete(proto::Delete {
+            table: "docs".into(), ids: Vec::new(), ends,
+        })) }], &memory, &|_, _, _, _, _, _| Ok(Vec::new()));
+        assert!(delete(Some(proto::delete::Ends::FromCommit(()))).is_ok());
+        assert_eq!(delete(None).err().map(|refused| refused.code()), Some(tonic::Code::InvalidArgument));
     }
 
     #[test]
@@ -716,12 +736,13 @@ mod tests {
         let nanos = |value: i64| Arc::new(TimestampNanosecondArray::from(vec![value]).with_timezone("UTC")) as ArrayRef;
         let within = row([("_valid_from", nanos(-900)), ("_valid_to", nanos(-100))]).unwrap();
         assert_eq!(within.valid, Some(ValidTime::Literal(Interval::new(Timestamp(-1), Timestamp(-1)).unwrap())));
-        let ends = interval(proto::Interval::default()).unwrap();
-        let named = interval(proto::Interval { from_micros: Some(i64::MIN), to_micros: Some(i64::MAX), ..Default::default() }).unwrap();
+        use proto::interval::{From as Start, To as End};
+        let ends = interval(proto::Interval { from: Some(Start::BeginningOfTime(())), to: Some(End::EndOfTime(())) }).unwrap();
+        let named = interval(proto::Interval { from: Some(Start::FromMicros(i64::MIN)), to: Some(End::ToMicros(i64::MAX)) }).unwrap();
         assert_eq!(ends, named);
-        let late = interval(proto::Interval { to_tx_offset_micros: Some(i64::MAX), ..Default::default() }).unwrap();
+        let late = interval(proto::Interval { from: Some(Start::BeginningOfTime(())), to: Some(End::ToTxOffsetMicros(i64::MAX)) }).unwrap();
         assert_eq!(written(Some(late), Timestamp(1)), Written::OutOfRange);
-        let reversed = interval(proto::Interval { from_tx_offset_micros: Some(1), to_tx_offset_micros: Some(0), ..Default::default() }).unwrap();
+        let reversed = interval(proto::Interval { from: Some(Start::FromTxOffsetMicros(1)), to: Some(End::ToTxOffsetMicros(0)) }).unwrap();
         assert_eq!(written(Some(reversed), Timestamp(0)), Written::Reversed(Timestamp(1), Timestamp(0)));
         let seconds = row([("_valid_from", nanos(0)), ("_valid_to", Arc::new(TimestampSecondArray::from(vec![i64::MAX]).with_timezone("UTC")) as ArrayRef)]);
         assert_eq!(seconds.unwrap_err().code(), tonic::Code::InvalidArgument);

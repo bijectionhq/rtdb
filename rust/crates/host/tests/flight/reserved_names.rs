@@ -50,7 +50,7 @@ fn operations(table: &str, id: &v1::Cell) -> Vec<v1::op::Op> {
         v1::op::Op::Put(v1::Put {
             table: table.into(), rows: vec![v1::Row { cells: [("_id".into(), id.clone())].into(), ..Default::default() }], if_absent: false,
         }),
-        v1::op::Op::Delete(v1::Delete { table: table.into(), ids: vec![id.clone()], valid: None }),
+        v1::op::Op::Delete(v1::Delete { table: table.into(), ids: vec![id.clone()], ends: Some(v1::delete::Ends::FromCommit(())) }),
         v1::op::Op::Erase(v1::Erase { table: table.into(), ids: vec![id.clone()] }),
         declare(v1::declare::Change::Drop(())),
         declare(v1::declare::Change::Erasable(())),
