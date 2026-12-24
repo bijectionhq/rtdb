@@ -56,8 +56,11 @@ impl ControlRecords {
     /// Returns the winning applied transition (or `Ignored`), or `Contended` if the CAS budget
     /// exhausted.
     ///
-    /// The disposal of `db` records its end and then deletes the row. So every report asks for that end after its
-    /// write, and takes the row back if there is one.
+    /// The disposal of `db` records its end and then deletes the row. So every report asks for that end before its
+    /// write, and again after it, and takes the row back if there is one.
+    ///
+    /// A creation that was sent before the end can still land after the deletion. Where its caller is gone, or does not
+    /// repeat, the row stays. Only the disposal and later reports use it.
     pub async fn apply_due_report(
         &self,
         cell: &Cell,
@@ -66,6 +69,10 @@ impl ControlRecords {
         position: ReportPosition,
         set: DueSet,
     ) -> Result<ApplyReportOutcome> {
+        if self.ended(cell, db).await?.is_some() {
+            self.forget_due_report(pool, db).await?;
+            return Ok(ApplyReportOutcome::Ignored);
+        }
         let key = self.due_report_key(pool, db)?;
         let reg = self.due_reports();
         let mut last_superseded = Vec::new();
@@ -81,8 +88,7 @@ impl ControlRecords {
                 }
             })
             .await;
-        // Asked whatever the answer says. The row that an earlier call created may have landed without an answer, and a
-        // disposal that forgot the row before that would leave it for good.
+        // Asked whatever the answer says: the end may be recorded since, and a write without an answer may have landed.
         if self.ended(cell, db).await?.is_some() {
             self.forget_due_report(pool, db).await?;
             return outcome.map(|_| ApplyReportOutcome::Ignored);
@@ -97,7 +103,7 @@ impl ControlRecords {
         }
     }
 
-    /// The end of `db` is recorded first, so that a later report takes back the row it creates.
+    /// The end of `db` is recorded first, so that a later report creates no row.
     pub async fn forget_due_report(&self, pool: &Pool, db: Db) -> Result<()> {
         self.due_reports().delete(&self.due_report_key(pool, db)?).await
     }
