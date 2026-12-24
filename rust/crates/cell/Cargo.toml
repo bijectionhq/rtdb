@@ -80,6 +80,7 @@ rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
+logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
