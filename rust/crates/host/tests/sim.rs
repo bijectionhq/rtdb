@@ -1032,6 +1032,7 @@ fn harsh_sim_disk_faults(rng: &mut SimRng) -> SimDiskFaults {
         fail_before_write_ppm: rng.range_u64(1, 3) as u32,
         fail_partial_write_ppm: rng.range_u64(1, 2) as u32,
         fail_before_sync_ppm: rng.range_u64(1, 3) as u32,
+        power_loss_ppm: 0,
         fail_on_read_ppm: rng.range_u64(1, 2) as u32,
         // Pinned SimDisk::chance_ppm draws below 1,000, so 5 means 5,000 parts per million.
         misdirected_io_ppm: 5,
@@ -1382,6 +1383,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
                 fail_before_write_ppm: 0,
                 fail_partial_write_ppm: 0,
                 fail_before_sync_ppm: 0,
+                power_loss_ppm: 0,
                 fail_on_read_ppm: 0,
                 misdirected_io_ppm: 0,
                 crash_tear_tail_ppm: 0,

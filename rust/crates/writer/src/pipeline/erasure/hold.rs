@@ -551,7 +551,7 @@ impl FamilyCapture {
                 let segment = head.segment().ok_or_else(hold_fence::fenced)?;
                 let (image, tail) = walk_for_read(&log, self.store.as_ref(), &segment).await?;
                 let monotonic = Arc::clone(&self.monotonic);
-                let reader = SegmentLog::new(member, log.verifier.replication(), self.frames, self.records)
+                let reader = SegmentLog::new(member, log.verifier.now().replication(), self.frames, self.records)
                     .with_record_protection(Arc::new(
                         self.record_keys.protection(member, family),
                     ))

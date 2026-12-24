@@ -1002,7 +1002,7 @@ class ProtocolsShellTests(ShellCase):
             ("recovery with a covering image authenticates the successor and its predecessor",
              "!genesis.db.same_database(&log.db) || ", ""),
             ("recovery with a covering image authenticates the successor and its predecessor",
-             "|| !genesis.verify_writer_binding(verifier)", ""),
+             "|| !genesis.verify_kept_writer_binding(verifier)", ""),
             ("recovery with a covering image authenticates the successor and its predecessor",
              "!fenced.covers_image(*base, root.map(|(cut, _)| cut))", "false"),
             ("recovery with a covering image authenticates the successor and its predecessor",
@@ -1060,10 +1060,12 @@ class ProtocolsShellTests(ShellCase):
         held = "final_seal.is_none_or(|seal| seal.reseals(held))"
         checkpoint = "if !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"
         for law, original, replacements in (
-            ("a recovered fence uses the consistent segment and its own append limit", "if !segment.genesis.well_formed_with_replication(verifier.replication())",
+            ("a recovered fence uses the consistent segment and its own append limit", "if !segment.genesis.well_formed_with_replication(verifier.now().replication())",
              ("if false",)),
-            ("a recovered fence uses the consistent segment and its own append limit", "match certificate.check(segment, verifier)",
-             ("match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier)",)),
+            ("a recovered fence uses the consistent segment and its own append limit", "|segment| certificate.check(segment, verifier.now()))",
+             ("|segment| certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier.now()))",)),
+            ("a recovered fence uses the consistent segment and its own append limit", "|segment| carried.check_kept(segment, verifier))",
+             ("|segment| carried.check(segment, verifier.now()))",)),
             ("a recovered fence uses the consistent segment and its own append limit", "Ok((end, chain, true)) => Ok((end, chain)),",
              ("Ok((end, chain, _)) => Ok((end, chain)),",)),
             ("both continuity cases require the same database and feed", "!self.db.same_database(&prior.db) || ", ("",)),

@@ -295,7 +295,7 @@ async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation, stor
         return root_line(born.decode()?);
     }
     let page = log.segments.read(&segment, newest, 1).await.map_err(log_error)?;
-    let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, newest, log.verifier.replication())?;
+    let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, newest, log.verifier.now().replication())?;
     let header = &proof.opening().header;
     if header.requires_extension() {
         return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,

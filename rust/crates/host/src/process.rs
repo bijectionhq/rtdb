@@ -1015,7 +1015,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     #[cfg(feature = "servers")]
     let lifecycle = Arc::new(PoolLifecycle::with_replication(
         desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.frame_facts(),
-        settings.own_log.verifier.replication(),
+        settings.own_log.verifier.now().replication(),
     ));
     #[cfg(feature = "servers")]
     {
@@ -1049,7 +1049,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let NodeDomain { opener, collection, jobs, units, families, qos: _, cold_tier_policy } = node_domain(
                     &storage_configuration, storage, &settings.memory, cache, &effects,
                     PoolSeat {
-                        replication: own_log.verifier.replication(),
+                        replication: own_log.verifier.now().replication(),
                         registers: &settings.registers, pool: &pool, node: &node_id,
                         cell: rtdb_store::register::Cell::new(own_log.scope.cell.as_str()),
                     },
@@ -1700,7 +1700,7 @@ async fn stateless_analytical_node(
                 let incidents = crate::resources::reclaim_incidents(metrics)?;
                 let opener = analytical_reader_opener(
                     &storage_configuration, storage, &analytical_memory, cache, &effects,
-                    PoolSeat { replication: own_log.verifier.replication(), registers: &settings.registers, pool: &pool, node: &node_id, cell: cell.clone() },
+                    PoolSeat { replication: own_log.verifier.now().replication(), registers: &settings.registers, pool: &pool, node: &node_id, cell: cell.clone() },
                     parent_roots,
                     Arc::clone(&incidents),
                     &settings.runtime,

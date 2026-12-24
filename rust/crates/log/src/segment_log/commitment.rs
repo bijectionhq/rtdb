@@ -393,7 +393,7 @@ impl crate::DatabaseLog {
         use crate::segment_continuity::SegmentContinuation;
         use logkeeper_contract::{CheckpointEvidence, Head, Predecessor, Refusal, RootBasis};
 
-        if at < segment.genesis.base || !segment.genesis.well_formed_with_replication(self.verifier.replication()) {
+        if at < segment.genesis.base || !segment.genesis.well_formed_with_replication(self.verifier.now().replication()) {
             return Err(Refusal::Corrupted);
         }
         let head = self.head().await?;
@@ -463,7 +463,7 @@ impl crate::DatabaseLog {
         -> std::result::Result<SealedFrame, FrameBatchError>
     {
         if !segment.consistent() || !segment.genesis.db.same_database(&self.db)
-            || !segment.genesis.verify_writer_binding(self.verifier.as_ref())
+            || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref())
         {
             return Err(invalid().into());
         }
@@ -472,7 +472,7 @@ impl crate::DatabaseLog {
         let seal = batch.seal();
         if end.is_some_and(|end| seal.last > end) { return Err(invalid().into()); }
         packet::page(packet::Request { from: at.0, limit: 1 }, seal.last.0, page.committed.0, page.from.0, page.records.len())?;
-        let replication = self.verifier.replication();
+        let replication = self.verifier.now().replication();
         let (_, verified, path) = verify_stored_frame(segment, at, record, batch, replication)?;
         Ok(SealedFrame {
             witness: WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) },
@@ -497,7 +497,7 @@ impl crate::DatabaseLog {
         use crate::sealed_frame::SealedFrames;
 
         if !segment.consistent() || !segment.genesis.db.same_database(&self.db)
-            || !segment.genesis.verify_writer_binding(self.verifier.as_ref())
+            || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref())
         {
             return Err(invalid().into());
         }
@@ -522,7 +522,7 @@ impl crate::DatabaseLog {
             })?;
         }
         let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(batch.seal()) };
-        Ok(SealedFrames::from_validated(witness, openings, &batch, self.verifier.replication())?)
+        Ok(SealedFrames::from_validated(witness, openings, &batch, self.verifier.now().replication())?)
     }
 }
 

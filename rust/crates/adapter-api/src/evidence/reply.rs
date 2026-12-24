@@ -5,7 +5,7 @@
 //! A frame's own seal proves only that it agrees with the key in the genesis beside it, so each check also requires that
 //! authority to have certified the writer ([`SealedFrame::verify_writer`]).
 
-use rtdb_history::certificate::{IdentityVerifier, Invalid, SealedFrame};
+use rtdb_history::certificate::{EvidenceVerifier, Invalid, SealedFrame};
 use rtdb_history::frame_facts::AlignedFacts;
 use rtdb_history::lineage::{Birth, DatabaseClass};
 pub use rtdb_history::writer_evidence::Standing;
@@ -91,13 +91,13 @@ pub enum UnrecordedAnswer {
 pub struct ReplyVerifier<'a> {
     pub(super) cell: &'a str,
     pub(super) database: [u8; 16],
-    pub(super) writers: &'a dyn IdentityVerifier,
+    pub(super) writers: &'a dyn EvidenceVerifier,
 }
 
 impl<'a> ReplyVerifier<'a> {
     /// `writers` holds the certificate authority of `cell`, which the caller obtained apart from the replies it checks.
     /// Kept evidence, because the segment can be old. But the node under suspicion presents it.
-    pub fn new(cell: &'a str, database: [u8; 16], writers: &'a dyn IdentityVerifier) -> Self {
+    pub fn new(cell: &'a str, database: [u8; 16], writers: &'a dyn EvidenceVerifier) -> Self {
         Self { cell, database, writers }
     }
 

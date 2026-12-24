@@ -601,7 +601,7 @@ impl super::WriterCore {
         let log = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
         let (domain, database) = (&self.options.domain, self.options.database);
         let kept = receipt_seals::restore_opening(
-            self.store.as_ref(), domain, &log.db, at, log.facts(), log.verifier.replication(),
+            self.store.as_ref(), domain, &log.db, at, log.facts(), log.verifier.now().replication(),
         ).await?;
         let restore = match kept {
             Some(kept) => kept,
@@ -610,7 +610,7 @@ impl super::WriterCore {
         restore.verify(&log.db, log.facts())?;
         let publication = self.flush_read().publications_under(writer_epoch)?.publication();
         let restore = receipt_seals::keep_restore_opening(
-            publication.store.as_ref(), domain, database, restore, log.facts(), log.verifier.replication(),
+            publication.store.as_ref(), domain, database, restore, log.facts(), log.verifier.now().replication(),
         ).await?;
         restore.verify(&log.db, log.facts())?;
         publication.keys.publish().await?;
@@ -1146,7 +1146,7 @@ impl Forks<'_> {
         let segment = working.value.segment().ok_or_else(invalid_restore)?;
         let end = log.kept_end(&segment, parked.through, at, &recorded.end).ok_or_else(invalid_restore)?;
         let sealed_restore = SealedRestore::decode_with_replication(
-            &recorded.sealed_restore, log.facts(), log.verifier.replication(),
+            &recorded.sealed_restore, log.facts(), log.verifier.now().replication(),
         ).map_err(restore_proof_error)?;
         if sealed_restore.sealed.genesis != segment.genesis || sealed_restore.sealed.seal != Some(end.seal()) {
             return Err(invalid_restore());
@@ -1199,7 +1199,7 @@ impl Forks<'_> {
         let end = log.keep_end(&segment, end, seal, certificate).ok_or_else(invalid_restore)?;
         let marker = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
         let frame_opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
-        let sealed_batch = rtdb_log::sealed_frame::SealedFrames::open(marker.clone(), vec![frame_opening], log.verifier.replication())
+        let sealed_batch = rtdb_log::sealed_frame::SealedFrames::open(marker.clone(), vec![frame_opening], log.verifier.now().replication())
             .map_err(restore_proof_error)?;
         let [frame_proof] = <[rtdb_log::sealed_frame::FrameProof; 1]>::try_from(sealed_batch.into_parts().1).map_err(|_| invalid_restore())?;
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore {
@@ -1242,10 +1242,10 @@ impl Forks<'_> {
         let root = self.database.flush_writer().cut_root(epoch, at, chain, at, history_floor, lane, parked.owed.clone()).await?;
         let publication = self.database.flush_read().publications_under(epoch)?.publication();
         let options = &self.database.options;
-        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.replication());
+        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication());
         let range = archive_range(&segment, at);
         let pack = if !archive.contains(range).await? {
-            let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[sealed_restore.frame.opening.clone()], log.verifier.replication())?;
+            let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[sealed_restore.frame.opening.clone()], log.verifier.now().replication())?;
             Some(archive.keep(publication.store.as_ref(), range, pack).await?)
         } else {
             None
@@ -1663,7 +1663,7 @@ impl Forks<'_> {
         ).await?;
         let publication = self.database.flush_read().publications_under(epoch)?.publication();
         let options = &self.database.options;
-        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.replication());
+        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication());
         let opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
         let range = archive_range(&segment, at);
         // The receipt comes before the evidence that the bucket keeps by position, as for a rewind: a restore that a declared
@@ -1677,14 +1677,14 @@ impl Forks<'_> {
         publication.keys.publish().await?;
         if !archive.contains(range).await? {
             let opening = opening.clone();
-            let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening], log.verifier.replication())?;
+            let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening], log.verifier.now().replication())?;
             let pack = archive.keep(publication.store.as_ref(), range, pack).await?;
             publication.keys.publish().await?;
             archive.publish(pack).await?;
         }
         let birth = if opening.header.is_genesis() && log.scoped_heads.is_some() {
             let witness = WriterSeal { genesis: segment.genesis, seal: Some(seal) };
-            let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening], log.verifier.replication())?;
+            let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening], log.verifier.now().replication())?;
             Some(SealedBirth::from_batch(batch)?)
         } else {
             None
@@ -1852,7 +1852,7 @@ impl Forks<'_> {
     ) -> Result<()> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         if scope.successor_epoch != epoch.epoch.0 { return Err(invalid_restore()); }
-        let last_restore = SealedRestore::decode_with_replication(&recorded.sealed_restore, log.facts(), log.verifier.replication()).map_err(restore_proof_error)?;
+        let last_restore = SealedRestore::decode_with_replication(&recorded.sealed_restore, log.facts(), log.verifier.now().replication()).map_err(restore_proof_error)?;
         let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;
         self.database.raise_answer_floor(recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
@@ -2004,7 +2004,7 @@ impl HiddenReceipt {
                 return Ok(Self::Unreadable),
             Err(error) => return Err(error),
         };
-        let recorded = match StoredReceipt::decode(&bytes, database, retry, log.facts(), log.verifier.replication()) {
+        let recorded = match StoredReceipt::decode(&bytes, database, retry, log.facts(), log.verifier.now().replication()) {
             Err(_) => return Ok(Self::Unreadable),
             Ok(StoredReceipt::GivenUp) => return Ok(Self::Settles),
             Ok(StoredReceipt::Saved(_)) if parked => return Ok(Self::Settles),
@@ -2093,7 +2093,7 @@ impl RecordedRestore {
     fn shown_by(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<bool> {
         use rtdb_log::scoped_head::RestoreShown;
 
-        let restore = SealedRestore::decode_with_replication(&self.sealed_restore, log.facts(), log.verifier.replication())
+        let restore = SealedRestore::decode_with_replication(&self.sealed_restore, log.facts(), log.verifier.now().replication())
             .map_err(restore_proof_error)?;
         if log.scoped_heads.is_none() {
             // Nothing hides a head here, and a head that holds the marker's position holds the marker.
@@ -2346,7 +2346,7 @@ impl ForkHistory<'_> {
         }
         use rtdb_reclaim_ledger::seal_archive::Archive;
         let options = &self.database.options;
-        let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.replication());
+        let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication());
         if let Some(birth) = rtdb_fold_persisted::history::evidence::archived_birth(&archive, |_| true).await? {
             return Ok(birth);
         }

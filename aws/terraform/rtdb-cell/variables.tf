@@ -87,7 +87,7 @@ variable "identity" {
 variable "retired_ca_pem" {
   description = <<-EOT
     Must be empty for now. It is meant for the former CAs of the cell, which would certify kept evidence and open no
-    connection. RTDB cannot yet tell kept evidence from a fresh reply, and the keepers do not have this list. So a former
+    connection. RTDB would judge kept evidence by them, but the keepers do not have this list yet. So a former
     CA stays in `identity.ca_trust_pem` for as long as the cell has data (README, "Rotate the cell's CA").
   EOT
   type = list(object({

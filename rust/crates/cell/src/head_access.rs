@@ -781,7 +781,7 @@ impl HeadAccess {
         if let Some(signed) = &birth {
             let opened = signed.opened_birth(&rtdb_history::frame_facts::AlignedFacts)?;
             if opened.class() != binding.birth.class || opened.terms() != terms
-                || !signed.witness.genesis.verify_writer_binding(log.verifier.as_ref()) {
+                || !signed.witness.genesis.verify_kept_writer_binding(log.verifier.as_ref()) {
                 return Err(keeper_refusal(Refusal::Corrupted));
             }
         }

@@ -180,7 +180,7 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'a receipt names the erases that were read before the restore was folded',
              'let erased = self.database.erasure_reader.require_reading()?.mark().clone();', ('let erased = LedgerMark::empty();',)),
             ('hold-private-rewind', "a kept end is a checked fence of the restore's own segment over its one packet",
-             '&& fence.verify_evidence(verifier).is_ok();', (';',)),
+             '&& evident(&fence);', (';',)),
             ('hold-private-rewind', "a park on a receipt replaces only the working head it was judged on, by Logkeeper's own plan",
              '        check_planned(&current.db, &head, verifier)?;\n        let mut draw', ('        let mut draw',)),
             ('hold-private-rewind', "a dropped restore segment without keepers is the one that the head's newest restore names",

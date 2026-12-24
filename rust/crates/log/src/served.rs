@@ -37,7 +37,7 @@ use std::time::Duration;
 use logkeeper::served_log::{ServedLog, ServedLogError};
 use logkeeper_contract::effects::Monotonic;
 use logkeeper_contract::{
-    BoxFuture, DbId, DbRef, Head, HeadReads, Heads, IdentityVerifier, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
+    BoxFuture, DbId, DbRef, Head, HeadReads, Heads, EvidenceVerifier, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
     ServedClaim, ServedLedger, ServedRecord, TailEnd,
 };
 use parking_lot::Mutex;
@@ -142,7 +142,7 @@ struct Opener {
     heads: Arc<dyn Heads>,
     reads: Arc<dyn HeadReads>,
     db: DbRef,
-    verifier: Arc<dyn IdentityVerifier>,
+    verifier: Arc<dyn EvidenceVerifier>,
 }
 
 /// A walk still owed: the served segment's end lies at or before `at` on its database's lineage.
@@ -199,7 +199,7 @@ pub struct Revocations {
 impl Revocations {
     /// Open the served log on first use. Check each append with the same
     /// keeper identities as the log whose readers issue these claims.
-    pub fn over(heads: Arc<dyn Heads>, reads: Arc<dyn HeadReads>, db: DbRef, verifier: Arc<dyn IdentityVerifier>) -> Self {
+    pub fn over(heads: Arc<dyn Heads>, reads: Arc<dyn HeadReads>, db: DbRef, verifier: Arc<dyn EvidenceVerifier>) -> Self {
         Self {
             opener: Opener { heads, reads, db, verifier },
             log: AsyncMutex::new(None),

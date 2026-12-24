@@ -104,7 +104,7 @@ impl DatabaseLog {
 
     async fn collect_votes(&self, segment: &SegmentRef) -> ReadResult<()> {
         if self.scoped_heads.is_none() { return Ok(()); }
-        let quorum = self.verifier.replication().quorum();
+        let quorum = self.verifier.now().replication().quorum();
         let stamps = self.segments.stamp(segment).await?;
         let Some(end) = quorum_end(&stamps, quorum).filter(|end| *end >= segment.genesis.base) else { return Ok(()) };
         let links = if stamps.stamps.iter().any(|vote| vote.accepted > end) {

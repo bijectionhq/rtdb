@@ -1621,6 +1621,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fault-sites"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cd05225f80979844e6370a6a36f1af27da16452d#cd05225f80979844e6370a6a36f1af27da16452d"
+
+[[package]]
 name = "ff"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2292,7 +2297,7 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cd05225f80979844e6370a6a36f1af27da16452d#cd05225f80979844e6370a6a36f1af27da16452d"
 dependencies = [
  "aws-sdk-kms",
  "bytes",
@@ -2413,7 +2418,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cd05225f80979844e6370a6a36f1af27da16452d#cd05225f80979844e6370a6a36f1af27da16452d"
 dependencies = [
  "bytes",
  "futures",
@@ -2431,7 +2436,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-contract"
 version = "0.24.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cd05225f80979844e6370a6a36f1af27da16452d#cd05225f80979844e6370a6a36f1af27da16452d"
 dependencies = [
  "bytes",
  "ed25519-dalek",
@@ -2448,12 +2453,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-durable"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cd05225f80979844e6370a6a36f1af27da16452d#cd05225f80979844e6370a6a36f1af27da16452d"
 
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cd05225f80979844e6370a6a36f1af27da16452d#cd05225f80979844e6370a6a36f1af27da16452d"
 dependencies = [
  "crc32fast",
  "libc",
@@ -2468,12 +2473,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cd05225f80979844e6370a6a36f1af27da16452d#cd05225f80979844e6370a6a36f1af27da16452d"
 
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cd05225f80979844e6370a6a36f1af27da16452d#cd05225f80979844e6370a6a36f1af27da16452d"
 dependencies = [
  "aws-sdk-s3",
  "bytes",
@@ -2496,12 +2501,11 @@ dependencies = [
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=cd05225f80979844e6370a6a36f1af27da16452d#cd05225f80979844e6370a6a36f1af27da16452d"
 dependencies = [
  "bytes",
  "logkeeper-contract",
  "logkeeper-law",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -3785,6 +3789,7 @@ dependencies = [
 name = "rtdb-effects"
 version = "0.1.0"
 dependencies = [
+ "fault-sites",
  "futures-util",
  "libc",
  "logkeeper-contract",
@@ -5732,7 +5737,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

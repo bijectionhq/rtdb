@@ -126,7 +126,7 @@ mod tests {
             let log = tier.log().unwrap();
             // Even with one keeper witness refused, quorum succeeds.
             let signed = log.witness(&scope).await.unwrap();
-            let interval = signed.check(&cell, keepers.verifier().as_ref()).unwrap();
+            let interval = signed.check(&cell, keepers.verifier().now()).unwrap();
             assert!(interval.lo <= interval.hi);
 
             // Stop two zones -> witness loses quorum.
@@ -146,7 +146,7 @@ mod tests {
                 keepers.start(m.keeper, KeeperMedia::Retained, skew).unwrap();
             }
             let signed_after = log.witness(&scope).await.unwrap();
-            assert!(signed_after.check(&cell, keepers.verifier().as_ref()).is_ok());
+            assert!(signed_after.check(&cell, keepers.verifier().now()).is_ok());
         });
 
         assert!(det.trace().iter().any(|e| {

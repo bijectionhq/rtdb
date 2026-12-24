@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper_contract::{CellId, DbId, DbRef, DomainId, IdentityVerifier, NoRoots, NodeId, PoolId, RootFetch};
+use logkeeper_contract::{CellId, DbId, DbRef, DomainId, EvidenceVerifier, NoRoots, NodeId, PoolId, RootFetch};
 use logkeeper_testkit::conformance::{LogHarness, run_advances, run_moves};
 use logkeeper::{KeeperSet, Log, LogConfig, MemoryRegisters};
 use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
@@ -79,7 +79,7 @@ impl LogHarness for KeeperHarness {
         [n; 32]
     }
 
-    fn verifier(&self) -> Arc<dyn IdentityVerifier> {
+    fn verifier(&self) -> Arc<dyn EvidenceVerifier> {
         self.keepers.identities()
     }
 }
@@ -136,7 +136,7 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     let ended = client.seal(declare(lost.clone())).await.unwrap().into_head();
     let Head::End { end: Lsn(0), basis: RootBasis::Lost { certificate, .. }, .. } = &ended.value
     else { panic!("loss before any checkpoint must return to the empty birth") };
-    certificate.verify(&segment, hot.version, data.verifier().as_ref()).unwrap();
+    certificate.verify(&segment, hot.version, data.verifier().now()).unwrap();
     process.settle(&db, &ended.value);
     assert!(process.raised().is_empty());
     process.settle_owed(&client).await.unwrap();

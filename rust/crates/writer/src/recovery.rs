@@ -262,8 +262,8 @@ pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<
 /// readable. In particular this must precede every subtraction from base.
 fn check_anchor(log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis) -> Result<()> {
     let verifier = log.verifier.as_ref();
-    if !genesis.db.same_database(&log.db) || !genesis.well_formed_with_replication(verifier.replication())
-        || !genesis.verify_writer_binding(verifier)
+    if !genesis.db.same_database(&log.db) || !genesis.well_formed_with_replication(verifier.now().replication())
+        || !genesis.verify_kept_writer_binding(verifier)
     {
         return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The replay anchor failed verification")));
     }
@@ -705,7 +705,7 @@ mod tests {
         let mut genesis = successor.genesis;
         let Predecessor::Segment { fence, end, chain, .. } = &mut genesis.predecessor else { unreachable!() };
         fence.replies.truncate(1);
-        assert_eq!(fence.check(&prior, log.verifier.as_ref()), Ok((*end, *chain, false)));
+        assert_eq!(fence.check(&prior, log.verifier.now()), Ok((*end, *chain, false)));
         let refused = walk(&log, store.as_ref(), &SegmentRef::new(genesis)).await.unwrap_err();
         assert_eq!(refused.code.name, "rtdb/predecessor-unsigned");
     }

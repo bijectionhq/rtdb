@@ -326,7 +326,7 @@ impl crate::segment_log::SeatedLog {
         let round = stamps.verify_online_round(
             &stand.segment.genesis.header(),
             nonce,
-            self.log.verifier.as_ref(),
+            self.log.verifier.now(),
             round_time,
             self.log.policy_floor(),
         ).map_err(unwitnessed)?;
@@ -458,7 +458,7 @@ impl KeeperTime {
         let round_time = timer.elapsed_us().map_err(unwitnessed)?;
         let round = witnessed.verify_online_round(
             &self.log.db.cell,
-            self.log.verifier.as_ref(),
+            self.log.verifier.now(),
             round_time,
             requested_floor,
         ).map_err(unwitnessed)?;
@@ -527,7 +527,7 @@ impl crate::DatabaseLog {
         let verified = round.verify_online_round(
             &segment.genesis.header(),
             nonce,
-            self.verifier.as_ref(),
+            self.verifier.now(),
             round_time,
             self.policy_floor(),
         ).map_err(unwitnessed)?;
@@ -542,8 +542,8 @@ impl crate::DatabaseLog {
         let distinct = stamps.keepers();
         let nonce = stamps.nonce.as_ref().filter(|nonce| **nonce != [0; 32])
             .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
-        if distinct < self.verifier.replication().quorum() || distinct != stamps.stamps.len()
-            || !stamps.check(&segment.genesis.header(), Some(nonce), self.verifier.as_ref())
+        if distinct < self.verifier.now().replication().quorum() || distinct != stamps.stamps.len()
+            || !stamps.check(&segment.genesis.header(), Some(nonce), self.verifier.now())
         {
             return Err(unwitnessed("the stamp round does not name a quorum of this segment"));
         }
@@ -839,7 +839,7 @@ mod tests {
         let mut wrong = stamps.nonce.unwrap();
         wrong[0] ^= 1;
         assert!(stamps.verify_online_round(
-            &segment.genesis.header(), &wrong, log.verifier.as_ref(), logkeeper_testkit::measured(2), log.policy_floor(),
+            &segment.genesis.header(), &wrong, log.verifier.now(), logkeeper_testkit::measured(2), log.policy_floor(),
         ).is_err());
         let mut replacement = seat.clone();
         replacement.epoch = WriterEpoch(head.version.0 + 1);

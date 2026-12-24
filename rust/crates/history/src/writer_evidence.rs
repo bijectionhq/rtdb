@@ -114,7 +114,7 @@ impl WriterSegment {
 
     /// Checks that `trust` certified this segment's writer key at the time its genesis was issued.
     /// The caller supplies the authority of the cell it asked. The genesis cannot name its own.
-    pub fn verify_writer(&self, trust: &dyn crate::certificate::IdentityVerifier) -> Result<(), Invalid> {
+    pub fn verify_writer(&self, trust: &dyn crate::certificate::EvidenceVerifier) -> Result<(), Invalid> {
         crate::certificate::verify_writer(&self.0, trust)
     }
 

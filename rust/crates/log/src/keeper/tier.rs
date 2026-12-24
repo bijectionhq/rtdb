@@ -13,7 +13,7 @@ use std::{
 use logkeeper::{
     KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
 };
-use logkeeper_contract::{CellId, IdentityVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, Refusal, Replication, RootFetch, Scope, SegmentKeys, Zone};
+use logkeeper_contract::{CellId, EvidenceVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, Refusal, Replication, RootFetch, Scope, SegmentKeys, Zone};
 
 use super::KeeperDirectory;
 use crate::scoped_head::{RootTime, ScopedHeadRegisters, read_error};
@@ -70,12 +70,18 @@ impl Scale {
 /// The keeper transport's own deadline on one call (`logkeeper_net`'s `CALL_TIMEOUT`, which it does not export).
 const KEEPER_TRANSPORT_CALL: Duration = Duration::from_secs(30);
 
-/// The longest [`LogConfig::call_timeout`] a tier accepts: 10 s. Logkeeper's client gives a held advance read up to
+/// The longest [`LogConfig::call_timeout`] a tier accepts: 5 s, Logkeeper's own bound, because an operator who changes
+/// the keeper admission waits that long for a call in flight. It also keeps a held read inside the transport's deadline:
+/// Logkeeper's client gives a held advance read up to
 /// [`MAX_ADVANCE_HOLD_MS`] of hold and then `call_timeout` (`KeeperIo::call_within`), and the keeper transport ends any
 /// call after [`KEEPER_TRANSPORT_CALL`]; past this bound a held read the keeper answers late would end as a transport
 /// timeout rather than as the keeper's answer.
-pub const MAX_CALL_TIMEOUT: Duration =
-    KEEPER_TRANSPORT_CALL.saturating_sub(Duration::from_millis(MAX_ADVANCE_HOLD_MS as u64));
+pub const MAX_CALL_TIMEOUT: Duration = Duration::from_secs(logkeeper_law::LONGEST_CALL_SECS as u64);
+
+const _: () = assert!(
+    MAX_CALL_TIMEOUT.as_millis() + MAX_ADVANCE_HOLD_MS as u128 <= KEEPER_TRANSPORT_CALL.as_millis(),
+    "a held read and its call end before the keeper transport ends them",
+);
 
 /// Why [`LogTier::new`] refuses its configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,7 +101,7 @@ impl std::fmt::Display for TierRefusal {
         match self {
             Self::Quiet { quiet, quiet_ms } => write!(f, "the writer silence {quiet:?} is not the cell's q of {quiet_ms} ms"),
             Self::CallTimeout { call_timeout } => write!(
-                f, "the keeper call timeout {call_timeout:?} is over {MAX_CALL_TIMEOUT:?}: a held read and its call would outlast the keeper transport's {KEEPER_TRANSPORT_CALL:?}",
+                f, "the keeper call timeout {call_timeout:?} is over {MAX_CALL_TIMEOUT:?}, the longest that a change of the keeper admission waits for",
             ),
             Self::Config(reason) => f.write_str(reason),
             Self::LocalScope => f.write_str("the local keeper identity must certify the log tier's cell and data pool"),
@@ -162,7 +168,7 @@ impl KeeperBoundary {
     }
 
     /// The verifier for RTDB's checks over this boundary's client evidence.
-    pub fn verifier(&self, standard: Arc<dyn IdentityVerifier>) -> Arc<dyn IdentityVerifier> {
+    pub fn verifier(&self, standard: Arc<dyn EvidenceVerifier>) -> Arc<dyn EvidenceVerifier> {
         match self {
             Self::Standard { .. } => standard,
             Self::LocalSingleKeeper { identity, .. } => {
@@ -180,7 +186,7 @@ pub struct LogTier {
     cell: CellId,
     pool: PoolId,
     config: LogConfig,
-    verifier: Arc<dyn IdentityVerifier>,
+    verifier: Arc<dyn EvidenceVerifier>,
     /// Where every pool's log client keeps each segment's data key `K_S`, wrapped under the pool's KEK (IDEAL §0.1).
     segment_keys: Arc<dyn SegmentKeys>,
     /// What every client fetches a checkpoint's root through when it verifies one.
@@ -212,7 +218,7 @@ impl LogTier {
         pool: PoolId,
         quiet_ms: u64,
         config: LogConfig,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
         roots: Arc<dyn RootFetch>,
         ports: NodePorts,

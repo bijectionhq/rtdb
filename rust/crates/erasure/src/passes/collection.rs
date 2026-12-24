@@ -1760,7 +1760,7 @@ impl Reclamation<'_> {
             let candidate = self.storage.parked_retention_floor(log, &observed.head, witnessed).await?;
             if candidate.position > floor.position {
                 let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
-                    self.storage.store().as_ref(), self.storage.domain_name(), db, log.verifier.replication(),
+                    self.storage.store().as_ref(), self.storage.domain_name(), db, log.verifier.now().replication(),
                 );
                 // The floor's signed home frame gives the physical boundary the raise is judged at (engine audit A9).
                 let Some(boundary) = archive.signed_floor(rtdb_value::coord::Version(candidate.position), observed.head.value.recorded(), self.storage.frame_facts()).await? else {
@@ -1984,7 +1984,7 @@ impl Reclamation<'_> {
         } else if lost {
             return Ok(Collected::default());
         }
-        let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.replication());
+        let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.now().replication());
         let owed = match (log, head) {
             (Some(log), Some(head)) => records.segments_owed_a_drop(log, &head.value).await?,
             _ => BTreeSet::new(),
@@ -3186,7 +3186,7 @@ impl Reclamation<'_> {
             collected.deleted += final_collected.deleted;
             collected.pending += final_collected.pending;
         }
-        let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.replication());
+        let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.now().replication());
         collected.deleted += self.collect_orphans(&mut family, db_id, None, replication, &BTreeSet::new()).await?.deleted;
         if collected.pending > 0
             && !self.certified_leaf_birth_release(&mut family, db_id, &mut collected).await?

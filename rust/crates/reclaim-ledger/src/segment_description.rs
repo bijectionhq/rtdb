@@ -64,7 +64,7 @@ impl SegmentDescriptions<'_> {
     /// answer leaves the keepers' answer as it was.
     async fn archived(&self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn) -> Option<SegmentRetirementProbe> {
         let described = async {
-            let archive = Archive::new(self.store, self.domain, log.database(), log.verifier.replication());
+            let archive = Archive::new(self.store, self.domain, log.database(), log.verifier.now().replication());
             let Some(frame) = archive.cut(base).await? else { return Ok(None); };
             // An empty segment has no pack, and the one found there belongs to another.
             if frame.witness.genesis.id() != id { return Ok(None); }

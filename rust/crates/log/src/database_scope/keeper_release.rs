@@ -15,16 +15,17 @@ use std::{future::Future, sync::Arc, time::Duration};
 use futures::future::{Either, join_all, select};
 use logkeeper::KeeperPort;
 use logkeeper_contract::{
-    D_SEG, DbRef, EndCause, Head, IdentityVerifier, MAX_WITNESS_STEP, Member, Predecessor, ReadResult, Refusal, ReleaseAnswer,
+    D_SEG, DbRef, EndCause, Head, EvidenceVerifier, MAX_WITNESS_STEP, Member, Predecessor, ReadResult, Refusal, ReleaseAnswer,
     RootBasis, SegmentGenesis, SegmentHeader, SegmentId, SegmentRef, SignedDrop, effects::Monotonic,
 };
 use logkeeper_proto::{SegReply, SegRequest};
 
 use super::{DatabaseLog, PoolLog, RegionalSegmentDrop};
-use crate::{keeper::MAX_CALL_TIMEOUT, unread::accounting::{Owes, owes}};
+use crate::unread::accounting::{Owes, owes};
 
-/// How long one request to one keeper may take in a release pass.
-pub const RELEASE_CALL_TIMEOUT: Duration = MAX_CALL_TIMEOUT;
+/// How long one request to one keeper may take in a release pass. A release appends nothing, so Logkeeper's bound on
+/// `LogConfig::call_timeout` does not limit it.
+pub const RELEASE_CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Requests one member can be sent in one release pass, one after the other: Logkeeper's release fences a member that
 /// has not seen the segment fenced, then drops it again. One whose store is recorded as destroyed is then asked once more.
@@ -126,16 +127,16 @@ impl OwnKeepers {
 /// in a file.
 /// Fresh evidence, however old the segment is: a signed drop settles a duty and is always asked for.
 fn gave_up(
-    answer: Option<&SegReply>, member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier,
+    answer: Option<&SegReply>, member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn EvidenceVerifier,
 ) -> bool {
-    matches!(answer, Some(SegReply::Dropped(signed)) if signed.settles(member, segment, issued_by_ms, verifier))
+    matches!(answer, Some(SegReply::Dropped(signed)) if signed.settles(member, segment, issued_by_ms, verifier.now()))
 }
 
 /// The same judgement over the signed drops that a `Maintenance::release` answered: a member is released only by a
 /// signed drop of its own store.
 /// Fresh evidence, as in [`gave_up`].
-fn released_by(dropped: &[SignedDrop], member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier) -> bool {
-    dropped.iter().any(|signed| signed.settles(member, segment, issued_by_ms, verifier))
+fn released_by(dropped: &[SignedDrop], member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn EvidenceVerifier) -> bool {
+    dropped.iter().any(|signed| signed.settles(member, segment, issued_by_ms, verifier.now()))
 }
 
 /// Judges the members of `recorded`, whose stores an operator recorded as destroyed, once each was asked. `owing` holds those

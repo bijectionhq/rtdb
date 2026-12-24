@@ -10,7 +10,7 @@ pub(crate) use async_trait::async_trait;
 pub(crate) use bytes::Bytes;
 pub(crate) use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef,
-    FenceCertificate, FetchedRoot, Fresh, Head, HeadReads, HeadVersion, Heads, IdentityVerifier,
+    FenceCertificate, FetchedRoot, Fresh, Head, HeadReads, HeadVersion, Heads, EvidenceVerifier,
     KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode, AcceptedPage, PoolId, Query, ReadResult,
     Refusal, RootBasis, RootFetch, Scope, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
     Witnessed, WriteError, WriteResult, Writer as LogWriter,
@@ -335,7 +335,7 @@ impl SharedLog {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
+    pub fn verifier(&self) -> Arc<dyn EvidenceVerifier> {
         self.world().identities()
     }
 

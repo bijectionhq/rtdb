@@ -13,7 +13,7 @@
 //! database's answer never reaches a client as single-log evidence.
 
 
-pub use logkeeper_contract::IdentityVerifier;
+pub use logkeeper_contract::EvidenceVerifier;
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
 use rtdb_value::{coord::{HOME_OWNER, Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
@@ -104,7 +104,7 @@ pub struct CertifiedSegment(SegmentGenesis);
 
 impl CertifiedSegment {
     /// The segment `id` that `genesis` digests to, under a writer `trust` certified.
-    pub fn decode(id: &[u8], genesis: &[u8], trust: &dyn IdentityVerifier) -> Result<Self, Invalid> {
+    pub fn decode(id: &[u8], genesis: &[u8], trust: &dyn EvidenceVerifier) -> Result<Self, Invalid> {
         if genesis.len() > MAX_GENESIS_BYTES { return Err(Invalid::Malformed); }
         let genesis = SegmentGenesis::decode(genesis).ok_or(Invalid::Malformed)?;
         if genesis.id().0.to_be_bytes().as_slice() != id { return Err(Invalid::Malformed); }
@@ -164,9 +164,9 @@ fn decode_opening<S: AsRef<[u8]>>(
 }
 
 /// `trust` certified the genesis's writer key, and the segment has the replication those anchors require.
-pub(crate) fn verify_writer(genesis: &SegmentGenesis, trust: &dyn IdentityVerifier) -> Result<(), Invalid> {
-    let shaped = genesis.well_formed_with_replication(trust.replication());
-    if !crate::writer_evidence::certifies(shaped, || genesis.verify_writer_binding(trust)) {
+pub(crate) fn verify_writer(genesis: &SegmentGenesis, trust: &dyn EvidenceVerifier) -> Result<(), Invalid> {
+    let shaped = genesis.well_formed_with_replication(trust.now().replication());
+    if !crate::writer_evidence::certifies(shaped, || genesis.verify_kept_writer_binding(trust)) {
         return Err(Invalid::Writer);
     }
     Ok(())
@@ -224,7 +224,7 @@ impl SealedFrame {
 
     /// Whether signatures show this frame committed: its seal's, or those `proof` adds. The caller has authenticated the
     /// frame and its writer.
-    pub fn committed(&self, proof: &crate::commit_proof::CommitProof, trust: &dyn IdentityVerifier) -> Result<bool, Invalid> {
+    pub fn committed(&self, proof: &crate::commit_proof::CommitProof, trust: &dyn EvidenceVerifier) -> Result<bool, Invalid> {
         proof.commits(&self.genesis, &self.seal, self.position()?, trust)
     }
 
@@ -236,7 +236,7 @@ impl SealedFrame {
 
     /// Checks that `trust` certified the writer whose key signs this segment, at the time its genesis was issued.
     /// The seal alone proves only that the frame agrees with the key its own genesis carries.
-    pub fn verify_writer(&self, trust: &dyn IdentityVerifier) -> Result<(), Invalid> {
+    pub fn verify_writer(&self, trust: &dyn EvidenceVerifier) -> Result<(), Invalid> {
         verify_writer(&self.genesis, trust)
     }
 
@@ -382,7 +382,7 @@ pub enum Verdict {
 /// Judges a reply's cut evidence for database `database` at `v`. The one entry every path takes.
 pub fn judge(
     evidence: &CutEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
-    keepers: Option<&dyn IdentityVerifier>,
+    keepers: Option<&dyn EvidenceVerifier>,
 ) -> Result<Verdict, Invalid> {
     match evidence {
         CutEvidence::SingleLog { frame } => {
@@ -418,7 +418,7 @@ fn open_single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<Op
 /// Admits an owner page or a pass's opening cut on the single-log version line.
 pub fn verify_single_log_owner_cut(
     frame: &SealedFrame, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
-    keepers: Option<&dyn IdentityVerifier>,
+    keepers: Option<&dyn EvidenceVerifier>,
 ) -> Result<Verified, Invalid> {
     let opened = open_single_log(frame, database, v)?;
     let [window] = selection.windows.as_slice() else {
@@ -447,7 +447,7 @@ pub fn verify_single_log_owner_cut(
 
 fn verify_single_log_time_witness(
     frame: &SealedFrame, judge: &OpenedFrame, incarnation: HomeLsn, database: [u8; 16], through: u64,
-    witness: Option<&SingleLogTimeWitness>, keepers: Option<&dyn IdentityVerifier>,
+    witness: Option<&SingleLogTimeWitness>, keepers: Option<&dyn EvidenceVerifier>,
 ) -> Result<Option<Timestamp>, Invalid> {
     let checked_idle = |sealed: &SealedFrame, opened: &OpenedFrame| {
         let keepers = keepers.ok_or(Invalid::Judge)?;
@@ -478,7 +478,7 @@ mod tests {
 
     use logkeeper_contract::{
         BatchSeal, Caller, CellId, ClockBounds, DbId, DbRef, DomainId, ED25519, FeedKey,
-        IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member,
+        IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member,
         NodeId, PlainCommitmentPath, PoolId, PoolName, PositionState, Predecessor, Replication,
         RootBasis, SegmentGenesis, SegmentHeader, SegmentId, SignKind, SignedPosition, Signer,
         Stamps, ZERO_NONCE, Zone, plain_root, verify_signature,
@@ -626,6 +626,28 @@ mod tests {
             _signature: &IdentitySignature,
         ) -> Option<Caller> {
             None
+        }
+
+        fn snapshot(&self) -> Option<std::sync::Arc<dyn IdentityVerifier>> { None }
+    }
+
+    impl EvidenceVerifier for TestVerifier {
+        fn now(&self) -> &dyn IdentityVerifier { self }
+
+        fn unchanging(&self) -> Option<std::sync::Arc<dyn EvidenceVerifier>> { None }
+
+        fn kept_identity(&self, id: KeeperId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Zone> {
+            self.verify_identity(id, at_ms, kind, bytes, signature)
+        }
+
+        fn kept_keeper_node(
+            &self, id: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+        ) -> bool {
+            self.verify_keeper_node(id, cell, at_ms, kind, bytes, signature)
+        }
+
+        fn kept_caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
+            self.verify_caller(at_ms, kind, bytes, signature)
         }
     }
 
@@ -1348,7 +1370,7 @@ mod tests {
             owner: HOME_OWNER,
             witness: Some(SingleLogTimeWitness::Judge),
         };
-        let check = |frame: &SealedFrame, v: &dyn IdentityVerifier| {
+        let check = |frame: &SealedFrame, v: &dyn EvidenceVerifier| {
             verify_single_log_owner_cut(
                 frame,
                 database,

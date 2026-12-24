@@ -102,7 +102,7 @@
         "rust/crates/log/src/given_up.rs"
       ],
       "require": {
-        "a loss gives a restore up only by Logkeeper's own rule": "certificate\\.verify\\(segment, version, verifier\\)\\.map\\(\\|\\(\\)\\| Self\\(\\(\\)\\)\\)"
+        "a loss gives a restore up only by Logkeeper's own rule": "certificate\\.verify\\(segment, version, verifier\\.now\\(\\)\\)\\.map\\(\\|\\(\\)\\| Self\\(\\(\\)\\)\\)"
       }
     },
     {

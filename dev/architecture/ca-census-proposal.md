@@ -1,6 +1,6 @@
 # Proposal: which evidence still needs a former CA
 
-**This is a proposal. None of it is built, and no CA can be retired yet:** RTDB refuses an entry of `retired_ca_pem` until Logkeeper has its part ([proposal](logkeeper-retired-ca-proposal.md)). This page answers the two questions of an operator who rotates a cell's CA ("Rotate the cell's CA" in `aws/terraform/rtdb-cell/README.adoc`):
+**This is a proposal. None of it is built, and no CA can be retired yet:** RTDB refuses an entry of `retired_ca_pem` until the rollout checks the list ([what is left](logkeeper-verifier-split.md)). This page answers the two questions of an operator who rotates a cell's CA ("Rotate the cell's CA" in `aws/terraform/rtdb-cell/README.adoc`):
 
 1. Which databases would take no write if the old CA left the trust anchors now?
 2. May an entry of `retired_ca_pem` be removed?

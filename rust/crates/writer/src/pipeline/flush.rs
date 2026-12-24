@@ -2219,7 +2219,7 @@ impl FlushWriter<'_> {
                             .collect();
                         let options = &database.options;
                         let accounted = rtdb_reclaim_ledger::seal_archive::Archive::new(
-                            database.store.as_ref(), &options.domain, options.database, log.verifier.replication(),
+                            database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication(),
                         ).accounted_below(barrier_end).await?;
                         if accounted.is_none() {
                             tracing::error!(database = %options.database, barrier = barrier_end.0,

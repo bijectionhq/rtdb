@@ -1,7 +1,7 @@
 //! Public metadata authenticated by the log writer's batch seal.
 
 use sha2::{Digest as _, Sha256};
-use logkeeper_contract::{BatchSeal, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentHeader, SegmentId};
+use logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentHeader, SegmentId};
 use std::collections::{BTreeMap, BTreeSet};
 use crate::lineage::Birth;
 use crate::fork_filter::ForkFilter;
@@ -315,7 +315,7 @@ pub struct ContinuingHeader {
 }
 
 mod idle;
-pub use idle::IdleRound;
+pub use idle::{IdleRound, RoundJudge};
 
 /// Authenticated widening floor and rolled-over predecessor segment headers
 /// attached to an idle Beacon frame (`IDLE_BEACON`).
@@ -401,37 +401,33 @@ impl ContinuingHeader {
 ///
 /// Every round (`fresh` and each unfolded append round, including rolled-over
 /// predecessor tail segments) is verified against its segment header and
-/// `verifier`, and each keeper reading is widened by
+/// `judge`, and each keeper reading is widened by
 /// `stamp.clock_bounds.union(floor)` (never shrinking any keeper's signed
 /// bounds). Neither process state nor node deployment configuration participates
 /// in the derivation during verification or replay, so writer sealing, log
 /// reopen/replay, and offline certificate verification derive the exact same
 /// [`logkeeper_contract::SafeLowerBound`].
 ///
-/// Fresh evidence while a Beacon is sealed, and kept evidence whenever its frame is read again.
+/// The writer that seals a Beacon judges its rounds as fresh evidence, and a reader of the frame as kept evidence.
+/// `judge` says which.
 pub fn derive_idle_witness(
     genesis: &SegmentHeader,
     tail: Option<&BTreeMap<SegmentId, SegmentHeader>>,
     rounds: &[IdleRound],
     at: Lsn,
-    verifier: &dyn IdentityVerifier,
+    judge: RoundJudge<'_>,
     floor: logkeeper_contract::ClockBounds,
 ) -> Option<logkeeper_contract::SafeLowerBound> {
     if !floor.is_valid() {
         return None;
     }
     let (fresh, appends) = rounds.split_last()?;
-    if !fresh.check(genesis, at, verifier)
+    if !fresh.check(genesis, at, judge)
         || !appends.is_sorted_by(|earlier, later| earlier.through < later.through)
     {
         return None;
     }
-    let fresh_nonce = fresh.stamps.nonce.as_ref()?;
-    let fresh_bound = fresh
-        .stamps
-        .offline_bounds(genesis, fresh_nonce, verifier, floor)
-        .ok()?
-        .lower_bound();
+    let fresh_bound = judge.asked_bound(&fresh.stamps, genesis, floor)?;
     let mut proven_lo = fresh_bound.as_micros();
     let mut union_bounds = fresh_bound.clock_bounds();
     let mut referenced_older = BTreeSet::new();
@@ -443,13 +439,10 @@ pub fn derive_idle_witness(
             referenced_older.insert(segment);
             tail.and_then(|tail| tail.get(&segment))
         }?;
-        if !round.check_append(genesis, header, at, verifier) {
+        if !round.check_append(genesis, header, at, judge) {
             return None;
         }
-        let append_bound = round
-            .stamps
-            .append_lower_bound(header, verifier, floor)
-            .ok()?;
+        let append_bound = judge.append_bound(&round.stamps, header, floor).ok()?;
         proven_lo = proven_lo.max(append_bound.as_micros());
         union_bounds = union_bounds.union(append_bound.clock_bounds())?;
     }
@@ -591,7 +584,8 @@ impl FrameHeader {
     /// Verifies an idle Beacon header's signed rounds under its durable widening
     /// floor (`stamp.clock_bounds.union(floor)`) and checks that
     /// `ContinuingTime::Idle` equals the exact derived lower bound.
-    pub fn checked_idle_witness(&self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier) -> Option<Timestamp> {
+    /// The witness of a stored frame. Kept evidence.
+    pub fn checked_idle_witness(&self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn EvidenceVerifier) -> Option<Timestamp> {
         self.checked_idle_witness_bound(genesis, at, verifier).map(|bound| Timestamp(bound.as_micros()))
     }
 
@@ -599,19 +593,33 @@ impl FrameHeader {
     /// floor and returns its authenticated [`logkeeper_contract::SafeLowerBound`]
     /// (carrying the union of the signed keeper bounds and widening floor) iff
     /// `ContinuingTime::Idle` equals the exact derived lower bound from
-    /// [`derive_idle_witness`].
+    /// [`derive_idle_witness`]. Kept evidence.
     pub fn checked_idle_witness_bound(
         &self,
         genesis: &SegmentHeader,
         at: Lsn,
-        verifier: &dyn IdentityVerifier,
+        verifier: &dyn EvidenceVerifier,
+    ) -> Option<logkeeper_contract::SafeLowerBound> {
+        self.judged_idle_witness(genesis, at, RoundJudge::Kept(verifier))
+    }
+
+    /// [`Self::checked_idle_witness_bound`] for the writer that seals this header now. Fresh evidence.
+    pub fn sealed_idle_witness(
+        &self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier,
+    ) -> Option<logkeeper_contract::SafeLowerBound> {
+        self.judged_idle_witness(genesis, at, RoundJudge::Fresh(verifier))
+    }
+
+    /// The rule of both.
+    fn judged_idle_witness(
+        &self, genesis: &SegmentHeader, at: Lsn, judge: RoundJudge<'_>,
     ) -> Option<logkeeper_contract::SafeLowerBound> {
         let Self::Continuing(next) = self else { return None };
         let lo = self.idle_witness()?;
         if self.segment() != genesis.id() {
             return None;
         }
-        let proven = derive_idle_witness(genesis, next.idle_tail(), self.idle_rounds(), at, verifier, next.idle_floor())?;
+        let proven = derive_idle_witness(genesis, next.idle_tail(), self.idle_rounds(), at, judge, next.idle_floor())?;
         (proven.as_micros() == lo.0).then_some(proven)
     }
 

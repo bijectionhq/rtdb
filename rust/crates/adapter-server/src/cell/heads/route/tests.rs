@@ -2086,7 +2086,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
-    let verifier: Arc<dyn logkeeper_contract::IdentityVerifier> = fixture.memory.identities();
+    let verifier: Arc<dyn logkeeper_contract::EvidenceVerifier> = fixture.memory.identities();
     let first = 9i64.to_be_bytes();
     writer.append(Lsn(1), vec![evidence_record(writer.segment().id, &first)], AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
     writer.roll(writer.segment().id, None).await.unwrap();
@@ -3001,7 +3001,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
-    let verifier: Arc<dyn logkeeper_contract::IdentityVerifier> = fixture.memory.identities();
+    let verifier: Arc<dyn logkeeper_contract::EvidenceVerifier> = fixture.memory.identities();
     for at in 1_u64..=3 {
         writer.append(Lsn(at), vec![evidence_record(segment.id, &at.to_be_bytes())], AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
     }

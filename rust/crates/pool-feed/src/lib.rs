@@ -1179,10 +1179,10 @@ impl PoolFeedVerifier {
 
     pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> bool {
         let verifier = self.log.verifier.as_ref();
-        if !genesis.well_formed_with_replication(verifier.replication()) || genesis.db.cell != self.log.scope.cell || genesis.db.pool != self.log.scope.pool {
+        if !genesis.well_formed_with_replication(verifier.now().replication()) || genesis.db.cell != self.log.scope.cell || genesis.db.pool != self.log.scope.pool {
             return false;
         }
-        if !genesis.verify_writer_binding(verifier) {
+        if !genesis.verify_kept_writer_binding(verifier) {
             return false;
         }
         match &genesis.predecessor {
@@ -1342,7 +1342,7 @@ impl PoolFeedVerifier {
             }
             through = Lsn(page.from.0 - 1);
             for (at, _) in page.records.iter().rev() {
-                let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, *at, log.verifier.replication())?;
+                let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, *at, log.verifier.now().replication())?;
                 if let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)? {
                     return Ok(WatchTime::Batch(time.0));
                 }

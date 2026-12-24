@@ -14,7 +14,7 @@
 mod bound_step;
 
 use bound_step::{Shows, anchor_holds, frame_shows, proves_every_row};
-use logkeeper_contract::IdentityVerifier;
+use logkeeper_contract::EvidenceVerifier;
 use rtdb_value::codec::image;
 use sha2::{Digest as _, Sha256};
 
@@ -323,7 +323,7 @@ pub struct ReturnedRowAudit<'a> {
 pub struct AuditScope<'a> {
     pub cell: &'a str,
     pub database: [u8; 16],
-    pub identities: &'a dyn IdentityVerifier,
+    pub identities: &'a dyn EvidenceVerifier,
 }
 
 /// Every returned row is proved.
@@ -487,7 +487,7 @@ mod tests {
     use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, hiding_digest, record_leaf};
     use logkeeper_contract::{
         BatchSeal, Caller, CellId, Checkpoint, CheckpointEvidence, ClockBounds, DbId, DbRef, DomainId, ED25519, FeedKey,
-        FenceCertificate, IdentitySignature, IdentitySigner, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch, PoolId, PoolName,
+        FenceCertificate, IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch, PoolId, PoolName,
         PositionState, Predecessor, Role, SegmentGenesis, SignKind, SignedPosition, Signer, StoreIncarnation, ZERO_NONCE, Zone,
         chain_base, plain_root, verify_signature,
     };
@@ -539,6 +539,28 @@ mod tests {
             signed_by(&writer(1).key, kind, bytes, signature).then(|| Caller {
                 key: [1; 32], node: NodeId(1), cell: CellId::new("test-cell").unwrap(), role: Role::Writer(pool()),
             })
+        }
+
+        fn snapshot(&self) -> Option<std::sync::Arc<dyn IdentityVerifier>> { None }
+    }
+
+    impl EvidenceVerifier for Cell {
+        fn now(&self) -> &dyn IdentityVerifier { self }
+
+        fn unchanging(&self) -> Option<std::sync::Arc<dyn EvidenceVerifier>> { None }
+
+        fn kept_identity(&self, id: KeeperId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Zone> {
+            self.verify_identity(id, at_ms, kind, bytes, signature)
+        }
+
+        fn kept_keeper_node(
+            &self, id: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+        ) -> bool {
+            self.verify_keeper_node(id, cell, at_ms, kind, bytes, signature)
+        }
+
+        fn kept_caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
+            self.verify_caller(at_ms, kind, bytes, signature)
         }
     }
 

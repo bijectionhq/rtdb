@@ -5,7 +5,7 @@ use std::io;
 use std::sync::Arc;
 
 use logkeeper::{Objects, KeeperPort, TransportPort};
-use logkeeper_contract::{CellId, IdentityVerifier, Replication, effects::WallClock};
+use logkeeper_contract::{CellId, EvidenceVerifier, Replication, effects::WallClock};
 use logkeeper_net::Transport;
 use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, KeeperDirectory, Placement, Scale, Zones};
@@ -14,7 +14,7 @@ use rtdb_domain::names::AvailabilityZoneId;
 use rtdb_keys::StorageDomain;
 
 use crate::deployment::RetiredCa;
-use super::evidence::EvidenceVerifier;
+use super::evidence::TrustedCas;
 
 /// The regional AZ IDs a node reads keeper hints in.
 pub fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
@@ -63,11 +63,11 @@ pub(super) fn open(
 
 /// The verifier of keepers' replies and of retained evidence over the cell's trust anchors, the anchors the node's own
 /// identity and its peer TLS chain to, and over the `retired` CAs, which certify older evidence and no connection.
-pub(super) fn ca_verifier(trust: &Trust, retired: &[RetiredCa], wall: &dyn WallClock) -> Result<Arc<dyn IdentityVerifier>> {
+pub(super) fn ca_verifier(trust: &Trust, retired: &[RetiredCa], wall: &dyn WallClock) -> Result<Arc<dyn EvidenceVerifier>> {
     let now = wall.now().to_system_time().ok_or_else(|| {
         Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment clock is outside its supported range")
     })?;
-    EvidenceVerifier::open(trust, crate::deployment::retired_anchors(retired)?, now)
+    TrustedCas::open(trust, crate::deployment::retired_anchors(retired)?, now)
 }
 
 /// The keepers' transport identity for a node identity: its chain and key as they stand now, and the cell's trust
@@ -126,7 +126,7 @@ mod tests {
         assert!(local_transport.is_none());
         let evidence = || ca_verifier(identity.trust(), &[], rtdb_effects::system::wall().as_ref()).unwrap();
         let local_verifier = local.verifier(evidence());
-        assert_eq!(local_verifier.replication(), Replication::LocalSingleKeeper);
+        assert_eq!(local_verifier.now().replication(), Replication::LocalSingleKeeper);
         let (boundary, transport) = open(&identity, &domain, hints, Scale::default(), zones, Replication::Standard).unwrap();
         assert!(matches!(boundary, KeeperBoundary::Standard { placement: Placement::Hints(_), .. }));
         let transport = transport.unwrap();
@@ -135,12 +135,12 @@ mod tests {
         let kind = logkeeper_contract::SignKind::WriterBinding;
         let signature = transport.0.sign(kind, b"binding").unwrap();
         let verifier = boundary.verifier(evidence());
-        assert_eq!(verifier.replication(), Replication::Standard);
-        let caller = verifier.verify_caller(now, kind, b"binding", &signature).unwrap();
+        assert_eq!(verifier.now().replication(), Replication::Standard);
+        let caller = verifier.now().verify_caller(now, kind, b"binding", &signature).unwrap();
         assert_eq!(caller, *transport_identity(&identity).unwrap().caller());
-        assert_eq!(local_verifier.verify_caller(now, kind, b"binding", &signature), Some(caller));
+        assert_eq!(local_verifier.now().verify_caller(now, kind, b"binding", &signature), Some(caller));
         for verifier in [verifier, local_verifier] {
-            assert_eq!(verifier.verify_caller(now, kind, b"other binding", &signature), None);
+            assert_eq!(verifier.now().verify_caller(now, kind, b"other binding", &signature), None);
         }
     }
 }

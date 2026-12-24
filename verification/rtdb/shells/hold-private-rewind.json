@@ -217,7 +217,7 @@
         "rust/crates/log/src/parked_root.rs"
       ],
       "require": {
-        "a kept end is a checked fence of the restore's own segment over its one packet": "let\\s+closes\\s+=\\s+!fence\\.has_root\\(\\)\\s+\\&\\&\\s+\\*genesis\\s+==\\s+segment\\.genesis\\.header\\(\\)\\s+\\&\\&\\s+fence\\.through\\s+==\\s+at\\s+\\&\\&\\s+seal\\.previous_last\\s+==\\s+previous\\s+\\&\\&\\s+seal\\.last\\s+==\\s+at\\s+\\&\\&\\s+seal\\.chain\\s+==\\s+fence\\.chain\\s+\\&\\&\\s+fence\\.verify_evidence\\(verifier\\)\\.is_ok\\(\\);\\s+closes\\.then_some\\("
+        "a kept end is a checked fence of the restore's own segment over its one packet": "let\\s+closes\\s+=\\s+!fence\\.has_root\\(\\)\\s+\\&\\&\\s+\\*genesis\\s+==\\s+segment\\.genesis\\.header\\(\\)\\s+\\&\\&\\s+fence\\.through\\s+==\\s+at\\s+\\&\\&\\s+seal\\.previous_last\\s+==\\s+previous\\s+\\&\\&\\s+seal\\.last\\s+==\\s+at\\s+\\&\\&\\s+seal\\.chain\\s+==\\s+fence\\.chain\\s+\\&\\&\\s+evident\\(&fence\\);\\s+closes\\.then_some\\([\\s\\S]*?pub fn keep_end\\([\\s\\S]*?KeptEnd::of\\(segment, seal\\.previous_last, end\\.through, fence, \\|fence\\| \\{\\s+fence\\.verify_evidence_now\\(self\\.verifier\\.now\\(\\)\\)\\.is_ok\\(\\)\\s+\\}\\)[\\s\\S]*?pub fn kept_end\\([\\s\\S]*?KeptEnd::of\\(segment, previous, at, Checkpoint::decode\\(kept\\)\\?, \\|fence\\| \\{\\s+fence\\.verify_evidence\\(self\\.verifier\\.as_ref\\(\\)\\)\\.is_ok\\(\\)\\s+\\}\\)"
       }
     },
     {

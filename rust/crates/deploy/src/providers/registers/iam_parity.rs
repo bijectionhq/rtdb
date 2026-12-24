@@ -280,7 +280,9 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
         assert_eq!(media.get(hint).await.unwrap().unwrap().0, "hint");
         assert!(HeadCensus::new(media.clone()).keys().await.unwrap().is_empty());
         media.put_if(hint, Bytes::from_static(b"hint"), Condition::Absent).await.unwrap();
-        let verifier = logkeeper_net::CaIdentityVerifier::new(authority.trust().root_store());
+        let verifier = logkeeper_contract::NoneRetired::new(Arc::new(
+            logkeeper_net::CaIdentityVerifier::new(authority.trust().root_store()),
+        ));
         ViewFollower::provision(media.as_ref(), &scope).await.unwrap();
         let mut directory = ViewFollower::new(scope);
         assert_eq!(directory.refresh(media.as_ref(), &verifier).await.unwrap(), ViewUpdate::Unchanged);

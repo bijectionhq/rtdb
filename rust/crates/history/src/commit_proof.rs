@@ -13,7 +13,7 @@
 //! before a set was stored can get none: its writer crashed and the takeover's round did not succeed, or the store did not
 //! answer in time. A decision there keeps the first three ways only.
 
-use logkeeper_contract::{BatchSeal, HeldVotes, IdentityVerifier, Lsn, Predecessor, SegmentGenesis, SegmentRef};
+use logkeeper_contract::{BatchSeal, HeldVotes, EvidenceVerifier, Lsn, Predecessor, SegmentGenesis, SegmentRef};
 
 use crate::certificate::{Invalid, MAX_GENESIS_BYTES, verify_writer};
 use crate::writer_evidence::{BatchEnd, Continuation, VerifiedSeal, shown};
@@ -72,7 +72,7 @@ impl CommitProof {
     /// Whether the signatures show `at` committed, for a batch that `seal` seals in `segment` and that holds `at`.
     /// The caller has authenticated both. A proof that does not verify is an error, never a weaker answer.
     pub fn commits(
-        &self, segment: &SegmentGenesis, seal: &BatchSeal, at: Lsn, trust: &dyn IdentityVerifier,
+        &self, segment: &SegmentGenesis, seal: &BatchSeal, at: Lsn, trust: &dyn EvidenceVerifier,
     ) -> Result<bool, Invalid> {
         if self.links.len() > MAX_LINKS { return Err(Invalid::Malformed); }
         let links = self.links.iter().map(|link| VerifiedSeal::verify(segment, link)).collect::<Result<Vec<_>, _>>()

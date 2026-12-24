@@ -89,13 +89,13 @@ impl RetiredAt {
     pub(crate) fn from_epoch_ms(epoch_ms: u64) -> Self { Self(epoch_ms) }
 }
 
-/// Refuses a list that names a CA. The log client takes one verifier for the evidence that it keeps and for the reply that
-/// it just asked for, and a signature states its own time. So whoever holds the key of a listed CA could sign a reply of
-/// today with an old date. The keepers have no such list either, so none of them would accept what this one is for.
+/// Refuses a list that names a CA. The log client judges kept evidence apart from the reply that it just asked for, so
+/// it could take the list. The keepers of the cell check kept evidence too, and nothing gives them the same list: none of
+/// them would accept what this one is for.
 fn no_retired_ca(field: &str, retired: &[RetiredCa]) -> Result<()> {
     if retired.is_empty() { return Ok(()); }
     Err(invalid(format!(
-        "{field} must be empty: the log client cannot yet tell kept evidence from a fresh reply. Keep the former CA in the \
+        "{field} must be empty: the cell's keepers do not have the same list yet. Keep the former CA in the \
          trust bundle. If its key leaked, stop its issuer and close the network path and the bucket access"
     )))
 }

@@ -5051,7 +5051,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_named_writer_absence_needs_its_bound_exact_key(self):
         for law, original, mutant in (
             ("a named writer's advertisement key comes only from its verified writer binding (PC-D37 N1)",
-             "|| !genesis.verify_writer_binding(log.verifier.as_ref())", ""),
+             "|| !genesis.verify_kept_writer_binding(log.verifier.as_ref())", ""),
             ("a named writer's absence settles only from its own advertisement key strictly before both deadlines (PC-D37 R1)",
              "if settle_by.expired() { return NamedWriter::Unknown; }", ""),
             ("a named writer's absence settles only from its own advertisement key strictly before both deadlines (PC-D37 R1)",
@@ -5107,14 +5107,14 @@ class ControlPlaneShellTests(ShellCase):
              "Some(AwakeAct::Wake(WakeBasis::Reevaluate))"),
             (exact, "async move { acts.handoff(database, predecessor).await }",
              "async move { acts.wake(database, WakeBasis::Reevaluate, SeatKind::Serving).await }"),
-            (verified, "let (end, chain) = fence.verify(segment, self.verifier.as_ref())?;",
+            (verified, "let (end, chain) = fence.verify(segment, self.verifier.now())?;",
              "let (end, chain) = (segment.genesis.predecessor_end(), [0; 32]);"),
             (verified, "QuorumFenceOutcome::Unknown { .. } => Ok(None),",
              "QuorumFenceOutcome::Unknown { .. } => Err(Refusal::Corrupted),"),
             (verified, "None => QuorumFenced::Unknown,",
              "None => QuorumFenced::Certified { segment: segment.id, end: segment.genesis.predecessor_end(), chain: [0; 32] },"),
-            (verified, "if !segment.db().same_database(&self.db) || !segment.genesis.verify_writer_binding(self.verifier.as_ref()) {",
-             "if !segment.genesis.verify_writer_binding(self.verifier.as_ref()) {"),
+            (verified, "if !segment.db().same_database(&self.db) || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) {",
+             "if !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) {"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 

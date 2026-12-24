@@ -1,7 +1,7 @@
-# Moving to Logkeeper's verifier of kept evidence
+# Fresh and kept evidence under Logkeeper's two verifiers
 
-**These are notes for the next pin move. Nothing here is built, and the pin has not moved.**
-They were read against Logkeeper `17a6af465`, where every check of `contract` has a form for kept and one for fresh evidence. Logkeeper has not built it yet.
+The pin moved to Logkeeper `cd05225f8` with this split, and the call sites follow the table below.
+**`retiredTrust` must still be empty.** The refusal goes away only after the table was reviewed once more against the code and the rollout has the step that the section on the list asks for.
 [The proposal](logkeeper-retired-ca-proposal.md) says why the split exists, and [Which evidence still needs a former CA](ca-census-proposal.md) says what rests on an old CA.
 
 ## What changes
@@ -9,10 +9,10 @@ They were read against Logkeeper `17a6af465`, where every check of `contract` ha
 `IdentityVerifier` stays for what is asked for now.
 The new `EvidenceVerifier` judges what was kept, and may accept a retired CA for a signature that states a time up to its retirement.
 `EvidenceVerifier::now()` gives the fresh judge, and no way leads back.
-`Log::new`, `ServedLog::open` and the checks of kept evidence take the new trait, so our build breaks at the pin move.
+`Log::new`, `ServedLog::open` and the checks of kept evidence take the new trait, so a build against the older form breaks.
 `SegmentReads::read_sealed` and `SignKind::Tenure` are new too and break exhaustive implementations and matches.
 
-- `EvidenceVerifier` in `deploy/src/providers/evidence.rs` implements the new trait and no longer implements `IdentityVerifier`. Its `now()` is the verifier of the live anchors alone.
+- `TrustedCas` in `deploy/src/providers/evidence.rs` implements both traits. As an `IdentityVerifier`, which is what its `now()` gives, it asks the live anchors alone.
 - No method of Logkeeper's `EvidenceVerifier` has a default, and `CaIdentityVerifier` does not implement it. A wrapper that forgets the list does not compile.
 - `IdentityVerifier::snapshot()` is new and has no default. See "One set of anchors for one check".
 - `PoolLog`, `DatabaseLog`, `LogkeeperLogs`, `ParentRoots`, `KeeperTenures`, `Revocations` and the provider ports hold `Arc<dyn EvidenceVerifier>`.
@@ -24,10 +24,13 @@ Kept evidence under `now()` refuses an honest database after a CA is retired, wh
 A verifier of the live anchors does not fit a kept form, so the compiler finds the second mistake there.
 It does not find the first: the full verifier with a `_kept` form also compiles for fresh evidence.
 **So the table below is the guard.** The functions behind it say "Fresh evidence" or "Kept evidence" in their comments.
-Add a shell rule in the commit that moves the pin. It lists the functions that may call a form of kept evidence, and refuses every other call:
+The shell rule `kept-evidence` lists the functions that may call a form of kept evidence, and refuses every other call. It covers:
 
 - the names that end in `_kept`: `offline_bounds_kept`, `append_lower_bound_kept`, `check_kept`, `verifies_kept`, `verify_kept`, `admits_kept`;
-- the kept forms without that ending: `Checkpoint::verify_evidence`, `request`, `verify` and `boundary`, `TenureEvidence::verify`, `FenceCertificate::check_for` and `admits_for`.
+- the kept forms without that ending: `Checkpoint::verify_evidence`, `request`, `verify` and `boundary`, `TenureEvidence::verify`, `FenceCertificate::check_for` and `admits_for`;
+- our own `kept_fenced_end`, `kept_end`, `checked_idle_witness` and `RoundJudge::Kept`.
+
+The rule reads the text of a call. It knows a kept `verify`, `request` or `boundary` only by a first argument that is named `verifier`, `identities`, `trust` or `keepers`.
 
 ## Call sites
 
@@ -73,10 +76,10 @@ Test verifiers in `log/src/memory.rs`, `history/src/certificate.rs`, `reclaim-le
 
 ## Where it is not obvious
 
-1. **Idle rounds.** One function derives the time when a beacon is sealed and when its frame is read years later. Logkeeper now has `offline_bounds_kept` and `append_lower_bound_kept`. `derive_idle_witness` needs both kinds, and so do `IdleRound::check` and `check_append` below it. The sealing calls stay fresh. With the fresh form everywhere, a frame with an idle witness of a retired CA does not open, and replay refuses it as `Corrupted`.
-2. **`fenced_end`.** It has two functions now, and both judge alike until the pin moves. Then `fenced_end` keeps `check` and takes `&dyn IdentityVerifier` for the fence, and `kept_fenced_end` calls `check_kept`. The binding of an open segment is kept even in the fresh one, because the segment can be older than the retirement.
-3. **`keep_end`.** It wraps a fence of this moment in a checkpoint. It and `kept_end` share `KeptEnd::of`, which calls `verify_evidence`. `keep_end` must call `verify_evidence_now`, so give `KeptEnd::of` the judgement of its caller. `kept_end` stays.
-4. **Declared loss.** `LossCertificate::verify` is fresh and `verify_kept` is kept. `certified_loss` reads a head, which looks kept, but the round was made by this call. `checked_segment` calls `verify` today and must move to `verify_kept`.
+1. **Idle rounds.** One function derives the time when a beacon is sealed and when its frame is read years later. `derive_idle_witness` takes a `RoundJudge`, which is `Fresh` or `Kept`. `frame_idle_beacon` and `seal_plain` pass the fresh one, and `checked_idle_witness` the kept one. With the fresh form everywhere, a frame with an idle witness of a retired CA does not open, and replay refuses it as `Corrupted`.
+2. **`fenced_end`.** It has two functions. `fenced_end` judges the fence by `check` under `now()`, and `kept_fenced_end` by `check_kept`. The binding of an open segment is kept even in the fresh one, because the segment can be older than the retirement.
+3. **`keep_end`.** It wraps a fence of this moment in a checkpoint. It and `kept_end` share `KeptEnd::of`, which takes the judgement of its caller: `verify_evidence_now` in `keep_end`, and `verify_evidence` in `kept_end`.
+4. **Declared loss.** `LossCertificate::verify` is fresh and `verify_kept` is kept. `certified_loss` reads a head, which looks kept, but the round was made by this call. `checked_segment` calls `verify_kept`.
 5. **Signed drops.** A drop settles a duty to a keeper and deletes evidence of it. It is always asked for, even if the segment is years old.
 6. **Tenures.** A tenure names the key whose signature certifies a recovery family. `record` must call `TenureEvidence::verify_now`, or a retired CA makes a signer of today. `tenure`, and `keeps` in `record`, call `verify`. The writer binding can be older than the retirement: then `record` refuses until the segment rolls, so roll the open segments before the CA leaves the bundle. See "What tenure evidence does not show".
 7. **The writer of a `Hot` head.** The binding is old evidence, but it decides whose advertisement a node believes now. It must be kept, or a writer with a long segment is lost at the retirement. The head names the writer's key and node and no certificate, and `Membership::exact_writer_standing` compares that key with the one that the node advertises now. So a segment outlives a change of the CA only if its node keeps its key pair in the new certificate. Otherwise the writer rolls first, or the node counts as absent. The advertisement itself is judged as it stands now. The write access to the head register protects the binding.
@@ -103,8 +106,8 @@ Logkeeper asks once for each check, so a reload in the middle of a check cannot 
 The type does not stop a verifier that can reload from answering `None`, and then the mixture is silent.
 
 We have seven implementers of `IdentityVerifier`, and six are test code with fixed keys: `None` is right for them.
-**The seventh is marked: `EvidenceVerifier` in `deploy/src/providers/evidence.rs`.**
-Today it builds its anchors once, at the start of the process, and nothing replaces them, so `None` is right at the pin move.
+**The seventh is `TrustedCas` in `deploy/src/providers/evidence.rs`.**
+Today it builds its anchors once, at the start of the process, and nothing replaces them, so `None` is right.
 Whoever lets it reload changes both answers in the same commit:
 
 - `unchanging()` returns `Some` of a verifier that holds the live anchors and the retired list of one load, and never reloads.
@@ -125,7 +128,7 @@ Keepers have their own list in their own configuration, so both sides change in 
 
 Logkeeper refuses at the start a list that names one CA twice, or one whose key is still live.
 A CA is its key there: a renewed certificate over the same key is the same CA.
-Our own `EvidenceVerifier::open` refuses the live key too, but not a key that is named twice, where the later time wins in silence. Add that refusal at the pin move.
+Our own `TrustedCas::open` refuses both too.
 **Our Terraform checks neither before a deployment.**
 It refuses every entry today, so no node can fail for this now.
 Once entries are allowed, a wrong list would be found only by the processes that do not start.

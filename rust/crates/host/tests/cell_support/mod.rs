@@ -1086,7 +1086,7 @@ impl PoolLogs for TierLogs {
         let log = self.tier.log().map_err(|error| Anomaly::from_code(LOG_TIER, error.to_string()))?;
         let own = pool == self.own;
         let scope = LogScope { cell: self.cell.clone(), pool };
-        let log = PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, LIMITS, scope).with_scoped_heads(self.tier.scoped_heads());
+        let log = PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::EvidenceVerifier>, LIMITS, scope).with_scoped_heads(self.tier.scoped_heads());
         Ok(if own { log.with_own_keepers(Arc::clone(&self.own_keepers)) } else { log })
     }
 }

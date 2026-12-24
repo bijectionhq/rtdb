@@ -1,4 +1,4 @@
-use logkeeper_contract::{Checkpoint, DbId, Digest32, IdentityVerifier, Lsn};
+use logkeeper_contract::{Checkpoint, DbId, Digest32, EvidenceVerifier, Lsn};
 use rtdb_history::fence_evidence::{FenceClaim, FencedCheckpoint};
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ impl FenceBacked {
     }
 
     /// Verify the fenced end using the cell's trusted keeper identities.
-    pub fn verify(&self, database: DbId, writer_epoch: u64, through: Lsn, chain: Digest32, verifier: &dyn IdentityVerifier) -> Option<Checkpoint> {
+    pub fn verify(&self, database: DbId, writer_epoch: u64, through: Lsn, chain: Digest32, verifier: &dyn EvidenceVerifier) -> Option<Checkpoint> {
         let checkpoint = self.checkpoint_for(database, writer_epoch, through, chain)?;
         checkpoint.verify_evidence(verifier).ok()?;
         Some(checkpoint)

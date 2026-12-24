@@ -1726,7 +1726,7 @@ struct OwedShipment {
     segment: logkeeper_contract::SegmentRef,
     successor: logkeeper_contract::SegmentRef,
     end: Lsn,
-    verifier: Arc<dyn logkeeper_contract::IdentityVerifier>,
+    verifier: Arc<dyn logkeeper_contract::EvidenceVerifier>,
 }
 
 /// Pure sans-IO schedule tracking predecessor segments owed to recovery history and their retry deadlines.

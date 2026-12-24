@@ -247,7 +247,7 @@ impl LossRecord {
     /// The lost segment, once the loss that a head records is certified. Kept evidence.
     pub(crate) fn checked_segment(
         &self, db: &logkeeper_contract::DbRef, version: logkeeper_contract::HeadVersion,
-        end: logkeeper_contract::Lsn, basis: &RootBasis, verifier: &dyn logkeeper_contract::IdentityVerifier,
+        end: logkeeper_contract::Lsn, basis: &RootBasis, verifier: &dyn logkeeper_contract::EvidenceVerifier,
     ) -> logkeeper_contract::ReadResult<SegmentRef> {
         use logkeeper_contract::{HeadVersion, Refusal};
 
@@ -268,13 +268,13 @@ impl LossRecord {
         };
         if !evidence::replaced_by(self.predecessor, version.0)
             || !segment.db().same_database(db)
-            || !segment.genesis.well_formed_with_replication(verifier.replication())
-            || !segment.genesis.verify_writer_binding(verifier)
+            || !segment.genesis.well_formed_with_replication(verifier.now().replication())
+            || !segment.genesis.verify_kept_writer_binding(verifier)
             || !evidence::holds(reach)
         {
             return Err(Refusal::InvalidBasis);
         }
-        certificate.verify(&segment, HeadVersion(self.predecessor), verifier)?;
+        certificate.verify_kept(&segment, HeadVersion(self.predecessor), verifier)?;
         Ok(segment)
     }
 }

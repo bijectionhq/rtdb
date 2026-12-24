@@ -56,7 +56,7 @@ fn sim_tree_seeded_fleet_sweep() {
             *all.marks.entry(mark).or_default() += runs;
         }
         for failure in found.failures {
-            let recording = Recording { suite: "rtdb-cluster".to_owned(), steps: failure.steps, choices: failure.choices };
+            let recording = Recording::new("rtdb-cluster", failure.steps, failure.choices);
             let signature = format!("{}: {}", failure.broken.law, failure.broken.told());
             failures.push(serde_json::json!({
                 "signature": signature, "first_seed": seed, "seed_count": 1, "recording": recording.to_string(),

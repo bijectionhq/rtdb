@@ -9,7 +9,7 @@ use std::{
 use bytes::Bytes;
 use logkeeper::{Objects, LogConfig, MemoryRegisters, NODE_BUCKETS};
 use logkeeper_contract::{
-    CellId, Clock, DbId, DbRef, FetchedRoot, HeadVersion, Heads, KeeperId, Next, NoRoots, NodeId, PoolId, Refusal,
+    CellId, Clock, DbId, DbRef, EvidenceVerifier as _, FetchedRoot, HeadVersion, Heads, KeeperId, Next, NoRoots, NodeId, PoolId, Refusal,
     RootFetch, Scope, Sealed, WriteError,
 };
 use logkeeper_keeper::BuildStanding;
@@ -130,7 +130,7 @@ fn a_scale_sets_the_writers_pipeline_depth_only_when_it_names_one_and_the_tier_r
 }
 
 #[test]
-fn a_tier_whose_keeper_call_timeout_would_outlast_a_held_read_refuses_to_open() {
+fn a_tier_whose_keeper_call_timeout_is_over_logkeepers_bound_refuses_to_open() {
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
     let open = |call_timeout: Duration| LogTier::new(
@@ -139,7 +139,7 @@ fn a_tier_whose_keeper_call_timeout_would_outlast_a_held_read_refuses_to_open() 
         cell.clone(), pool.clone(), 1000, LogConfig { call_timeout, ..LogConfig::new(Q) }, keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
         crate::keeper::node_ports(&rtdb_effects::system::effects()),
     );
-    assert_eq!(MAX_CALL_TIMEOUT, Duration::from_secs(10));
+    assert_eq!(MAX_CALL_TIMEOUT, Duration::from_secs(5));
     assert!(open(MAX_CALL_TIMEOUT).is_ok(), "the bound itself is accepted");
     let over = MAX_CALL_TIMEOUT + Duration::from_millis(1);
     assert_eq!(open(over).err(), Some(TierRefusal::CallTimeout { call_timeout: over }));
@@ -952,13 +952,13 @@ fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
     let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let verifier = keepers.identities();
     let signed = log.witness(&scope).await.unwrap();
-    let time = signed.check(&cell, verifier.as_ref()).unwrap();
+    let time = signed.check(&cell, verifier.now()).unwrap();
     assert!(time.lo <= time.hi);
     let mut tampered = signed.clone();
     tampered.nonce[0] ^= 1;
-    assert_eq!(tampered.check(&cell, verifier.as_ref()), Err(Refusal::Corrupted));
+    assert_eq!(tampered.check(&cell, verifier.now()), Err(Refusal::Corrupted));
     let other_cell = CellId::new("another-cell").unwrap();
-    assert_eq!(signed.check(&other_cell, verifier.as_ref()), Err(Refusal::Corrupted));
+    assert_eq!(signed.check(&other_cell, verifier.now()), Err(Refusal::Corrupted));
     let other = tier(&keepers, &cell, &pool, &other_cell).log().unwrap();
     assert_eq!(other.witness(&scope).await, Err(Refusal::NotInScope));
     assert!(keepers.all().is_empty());

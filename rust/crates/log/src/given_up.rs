@@ -3,7 +3,7 @@
 //! A wrong value drops a restore whose record may stand. So a declared loss makes one from its verified certificate, a settled
 //! restore gives its own decision for one, and `RestoreClaim::give_up` takes it by value.
 
-use logkeeper_contract::{HeadVersion, IdentityVerifier, LossCertificate, Refusal, SegmentRef};
+use logkeeper_contract::{HeadVersion, EvidenceVerifier, LossCertificate, Refusal, SegmentRef};
 
 use crate::database_scope::Decided;
 
@@ -14,9 +14,9 @@ impl GivenUp {
     /// The restore's own `segment` is lost: Logkeeper's rule accepts `certificate` for it.
     /// Fresh evidence: the round that this call made.
     pub(crate) fn by_loss(
-        certificate: &LossCertificate, segment: &SegmentRef, version: HeadVersion, verifier: &dyn IdentityVerifier,
+        certificate: &LossCertificate, segment: &SegmentRef, version: HeadVersion, verifier: &dyn EvidenceVerifier,
     ) -> Result<Self, Refusal> {
-        certificate.verify(segment, version, verifier).map(|()| Self(()))
+        certificate.verify(segment, version, verifier.now()).map(|()| Self(()))
     }
 
     /// The restore was settled before, and its holder ends it.

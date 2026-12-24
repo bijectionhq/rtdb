@@ -1,13 +1,58 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{
-    IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, SegmentHeader, SegmentId,
-    SignedPosition, Stamps, StoreIncarnation, ZERO_NONCE,
+    ClockBounds, EvidenceVerifier, IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, ReadResult,
+    Replication, SafeLowerBound, SegmentHeader, SegmentId, SignedPosition, Stamps, StoreIncarnation, ZERO_NONCE,
 };
 use rtdb_value::budget::ByteBudget;
 use sha2::{Digest, Sha256};
 
 use super::{Result, malformed, take};
+
+/// Who judges the signatures of a Beacon's rounds. The rule is the same for both, and only the trust anchors differ:
+/// a retired CA vouches for what it signed before its retirement, and only in evidence that was kept.
+#[derive(Clone, Copy)]
+pub enum RoundJudge<'a> {
+    /// Fresh evidence: the rounds of a Beacon that this process seals now.
+    Fresh(&'a dyn IdentityVerifier),
+    /// Kept evidence: the rounds of a stored frame.
+    Kept(&'a dyn EvidenceVerifier),
+}
+
+impl RoundJudge<'_> {
+    fn replication(self) -> Replication {
+        match self {
+            Self::Fresh(verifier) => verifier.replication(),
+            Self::Kept(verifier) => verifier.now().replication(),
+        }
+    }
+
+    fn admits(self, stamps: &Stamps, segment: &SegmentHeader) -> bool {
+        let nonce = stamps.nonce.as_ref();
+        match self {
+            Self::Fresh(verifier) => stamps.check(segment, nonce, verifier),
+            Self::Kept(verifier) => stamps.check_kept(segment, nonce, verifier),
+        }
+    }
+
+    /// The lower bound of the round that answers the Beacon's own nonce.
+    pub(super) fn asked_bound(self, stamps: &Stamps, segment: &SegmentHeader, floor: ClockBounds) -> Option<SafeLowerBound> {
+        let nonce = stamps.nonce.as_ref()?;
+        let bounds = match self {
+            Self::Fresh(verifier) => stamps.offline_bounds(segment, nonce, verifier, floor),
+            Self::Kept(verifier) => stamps.offline_bounds_kept(segment, nonce, verifier, floor),
+        };
+        Some(bounds.ok()?.lower_bound())
+    }
+
+    /// The lower bound of an append's round, which answers no nonce.
+    pub(super) fn append_bound(self, stamps: &Stamps, segment: &SegmentHeader, floor: ClockBounds) -> ReadResult<SafeLowerBound> {
+        match self {
+            Self::Fresh(verifier) => stamps.append_lower_bound(segment, verifier, floor),
+            Self::Kept(verifier) => stamps.append_lower_bound_kept(segment, verifier, floor),
+        }
+    }
+}
 
 /// One round of signed positions, referring to its membership by the segment ID in its stamps.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,28 +62,28 @@ pub struct IdleRound {
 }
 
 impl IdleRound {
-    fn check_members(&self, segment: &SegmentHeader, verifier: &dyn IdentityVerifier) -> bool {
-        let replication = verifier.replication();
+    fn check_members(&self, segment: &SegmentHeader, judge: RoundJudge<'_>) -> bool {
+        let replication = judge.replication();
         segment.well_formed_with_replication(replication)
             && self.stamps.keepers() >= replication.quorum() && self.stamps.keepers() == self.stamps.stamps.len()
-            && self.stamps.check(segment, self.stamps.nonce.as_ref(), verifier)
+            && judge.admits(&self.stamps, segment)
     }
 
-    pub(super) fn check(&self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier) -> bool {
+    pub(super) fn check(&self, genesis: &SegmentHeader, at: Lsn, judge: RoundJudge<'_>) -> bool {
         self.through == at && self.stamps.nonce.is_some_and(|nonce| nonce != ZERO_NONCE)
             && self.stamps.stamps.iter().all(|stamp| stamp.accepted < at)
-            && self.check_members(genesis, verifier)
+            && self.check_members(genesis, judge)
     }
 
     pub(super) fn check_append(
-        &self, genesis: &SegmentHeader, segment: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier,
+        &self, genesis: &SegmentHeader, segment: &SegmentHeader, at: Lsn, judge: RoundJudge<'_>,
     ) -> bool {
         segment.db.same_database(&genesis.db)
             && self.through < at && self.stamps.nonce.is_none_or(|nonce| nonce == ZERO_NONCE)
             && self.stamps.stamps.iter().all(|stamp|
                 self.through <= stamp.accepted && stamp.accepted < at && stamp.nonce == ZERO_NONCE && stamp.state == PositionState::Open)
             && self.stamps.stamps.is_sorted_by(|left, right| left.accepted != right.accepted || left.chain == right.chain)
-            && self.check_members(segment, verifier)
+            && self.check_members(segment, judge)
     }
 }
 

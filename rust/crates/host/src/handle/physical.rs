@@ -4,18 +4,6 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{Attachment, HostHandle};
 
 impl HostHandle {
-    /// Arm before driver.run, while all sweep permits still belong to this node.
-    pub fn simulated_sweep_saturation(
-        &self, db: logkeeper_contract::DbId,
-    ) -> Result<(tokio::sync::OwnedSemaphorePermit, tokio::sync::oneshot::Receiver<logkeeper_contract::SegmentId>)> {
-        let Some(super::HostNodeParts::ReadWrite(node)) = &self.node else {
-            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::NotInScope));
-        };
-        node.agent.seats().pool_log().scoped_heads.as_ref()
-            .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable))?
-            .simulate_sweep_saturation(db).map_err(rtdb_log::log_error)
-    }
-
     /// Return once the writer has paused, before releasing the two clients.
     pub async fn simulated_pair(&self, db: &Attachment)
         -> Result<tokio::sync::oneshot::Receiver<rtdb_writer::writer::PairArrival>>

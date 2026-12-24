@@ -5,7 +5,7 @@ use rtdb_store::ObjectRead;
 use std::sync::MutexGuard;
 
 use logkeeper_contract::{
-    BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbRef, Feed, Fresh, Head, HeadReads, HeadVersion, IdentityVerifier, KeyDigest, Next, NodeId,
+    BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbRef, Feed, Fresh, Head, HeadReads, HeadVersion, EvidenceVerifier, KeyDigest, Next, NodeId,
     Predecessor, ReadResult, Record as KeeperRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
     SegmentRef, UnknownCause, Versioned, WriteError, Writer, root_digest,
 };
@@ -140,7 +140,7 @@ impl Mem {
         MemoryLog::handle(&self.0, key, NodeId(u128::from(key[0])), scope.cell, scope.pool, cell.storage.parent_roots())
     }
 
-    fn roles(&self) -> (Arc<logkeeper_testkit::MemorySegmentKeys>, Arc<dyn IdentityVerifier>) {
+    fn roles(&self) -> (Arc<logkeeper_testkit::MemorySegmentKeys>, Arc<dyn EvidenceVerifier>) {
         let world = self.world();
         (world.segment_keys(), world.identities())
     }
@@ -2824,7 +2824,7 @@ async fn archived(
 
     let units = cell.units();
     let range = SegmentRange { first: segment.genesis.base, last: through, segment: segment.id.0 };
-    Archive::new(units.as_ref(), "test", log.database(), log.verifier.replication())
+    Archive::new(units.as_ref(), "test", log.database(), log.verifier.now().replication())
         .kept(range).await?.ok_or_else(rtdb_log::no_writer)
 }
 
@@ -5801,7 +5801,7 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     let mut unsigned = hot.genesis.clone();
     let Predecessor::Segment { seal: Some(packet), .. } = &mut unsigned.predecessor else { unreachable!() };
     packet.signature.0[0] ^= 1;
-    assert!(unsigned.well_formed_with_replication(handle.verifier.replication()));
+    assert!(unsigned.well_formed_with_replication(handle.verifier.now().replication()));
     assert!(crate::recovery::check_boundary_image(&handle, &unsigned, &valid).is_err());
     let mut changed = hot.genesis.clone();
     let Predecessor::Segment { members, .. } = &mut changed.predecessor else { unreachable!() };

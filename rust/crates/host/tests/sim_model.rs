@@ -2215,6 +2215,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
                 fail_before_write_ppm: 2,
                 fail_partial_write_ppm: 1,
                 fail_before_sync_ppm: 2,
+                power_loss_ppm: 0,
                 fail_on_read_ppm: 1,
                 misdirected_io_ppm: 5,
                 crash_tear_tail_ppm: 500,
@@ -2816,6 +2817,7 @@ fn cold_woken_idle_writer_with_empty_segment_publishes_root_via_beacon() {
                 activation_ppm: 1_000_000,
                 default_fire_ppm: 1_000_000,
                 fire_scale_ppm: 20_000_000,
+                burst_steps: 0,
             },
         );
         world.sync_keeper_clock();

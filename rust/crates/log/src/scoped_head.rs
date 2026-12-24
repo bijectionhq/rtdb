@@ -774,13 +774,6 @@ impl ScopedHeadRegisters {
         self.bound_log()?.simulate_retirement_cut(db, target)
     }
 
-    #[cfg(feature = "sim")]
-    pub fn simulate_sweep_saturation(
-        &self, db: logkeeper_contract::DbId,
-    ) -> ReadResult<(tokio::sync::OwnedSemaphorePermit, tokio::sync::oneshot::Receiver<logkeeper_contract::SegmentId>)> {
-        self.bound_log()?.simulate_sweep_saturation(db)
-    }
-
     pub(crate) fn bound_log(&self) -> ReadResult<Arc<Log>> {
         self.source.get().and_then(|bound| bound.client.upgrade()).ok_or(Refusal::Unreachable)
     }
@@ -1292,7 +1285,7 @@ impl ScopedHeadRegisters {
     /// The nonce follows from the replaced head and the envelope. Two finishers that prepared one park write one head, so
     /// either may find the other's.
     pub(crate) async fn park_on_receipt(
-        &self, envelope: &SealEnvelope, kept: &crate::KeptEnd, verifier: &dyn logkeeper_contract::IdentityVerifier,
+        &self, envelope: &SealEnvelope, kept: &crate::KeptEnd, verifier: &dyn logkeeper_contract::EvidenceVerifier,
     ) -> WriteResult<Versioned<Head>> {
         let turn = RestoreTurn::from_seal(envelope).map_err(read_error)?.filter(|turn| !turn.ends()).ok_or(Refusal::InvalidBasis)?;
         if !matches!(envelope.next(), Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }

@@ -97,7 +97,7 @@
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
-        "replacement detaches the old poll and selects the seated verifier": "(?s)pub fn seated\\(&self, seat: SeatedLog\\) -> Self \\{\\s*//[^\\n]*\\n\\s*Self \\{ seat: Some\\(seat\\), tail: Arc::default\\(\\), \\.\\.self\\.clone\\(\\) \\}.*?pub fn replication\\(&self\\) -> logkeeper_contract::Replication \\{\\s*self\\.seat\\.as_ref\\(\\)\\.map_or\\(self\\.replication, \\|seat\\| seat\\.log\\.verifier\\.replication\\(\\)\\)"
+        "replacement detaches the old poll and selects the seated verifier": "(?s)pub fn seated\\(&self, seat: SeatedLog\\) -> Self \\{\\s*//[^\\n]*\\n\\s*Self \\{ seat: Some\\(seat\\), tail: Arc::default\\(\\), \\.\\.self\\.clone\\(\\) \\}.*?pub fn replication\\(&self\\) -> logkeeper_contract::Replication \\{\\s*self\\.seat\\.as_ref\\(\\)\\.map_or\\(self\\.replication, \\|seat\\| seat\\.log\\.verifier\\.now\\(\\)\\.replication\\(\\)\\)"
       }
     },
     {
@@ -105,7 +105,7 @@
         "rust/crates/host/src/follower.rs"
       ],
       "require": {
-        "a cold follower opens under its own log verifier": "(?s)let own_log = logs\\.lifecycle_logs\\(\\)\\.pools\\.of\\(&pool\\)\\.await\\?;.*?let opener = follower_opener\\(.*?PoolSeat \\{ replication: own_log\\.verifier\\.replication\\(\\),"
+        "a cold follower opens under its own log verifier": "(?s)let own_log = logs\\.lifecycle_logs\\(\\)\\.pools\\.of\\(&pool\\)\\.await\\?;.*?let opener = follower_opener\\(.*?PoolSeat \\{ replication: own_log\\.verifier\\.now\\(\\)\\.replication\\(\\),"
       }
     },
     {
