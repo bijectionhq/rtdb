@@ -358,6 +358,7 @@ What an audit proved counts only while each audit that failed has an answer from
 `erasure/src/overlooked.rs` decides which file an erase passes over and which declared loss raises an alert. Verus area `overlooked_erase` proves both.
 `erase-ledger/src/finished.rs` decides by which answers of the ledger an erase counts as finished. Verus area `finished_erase` proves that nothing unsettled lies below the position that a node remembers as settled.
 `erasure/src/passes/collection/coverage/gaps.rs` names the generations of an ended database that nothing certifies. Verus area `generation_gaps` proves that each position up to the end is certified or named.
+`coverage/certified.rs` beside it states what Known coverage means over the manifest of the archive and the newest root, and the same area proves that each answer is Known exactly then.
 `erase-ledger/src/retirement/window.rs` decides when the entry of an erase may be retired. Verus area `retirement_window` proves that no witness, lease or captured answer from before the erase is left then, and that no entry is skipped.
 `erasure/src/settlement/member_log.rs` joins what several erase jobs show of one log. Verus area `member_log` proves that the log is settled only once every job shows it settled.
 `erasure/src/passes/erasure/upload_claim.rs` decides what the claim on an upload that no root names proves about an erase. Verus area `upload_claim` proves that a claim without a version of the erase's history clears nothing.

@@ -1,5 +1,5 @@
 {
-  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); the ranking takes no end-of-life input, so disposal alone releases a database's own roots; the publication scan selects both extrema and the latest strict predecessor, falling back to the adjacent object only for a sole publication; the restore time is the greatest timestamp allowed by the annex, folded floor, bounded retention window and reader lease, and restore selects the latest eligible checkpoint through that publication subject to version, time, pin and hold; rank_roots returns one verdict with each input key in order under one policy, and root_deletion_key keeps every independent hold even upon replacement, and a replacement supersedes only below the physical position of the newest publication the scan itself selected, when that publication is the checked basis. Projection to a key set preserves every permission iff entries at the same key agree on deletion; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs a tombstone, no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a drop is excused from an uncertified range only when no legal hold can stand, no fork is staged, the living relatives are known, every range is accounted for while one of them lives, and the incident is already stored; the masking mark of an ended database closes over an erase that its log still owes a living relative only once the erase can never be published and every relative is flagged; a hold instance that the database issued keeps it; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; the closed-graph harness terminates after visiting each reachable id exactly once, so a deletion has no kept reachable reader; the evidence of a deletion forms exactly where removal_step deletes, names its database and object, and its place only moves back; a checked loss is certified through its durable point, never past its end; a walk over a family settles only when every list of births began after its roots answered and after each ended database that it names answered, and every database without a root was read after everyone with one or an end.",
+  "summary": "Pass D kernel step: Unknown coverage keeps (the area generation_gaps states what Known means); the ranking takes no end-of-life input, so disposal alone releases a database's own roots; the publication scan selects both extrema and the latest strict predecessor, falling back to the adjacent object only for a sole publication; the restore time is the greatest timestamp allowed by the annex, folded floor, bounded retention window and reader lease, and restore selects the latest eligible checkpoint through that publication subject to version, time, pin and hold; rank_roots returns one verdict with each input key in order under one policy, and root_deletion_key keeps every independent hold even upon replacement, and a replacement supersedes only below the physical position of the newest publication the scan itself selected, when that publication is the checked basis. Projection to a key set preserves every permission iff entries at the same key agree on deletion; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy; Gone needs a tombstone, no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a drop is excused from an uncertified range only when no legal hold can stand, no fork is staged, the living relatives are known, every range is accounted for while one of them lives, and the incident is already stored; the masking mark of an ended database closes over an erase that its log still owes a living relative only once the erase can never be published and every relative is flagged; a hold instance that the database issued keeps it; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; the closed-graph harness terminates after visiting each reachable id exactly once, so a deletion has no kept reachable reader; the evidence of a deletion forms exactly where removal_step deletes, names its database and object, and its place only moves back; a checked loss is certified through its durable point, never past its end; a walk over a family settles only when every list of births began after its roots answered and after each ended database that it names answered, and every database without a root was read after everyone with one or an end.",
   "flags": [
     "--edition",
     "2024",
@@ -58,8 +58,6 @@
     "proof::production::latest_publication": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::published_roots": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::laws::failover_window_covers_the_latest_predecessor": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::production::project_step": "rust/crates/reclaim/src/kernel_step.rs",
-    "proof::production::compact_through": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::retention_hold_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::lost_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::claim_collectable_step": "rust/crates/reclaim/src/kernel_step.rs",
@@ -70,12 +68,7 @@
     "proof::laws::a_reader_keeps_the_object": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::gone_only_with_certified_or_excused_evidence": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::retiring_a_held_drop_needs_a_witnessed_lower_bound_at_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::a_gap_projects_unknown": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::a_range_below_the_certified_prefix_projects_unknown": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::a_reversed_range_projects_unknown": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::a_known_projection_is_gapless_at_or_above_the_prefix": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::unknown_coverage_is_kept": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::a_gapped_range_keeps_its_objects": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::unknown_coverage_never_retires_or_goes": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::only_unborn_and_an_unsealed_fork_at_its_cut_skip_coverage": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_drop_and_a_loss_never_skip_coverage": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -89,8 +82,6 @@
     "proof::laws::a_hold_lapses_only_on_a_witnessed_lower_bound_at_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_hold_lapses_exactly_when_the_witness_passed_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_held_database_awaits_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::compaction_stays_below_an_active_pin": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::a_held_floor_keeps_its_projection_through_compaction": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::nothing_but_coverage_retirement_a_reader_or_a_claim_keeps_an_object": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_fork_birth_claim_holds_until_the_child_has_its_own_root": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_fork_birth_claim_is_released_by_the_child_s_own_root": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -106,8 +97,6 @@
     "proof::production::reach_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::loss_live_through": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::laws::a_checked_loss_is_certified_through_its_durable_point_never_past_its_end": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::a_checked_loss_needs_no_generation_above_its_durable_point": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::an_evidence_less_ending_is_known_only_when_certified_through_its_end": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::reach_step_pushes_only_unvisited_successors": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::reach_step_drops_no_unvisited_successor": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::reach_step_returns_an_id_at_most_once": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -660,77 +649,6 @@
         }
       ]
     },
-    "unknown_projected_to_known": {
-      "defect": "A range with an uncertified generation projects to Known (the data-deletion defect fixed in 16e14987a5).",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "    covered == through - after\n}",
-          "replace": "    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "function": "project_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unknown_projected_to_known_and_contract": {
-      "defect": "A range with an uncertified generation projects to Known, and the contract says so.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "    covered == through - after\n}",
-          "replace": "    true\n}"
-        },
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "(after == through || covered == through - after)",
-          "replace": "(after == through || true)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel_step/laws.rs",
-          "function": "a_gap_projects_unknown",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/reclaim_kernel_step/laws.rs",
-          "function": "a_known_projection_is_gapless_at_or_above_the_prefix",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/reclaim_kernel_step/laws.rs",
-          "function": "a_gapped_range_keeps_its_objects",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/reclaim_kernel_step/laws.rs",
-          "function": "an_evidence_less_ending_is_known_only_when_certified_through_its_end",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "below_the_prefix_projected_to_known": {
-      "defect": "A range starting below the folded certified prefix, or reversed, projects to Known.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "after > through {\n        return false;",
-          "replace": "after > through {\n        return true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "function": "project_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "unknown_coverage_deleted": {
       "defect": "Removal reads Unknown coverage as Known and deletes.",
       "mutate": [
@@ -928,50 +846,6 @@
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "function": "retention_hold_step",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "compaction_ignores_the_pin": {
-      "defect": "cert-compact folds past an active RH hold's pin.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "        Some(pin) => if pin < retained_from { pin } else { retained_from },",
-          "replace": "        Some(_) => retained_from,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "function": "compact_through",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "compaction_ignores_the_pin_and_contract": {
-      "defect": "cert-compact folds past an active RH hold's pin, and the contract says so.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "        Some(pin) => if pin < retained_from { pin } else { retained_from },",
-          "replace": "        Some(_) => retained_from,"
-        },
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "        Some(held) => if held < retained_from { held } else { retained_from },",
-          "replace": "        Some(held) => retained_from,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel_step/laws.rs",
-          "function": "compaction_stays_below_an_active_pin",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/reclaim_kernel_step/laws.rs",
-          "function": "a_held_floor_keeps_its_projection_through_compaction",
-          "category": "assertion failed"
         }
       ]
     },
@@ -1205,11 +1079,6 @@
         {
           "file": "verification/verus/reclaim_kernel_step/laws.rs",
           "function": "a_checked_loss_is_certified_through_its_durable_point_never_past_its_end",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/reclaim_kernel_step/laws.rs",
-          "function": "a_checked_loss_needs_no_generation_above_its_durable_point",
           "category": "assertion failed"
         }
       ]

@@ -4,8 +4,7 @@ import RTDB.Reclaim.Kernel
 /-!
 Pass D kernel step (`rust/crates/reclaim/src/kernel_step.rs`, b3217c23bf) linked to `RTDB.Reclaim.Kernel`.
 
-`projects_known`, `compacts_through` and `hold_until` are the production contracts of `project_step`,
-`compact_through` and `retention_hold_step`. `removal_code`, `skips_code`, `lost_code`, `unread_code`, `owed_code`,
+`hold_until` is the production contract of `retention_hold_step`. `removal_code`, `skips_code`, `lost_code`, `unread_code`, `owed_code`,
 `later_code`, `dropped_code`, `writer_code`, `fence_code` and `suspend_code` are the coded projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`,
 `owed_step`, `later_holds_step`, `original_dropped_first`, `drop_writer_step`, `drop_fence_step` and `suspend_writer_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
 `disposal_step` is not linked: `verdictWith` decides over the whole `Evidence` (the ending's database, the keeper
@@ -14,57 +13,6 @@ contract `disposal_of` restates `verdictWith` clause for clause.
 -/
 
 namespace RTDB.Link.reclaim_kernel_step
-
-/-- `project_step` over the range count of the certified frames is `project`. -/
-theorem link_projects_known (after through certifiedPrefix : Nat) (frames : Nat → Bool) :
-    projects_known (after : Int) (through : Int) (certifiedPrefix : Int)
-        (RTDB.Reclaim.Kernel.countIn frames after through : Int) ↔
-      RTDB.Reclaim.Kernel.project ⟨certifiedPrefix, frames⟩ after through = .known := by
-  unfold projects_known RTDB.Reclaim.Kernel.project
-  by_cases hb : after < certifiedPrefix ∨ through < after
-  · rw [ite_eq_left hb]
-    constructor
-    · intro h
-      exfalso
-      omega
-    · intro h
-      cases h
-  · rw [ite_eq_right hb]
-    by_cases he : after = through
-    · rw [ite_eq_left he]
-      constructor
-      · intro _
-        rfl
-      · intro _
-        omega
-    · rw [ite_eq_right he]
-      by_cases hk : RTDB.Reclaim.Kernel.countIn frames after through = through - after
-      · rw [ite_eq_left hk]
-        constructor
-        · intro _
-          rfl
-        · intro _
-          omega
-      · rw [ite_eq_right hk]
-        constructor
-        · intro h
-          exfalso
-          omega
-        · intro h
-          cases h
-
-/-- `compact_through` is `compactThrough`: `saturating_sub(1)` is truncated subtraction. -/
-theorem link_compacts_through (retainedFrom puncturedThrough settledThrough : Nat) (pin : Option Nat) :
-    compacts_through (retainedFrom : Int) (puncturedThrough : Int) (settledThrough : Int)
-        (match pin with
-          | some held => some (held : Int)
-          | none => none) =
-      (RTDB.Reclaim.Kernel.compactThrough retainedFrom puncturedThrough settledThrough pin : Int) := by
-  cases pin <;>
-    simp only [compacts_through, RTDB.Reclaim.Kernel.compactThrough, RTDB.Reclaim.Kernel.compactFloor,
-      Nat.min_def] <;>
-    (repeat' split) <;>
-    omega
 
 /-- `retention_hold_step` on the deadline `retention_hold_active` passes (only a drop's) and the keeper witness's floor
 is `retentionHoldActive`: its lapse, the kernel's `witness_passed` contract, is `Logkeeper.WitnessedTime`'s

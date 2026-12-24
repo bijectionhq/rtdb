@@ -20,15 +20,6 @@
     },
     {
       "paths": [
-        "rust/crates/reclaim/src/evidence.rs"
-      ],
-      "require": {
-        "CertifiedGenerations::project delegates to kernel_step::project_step over the range count": "let\\s+covered\\s+=\\s+if\\s+after\\s+<\\s+through\\s+\\{\\s+u64::try_from\\(self\\.certified_frames\\.range\\(\\(after\\s+\\+\\s+1\\)\\.\\.=through\\)\\.count\\(\\)\\)\\.unwrap_or\\(u64::MAX\\)\\s+\\}\\s+else\\s+\\{\\s+0\\s+\\};\\s+if\\s+crate::kernel_step::project_step\\(after,\\s+through,\\s+self\\.certified_prefix,\\s+covered\\)\\s+\\{\\s+Coverage::Known\\s+\\}\\s+else\\s+\\{\\s+Coverage::Unknown\\s+\\}",
-        "CertifiedGenerations::compact delegates to kernel_step::compact_through": "let\\s+through\\s+=\\s+crate::kernel_step::compact_through\\(retained_from,\\s+punctured_through,\\s+settled_through,\\s+rh_hold_pin\\);\\s+if\\s+through\\s+<=\\s+self\\.certified_prefix\\s+\\{\\s+return;\\s+\\}\\s+match\\s+through\\.checked_add\\(1\\)\\s+\\{\\s+Some\\(next\\)\\s+=>\\s+self\\.certified_frames\\s+=\\s+self\\.certified_frames\\.split_off\\(\\&next\\),\\s+None\\s+=>\\s+self\\.certified_frames\\.clear\\(\\),\\s+\\}\\s+self\\.certified_prefix\\s+=\\s+through;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/reclaim/src/removal.rs"
       ],
       "require": {

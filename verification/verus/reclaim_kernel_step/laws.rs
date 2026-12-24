@@ -1,6 +1,6 @@
 // Pass D kernel step (`rust/crates/reclaim/src/kernel_step.rs`, b3217c23bf): the laws of the task's eight obligations
 // over the kernel's pure decisions. The callers bound by `shells/reclaim-kernel-step.json` translate their evidence
-// into these steps; `RTDB.Reclaim.Kernel` proves the sequence laws (runs of cert-compactions and of disposer passes).
+// into these steps; `RTDB.Reclaim.Kernel` proves the sequence laws (runs of disposer passes).
 // Obligation 1's missing-evidence abort is `reach(..)?`'s; its walk is `reach_step`'s, whose laws close the file:
 // on a closed graph it terminates after visiting each reachable id once, and `removal_step` deletes only
 // when no kept id among them reaches the object (obligations 1 and 7 end to end).
@@ -8,8 +8,8 @@ use crate::production::{
     PublishedRoots, Replacement, RootDecision, RootHolds, RootListing, RootPoint, RootRetention, RestoreFloor,
     below_restorable, candidate, covered_by, rank_roots, ranked_prefix, replaced, root_deletion_key, root_may_retire,
     root_restore_time, root_time_permitted, selected_policy,
-    ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
-    hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, project_step,
+    ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, disposal_step,
+    hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
     HoldOrigin, HoldRuling, LaterHolds, original_dropped_first_of, drop_fence_step, drop_writer_step, later_holds_step, SuspendWriter, suspend_writer_step,
@@ -363,58 +363,11 @@ pub fn retiring_a_held_drop_needs_a_witnessed_lower_bound_at_its_deadline(
     }
 }
 
-// Obligation 4: Unknown is Keep. A gap, a range below the certified prefix or a reversed range is Unknown, and
-// Unknown keeps the object whatever else the evidence says (the data-deletion defect fixed in 16e14987a5).
-
-pub fn a_gap_projects_unknown(after: u64, through: u64, certified_prefix: u64, covered: u64)
-    requires
-        after < through,
-        covered != through - after,
-{
-    let known = project_step(after, through, certified_prefix, covered);
-    assert(!known);
-}
-
-pub fn a_range_below_the_certified_prefix_projects_unknown(after: u64, through: u64, certified_prefix: u64, covered: u64)
-    requires
-        after < certified_prefix,
-{
-    let known = project_step(after, through, certified_prefix, covered);
-    assert(!known);
-}
-
-pub fn a_reversed_range_projects_unknown(after: u64, through: u64, certified_prefix: u64, covered: u64)
-    requires
-        through < after,
-{
-    let known = project_step(after, through, certified_prefix, covered);
-    assert(!known);
-}
-
-pub fn a_known_projection_is_gapless_at_or_above_the_prefix(
-    after: u64, through: u64, certified_prefix: u64, covered: u64,
-) {
-    let known = project_step(after, through, certified_prefix, covered);
-    if known {
-        assert(certified_prefix <= after && after <= through && (after == through || covered == through - after));
-    }
-}
+// Obligation 4: Unknown is Keep, whatever else the evidence says (the data-deletion defect fixed in 16e14987a5). What Known
+// means over the stored evidence is the area `generation_gaps`.
 
 pub fn unknown_coverage_is_kept(unsettled: bool, reached: Option<u64>, unrooted_tail: bool, live_claim: bool) {
     let step = removal_step(false, unsettled, reached, unrooted_tail, live_claim);
-    assert(step is KeepUnknownCoverage);
-}
-
-pub fn a_gapped_range_keeps_its_objects(
-    after: u64, through: u64, certified_prefix: u64, covered: u64,
-    unsettled: bool, reached: Option<u64>, unrooted_tail: bool, live_claim: bool,
-)
-    requires
-        after < through,
-        covered != through - after,
-{
-    let known = project_step(after, through, certified_prefix, covered);
-    let step = removal_step(known, unsettled, reached, unrooted_tail, live_claim);
     assert(step is KeepUnknownCoverage);
 }
 
@@ -688,7 +641,7 @@ pub fn a_drop_on_uncertified_coverage_awaits_coverage(facts: DisposalFacts<i64, 
 }
 
 // Obligation 6: the RH hold is a drop's only, released by its tombstone or a whole-database destroy, lapses only on a
-// keeper-witnessed lower bound, holds the disposal, and pins cert-compact. (It never defers erasure: `due_items`,
+// keeper-witnessed lower bound, and holds the disposal. (It never defers erasure: `due_items`,
 // `RTDB.Reclaim.Kernel.the_hold_never_defers_erasure` and `shells/disposal-tombstone.json`.)
 
 pub fn only_a_drop_deadline_holds(tombstone_present: bool, lineage_destroyed: bool, witness_lower: Option<i64>) {
@@ -744,30 +697,6 @@ pub fn a_held_database_awaits_its_deadline(facts: DisposalFacts<i64, u64>)
         Some(deadline) => step == Disposal::<i64, u64>::AwaitHeld(deadline),
         None => false,
     });
-}
-
-pub fn compaction_stays_below_an_active_pin(
-    retained_from: u64, punctured_through: u64, settled_through: u64, pin: u64,
-) {
-    let through = compact_through(retained_from, punctured_through, settled_through, Some(pin));
-    assert(through as int <= if pin == 0 { 0int } else { pin - 1 });
-}
-
-// While a hold pins cert-compact at `pin`, the prefix a compaction raises stays at or below `pin`, so the projection of
-// `(pin, through]` is unchanged (the frames above `pin` are above the fold, so `covered` is too);
-// `RTDB.Reclaim.Kernel.a_held_floor_stays_known_through_every_compaction` runs it over every compaction.
-pub fn a_held_floor_keeps_its_projection_through_compaction(
-    pin: u64, through: u64, certified_prefix: u64, covered: u64,
-    retained_from: u64, punctured_through: u64, settled_through: u64,
-)
-    requires
-        certified_prefix <= pin,
-{
-    let before = project_step(pin, through, certified_prefix, covered);
-    let compacted = compact_through(retained_from, punctured_through, settled_through, Some(pin));
-    let raised = if compacted <= certified_prefix { certified_prefix } else { compacted };
-    let after = project_step(pin, through, raised, covered);
-    assert(after == before);
 }
 
 // Obligation 7: forks protect only by reachability. Removal keeps an object only for unknown coverage, an unsettled
@@ -850,44 +779,13 @@ pub fn loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears(fa
 }
 
 // Obligation 8, the loss's coverage (c3278f99d7): a declared loss with checked evidence must be certified only through its
-// durable point, never past its volatile end, so (durable, end] is dead by that evidence; a drop or an evidence-less loss
-// projects through its end and is Known only when every generation through it is certified.
+// durable point, never past its volatile end, so (durable, end] is dead by that evidence. The area `generation_gaps` judges it.
 
 pub fn a_checked_loss_is_certified_through_its_durable_point_never_past_its_end(durable: u64, end: u64) {
     let live_through = loss_live_through(durable, end);
     assert(live_through <= durable && live_through <= end);
     assert(durable <= end ==> live_through == durable);
     assert(end < durable ==> live_through == end);
-}
-
-pub fn a_checked_loss_needs_no_generation_above_its_durable_point(
-    durable: u64, end: u64, certified_prefix: u64, covered: u64,
-)
-    requires
-        certified_prefix < durable,
-        durable < end,
-        covered == durable - certified_prefix,
-{
-    // `through_loss`: the range ends at the clamped durable point, so the generations of (durable, end] are not asked.
-    let live_through = loss_live_through(durable, end);
-    let known = project_step(certified_prefix, live_through, certified_prefix, covered);
-    assert(live_through == durable);
-    assert(known);
-}
-
-pub fn an_evidence_less_ending_is_known_only_when_certified_through_its_end(
-    end: u64, sealed_through: u64, certified_prefix: u64, covered: u64,
-)
-    requires
-        certified_prefix < end,
-{
-    // `through_end`: a drop, or a loss without checked evidence, projects through its end (or its sealed packs).
-    let through = if end < sealed_through { sealed_through } else { end };
-    let known = project_step(certified_prefix, through, certified_prefix, covered);
-    if known {
-        assert(covered == through - certified_prefix);
-        assert(through >= end);
-    }
 }
 
 // The walk: `reach_step` pushes only unvisited ids, drops no unvisited successor, returns each id at most once and

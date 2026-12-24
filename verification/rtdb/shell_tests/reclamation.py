@@ -1353,14 +1353,14 @@ class ReclamationShellTests(ShellCase):
              ".stored() != Coverage::Known {\n        return Ok(0);\n    }", ".stored() != Coverage::Known {}"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
              "for superseded in superseded_roots(&ranking).into_iter().chain(damaged) {", "for superseded in every_root(&ranking).into_iter().chain(damaged) {"),
-            ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
-             "if first <= certified.certified_prefix.saturating_add(1) {", "if true {"),
-            ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
-             "self.certified.project(after, end.max(self.sealed_through))",
-             "self.certified.project(self.certified.certified_prefix, self.certified.certified_prefix)"),
-            ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
+            ("coverage is judged by Certified over the stored roots and the sealed packs",
+             "Self(certified::Certified { root: rooted, retired: retired_through,", "Self(certified::Certified { root: rooted, retired: u64::MAX,"),
+            ("coverage is judged by Certified over the stored roots and the sealed packs",
+             "Coverage::certified(self.0.through_end(end))",
+             "Coverage::certified(self.0.stored())"),
+            ("coverage is judged by Certified over the stored roots and the sealed packs",
              "Some(Ok(ColdRoot::Root(root))) => Some(root.through.0),", "Some(Ok(ColdRoot::Root(_))) => Some(u64::MAX),"),
-            ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
+            ("coverage is judged by Certified over the stored roots and the sealed packs",
              "Some(Err(_)) => Some(rtdb_lineage::lineage::incoming_birth_catalog(store, database).await?.map_or(0, |(_, (at, _))| at)),",
              "Some(Err(_)) => None,"),
         ):
@@ -1597,18 +1597,6 @@ class ReclamationShellTests(ShellCase):
             "coverage_known, unsettled, reached, unrooted_tail, live_claim, since,",
             ("true, unsettled, reached, unrooted_tail, live_claim, since,",),
         )
-        self.check_rejected_replacements(
-            "reverse-birth",
-            "uncertified generation ranges project to Unknown",
-            "if after < certified_prefix || after > through {\n        return false;\n    }",
-            ("if after < certified_prefix || after > through {\n        return true;\n    }",),
-        )
-        self.check_rejected_replacements(
-            "reverse-birth",
-            "uncertified generation ranges project to Unknown",
-            "    covered == through - after\n",
-            ("    covered + 1 >= through - after\n",),
-        )
 
         # Law (6): every EndKind awaits its coverage before Retire, only Unborn and UnsealedFork (end == inherited cut) skip it, and
         # only a drop is excused.
@@ -1740,7 +1728,7 @@ class ReclamationShellTests(ShellCase):
         )
 
         # Law (7): RH hold is Dropped-only, judged on keeper-witnessed time, never defers erasure,
-        # releases early on whole-database destroy, and is pinned by cert-compact.
+        # releases early on whole-database destroy.
         self.check_rejected_replacements(
             "disposal-tombstone",
             "only EndingKind::Dropped carries a retention hold and UnsealedFork requires end == inherited cut",
@@ -1758,12 +1746,6 @@ class ReclamationShellTests(ShellCase):
             "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds",
             "if tombstone_present || lineage_destroyed {\n        return None;\n    }",
             ("if tombstone_present {\n        return None;\n    }",),
-        )
-        self.check_rejected_replacements(
-            "disposal-tombstone",
-            "cert-compact pins certified generations at any active RH hold floor",
-            "Some(pin) => if pin < retained_from { pin } else { retained_from },",
-            ("Some(_) => retained_from,",),
         )
         due_law = "RH hold never defers erasure and attaches hold deadlines only to Dropped endings"
         for original, replacement in (
@@ -1871,7 +1853,7 @@ class ReclamationShellTests(ShellCase):
         shell = "reclaim-kernel-step"
         for law, original, replacement in (
             ("the kernel step imports no uuid, blob, value or budget type and walks no BTree collection",
-             "pub fn project_step(after: u64,", "use std::collections::BTreeSet;\n\npub fn project_step(after: u64,"),
+             "pub fn loss_live_through(durable: u64,", "use std::collections::BTreeSet;\n\npub fn loss_live_through(durable: u64,"),
             ("the kernel step imports no uuid, blob, value or budget type and walks no BTree collection",
              "dropped_until: Option<i64>, tombstone_present", "dropped_until: Option<Timestamp>, tombstone_present"),
             ("the kernel step constructs no local closure", "let until = dropped_until?;", "let until = dropped_until.map(|until| until)?;"),
@@ -1897,13 +1879,6 @@ class ReclamationShellTests(ShellCase):
              "tombstone_names_parent: !(is_loss && facts.lineage_holds),", "tombstone_names_parent: true,"),
             ("one retire step serves every ending and names the parent unless a loss keeps lineage holds",
              "            if facts.lineage_holds {\n                return Disposal::AwaitLineage;\n            }\n", ""),
-            ("CertifiedGenerations::project delegates to kernel_step::project_step over the range count",
-             "if crate::kernel_step::project_step(after, through, self.certified_prefix, covered) {", "if true {"),
-            ("CertifiedGenerations::project delegates to kernel_step::project_step over the range count",
-             "u64::try_from(self.certified_frames.range((after + 1)..=through).count()).unwrap_or(u64::MAX)", "through - after"),
-            ("CertifiedGenerations::compact delegates to kernel_step::compact_through",
-             "compact_through(retained_from, punctured_through, settled_through, rh_hold_pin);",
-             "compact_through(retained_from, punctured_through, settled_through, None);"),
             ("claim_collectable delegates to kernel_step::claim_collectable_step",
              "kernel_step::ClaimStep::EraseJob { active: !lapsed && claims.active_erases.contains(&(issuer, position)) }",
              "kernel_step::ClaimStep::EraseJob { active: false }"),

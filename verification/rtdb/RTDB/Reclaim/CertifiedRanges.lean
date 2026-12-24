@@ -2,7 +2,7 @@ import Std
 
 /-!
 **No shipped code makes these decisions.** The authenticated reclaim ledger is deleted. A collection pass now judges stored
-generations by `project` in `reclaim/src/kernel_step.rs` (`RTDB.Reclaim.Kernel.project`). The files named below are gone.
+generations in `erasure/src/passes/collection/coverage/certified.rs` (Verus area `generation_gaps`). The files named below are gone.
 
 Authenticated reclaim range certification (`reclaim/src/ledger/history.rs` `covered`, `AtCut` and
 `insert_range`, and `reclaim/src/erase/disposal.rs` `intake_complete`).
