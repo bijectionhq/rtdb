@@ -121,14 +121,15 @@ pub proof fn one_more(replies: Seq<Reply>, reply: Reply)
 /// What `reply` changes for a batch at `stage`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        forall|replies: Seq<Reply>| #[trigger] stands(replies) == stage
-            ==> after(stage, out) == stands(replies.push(reply)),
+        after(stage, out) == follows(stage, reply),
+        forall|replies: Seq<Reply>| stands(replies) == stage
+            ==> after(stage, out) == stands(#[trigger] replies.push(reply)),
 ))]
 pub fn settle(stage: Stage, reply: Reply) -> Step {
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|replies: Seq<Reply>| #[trigger] stands(replies) == stage implies
-            stands(replies.push(reply)) == follows(stage, reply)
+        assert forall|replies: Seq<Reply>| stands(replies) == stage implies
+            stands(#[trigger] replies.push(reply)) == follows(stage, reply)
         by { one_more(replies, reply); }
     }
     match (stage, reply) {

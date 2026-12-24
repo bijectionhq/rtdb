@@ -11,7 +11,7 @@ use logkeeper_contract::Lsn;
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
-use super::landing::{follows, one_more, stands};
+use super::landing::follows;
 use super::landing::{self, Reply, Stage, Step};
 
 /// How a sent batch failed (Logkeeper API-v1 §5.2, §5.4).
@@ -108,30 +108,6 @@ impl<G, E> Landed<G, E> {
     }
 }
 
-/// Every stage is the one that some replies lead to.
-proof fn reached(stage: Stage) -> (replies: Seq<Reply>)
-    ensures stands(replies) == stage,
-{
-    match stage {
-        Stage::Open { empty: true } => Seq::empty(),
-        Stage::Open { empty: false } => {
-            let one = seq![Reply::Held];
-            assert(one[0] == Reply::Held);
-            one
-        }
-        Stage::Refused => {
-            let one = seq![Reply::Refused];
-            assert(one[0] == Reply::Refused);
-            one
-        }
-        Stage::Stopped => {
-            let one = seq![Reply::Unknown];
-            assert(one[0] == Reply::Unknown);
-            one
-        }
-    }
-}
-
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -188,12 +164,6 @@ impl<G, E> Landed<G, E> {
     ))]
     pub(super) fn settle(&mut self, reply: Reply, cause: StoppedCause, error: E) {
         let step = landing::settle(self.stage(), reply);
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            let replies = reached(old(self).at());
-            one_more(replies, reply);
-            assert(landing::after(old(self).at(), step) == follows(old(self).at(), reply));
-        }
         let cause = match step {
             Step::Extend | Step::Keep => return,
             Step::Refuse => {

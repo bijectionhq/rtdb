@@ -17,6 +17,7 @@ mod big_endian;
 mod clock_bounds;
 mod cut_seal;
 mod duration;
+mod equality;
 mod fence_check;
 mod head;
 mod identity_fields;

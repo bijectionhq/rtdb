@@ -10,6 +10,7 @@
   "logkeeper_sources": [
     "law/src/acceptance.rs",
     "law/src/big_endian.rs",
+    "law/src/equality.rs",
     "law/src/head.rs",
     "law/src/segment.rs",
     "law/src/settlement.rs",
