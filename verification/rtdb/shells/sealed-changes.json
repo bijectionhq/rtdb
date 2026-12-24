@@ -206,7 +206,7 @@
       ],
       "require": {
         "no root is stored without its history floor": "pub\\(in crate::catalog\\) fn require_openable\\(&self\\) -> Result<\\(\\)> \\{\\s*if !self\\.root\\.fold\\.records_floor\\(\\) \\{\\s*return Err\\(",
-        "a fork child keeps the fold of the image it is made from": "pub fn reincarnate\\(&self, child: SpaceId, basis: Version\\) -> Result<Self> \\{[^}]*\\}\\s*let mut next = self\\.clone\\(\\);\\s*next\\.tables\\.clear_pruning_frontiers\\(\\);\\s*next\\.root\\.database_id = child;\\s*next\\.root\\.version_line = child;\\s*next\\.root\\.next_page = 0;\\s*next\\.root\\.at = basis;\\s*Ok\\(next\\)"
+        "a fork child keeps the fold of the image it is made from": "pub fn reincarnate\\(&self, child: SpaceId, basis: Version\\) -> Result<Self> \\{[^}]*\\}\\s*if !self\\.image_complete\\(basis\\) \\{[^}]*\\}\\s*let mut next = self\\.clone\\(\\);\\s*next\\.tables\\.clear_pruning_frontiers\\(\\);\\s*next\\.root\\.database_id = child;\\s*next\\.root\\.version_line = child;\\s*next\\.root\\.next_page = 0;\\s*next\\.root\\.at = basis;\\s*Ok\\(next\\)"
       },
       "forbid": {
         "no root code replaces the fold or its history floor": "root\\.fold = |fold\\.floor"
