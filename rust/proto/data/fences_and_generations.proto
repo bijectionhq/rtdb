@@ -162,6 +162,9 @@ message OwnerCounterAdd {
   uint64 amount = 4;
 }
 
+// One counter for ever. Its amount and its revision can differ from one delivery to the next, so count an address once.
+// A database can serve an address that names another database: it took the counter over after a declared loss or from
+// another region, and that database may have delivered it before, also with a greater amount.
 message OwnerCounterAddress {
   bytes database_id = 1;
   uint32 owner = 2;

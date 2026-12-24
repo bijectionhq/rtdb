@@ -329,6 +329,65 @@ async fn an_owner_counter_add_replays_with_its_batch() {
     assert_eq!(page.counters.iter().map(|counter| (counter.address.actor, counter.amount)).collect::<Vec<_>>(), [(FENCE_ACTOR, 7)]);
 }
 
+/// The receiver got 12 from the lost database before the loss, and gets the same address with 7 after it.
+#[tokio::test]
+async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_none() {
+    use rtdb_fold_persisted::{durable_roots::put_unflushed_loss_successor, meta::DbHead};
+    use rtdb_typed::owner_counter::{Add, Key, Outcome as Settled, Settlement, Tenure};
+    use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut lost, epoch) = writer_with_history(&cell).await;
+    let add = |amount| adapter::Mutation::AddOwnerCounter(Add {
+        key: Key { window_end_micros: 1 << 60, scope: b"meter".to_vec() }, close_at_micros: (1 << 60) + 1, amount,
+    });
+    let serving = |database: Uuid| Tenure { database: DatabaseId::from_uuid(database), owner: HOME_OWNER, epoch: 1 };
+    let owed = |database: Uuid, meta: &DbHead| {
+        let end = Timestamp(i64::MAX);
+        meta.owner_counter_page(serving(database), meta.head().basis.version(), end, end, None).counters
+    };
+
+    let first = submission(&cell, &lost, 1, vec![], vec![add(7)]);
+    assert!(matches!(submit(&mut lost, epoch, first).await.adapter, Some(Evidence::Applied { .. })));
+    let before = owed(DATABASE, &lost.head().meta);
+    let (at, root) = lost.forks().retained_root(None).await.unwrap();
+    cell.loss_successor(DATABASE, at, root).await;
+    let fork = Uuid::from_u128(0x3004);
+    cell.child_for(fork, DATABASE, at, root).await;
+    let above = submission(&cell, &lost, 2, vec![], vec![add(5)]);
+    assert!(matches!(submit(&mut lost, epoch, above).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(owed(DATABASE, &lost.head().meta)[0].amount, 12, "the lost database can have delivered this");
+    cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+
+    assert!(owed(fork, &cell.reader(fork).await.head().meta).is_empty(), "the parent of a fork delivers its own");
+
+    // A second loss before the first successor wrote a root of its own.
+    let next = Uuid::from_u128(0x3002);
+    let witnessed = cell.keeper_time(CHILD).witness().await.unwrap();
+    let (cold, _) = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, next, witnessed, None).await.unwrap();
+    let reopened = rtdb_tx::replay::Committed::from_cold(
+        next, lost.catalogs(), lost.options.adapter_receipt_retention, &cold.opened().unwrap(),
+    ).await.unwrap();
+    assert_eq!(owed(next, &reopened.transactions.head().meta), before, "no hop of the chain drops the counter");
+
+    let mut successor = cell.writer(CHILD, 1).await;
+    let taken = owed(CHILD, &successor.head().meta);
+    assert_eq!(taken, before, "the address, the revision and the amount at the cut");
+    assert_eq!(taken[0].address.tenure.database, DatabaseId::from_uuid(DATABASE), "so a receiver sees that it was taken over");
+    assert_eq!(successor.head().meta.owner_counter_due(serving(CHILD)), Some(0), "nobody adds to it any more");
+
+    let retire = submission(&cell, &successor, 3, vec![], vec![adapter::Mutation::SettleOwnerCounter(Settlement {
+        serving_owner: HOME_OWNER, address: taken[0].address.clone(), revision: taken[0].revision, outcome: Settled::Retire,
+    })]);
+    let premises = rtdb_tx::transact::FencePremises {
+        claims: Vec::new(), expected_incarnation: Some(successor.head().meta.fence_incarnation()),
+    };
+    let retire = GuardedWrite::adapter(PRINCIPAL, retire).with_fence_actor(Some(FENCE_ACTOR)).with_fence_premises(premises).unwrap();
+    assert!(matches!(successor.apply_transaction(&retire).await.unwrap().adapter, Some(Evidence::Applied { .. })));
+    assert!(owed(CHILD, &successor.head().meta).is_empty());
+}
+
 #[tokio::test]
 async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
