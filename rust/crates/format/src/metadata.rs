@@ -28,7 +28,7 @@ const PAGE_DIRECTORY: &str = "rtdb.page_directory";
 /// The file's column sketches: by column name, the union over its pages of [`crate::hll::from_event_batch`].
 const COLUMN_SKETCHES: &str = "rtdb.column_sketches";
 
-pub use crate::statistics::{BYTE_BOUND_PREFIX, ByteOrder, byte_bound_prefix, byte_bounds_admit, byte_bounds_contain, byte_bounds_meet, column_metadata, columns_for_event_page};
+pub use crate::statistics::{BYTE_BOUND_PREFIX, byte_bound_prefix, byte_bounds_admit, byte_bounds_contain, byte_bounds_meet, column_metadata, columns_for_event_page};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum MetadataNode {

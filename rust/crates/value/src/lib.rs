@@ -60,6 +60,7 @@ pub mod extension;
 pub mod extremum;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod field;
+pub mod flat_truth;
 pub mod float_bits;
 pub mod float_order;
 pub mod float_text;

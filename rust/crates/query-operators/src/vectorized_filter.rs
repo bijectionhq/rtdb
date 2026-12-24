@@ -34,9 +34,11 @@ use rtdb_eval::{LoweredNode, ParameterValues, Program, ProgramNode, SelectionNod
 use rtdb_plan::{BinaryOp, UnaryOp};
 use rtdb_value::{
     error::Result,
+    flat_truth,
     logical::{LogicalType, ScalarType, TimeUnit},
     order::TotalF64,
-    truth::{Definite, Relation},
+    scalar_order,
+    truth::Definite,
     value::Value,
 };
 
@@ -45,6 +47,7 @@ use crate::morsel::{
     MorselConfig, run_morsels_ordered, slice_arrow_batch_for_filter, slice_arrow_batch_readonly,
 };
 use crate::reduction::without_nullability;
+use crate::flat_scan::{integers_against, integers_beside};
 use crate::truth_rows::{Admits, TruthRows, both, chosen, decided_words, packed, placed, words_for};
 
 /// Evaluates `program` over `batch` directly on Arrow column arrays using the
@@ -744,19 +747,6 @@ fn try_eval_truth_bits(
     }
 }
 
-/// The orders of present operands that a comparison operator admits. `None` for any other operator.
-fn admitted(op: BinaryOp) -> Option<Admits> {
-    Some(Admits::of(match op {
-        BinaryOp::Eq => Relation::Eq,
-        BinaryOp::NotEq => Relation::NotEq,
-        BinaryOp::Lt => Relation::Lt,
-        BinaryOp::LtEq => Relation::LtEq,
-        BinaryOp::Gt => Relation::Gt,
-        BinaryOp::GtEq => Relation::GtEq,
-        _ => return None,
-    }))
-}
-
 fn eval_comparison(
     op: BinaryOp,
     left: &ProgramNode,
@@ -767,7 +757,7 @@ fn eval_comparison(
     let (Some(lhs), Some(rhs), Some(admits)) = (
         bind_operand(left, batch, execution),
         bind_operand(right, batch, execution),
-        admitted(op),
+        op.relation().map(Admits::of),
     ) else {
         return Ok(None);
     };
@@ -806,20 +796,20 @@ fn eval_col_vs_scalar(
     };
     let matched = match (col.cells, literal) {
         (Cells::Ticks(cells), FlatScalar::Ticks(literal)) => {
-            scan_cells(cells, execution, |cell| admits.admits(cell.cmp(&literal).into()))?
+            integers_against(cells, literal, admits, || execution.context.check_cancelled())?
         }
         (Cells::Floats(cells), FlatScalar::Float(literal)) => {
             scan_cells(cells, execution, |cell| admits.admits(float_order(cell, literal).into()))?
         }
         (Cells::Bools(cells), FlatScalar::Bool(literal)) => {
-            let on = |value: bool| admits.admits(value.cmp(&literal).into());
+            let on = |value: bool| admits.admits(scalar_order::bools(value, literal));
             chosen(bit_words(cells.values()), on(true), on(false))
         }
         (Cells::Text(cells), FlatScalar::Text(literal)) => {
-            scan(len, execution, |row| admits.admits(cells.value(row).as_bytes().cmp(literal.as_bytes()).into()))?
+            scan(len, execution, |row| admits.admits(flat_truth::texts(cells.value(row).as_bytes(), literal.as_bytes())))?
         }
         (Cells::Bytes(cells), FlatScalar::Bytes(literal)) => {
-            scan(len, execution, |row| admits.admits(cells.value(row).cmp(literal).into()))?
+            scan(len, execution, |row| admits.admits(flat_truth::texts(cells.value(row), literal)))?
         }
         _ => return Ok(None),
     };
@@ -852,7 +842,7 @@ fn eval_col_vs_col(
     };
     let matched = match (left.cells, right.cells) {
         (Cells::Ticks(left), Cells::Ticks(right)) => {
-            scan_pairs(left, right, execution, |left, right| admits.admits(left.cmp(&right).into()))?
+            integers_beside(left, right, admits, || execution.context.check_cancelled())?
         }
         (Cells::Floats(left), Cells::Floats(right)) => {
             scan_pairs(left, right, execution, |left, right| admits.admits(float_order(left, right).into()))?
@@ -861,10 +851,10 @@ fn eval_col_vs_col(
             admits.bools(bit_words(left.values()), &bit_words(right.values()))
         }
         (Cells::Text(left), Cells::Text(right)) => scan(len, execution, |row| {
-            admits.admits(left.value(row).as_bytes().cmp(right.value(row).as_bytes()).into())
+            admits.admits(flat_truth::texts(left.value(row).as_bytes(), right.value(row).as_bytes()))
         })?,
         (Cells::Bytes(left), Cells::Bytes(right)) => {
-            scan(len, execution, |row| admits.admits(left.value(row).cmp(right.value(row)).into()))?
+            scan(len, execution, |row| admits.admits(flat_truth::texts(left.value(row), right.value(row))))?
         }
         _ => return Ok(None),
     };

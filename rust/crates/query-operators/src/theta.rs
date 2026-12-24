@@ -1,6 +1,6 @@
 use crate::invalid;
 use crate::BatchShape;
-use std::{borrow::Cow, cmp::Ordering, sync::Arc};
+use std::{borrow::Cow, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, Schema};
@@ -16,7 +16,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use {rtdb_columnar::{Column, ColumnBatch}, crate::ScalarKey};
-use rtdb_value::{error::Result, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::{OrderKey, TotalF64}, value::Value};
+use rtdb_value::{error::Result, flat_truth, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::{OrderKey, TotalF64}, scalar_order, truth::{self, Order, Relation}, value::Value};
 
 enum ThetaOperand {
     Build(usize),
@@ -154,9 +154,9 @@ impl ThetaNumber {
     }
 
     /// The comparison SQL makes outside a join: exact between integers and floats, with one zero and one greatest NaN.
-    fn compare(self, other: Self) -> Ordering {
-        if let (Self::Integer(left), Self::Integer(right)) = (self, other) { return left.cmp(&right); }
-        self.order_key().cmp(&other.order_key())
+    fn compare(self, other: Self) -> Order {
+        if let (Self::Integer(left), Self::Integer(right)) = (self, other) { return scalar_order::integers(left, right); }
+        self.order_key().cmp(&other.order_key()).into()
     }
 }
 
@@ -177,17 +177,17 @@ impl ThetaValue<'_> {
         }
     }
 
-    fn compare(&self, other: &Self) -> Result<Ordering> {
+    fn compare(&self, other: &Self) -> Result<Order> {
         Ok(match (self, other) {
             (Self::Number(left), Self::Number(right)) => left.compare(*right),
-            (Self::Text { value: left, .. }, Self::Text { value: right, .. }) => left.as_bytes().cmp(right.as_bytes()),
-            (Self::Bool(left), Self::Bool(right)) => left.cmp(right),
+            (Self::Text { value: left, .. }, Self::Text { value: right, .. }) => flat_truth::texts(left.as_bytes(), right.as_bytes()),
+            (Self::Bool(left), Self::Bool(right)) => scalar_order::bools(*left, *right),
             _ => return Err(invalid(crate::errors::JOIN_KEY, "Join predicate comparison operands have different types")),
         })
     }
 }
 
-struct ThetaTest { left: ThetaOperand, right: ThetaOperand, op: BinaryOp, kind: ThetaKind }
+struct ThetaTest { left: ThetaOperand, right: ThetaOperand, relation: Relation, kind: ThetaKind }
 
 #[derive(Default)]
 pub struct ThetaTests {
@@ -247,9 +247,7 @@ impl ThetaTests {
                 tests(build, probe, left, output, memory)?;
                 return tests(build, probe, right, output, memory);
             }
-            if !matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
-                return None;
-            }
+            let relation = op.relation()?;
             let (left, left_type) = operand(build, probe, left, memory)?;
             let (right, right_type) = operand(build, probe, right, memory)?;
             let kind = comparison(&left_type, &right_type)?;
@@ -259,7 +257,7 @@ impl ThetaTests {
             } else {
                 output._reservation = Some(memory.reserve(bytes).ok()?);
             }
-            output.tests.push(ThetaTest { left, right, op: *op, kind });
+            output.tests.push(ThetaTest { left, right, relation, kind });
             output.use_residual_keys |= kind != ThetaKind::Number;
             Some(())
         }
@@ -306,16 +304,7 @@ impl ThetaTests {
                 continue;
             };
             let order = left.compare(&right)?;
-            let accepted = match test.op {
-                BinaryOp::Eq => order.is_eq(),
-                BinaryOp::NotEq => order.is_ne(),
-                BinaryOp::Lt => order.is_lt(),
-                BinaryOp::LtEq => order.is_le(),
-                BinaryOp::Gt => order.is_gt(),
-                BinaryOp::GtEq => order.is_ge(),
-                _ => return Err(crate::broken("A residual test has no comparison")),
-            };
-            if !accepted { return Ok(false); }
+            if truth::compared(test.relation, Some(order)) != Some(true) { return Ok(false); }
         }
         Ok(known)
     }

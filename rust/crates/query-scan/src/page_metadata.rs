@@ -9,16 +9,18 @@ use rtdb_format::{
     SystemColumn,
     bloom::{BLOOM_K, BloomFilter},
     held::Held,
-    metadata::{ByteOrder, ColumnStatistics, LeafStatistics, byte_bounds_admit, byte_bounds_contain},
+    metadata::{ColumnStatistics, LeafStatistics, byte_bounds_admit, byte_bounds_contain},
     trie::TemporalSummary,
     zone_map::{FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_PLACE_LABELS, PageZoneMap, label_bit},
 };
 use rtdb_plan::{BinaryOp, Expr, Scan, UnaryOp};
 use rtdb_value::{
     error::Result,
+    flat_truth::mirrored,
     id::StatsSeed,
     logical::{LogicalType, ScalarType},
     time::EventHeader,
+    truth::Relation,
     unit_digest::UnitDigest,
     value::Value,
     zone::{FixedOffset, ZoneId},
@@ -46,7 +48,7 @@ pub enum ColumnTest {
     /// An `ordering` accepts values of other kinds too, because the engine orders kinds among themselves.
     Numeric { column: String, flavour: &'static str, least: f64, greatest: f64, ordering: bool, may_have_legacy_date64: bool },
     /// Ordered comparison `column op value` over a root byte-backed column's truncated prefix bounds.
-    ByteRange { column: String, order: ByteOrder, value: Vec<u8> },
+    ByteRange { column: String, relation: Relation, value: Vec<u8> },
     /// Equality probe over a root byte-backed column's prefix bounds and Bloom filter.
     ByteEq { column: String, bytes: Vec<u8>, positions: [u32; BLOOM_K as usize] },
     /// Element equality probe over a root list/set column's byte-backed child summary (such as `_units`).
@@ -150,32 +152,20 @@ impl PageTest {
 
     /// The test of `column op value`, or of `value op column`.
     fn comparison(op: BinaryOp, compared: Compared<'_>, value: Value, column_first: bool, seed: StatsSeed) -> Result<Self> {
-        use BinaryOp as B;
         let column = compared.name.to_owned();
-        let op = match (op, column_first) {
-            (B::Lt, false) => B::Gt,
-            (B::LtEq, false) => B::GtEq,
-            (B::Gt, false) => B::Lt,
-            (B::GtEq, false) => B::LtEq,
-            (op, _) => op,
-        };
-        let order = match op {
-            B::Lt => Some(ByteOrder::Below),
-            B::LtEq => Some(ByteOrder::AtMost),
-            B::Gt => Some(ByteOrder::Above),
-            B::GtEq => Some(ByteOrder::AtLeast),
-            _ => None,
-        };
-        if let Some(order) = order {
+        // The summary of a page says nothing against `<>`.
+        let Some(relation) = op.relation().filter(|relation| *relation != Relation::NotEq) else { return Ok(Self::Always) };
+        let relation = if column_first { relation } else { mirrored(relation) };
+        if relation != Relation::Eq {
             if let Some(bytes) = ordered_bytes(&value) {
                 // Two kinds of bytes compare as signed bytes in the shared order, which no stored bound orders.
                 return Ok(if compared.data_type.any_scalar_leg(|leg| is_byte_backed(leg) && !same_byte_kind(leg, &value)) {
                     Self::Always
                 } else {
-                    Self::Column(ColumnTest::ByteRange { column, order, value: bytes.to_vec() })
+                    Self::Column(ColumnTest::ByteRange { column, relation, value: bytes.to_vec() })
                 });
             }
-            return Ok(Self::numeric(op, compared, &value));
+            return Ok(Self::numeric(relation, compared, &value));
         }
         Ok(match &value {
             // A URI equals every other spelling of itself, and the page records spellings.
@@ -204,7 +194,7 @@ impl PageTest {
                     column, bytes: bytes.to_vec(), positions: BloomFilter::byte_value_positions(value, seed)?,
                 }),
                 (None, Some(leg)) => Self::Column(ColumnTest::Presence { column, leg }),
-                (None, None) => Self::numeric(op, compared, value),
+                (None, None) => Self::numeric(relation, compared, value),
             },
         })
     }
@@ -223,7 +213,7 @@ impl PageTest {
     /// - A legacy Date64 bound was rounded toward zero, by less than a day (`ColumnTest::meets`).
     /// - A NaN has no order, so a NaN bound or constant separates nothing (`Held::may_meet`).
     /// - An ordering also accepts values of other kinds. A page that may hold one is kept (`ColumnTest::seen`).
-    fn numeric(op: BinaryOp, compared: Compared<'_>, value: &Value) -> Self {
+    fn numeric(relation: Relation, compared: Compared<'_>, value: &Value) -> Self {
         let Some((flavour, seconds)) = meta_double(value) else { return Self::Always };
         let slack = match flavour {
             "numbers" => 0.0,
@@ -241,13 +231,13 @@ impl PageTest {
                 if placed { rounding + ZONE_SLACK } else { rounding }
             }
         };
-        let (least, greatest) = match op {
-            BinaryOp::Lt | BinaryOp::LtEq => (f64::NEG_INFINITY, seconds + slack),
-            BinaryOp::Gt | BinaryOp::GtEq => (seconds - slack, f64::INFINITY),
+        let (least, greatest) = match relation {
+            Relation::Lt | Relation::LtEq => (f64::NEG_INFINITY, seconds + slack),
+            Relation::Gt | Relation::GtEq => (seconds - slack, f64::INFINITY),
             _ => (seconds - slack, seconds + slack),
         };
         Self::Column(ColumnTest::Numeric { column: compared.name.to_owned(), flavour, least, greatest,
-            ordering: op != BinaryOp::Eq, may_have_legacy_date64: may_have_date64(compared.data_type) })
+            ordering: relation != Relation::Eq, may_have_legacy_date64: may_have_date64(compared.data_type) })
     }
 
     /// `columns` is a page's column metadata; an empty summary conservatively matches, while a summarized page
@@ -317,10 +307,10 @@ impl ColumnTest {
                 // Even distinct i64s can round to the same f64. The residual owns strictness.
                 held.may_meet(Bound::Included(*least), Bound::Included(*greatest))
             }
-            Self::ByteRange { order, value, .. } => match column.bytes() {
+            Self::ByteRange { relation, value, .. } => match column.bytes() {
                 Held::Absent => false,
                 Held::Unbounded => true,
-                Held::Within(least, greatest) => byte_bounds_admit((least, greatest), *order, value),
+                Held::Within(least, greatest) => byte_bounds_admit((least, greatest), *relation, value),
             },
             Self::ByteEq { bytes, positions, .. } | Self::ListElementByteEq { bytes, positions, .. } =>
                 may_hold_bytes(column, bytes, positions)?,

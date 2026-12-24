@@ -345,7 +345,7 @@ impl<'a> ProgramRun<'a> {
         (matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo)
             && ((is_null_literal(left) && self.scalar_operand_type(right).is_some())
                 || (is_null_literal(right) && self.scalar_operand_type(left).is_some())))
-            || (column::is_comparison(op) || op == BinaryOp::Concat)
+            || (op.relation().is_some() || op == BinaryOp::Concat)
                 && (is_null_literal(left) || (is_null_literal(right) && !selects_payload(left)))
             || crate::program::binary_op_to_scalar(op).is_some_and(rtdb_lang::ScalarId::is_bitwise)
                 && (is_null_literal(left) || is_null_literal(right))
@@ -476,7 +476,7 @@ impl<'a> ProgramRun<'a> {
                 if self.binary_is_literal_null(*op, left, right) {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
-                let predicate = column::is_comparison(*op);
+                let predicate = op.relation().is_some();
                 let (lvals, rvals) = if predicate && selects_payload(right) && !selects_payload(left) {
                     let right = self.eval_node_masked(right, batch, mask, ctx)?;
                     let left = self.eval_selected(left, batch, mask, &right, |value| !is_null(value), ctx)?;

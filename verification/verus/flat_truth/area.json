@@ -1,0 +1,238 @@
+{
+  "summary": "One meaning of a comparison of integers, booleans and texts with a null: one total order that ties exactly the equal cells, three truth values, the mirrored and the negated operator; a page of integers is row by row the same, and the bounds of a page never leave an answer out.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/vectorized_filter.rs",
+    "rust/crates/query-operators/src/theta.rs",
+    "rust/crates/query-scan/src/page_metadata.rs",
+    "rust/crates/sql/src/subquery.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::flat_truth::cells_have_one_order": "rust/crates/value/src/flat_truth.rs",
+    "proof::flat_truth::a_swapped_comparison_is_mirrored": "rust/crates/value/src/flat_truth.rs",
+    "proof::flat_truth::a_failed_comparison_is_the_negated_one": "rust/crates/value/src/flat_truth.rs",
+    "proof::flat_truth::one_of_three_holds": "rust/crates/value/src/flat_truth.rs",
+    "proof::flat_truth::a_null_is_unknown": "rust/crates/value/src/flat_truth.rs",
+    "proof::flat_truth::integers": "rust/crates/value/src/flat_truth.rs",
+    "proof::flat_truth::texts": "rust/crates/value/src/flat_truth.rs",
+    "proof::flat_truth::mirrored": "rust/crates/value/src/flat_truth.rs",
+    "proof::flat_truth::negated": "rust/crates/value/src/flat_truth.rs",
+    "proof::flat_scan::packed_against": "rust/crates/query-operators/src/flat_scan.rs",
+    "proof::flat_scan::integers_against": "rust/crates/query-operators/src/flat_scan.rs",
+    "proof::flat_scan::packed_beside": "rust/crates/query-operators/src/flat_scan.rs",
+    "proof::flat_scan::integers_beside": "rust/crates/query-operators/src/flat_scan.rs",
+    "proof::key_bound::byte_bounds_admit": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::an_accepted_value_keeps_its_page": "rust/crates/format/src/key_bound.rs",
+    "proof::laws::a_page_of_integers_answers_as_its_rows": "verification/verus/flat_truth/laws.rs",
+    "proof::laws::two_columns_answer_as_their_rows": "verification/verus/flat_truth/laws.rs",
+    "proof::laws::a_skipped_page_holds_no_answer": "verification/verus/flat_truth/laws.rs",
+    "proof::laws::a_constant_on_the_left_mirrors": "verification/verus/flat_truth/laws.rs",
+    "proof::laws::a_negated_comparison_is_the_negation": "verification/verus/flat_truth/laws.rs"
+  },
+  "controls": {
+    "texts_all_tie": {
+      "defect": "Two texts that differ take one place in the order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "find": "(Flat::Text(left), Flat::Text(right)) => text_order(left, right),",
+          "replace": "(Flat::Text(left), Flat::Text(right)) => text_order(left, left),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "function": "cells_have_one_order",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "function": "a_skipped_page_holds_no_answer",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_null_equals_what_stands_beside_it": {
+      "defect": "A null operand compares as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "find": "        _ => None,\n    })",
+          "replace": "        _ => Some(Order::Equal),\n    })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "function": "a_null_is_unknown",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "function": "a_page_of_integers_answers_as_its_rows",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "function": "two_columns_answer_as_their_rows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "integers_read_backwards": {
+      "defect": "The operands of an integer comparison are exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "find": "scalar_order::integers(left as i128, right as i128)",
+          "replace": "scalar_order::integers(right as i128, left as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "function": "integers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_texts_are_less": {
+      "defect": "Two equal texts are told as less.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "find": "        Ordering::Equal => Order::Equal,",
+          "replace": "        Ordering::Equal => Order::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "function": "texts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_swap_keeps_the_operator": {
+      "defect": "`5 < x` is read as `x < 5`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "find": "        Relation::Lt => Relation::Gt,\n",
+          "replace": "        Relation::Lt => Relation::Lt,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "function": "mirrored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negation_forgets_the_tie": {
+      "defect": "`NOT (a < b)` is read as `a > b`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "find": "        Relation::Lt => Relation::GtEq,\n",
+          "replace": "        Relation::Lt => Relation::Gt,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/flat_truth.rs",
+          "function": "negated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_word_reads_the_first_rows": {
+      "defect": "Each word of a page compares the first cells of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "find": "let part = &cells[start..end];",
+          "replace": "let part = &cells[0..end - start];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "function": "packed_against",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_column_meets_itself": {
+      "defect": "Two columns compare as the left one with itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "find": "flat_truth::integers(one_side[at], other[at])",
+          "replace": "flat_truth::integers(one_side[at], one_side[at])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "function": "packed_beside",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "the_constant_stands_on_the_left": {
+      "defect": "A page compares the constant with its cells.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "find": "flat_truth::integers(part[at], literal)",
+          "replace": "flat_truth::integers(literal, part[at])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "function": "packed_against",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "a_page_whose_least_text_ties_is_skipped": {
+      "defect": "`x <= t` skips a page whose least text is `t`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "!matches!(lex_native::compare(named, bounds.0), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(bounds.0, named), Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "byte_bounds_admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_skipped_against_not_equal": {
+      "defect": "`x <> t` skips a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "        Relation::NotEq => true,\n        Relation::Lt => matches!",
+          "replace": "        Relation::NotEq => false,\n        Relation::Lt => matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "byte_bounds_admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -532,15 +532,8 @@ fn in_row(value: &ast::Expr) -> Result<Option<&ast::Expr>> {
 }
 
 pub(crate) fn negated_operator(op: BinaryOp) -> Result<BinaryOp> {
-    Ok(match op {
-        BinaryOp::Eq => BinaryOp::NotEq,
-        BinaryOp::NotEq => BinaryOp::Eq,
-        BinaryOp::Lt => BinaryOp::GtEq,
-        BinaryOp::LtEq => BinaryOp::Gt,
-        BinaryOp::Gt => BinaryOp::LtEq,
-        BinaryOp::GtEq => BinaryOp::Lt,
-        _ => return Err(error("Quantified comparison requires a comparison operator")),
-    })
+    let relation = op.relation().ok_or_else(|| error("Quantified comparison requires a comparison operator"))?;
+    Ok(rtdb_value::flat_truth::negated(relation).into())
 }
 
 fn existence_rows(relation: Arc<Relation>) -> Result<Arc<Relation>> {
