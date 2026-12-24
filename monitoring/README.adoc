@@ -471,6 +471,23 @@ What to do, by section:
 
 An incident whose kind and code no process registered is counted in `rtdb_unregistered_incident_total`, and `RtdbIncidentUnregistered` alerts on any. The log line `incident` with `registered=false` names it. Register the kind, and give it a rule of its own.
 
+== A database whose commit times lie in the future
+
+A commit time never falls. If a commit was stored with a time that lies far ahead, every later write takes a later time still, and an erase isn't purged before that time has come. One wrong clock can't cause this. Two wrong clocks at once can, and so could one clock before this release.
+
+*Today there is no way out by a fork.* A fork takes its first time from the newest root of its parent, also when it is cut below the wrong commit. So it starts in the future as well. Don't fork the database to repair it until a release note says that a fork takes its time from its cut. Do step 1 now, and keep the database and its holds as they are. The other steps are the plan for that release.
+
+. Stop all writes to the database. Repair the wrong clocks, and replace every keeper that signed a time far ahead: it refuses to sign after its clock is right again. Check that the keepers tell the time: `rtdb_keeper_time_beyond_reach_total` no longer grows and a write to another database succeeds.
+. Find the last commit whose time isn't later than the true time. Its position is the cut.
+. Fork the database at the cut. The birth time of the fork must come from a round of the repaired keepers.
+. Write the later commits into the fork as new writes. They get new times. Keep a signed table that gives for each old position and time the new position. An old receipt or cursor is answered with this table: its database was succeeded by the fork.
+. Before the fork serves anyone, order every erase from after the cut again in it, and carry over every legal hold.
+. Seal the old database. Keep it while a hold is on it, and then dispose of it as usual.
+
+The deadline of an erase counts from the true time of the request, not from the time that the database stored and not from the day of the repair. Take the true time from the record of the request outside the database. If the deadline passes before the fork serves, tell the person who is responsible for data protection.
+
+The times after the cut change, so every client that follows the database has to start again from the fork.
+
 == Erasure incidents
 
 The passes of an erase count these incidents, listed in `rust/crates/reclaim/src/physical.rs`.
