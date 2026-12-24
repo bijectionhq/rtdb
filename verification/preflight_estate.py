@@ -21,7 +21,7 @@ import re
 import sys
 import warnings
 
-from preflight import Estate, Finding, line_at, reader
+from preflight import Estate, Finding, census_findings, line_at, reader
 
 HERE = Path(__file__).resolve().parent
 LINK = "verification/rtdb/link"
@@ -36,7 +36,10 @@ class Repository(Estate):
         "verification/rtdb/link/areas/*/controls.json", "verification/cases/*.json",
     )
     ghost_reviews = "verification/ghost_cfg.tsv"
-    rules = ("inventory", "fences", "shells", "areas", "gates", "sources")
+    rules = ("inventory", "fences", "shells", "areas", "gates", "sources", "census")
+
+    def census(self, files):
+        return census_findings("verification/rtdb", reader(self.root))
 
     def default_file(self, registry):
         # A Link control without a file changes the correspondence itself.

@@ -1040,20 +1040,35 @@ def judge(records, leans, registered):
     return sorted(set(out))
 
 
-def scan(root=ROOT):
-    """Every finding of a tree, and how many functions promise something."""
+def read(root, suffixes):
+    """What `read_one` makes of each tracked source with one of `suffixes`, and the text of each file of controls."""
     paths = tracked(root)
     jsons = {path: (Path(root) / path).read_text(encoding="utf-8") for path in paths
              if path.endswith("area.json") or path.endswith("/controls.json") and "/link/" not in path or path.endswith(("in_place_controls.json", "/in_place.json"))}
-    sources = [(path, str(root)) for path in paths if path.endswith((".rs", ".lean"))]
+    sources = [(path, str(root)) for path in paths if path.endswith(suffixes)]
     sources.sort(key=lambda one: -os.path.getsize(Path(root) / one[0]))
     with ProcessPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
-        read = [record for record in pool.map(read_one, sources, chunksize=24) if record]
-    records = sorted((record for record in read if "functions" in record), key=lambda one: one["path"])
+        return [record for record in pool.map(read_one, sources, chunksize=24) if record], jsons
+
+
+def broken(root):
+    """`(line, name)` of each executable function whose contract a control breaks, by path."""
+    records, jsons = read(root, (".rs",))
+    texts = {record["path"]: record["kept"] for record in records if record["kept"]}
+    shown = exercised(records, texts, controls(jsons))
+    return {record["path"]: [(function["line"], function["fn"]) for function in record["functions"]
+                             if promises(function) and (record["path"], function["name"]) in shown]
+            for record in records if record["functions"]}
+
+
+def scan(root=ROOT):
+    """Every finding of a tree, and how many functions promise something."""
+    read_, jsons = read(root, (".rs", ".lean"))
+    records = sorted((record for record in read_ if "functions" in record), key=lambda one: one["path"])
     if not any(record["functions"] for record in records) or not jsons:
         raise SystemExit("vacuity audit: no contract or no control was read")
     promised = {(record["path"], function["name"]) for record in records for function in record["functions"] if promises(function)}
-    return judge(records, [record for record in read if "findings" in record], controls(jsons)), len(promised)
+    return judge(records, [record for record in read_ if "findings" in record], controls(jsons)), len(promised)
 
 
 def register(text):

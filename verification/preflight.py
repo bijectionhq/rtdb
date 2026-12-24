@@ -22,6 +22,7 @@ a proof holds.
     ghost-arg    a `with Ghost(x)` argument has no type
     ghost-parse  `->0.1` or an unparenthesized `==> x matches P && q`
     twin         one function has a second body that only Verus sees
+    census       a row of the census tables does not add up, or its table differs from `TOTAL`
     fuel         (advice) a recursive spec function is neither opaque nor revealed
     ...          and the rules of this repository, in `preflight_estate.py`
 
@@ -33,7 +34,7 @@ from __future__ import annotations
 
 import argparse
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, replace
 from functools import cache
 import json
@@ -634,6 +635,39 @@ class Estate:
     def skip(self, file: str) -> bool:
         """Files whose mistakes are deliberate, such as fixtures of a self-test."""
         return False
+
+
+def census_findings(folder: str, read) -> list[Finding]:
+    """The rows of the census tables that do not add up, as after a merge by hand. It counts nothing anew: a
+    table that is only older than the sources passes."""
+    found, total = [], None
+    for name, key in (("census-units.tsv", "unit"), ("census.tsv", "path")):
+        file = f"{folder}/{name}"
+        if (text := read(file)) is None:
+            continue
+        lines = [(at, line.split("\t")) for at, line in enumerate(text.splitlines(), 1) if line and not line.startswith("#")]
+        head = lines[0][1] if lines else []
+        # The statuses stand between `items` and the first column that is no status.
+        end = next((at for at, column in enumerate(head) if column in ("covered_pct", "planted", "areas")), 0)
+        if key not in head or "items" not in head or head.index("items") >= end:
+            found.append(Finding(file, 1, "census", "the first line does not name the columns"))
+            continue
+        items, added, before = head.index("items"), Counter(), len(found)
+        for at, cells in lines[1:]:
+            if len(cells) != len(head) or not all(cell.isdecimal() for cell in cells[items:end]):
+                found.append(Finding(file, at, "census", f"{len(cells)} cells, or a count that is no number; the table has {len(head)} columns"))
+                continue
+            counts = dict(zip(head[items:end], map(int, cells[items:end])))
+            by_status = sum(counts.values()) - counts["items"]
+            if by_status != counts["items"]:
+                found.append(Finding(file, at, "census", f"counts {by_status} items by status and {counts['items']} in all"))
+            if key == "unit" and cells[head.index(key)] == "TOTAL":
+                total = counts
+            else:
+                added.update(counts)
+        if len(found) == before and total is not None and any(added[column] != count for column, count in total.items()):
+            found.append(Finding(file, 1, "census", "the rows together are not the row `TOTAL` of census-units.tsv"))
+    return found
 
 
 def git(root: Path, *arguments: str, check: bool = True) -> list[str]:

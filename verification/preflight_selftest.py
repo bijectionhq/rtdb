@@ -170,6 +170,27 @@ class Controls(unittest.TestCase):
         self.assertEqual([control.line for control in controls("r.json", text)], [3, 9])
 
 
+class Census(unittest.TestCase):
+    units = "unit\titems\topen\tschedule\tcovered_pct\na\t3\t2\t1\t0\nb\t1\t1\t0\t0\nTOTAL\t4\t3\t1\t0\n# the scoreboard\n"
+    files = "path\titems\topen\tschedule\tareas\na/x.rs\t3\t2\t1\t-\nb/y.rs\t1\t1\t0\t-\n"
+
+    def found(self, units=units, files=files):
+        texts = {"c/census-units.tsv": units, "c/census.tsv": files}
+        return [(row.file, row.line) for row in preflight.census_findings("c", texts.get)]
+
+    def test_a_table_that_does_not_add_up(self):
+        self.assertEqual(self.found(), [])
+        self.assertEqual(self.found(None, None), [])
+        self.assertEqual(self.found(self.units.replace("a\t3\t2", "a\t3\t1")), [("c/census-units.tsv", 2)])
+        self.assertEqual(self.found(files=self.files.replace("b/y.rs\t1\t1", "b/y.rs\t2\t1")), [("c/census.tsv", 3)])
+
+    def test_a_row_that_is_missing_doubled_or_cut_short(self):
+        self.assertEqual(self.found(self.units.replace("b\t1\t1\t0\t0\n", "")), [("c/census-units.tsv", 1)])
+        self.assertEqual(self.found(files=self.files + "b/y.rs\t1\t1\t0\t-\n"), [("c/census.tsv", 1)])
+        self.assertEqual(self.found(self.units.replace("a\t3", "<<<<<<< HEAD\na\t3")), [("c/census-units.tsv", 2)])
+        self.assertEqual(self.found(files="path\topen\n"), [("c/census.tsv", 1)])
+
+
 class CoreNames(unittest.TestCase):
     def test_a_name_that_the_toolchain_lacks(self):
         with tempfile.TemporaryDirectory() as folder:

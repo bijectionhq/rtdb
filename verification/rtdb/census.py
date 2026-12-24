@@ -38,6 +38,10 @@ type) gets exactly one status:
                 `never_shipped`): release_gate.py reads its `cfg` gate and refuses the
                 entry without one
 
+The column `planted` counts the verified and linked functions whose contract a registered control
+breaks, by the rule of vacuity_audit.py. That each control is refused as it says, only its run shows.
+Glue has no contract, so it is never in this number.
+
 The scan is a pure source inventory: it reads files and runs no compiler,
 prover or test. The same engine serves Bijection, RTDB and Logkeeper; each
 repository supplies its own scope file (`census-scope.json`) and manual
@@ -83,6 +87,9 @@ try:  # only a repository with a list of functions for tests has it
 except ModuleNotFoundError:
     release_gate = None
 from rust_ast import read_tree  # noqa: E402  (same directory)
+sys.path.append(str(HERE.parent))  # RTDB has the audit one directory up
+import vacuity_audit  # noqa: E402
+AUDIT = tuple(Path(vacuity_audit.__file__).with_name(name) for name in ("vacuity_audit.py", "unsafe_sites.py"))
 # The runner's own reading of an area: its module tree, and the modules that its flags verify.
 RUNNER = next(folder for folder in (HERE.parent, HERE / "verus", HERE.parent / "verus")
               if (folder / "control_scope.py").is_file())
@@ -125,6 +132,8 @@ UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|ass
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
 INCLUDE = re.compile(r'\binclude!\s*\(\s*"([^"]+)"\s*\)')
 OWNERS = ("release_gate.py",) if release_gate else ()
+# How far the audit's line of a function may lie from the census's.
+NEAR = 3
 MOD_DECL = re.compile(r"\bmod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;")
 
 
@@ -632,7 +641,7 @@ class Repo:
         """Keep what is read of the sources, and whole answers, in `.cache/census-v1`."""
         own = ("census.py", "census_cache.py", "glue.py", "rust_ast.py", *OWNERS, "census-scope.json")
         self.engine = engine_digest(*(HERE / name for name in own),
-                                    RUNNER / "control_scope.py", RUNNER / "mutants.py")
+                                    *AUDIT, RUNNER / "control_scope.py", RUNNER / "mutants.py")
 
     def inputs(self) -> list[tuple[str, str]]:
         """The identity of every file that an answer can depend on, and which sources git tracks: only those count."""
@@ -1219,7 +1228,16 @@ def take_census(repo: Repo):
             needed.add(entry)
     # Several functions of a file can share a name: the review stays while one needs it.
     stale += sorted(certified - needed)
+    mark_broken(rows, vacuity_audit.broken(repo.root))
     return rows, stale
+
+
+def mark_broken(rows, broken) -> None:
+    """Say of each proved function whether a control breaks its contract, by the audit's own rule. The audit
+    counts the line of a function after its attributes, so the two agree within a few lines."""
+    for r in rows:
+        if r["status"] in ("verified", "linked") and r["kind"] == "fn":
+            r["broken"] = any(name == r["name"] and abs(line - r["line"]) <= NEAR for line, name in broken.get(r["path"], ()))
 
 
 # ---------------------------------------------------------------- tables
@@ -1236,6 +1254,12 @@ def score(counts) -> tuple[int, int, float]:
     return covered, in_scope, (100.0 * covered / in_scope if in_scope else 0.0)
 
 
+def strict(rows) -> tuple[int, str]:
+    """How many functions have a contract that a planted error breaks, and their part of what is in scope."""
+    found, (_, in_scope, _) = sum(r.get("broken", False) for r in rows), score(tally(rows))
+    return found, f"{100.0 * found / in_scope:.2f}" if in_scope else "-"
+
+
 def scoreboard(name: str, rows, issues=None, outdated: int = 0) -> str:
     counts = tally(rows)
     covered, in_scope, pct = score(counts)
@@ -1246,7 +1270,8 @@ def scoreboard(name: str, rows, issues=None, outdated: int = 0) -> str:
     # leaves the first denominator; the second says how much rests on a review and no proof.
     deciding = in_scope - by["shell"]
     return (f"{name}: covered {covered}/{in_scope} in scope = {pct:.2f}% "
-            f"[decisions covered {covered}/{deciding} = {100.0 * covered / deciding if deciding else 0.0:.2f}%; "
+            f"[contract with a planted error {strict(rows)[0]}/{in_scope} = {strict(rows)[1]}%; "
+            f"decisions covered {covered}/{deciding} = {100.0 * covered / deciding if deciding else 0.0:.2f}%; "
             f"shells reviewed {by['shell']}/{in_scope} = {100.0 * by['shell'] / in_scope if in_scope else 0.0:.2f}%] "
             f"(verified {by['verified']}, linked {by['linked']}, glue {by['glue']}; "
             f"trusted {by['trusted']}, open {by['open']}, schedule {by['schedule']}, reviewed shell {by['shell']}; "
@@ -1270,7 +1295,7 @@ def order_board(rows) -> str:
 
 
 def render(rows, name: str, issues=None, outdated: int = 0) -> tuple[str, str]:
-    header = ["path", "unit", "tier", "items"] + list(STATUSES) + ["areas"]
+    header = ["path", "unit", "tier", "items"] + list(STATUSES) + ["planted", "areas"]
     by_file = defaultdict(list)
     for r in rows:
         by_file[r["path"]].append(r)
@@ -1281,13 +1306,13 @@ def render(rows, name: str, issues=None, outdated: int = 0) -> tuple[str, str]:
         rs = by_file[path]
         areas = sorted({a for r in rs if r["status"] == "verified" for a in r["basis"].split(",")})
         tiers = sorted({r["tier"] for r in rs})
-        w.writerow([path, rs[0]["unit"], "+".join(tiers), len(rs), *tally(rs), ";".join(areas) or "-"])
+        w.writerow([path, rs[0]["unit"], "+".join(tiers), len(rs), *tally(rs), strict(rs)[0], ";".join(areas) or "-"])
     by_unit = defaultdict(list)
     for r in rows:
         by_unit[(r["unit"], r["tier"] if r["tier"] != "test" else "-")].append(r)
     units = io.StringIO()
     w = csv.writer(units, delimiter="\t", lineterminator="\n")
-    w.writerow(["unit", "tier", "items"] + list(STATUSES) + ["covered_pct"])
+    w.writerow(["unit", "tier", "items"] + list(STATUSES) + ["covered_pct", "planted", "planted_pct"])
     merged = defaultdict(list)
     for (unit, _), rs in by_unit.items():
         merged[unit].extend(rs)
@@ -1295,9 +1320,9 @@ def render(rows, name: str, issues=None, outdated: int = 0) -> tuple[str, str]:
         rs = merged[unit]
         tiers = sorted({r["tier"] for r in rs} - {"test"}) or ["test"]
         c, i, p = score(tally(rs))
-        w.writerow([unit, "+".join(tiers), len(rs), *tally(rs), f"{p:.2f}" if i else "-"])
+        w.writerow([unit, "+".join(tiers), len(rs), *tally(rs), f"{p:.2f}" if i else "-", *strict(rs)])
     c, i, p = score(tally(rows))
-    w.writerow(["TOTAL", "-", len(rows), *tally(rows), f"{p:.2f}"])
+    w.writerow(["TOTAL", "-", len(rows), *tally(rows), f"{p:.2f}", *strict(rows)])
     units.write(f"# {scoreboard(name, rows, issues, outdated)}\n")
     return out.getvalue(), units.getvalue()
 
