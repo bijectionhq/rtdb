@@ -2502,13 +2502,13 @@ class HistoryShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "frame-facts", "L2 the takeover CAS never decodes a header to classify fence time",
-            "match facts.fence_time(&verified)? {", ("match frame_evidence(&record.bytes)?.1 {",),
+            "record_of(facts.fence_time(&verified)?)", ("record_of(frame_evidence(&record.bytes)?.1)",),
         )
         self.check_rejected_replacements(
             "frame-facts", "the takeover CAS classifies both the latest frame and its original through installed facts",
-            "match facts.fence_time(&verified)? {",
-            ("match AlignedFacts.fence_time(&verified)? {",
-             "match facts.fence_time(&verified).unwrap_or(FenceTime::Skip) {"),
+            "record_of(facts.fence_time(&verified)?)",
+            ("record_of(AlignedFacts.fence_time(&verified)?)",
+             "record_of(facts.fence_time(&verified).unwrap_or(FenceTime::Skip))"),
         )
         for shell in ("row-deadline-move", "pool-due-move"):
             self.check_rejected_replacements(

@@ -1,0 +1,263 @@
+{
+  "summary": "What one stored head lets a writer do. A head whose parts disagree is no head (coherent). A seal goes only over the version that it was prepared for, and never over a split (seal_over). A restore claims only the parked head that it chose, of the epoch that it names, with no seal since (claims, a_claimed_head_had_no_later_writer). A birth is published once (birth_over, a_database_is_born_once), and an older restore never covers a later one (restored_past).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/scoped_head.rs"
+  ],
+  "required_functions": {
+    "proof::head_step::coherent": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::head_step::seal_over": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::head_step::claims": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::head_step::parked_elsewhere": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::head_step::birth_over": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::head_step::restored_past": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::laws::a_claimed_head_had_no_later_writer": "verification/verus/head_step/laws.rs",
+    "proof::laws::a_database_is_born_once": "verification/verus/head_step/laws.rs"
+  },
+  "controls": {
+    "a_cut_past_the_head_is_read": {
+      "defect": "A cut that names a batch past the recorded end counts as sound.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "Some(at) => at <= head.recorded,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "coherent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_head_with_a_cut_is_read": {
+      "defect": "A head that recorded nothing may bear a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "(head.recorded != 0 || head.bare)",
+          "replace": "(head.recorded != 0 || true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "coherent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_newer_than_the_head_is_read": {
+      "defect": "A last seal past the version of the head counts as sound.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "head.last_seal <= head.version && within",
+          "replace": "within"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "coherent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_goes_over_a_later_head": {
+      "defect": "A seal goes over a head that moved on.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "} else if version != expected {",
+          "replace": "} else if version < expected {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "seal_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_split_is_sealed_over": {
+      "defect": "A split database is only told as moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "    if split {\n        Over::Ended",
+          "replace": "    if split {\n        Over::Moved"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "seal_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_claims_the_head_of_a_later_writer": {
+      "defect": "A restore hides a head of another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "head.epoch != epoch || expected",
+          "replace": "expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_claims_over_a_later_seal": {
+      "defect": "A restore hides a head that was sealed after it was chosen.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "expected < head.last_seal || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_claims_an_open_head": {
+      "defect": "A restore hides the head of an open database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": " || !head.cold {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_old_pool_ends_a_restore": {
+      "defect": "A pool that no longer holds the database ends its restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "{\n    same_database && !exact\n}",
+          "replace": "{\n    same_database && exact\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "parked_elsewhere",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_birth_replaces_the_first": {
+      "defect": "A second birth is written over the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "Held::Other => Birth::Refused,",
+          "replace": "Held::Other => Birth::Write,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "birth_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_goes_over_a_parked_head": {
+      "defect": "A birth is published over a head that is not open.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "if hot && same_database",
+          "replace": "if same_database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "birth_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_same_restore_covers_itself": {
+      "defect": "A restore counts as covered by itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "Some(at) => at > marker,",
+          "replace": "Some(at) => at >= marker,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "restored_past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claim_is_judged_without_the_last_seal": {
+      "defect": "A claim is judged as if the head had never been sealed.",
+      "mutate": [
+        {
+          "file": "verification/verus/head_step/laws.rs",
+          "find": "last_seal: head.last_seal, version",
+          "replace": "last_seal: 0, version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/head_step/laws.rs",
+          "function": "a_claimed_head_had_no_later_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_birth_counts_as_none": {
+      "defect": "A birth is judged against a head without one after it was published.",
+      "mutate": [
+        {
+          "file": "verification/verus/head_step/laws.rs",
+          "find": "birth_over(Held::Same, hot",
+          "replace": "birth_over(Held::Nothing, hot"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/head_step/laws.rs",
+          "function": "a_database_is_born_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

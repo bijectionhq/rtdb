@@ -1,0 +1,143 @@
+//! What one stored head lets a writer do: whether its parts agree, whether a seal, a birth or a restore may go over it.
+//!
+//! Each step judges one object that was read whole. The write that follows names the tag of that object, so what was
+//! judged here is what it replaces.
+//!
+//! `verification/verus/head_step` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The numbers of a stored head.
+#[derive(Clone, Copy)]
+pub(super) struct Stored {
+    pub epoch: u64,
+    pub last_seal: u64,
+    pub version: u64,
+    pub recorded: u64,
+    /// The position of the pending batch that its cut names.
+    pub pending: Option<u64>,
+    /// Its cut names no time, no frame and no pending batch.
+    pub bare: bool,
+}
+
+/// Whether the parts of a stored head agree. The writer that took it is not newer than its last seal, that seal is not newer
+/// than the head, and its cut lies within what it recorded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (head.epoch <= head.last_seal <= head.version
+        && (head.pending matches Some(at) ==> at <= head.recorded)
+        && (head.recorded == 0 ==> head.bare)),
+))]
+pub(super) fn coherent(head: Stored) -> bool {
+    let within = match head.pending {
+        Some(at) => at <= head.recorded,
+        None => true,
+    };
+    head.epoch <= head.last_seal && head.last_seal <= head.version && within && (head.recorded != 0 || head.bare)
+}
+
+pub(super) enum Over {
+    Stands,
+    /// The database was split. Its children hold it now.
+    Ended,
+    Moved,
+}
+
+/// Whether a seal that was prepared over version `expected` may go over a head at `version`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Stands <==> !split && version == expected,
+        out is Ended <==> split,
+))]
+pub(super) fn seal_over(split: bool, version: u64, expected: u64) -> Over {
+    if split {
+        Over::Ended
+    } else if version != expected {
+        Over::Moved
+    } else {
+        Over::Stands
+    }
+}
+
+/// The public head that a restore asks to hide.
+#[derive(Clone, Copy)]
+pub(super) struct Basis {
+    pub same_database: bool,
+    pub cold: bool,
+    pub epoch: u64,
+    pub last_seal: u64,
+    pub version: u64,
+}
+
+pub(super) enum Claim {
+    Ours,
+    /// The object is of another database or of another pool.
+    Foreign,
+    Moved,
+}
+
+/// Whether the head is the parked one that the restore chose, at `expected` or changed since then only in its annex.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ours <==> head.same_database && head.cold && head.epoch == epoch
+            && head.last_seal <= expected <= head.version,
+        out is Foreign <==> !head.same_database,
+))]
+pub(super) fn claims(head: Basis, epoch: u64, expected: u64) -> Claim {
+    if !head.same_database {
+        Claim::Foreign
+    } else if head.epoch != epoch || expected < head.last_seal || expected > head.version || !head.cold {
+        Claim::Moved
+    } else {
+        Claim::Ours
+    }
+}
+
+/// Whether the database is parked in another pool, which alone ends its restores. `exact` compares the pool too.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && !exact)))]
+pub(super) fn parked_elsewhere(exact: bool, same_database: bool) -> bool {
+    same_database && !exact
+}
+
+/// The birth evidence of a head, against the one to publish.
+#[derive(Clone, Copy)]
+pub(super) enum Held {
+    Nothing,
+    Same,
+    Other,
+}
+
+pub(super) enum Birth {
+    Write,
+    /// It is published already.
+    Stands,
+    /// The head bears another birth. A database is born once.
+    Refused,
+    /// The head is not the open one of the database with that birth.
+    Busy,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Stands <==> held is Same,
+        out is Refused <==> held is Other,
+        out is Write <==> held is Nothing && hot && same_database && same_key,
+))]
+pub(super) fn birth_over(held: Held, hot: bool, same_database: bool, same_key: bool) -> Birth {
+    match held {
+        Held::Same => Birth::Stands,
+        Held::Other => Birth::Refused,
+        Held::Nothing => if hot && same_database && same_key { Birth::Write } else { Birth::Busy },
+    }
+}
+
+/// Whether the head shows a later restore than the one at `marker`, so that this one is covered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (last matches Some(at) && at > marker)))]
+pub(super) fn restored_past(last: Option<u64>, marker: u64) -> bool {
+    match last {
+        Some(at) => at > marker,
+        None => false,
+    }
+}

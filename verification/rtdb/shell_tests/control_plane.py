@@ -4918,7 +4918,7 @@ class ControlPlaneShellTests(ShellCase):
             ("cold move rechecks the raised floor seal before the destination CAS",
              "floor_frame.as_ref())?;", "floor_frame.as_ref());"),
             ("the shared head keeps the cut when its recorded position holds",
-             "if current.head.recorded() == at { return Ok(*cut); }", ""),
+             "=> return Ok(*cut),", "=> {}"),
             ("pool adoption passes its checked source head for cut evidence",
              "log.adopt_move_at(old, fence.id()?).await",
              "from_log.adopt_move_at(old, fence.id()?).await"),

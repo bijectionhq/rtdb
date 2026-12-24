@@ -10802,3 +10802,19 @@ verification/verus/wake_run/laws.rs	-	verus	keep	r-w1-core	A wake seats a writer
 verification/verus/wake_run/laws.rs	wake_run	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
 verification/verus/wake_run/proof.rs	-	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
 verification/verus/wake_run/proof.rs	wake_run	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
+rust/crates/log/src/scoped_head/cut_walk.rs	head_cut	verus	keep	r-w1-core	The cut that a head records of a fenced segment	design	active
+rust/crates/log/src/scoped_head.rs	head_cut	verus	keep	r-w1-core	The cut that a head records of a fenced segment	design	active
+verification/verus/head_cut/area.json	-	verus	keep	r-w1-core	The cut that a head records of a fenced segment	design	active
+verification/verus/head_cut/area.json	head_cut	verus	keep	r-w1-core	The cut that a head records of a fenced segment	design	active
+verification/verus/head_cut/laws.rs	-	verus	keep	r-w1-core	The cut that a head records of a fenced segment	design	active
+verification/verus/head_cut/laws.rs	head_cut	verus	keep	r-w1-core	The cut that a head records of a fenced segment	design	active
+verification/verus/head_cut/proof.rs	-	verus	keep	r-w1-core	The cut that a head records of a fenced segment	design	active
+verification/verus/head_cut/proof.rs	head_cut	verus	keep	r-w1-core	The cut that a head records of a fenced segment	design	active
+rust/crates/log/src/scoped_head/head_step.rs	head_step	verus	keep	r-w1-core	What a stored head lets a writer do	design	active
+rust/crates/log/src/scoped_head.rs	head_step	verus	keep	r-w1-core	What a stored head lets a writer do	design	active
+verification/verus/head_step/area.json	-	verus	keep	r-w1-core	What a stored head lets a writer do	design	active
+verification/verus/head_step/area.json	head_step	verus	keep	r-w1-core	What a stored head lets a writer do	design	active
+verification/verus/head_step/laws.rs	-	verus	keep	r-w1-core	What a stored head lets a writer do	design	active
+verification/verus/head_step/laws.rs	head_step	verus	keep	r-w1-core	What a stored head lets a writer do	design	active
+verification/verus/head_step/proof.rs	-	verus	keep	r-w1-core	What a stored head lets a writer do	design	active
+verification/verus/head_step/proof.rs	head_step	verus	keep	r-w1-core	What a stored head lets a writer do	design	active

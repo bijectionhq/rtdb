@@ -2,8 +2,10 @@ mod annex_records;
 mod annex_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cut;
+mod cut_walk;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod evidence;
+mod head_step;
 mod installed_keepers;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod marks;
@@ -20,6 +22,7 @@ mod revision;
 use installed_keepers::KeepersOnRecord;
 use replaced::{HeadObject, Replaced};
 use restore::PendingRestore;
+use cut_walk::FencedPage;
 use evidence::{BirthEvidence, split_birth};
 use revision::WIDTH as HEADER_SIZE;
 #[cfg(test)]
@@ -249,13 +252,12 @@ pub(crate) fn move_refusal(id: Uuid) -> Refusal {
 /// `current` is the head a seal over `expected` was prepared from. Whether that head has the versions the seal needs is
 /// Logkeeper's decision when it takes the seal (`law::seal_over`).
 pub(crate) fn check_seal_predecessor(current: &Versioned<Head>, expected: HeadVersion) -> ReadResult<()> {
-    if matches!(&current.value, Head::End { cause: EndCause::Split { .. }, .. }) {
-        return Err(Refusal::Ended { current: Box::new(current.clone()) });
+    let split = matches!(&current.value, Head::End { cause: EndCause::Split { .. }, .. });
+    match head_step::seal_over(split, current.version.0, expected.0) {
+        head_step::Over::Stands => Ok(()),
+        head_step::Over::Ended => Err(Refusal::Ended { current: Box::new(current.clone()) }),
+        head_step::Over::Moved => Err(Refusal::HeadMoved { current: Box::new(current.clone()) }),
     }
-    if current.version != expected {
-        return Err(Refusal::HeadMoved { current: Box::new(current.clone()) });
-    }
-    Ok(())
 }
 
 fn quarantine_register_refusal() -> RegisterError {
@@ -1066,13 +1068,24 @@ impl ScopedHeadRegisters {
             let bytes = object.bytes();
             if restore::marked(bytes) { return Err(Refusal::Busy); }
             let (prior, ..) = split_birth(bytes).ok_or(Refusal::Corrupted)?;
-            if !prior.birth.is_empty() {
-                return if prior.birth == evidence.as_slice() { Ok(()) } else { Err(Refusal::Corrupted) };
+            let held = if prior.birth.is_empty() {
+                head_step::Held::Nothing
+            } else if prior.birth == evidence.as_slice() {
+                head_step::Held::Same
+            } else {
+                head_step::Held::Other
+            };
+            let stored = decode(bytes);
+            let (hot, same_database, same_key) = stored.as_ref().map_or((false, false, false), |(head, ..)| (
+                matches!(&head.head, Head::Hot { .. }), head.db == *db, head.feed_key == birth.witness.genesis.feed_key,
+            ));
+            match head_step::birth_over(held, hot, same_database, same_key) {
+                head_step::Birth::Stands => return Ok(()),
+                head_step::Birth::Refused => return Err(Refusal::Corrupted),
+                head_step::Birth::Busy if stored.is_some() => return Err(Refusal::Busy),
+                head_step::Birth::Busy | head_step::Birth::Write => {}
             }
-            let (head, epoch, cut, raw, last_seal) = decode(bytes).ok_or(Refusal::Corrupted)?;
-            if !matches!(&head.head, Head::Hot { .. }) || head.db != *db || head.feed_key != birth.witness.genesis.feed_key {
-                return Err(Refusal::Busy);
-            }
+            let (_, epoch, cut, raw, last_seal) = stored.ok_or(Refusal::Corrupted)?;
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { birth: &evidence, ..prior }, last_seal).map_err(read_error)?;
             match self.write_head(&object, next).await {
                 Ok(_) => return Ok(()),
@@ -1140,7 +1153,7 @@ impl ScopedHeadRegisters {
         let pending = restore::decode(object.bytes()).ok_or(Refusal::Corrupted)?;
         let (parked, ..) = decode(pending.base).ok_or(Refusal::Corrupted)?;
         // The pool that parked the database ends its restores.
-        if parked.db != *db && parked.db.same_database(db) { return Err(Refusal::Busy); }
+        if head_step::parked_elsewhere(parked.db == *db, parked.db.same_database(db)) { return Err(Refusal::Busy); }
         let (base, working) = pending.heads(db)?;
         let (_, predecessor_epoch) = pending.base(db).ok_or(Refusal::Corrupted)?;
         let (retry, unstarted) = (pending.retry, restore::untouched(&pending));
@@ -1157,7 +1170,7 @@ impl ScopedHeadRegisters {
         let (retry, input) = (pending.retry, restore::issue_end(object.bytes()).ok_or(Refusal::Corrupted)?);
         let (parked, ..) = decode(pending.base).ok_or(Refusal::Corrupted)?;
         // The pool that parked the database ends it.
-        if parked.db != *db && parked.db.same_database(db) { return Err(Refusal::Busy); }
+        if head_step::parked_elsewhere(parked.db == *db, parked.db.same_database(db)) { return Err(Refusal::Busy); }
         let (_, working) = pending.heads(db)?;
         let turn = RestoreTurn { db: db.clone(), input: Bytes::copy_from_slice(input) };
         let base = self.observe_object(db, object, HeadView::Current(Some(&turn)))?;
@@ -1178,9 +1191,14 @@ impl ScopedHeadRegisters {
             return Ok(RestoreStart::Pending((base, working, RestoreClaim { registers: self, object })));
         }
         let (base, epoch, _, _, last_seal) = decode(bytes).ok_or(Refusal::Corrupted)?;
-        if base.db != *db { return Err(Refusal::Corrupted); }
-        if epoch != predecessor_epoch || !(last_seal..=base.version).contains(&expected) || !matches!(base.head, Head::Cold(..)) {
-            return Err(Refusal::HeadMoved { current: Box::new(base.into()) });
+        let basis = head_step::Basis {
+            same_database: base.db == *db, cold: matches!(base.head, Head::Cold(..)), epoch,
+            last_seal: last_seal.0, version: base.version.0,
+        };
+        match head_step::claims(basis, predecessor_epoch, expected.0) {
+            head_step::Claim::Ours => {}
+            head_step::Claim::Foreign => return Err(Refusal::Corrupted),
+            head_step::Claim::Moved => return Err(Refusal::HeadMoved { current: Box::new(base.into()) }),
         }
         HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
         // No mark or resolution passes a pending restore, so a claim over a mark would keep the head from its resolution.
@@ -1374,7 +1392,8 @@ impl ScopedHeadRegisters {
             let (head, epoch, cut, raw, last_seal) = decode(bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
             if head.db != *db { return Err(crate::log_error(Refusal::Corrupted)); }
             let existing = decode_restores(db, prior.restores, self.facts, self.replication)?;
-            if existing.as_ref().is_some_and(|head| head.last.marker_position() > last_restore.marker_position()) {
+            let shown = existing.as_ref().map(|head| head.last.marker_position().0);
+            if head_step::restored_past(shown, last_restore.marker_position().0) {
                 return Ok(());
             }
             let Some(next_restores) = encode_restores(existing, db, last_restore, self.facts, self.replication)? else {
@@ -1399,9 +1418,10 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8
     let last_seal = HeadVersion(u64::from_be_bytes(*last_seal));
     let (cut, record) = cut::split(record)?;
     let head = HeadRecord::decode(record)?;
-    let valid = epoch <= last_seal.0 && last_seal <= head.version
-        && cut.pending.is_none_or(|(position, _)| position <= head.head.recorded())
-        && (head.head.recorded() != Lsn(0) || cut == RecordedCut::default());
+    let valid = head_step::coherent(head_step::Stored {
+        epoch, last_seal: last_seal.0, version: head.version.0, recorded: head.head.recorded().0,
+        pending: cut.pending.map(|(position, _)| position.0), bare: cut == RecordedCut::default(),
+    });
     valid.then_some((head, epoch, cut, record, last_seal))
 }
 
@@ -1592,27 +1612,32 @@ impl ScopedHeadRegisters {
         &self, source: CutSource<'_>, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>,
     ) -> rtdb_value::error::Result<RecordedCut> {
         let malformed = || crate::log_error(Refusal::Corrupted);
-        if matches!(source, CutSource::Own { .. }) { return Ok(RecordedCut::default()); }
         let at = next.head.recorded();
-        let keeps_cut = matches!(next.head, Head::End {
-            cause: logkeeper_contract::EndCause::Split { .. }, ..
+        let kind = match &next.head {
+            Head::Hot { .. } => cut_walk::Next::Hot,
+            Head::Cold(_) => cut_walk::Next::Cold,
+            Head::End { cause: EndCause::Split { .. }, .. } => cut_walk::Next::Split,
+            Head::End { .. } => cut_walk::Next::Ended,
+        };
+        // A nonempty fenced segment on a frame-aware log always contributed a
+        // digest. An empty roll cannot turn an opaque predecessor into that evidence.
+        let prior = before.map(|(current, _, cut, _)| cut_walk::Prior {
+            at: current.head.recorded().0,
+            opaque: cut.frame_digest.is_none() && matches!(&current.head, Head::Hot { genesis, .. }
+                if matches!(&genesis.predecessor, Predecessor::Segment { base, end, .. } if base <= end)
+                    || current.db == crate::served::node_served_log(
+                        current.db.cell.clone(), current.db.pool.clone(), genesis.writer_node)),
         });
-        if at == Lsn(0) || matches!(next.head, Head::End { .. }) && !keeps_cut { return Ok(RecordedCut::default()); }
-        if let Some((current, _, cut, _)) = before {
-            // A nonempty fenced segment on a frame-aware log always contributed a
-            // digest. An empty roll cannot turn an opaque predecessor into that evidence.
-            if matches!(source, CutSource::Frames { .. }) && cut.frame_digest.is_none()
-                && matches!(&current.head, Head::Hot { genesis, .. }
-                    if matches!(&genesis.predecessor, Predecessor::Segment { base, end, .. } if base <= end)
-                        || current.db == crate::served::node_served_log(
-                            current.db.cell.clone(), current.db.pool.clone(), genesis.writer_node))
-            {
-                return Err(Anomaly::from_code(crate::errors::RECORD_OPENING, "Missing fenced predecessor opening"));
-            }
-            if current.head.recorded() == at { return Ok(*cut); }
+        let (own, framed) = (matches!(source, CutSource::Own { .. }), matches!(source, CutSource::Frames { .. }));
+        match (cut_walk::cut_from(own, framed, kind, at.0, prior), before) {
+            (cut_walk::From::Nothing, _) => return Ok(RecordedCut::default()),
+            (cut_walk::From::Held, Some((_, _, cut, _))) => return Ok(*cut),
+            (cut_walk::From::Opaque, _) =>
+                return Err(Anomaly::from_code(crate::errors::RECORD_OPENING, "Missing fenced predecessor opening")),
+            (cut_walk::From::Held | cut_walk::From::Unfounded, _) => return Err(malformed()),
+            (cut_walk::From::Segment | cut_walk::From::Image, _) => {}
         }
-        let CutSource::Frames { log, root_time } = source
-            else { return Ok(RecordedCut::default()); };
+        let CutSource::Frames { log, root_time } = source else { return Err(malformed()); };
         match (&next.head, before) {
             (Head::Hot { genesis, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
@@ -1691,17 +1716,17 @@ where
     step().await
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum FencedPage {
-    Complete,
-    Short,
+fn fenced_page(opened: Lsn, rows: usize, from: u64, through: Lsn) -> Option<FencedPage> {
+    cut_walk::fenced_page(opened.0, u64::try_from(rows).ok()?, from, through.0)
 }
 
-/// How much of `from..=through` a page of `rows` rows from `opened` covers. An accepted page is dense from its first row.
-fn fenced_page(opened: Lsn, rows: usize, from: u64, through: Lsn) -> Option<FencedPage> {
-    let last = opened.0.checked_add(u64::try_from(rows).ok()?.checked_sub(1)?)?;
-    if opened.0 != from || last > through.0 { return None; }
-    Some(if last == through.0 { FencedPage::Complete } else { FencedPage::Short })
+fn record_of(time: FenceTime) -> cut_walk::Record {
+    match time {
+        FenceTime::Skip => cut_walk::Record::Skip,
+        FenceTime::Batch(time) => cut_walk::Record::Batch(time),
+        FenceTime::Pending(time) => cut_walk::Record::Pending(time),
+        FenceTime::Terminal { original } => cut_walk::Record::Terminal(original.0),
+    }
 }
 
 async fn recovered_cut(
@@ -1713,10 +1738,11 @@ async fn recovered_cut(
         crate::errors::RECORD_OPENING, "Invalid record in the fenced head cut",
     );
     if at < segment.genesis.base { return Err(malformed()); }
+    let carried = previous.pending.map(|(position, time)| (position.0, time));
     let mut cut = RecordedCut { time_micros: previous.time_micros, ..RecordedCut::default() };
     let mut through = at;
     while through >= segment.genesis.base {
-        let from = segment.genesis.base.0.max(through.0.saturating_sub(PAGE - 1));
+        let from = cut_walk::page_from(segment.genesis.base.0, through.0, PAGE);
         let page = resume_certification(move || prefix.read(Lsn(from), (through.0 - from + 1) as usize)).await.map_err(crate::log_error)?;
         let page = match fenced_page(page.from, page.records.len(), from, through).ok_or_else(malformed)? {
             FencedPage::Complete => page,
@@ -1729,28 +1755,24 @@ async fn recovered_cut(
         for &(lsn, _) in page.records.iter().rev() {
             let verified = verify_opening(segment, &page, lsn, replication)?;
             if lsn == at { cut.frame_digest = Some(verified.opening().header.digest()); }
-            match facts.fence_time(&verified)? {
-                FenceTime::Skip => {}
-                FenceTime::Batch(time) => {
-                    cut.time_micros = Some(time);
-                    return Ok(cut);
-                }
-                FenceTime::Pending(time) => {
+            let time = match cut_walk::read(record_of(facts.fence_time(&verified)?), segment.genesis.base.0, carried) {
+                cut_walk::Reads::On => continue,
+                cut_walk::Reads::Waits(time) => {
                     cut.pending = Some((lsn, time));
+                    continue;
                 }
-                FenceTime::Terminal { original } => {
-                    let time = if original >= segment.genesis.base {
-                        let page = resume_certification(move || prefix.read(original, 1)).await.map_err(crate::log_error)?;
-                        let verified = verify_opening(segment, &page, original, replication)?;
-                        let FenceTime::Pending(time) = facts.fence_time(&verified)? else { return Err(malformed()); };
-                        time
-                    } else {
-                        previous.pending.filter(|(lsn, _)| *lsn == original).ok_or_else(malformed)?.1
-                    };
-                    cut.time_micros = Some(time);
-                    return Ok(cut);
+                cut_walk::Reads::Timed(time) => time,
+                cut_walk::Reads::Original(original) => {
+                    let original = Lsn(original);
+                    let page = resume_certification(move || prefix.read(original, 1)).await.map_err(crate::log_error)?;
+                    let verified = verify_opening(segment, &page, original, replication)?;
+                    let FenceTime::Pending(time) = facts.fence_time(&verified)? else { return Err(malformed()); };
+                    time
                 }
-            }
+                cut_walk::Reads::Unproven => return Err(malformed()),
+            };
+            cut.time_micros = Some(time);
+            return Ok(cut);
         }
         through = Lsn(page.from.0 - 1);
     }
