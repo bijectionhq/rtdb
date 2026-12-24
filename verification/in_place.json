@@ -984,8 +984,8 @@
         "sql_time_year_loses_its_sign": {
           "function": "rtdb_value::sql_time::date_prefix",
           "file": "rust/crates/value/src/sql_time.rs",
-          "find": "if before_zero { -(size as i32) } else { size as i32 }",
-          "replace": "if before_zero { size as i32 } else { size as i32 }"
+          "find": "Ok((year, month, day, dash + 3))",
+          "replace": "Ok((size as i32, month, day, dash + 3))"
         },
         "zone_invalid_has_another_code": {
           "function": "rtdb_value::zone::invalid",
