@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use arrow_flight::flight_service_server::FlightServiceServer;
 use rtdb_auth::Authenticator;
 use logkeeper_contract::effects::WallClock;
 use rtdb_grpc::{request_body::RequestMemory, router::GrpcPathRouter};
@@ -9,7 +8,7 @@ use rtdb_value::error::Result;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::{FlightPorts, FlightTransport, service::{ServerStatus, Service}};
+use crate::{FlightPorts, FlightTransport, messages::ChargedFlight, service::{ServerStatus, Service}};
 
 /// Stops the Flight SQL service and observes its sessions and calls.
 #[derive(Clone)]
@@ -46,11 +45,8 @@ impl ServerDriver {
 
     /// Adds the Flight SQL service and its egress requirement to the listener's table.
     pub fn register_flight(&self, router: &mut GrpcPathRouter) {
-        let flight = FlightServiceServer::new(self.service.clone())
-            .max_decoding_message_size(self.service.request_bytes())
-            .max_encoding_message_size(self.service.0.transport.maximum_message_bytes);
         let unadmitted = RequestMemory::unadmitted(self.service.memory(), self.service.request_bytes());
-        router.register_flight(flight, unadmitted, self.service.0.node.default_statement_timeout());
+        router.register_flight(ChargedFlight::new(&self.service, unadmitted.clone()), unadmitted, self.service.0.node.default_statement_timeout());
     }
 
     pub async fn run(self) -> Result<()> {

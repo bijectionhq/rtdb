@@ -922,6 +922,17 @@ pub async fn forked_from(store: &UnitStore, database: Uuid) -> Result<Option<Uui
     Ok(None)
 }
 
+/// Whether `database` is `listed`, or continues it after declared losses. The end of the line without `listed` is a "no".
+pub async fn continues(store: &UnitStore, database: Uuid, listed: Uuid) -> Result<bool> {
+    if database == listed { return Ok(true); }
+    let mut ancestry = Ancestry::of(store, database);
+    while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
+        if birth.birth != Birth::DeclaredLoss { return Ok(false); }
+        if birth.database == listed { return Ok(true); }
+    }
+    Ok(false)
+}
+
 /// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
 pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
     let mut ancestry = Ancestry::of(store, child);
@@ -2723,6 +2734,20 @@ mod tests {
         let replacing = Descent::folded(Vec::new(), Some(Uuid::from_u128(6)));
         assert_eq!(chain_of(&store, replacement, replacing).await.unwrap(), [replacement], "its loss was declared in another Cell");
         for founder in [lost, replacement, Uuid::from_u128(9)] { require_recorded(&store, founder).await.unwrap(); }
+    }
+
+    #[tokio::test]
+    async fn a_database_continues_only_the_lost_ones_before_it() {
+        let store = rtdb_unit_store::memory::units();
+        let [original, branch, next, last, copy] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
+        for fork in [branch, copy] {
+            record_child(&store, original, fork, Birth::Fork { at: 7, as_of: None }, None).await.unwrap();
+        }
+        for (lost, successor) in [(branch, next), (next, last)] { record_loss(&store, lost, successor, 9, None).await.unwrap(); }
+        for listed in [last, next, branch] { assert!(continues(&store, last, listed).await.unwrap()); }
+        for (database, listed) in [(last, original), (last, copy), (copy, branch), (branch, last), (original, branch)] {
+            assert!(!continues(&store, database, listed).await.unwrap(), "{database} does not continue {listed}");
+        }
     }
 
     #[tokio::test]

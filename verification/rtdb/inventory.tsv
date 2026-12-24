@@ -2882,7 +2882,7 @@ verification/rtdb/shells/retirement-gate.json	-	shell	keep	r-w2-fold	only the ch
 verification/rtdb/shells/reverse-birth.json	-	shell	keep	r-w3-reclaim	pending leaf release rechecks the edge, holds, inventory and settlement, the root close spans the registry, claims and birth reads and a sharing probe uses the birth catalog and historical erasure successors [rtdb-erasure, rtdb-unit-store, rtdb-reclaim, rtdb-writer, rtdb-log, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/root-chain.json	-	shell	keep	r-shard-xact	only a group closing with a RootPublish after other records is rooted [rtdb-writer]	design	active
 verification/rtdb/shells/root-of-roots-retirement.json	-	shell	retire	s3e	GONE-WITH-MECHANISM · listed catalog roots	design	retired
-verification/rtdb/shells/root-publication-exclusive.json	-	shell	keep	r-w6-tenure	HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark (§2.10-H.16.1) [rtdb-writer, rtdb-unit-store]	design	active
+verification/rtdb/shells/root-publication-exclusive.json	-	shell	keep	r-w6-tenure	HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree under it (§2.10-H.16.1) [rtdb-writer, rtdb-unit-store]	design	active
 verification/rtdb/shells/root-ranking-coordinates.json	-	shell	keep	r-w3-reclaim	root ranking admits the published version frontier with the physical root coordinates [rtdb-erasure, rtdb-reclaim]	design	active
 verification/rtdb/shells/root-sketches.json	-	shell	keep	r-shard-xact	a shard's flush folds its publications into the head it planned them at [rtdb-writer]	design	active
 verification/rtdb/shells/route-journal.json	-	shell	keep	eg-multi-route	the named incarnation orders the same observed restore marker below the durable birth generation [rtdb-cell, rtdb-adapter-server]	design	active
@@ -8637,6 +8637,14 @@ verification/verus/owed_run/proof.rs	-	verus	keep	r-w1-core	The masking mark of 
 verification/verus/owed_run/proof.rs	owed_run	verus	keep	r-w1-core	The masking mark of an erase rises only over a written entry and a settled subtree, and its publication goes only after the mark (owed_run)	design	active
 rust/crates/effects/src/plan/contract.rs	owed_run	verus	keep	r-w1-core	The masking mark of an erase rises only over a written entry and a settled subtree, and its publication goes only after the mark (owed_run)	design	active
 rust/crates/writer/src/pipeline/erasure/owed_run.rs	owed_run	verus	keep	r-w1-core	The masking mark of an erase rises only over a written entry and a settled subtree, and its publication goes only after the mark (owed_run)	design	active
+verification/verus/root_run/area.json	-	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
+verification/verus/root_run/area.json	root_run	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
+verification/verus/root_run/laws.rs	-	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
+verification/verus/root_run/laws.rs	root_run	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
+verification/verus/root_run/proof.rs	-	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
+verification/verus/root_run/proof.rs	root_run	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
+rust/crates/effects/src/plan/contract.rs	root_run	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
+rust/crates/writer/src/pipeline/flush/root_run.rs	root_run	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
 rust/crates/effects/src/plan/lent.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 rust/crates/log/src/ended/drop_read.rs	drop_read	verus	keep	r-w1-core	A head shows a drop alone, or with the recorded drop of its own decision (drop_read)	design	active
 rust/crates/effects/src/plan/contract.rs	drop_read	verus	keep	r-w1-core	A head shows a drop alone, or with the recorded drop of its own decision (drop_read)	design	active
@@ -8967,6 +8975,7 @@ rust/crates/value/src/scalar_order.rs	flat_truth	verus	keep	r-w4-query	A row, a 
 rust/crates/value/src/key_order.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/value/src/lex.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/value/src/lex_native.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/value/src/byte_order_keys.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/value/src/word_bits.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/query-operators/src/truth_rows.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 verification/verus/flat_truth/area.json	-	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
@@ -9145,3 +9154,13 @@ verification/verus/absorbed_sketches/laws.rs	-	verus	keep	r-w1-core	The column s
 verification/verus/absorbed_sketches/laws.rs	absorbed_sketches	verus	keep	r-w1-core	The column sketches of an erase rewrite are those of every output, each joined once, for the writer and every replay (absorbed_sketches)	design	active
 verification/verus/absorbed_sketches/proof.rs	-	verus	keep	r-w1-core	The column sketches of an erase rewrite are those of every output, each joined once, for the writer and every replay (absorbed_sketches)	design	active
 verification/verus/absorbed_sketches/proof.rs	absorbed_sketches	verus	keep	r-w1-core	The column sketches of an erase rewrite are those of every output, each joined once, for the writer and every replay (absorbed_sketches)	design	active
+rust/crates/typed/src/seek/term.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/value/src/truth.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/typed/src/filter.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/typed/src/query/tuple_expr.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/typed/src/seek.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/value/src/truth.rs	change_reach	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+verification/verus/compare_relation/area.json	-	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+verification/verus/compare_relation/area.json	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+verification/verus/compare_relation/proof.rs	-	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+verification/verus/compare_relation/proof.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active

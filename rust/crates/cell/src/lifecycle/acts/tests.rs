@@ -55,6 +55,8 @@ struct Trace {
     /// The database was born over another one's history and no writer opened it. Its first seat records the birth.
     unopened: Mutex<bool>,
     drop_evidence: Mutex<Option<DropEvidence>>,
+    /// The lost database that the signed birth of each successor names.
+    signed_predecessors: Mutex<std::collections::BTreeMap<Db, Db>>,
     loss_evidence: Mutex<Option<LossOrder>>,
     surviving_cut: Mutex<Option<rtdb_cell_records::records::SurvivingCut>>,
     /// The restores that were refused for good.
@@ -605,6 +607,7 @@ impl HeadAuthority for Trace {
         Ok(())
     }
     async fn signed_source(&self, _: Db) -> Result<Option<Option<Db>>> { Ok(None) }
+    async fn signed_predecessor(&self, successor: Db) -> Result<Option<Db>> { Ok(self.signed_predecessors.lock().get(&successor).copied()) }
     async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> { Ok(None) }
     async fn forks_no_more(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
     async fn names_fork(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
@@ -1695,6 +1698,42 @@ async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_th
     assert_eq!(retried, dropped);
     assert_eq!(*trace.events.lock(), vec!["exact:v5", "hygiene"], "a retry seals nothing and only finishes");
     assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value, rtdb_cell_records::records::NameRecord::Dropped { db });
+}
+
+/// A wrong answer names a living database of another owner as the successor of the one that the owner lists. The order carries
+/// that owner's decision and the answered id, and it must end nothing. The name records may say the same as the wrong answer.
+#[tokio::test]
+async fn a_drop_ends_only_the_database_that_its_owner_listed_or_what_continues_it() {
+    use rtdb_cell_records::records::{DropHolds, DropOrigin, HoldDecision, HoldStatement};
+
+    let [listed, next, last, foreign] = [50, 51, 52, 53].map(|id| Db(Uuid::from_u128(id)));
+    let order = |dropped| LifecycleAct::Drop {
+        name: name("orders"), db: dropped, scope: DropScope::Ordinary, lost: None,
+        record: DropRecord {
+            admitted_at_micros: None, unreadable_by_micros: 77, origin: DropOrigin::default(),
+            holds: DropHolds::ordered(HoldStatement {
+                dropped, listed, decision: HoldDecision::BranchRetired { database: Db(Uuid::from_u128(49)), position: 7 },
+            }, dropped).unwrap(),
+        },
+    };
+    let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+    records.create_named(&Cell::new("c1"), foreign, &NamedRecord {
+        succeeds: Some(listed), succeeds_at: Some(4),
+        ..NamedRecord::new("foreign", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    }).await.unwrap();
+    // The birth of `next` cannot be read, and the births of the others lead elsewhere.
+    trace.signed_predecessors.lock().extend([(last, next), (foreign, foreign)]);
+    for dropped in [foreign, last, next] {
+        assert_eq!(acts.act(order(dropped)).await.unwrap_err().code, rtdb_cell_records::errors::DROP_STATEMENT, "{dropped}");
+    }
+    assert!(trace.events.lock().is_empty());
+    assert_eq!(*trace.standing.lock(), (4, 10, Standing::default()));
+
+    trace.signed_predecessors.lock().insert(next, listed);
+    let dropped = acts.act(order(last)).await.unwrap();
+    // The disposal took the births, and the answer was lost.
+    trace.signed_predecessors.lock().clear();
+    assert_eq!(acts.act(order(last)).await.unwrap(), dropped);
 }
 
 #[tokio::test]

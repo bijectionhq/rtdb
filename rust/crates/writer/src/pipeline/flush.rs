@@ -12,12 +12,14 @@ use rtdb_log::{deadline::RowDeadlineRoots, no_writer, restorable_floor::{Deadlin
 use rtdb_row_deadlines::DeadlineStore;
 use rtdb_store::register::Db;
 use crate::retention::RetentionSnapshot;
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc, time::Duration};
 
 use rtdb_catalog::PublishRecord;
+use rtdb_effects::plan::{Next, drive, lent};
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{DerivedStep, PlanningRoot, derived_step, keeps_judgement};
+use self::root_run::{Ask, Named, Refusal, RootRun, Told};
 use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs, parks_as_it_is};
 use self::drop_scope::{Boundary, JournalledDrop, JournalledKey, drop_end, drop_through, journalled_drop, owed_outside, withheld};
 use self::idle_root::{IdleRoot, NewestRoot, first_root_due, idle_root, leaves_tail, may_cut_catalog};
@@ -55,6 +57,7 @@ mod derived_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drop_scope;
 mod idle_root;
+mod root_run;
 mod root_size;
 mod root_step;
 pub use cut_root::CutRoot;
@@ -63,6 +66,12 @@ pub use cut_root::CutRoot;
 
 /// How many times a root is cut again because an erase entry naming a table it sketches landed while it was written.
 pub const DROP_ATTEMPTS: usize = 4;
+
+/// A root's object with what names it.
+fn named(stored: Stored<RootPublish>, retires: bool) -> (Stored<RootPublish>, Named) {
+    let root = Named { through: stored.named().through.0, root: stored.named().root, retires };
+    (stored, root)
+}
 
 /// Maximum lifetime of a live-epoch writer upload claim before collection may reconcile it against
 /// reachability and unrooted log-tail records without waiting for the writer epoch to end.
@@ -1424,18 +1433,65 @@ impl FlushWriter<'_> {
     /// writer encoded. The ledgers are read once more after the root object is written, so that a root an entry
     /// overtook, whose sketch pages the job would only have to puncture, is cut again rather than published.
     pub(super) async fn publish_root(&mut self, writer_epoch: AppendAuthority, cut: RootCut) -> Result<Lsn> {
-        for _ in 0..DROP_ATTEMPTS {
-            self.database.flush_read().require_settled_root(writer_epoch)?;
-            self.drop_inherited_sketches(writer_epoch).await?;
-            let Some((stored, retires)) = self.stage_root(writer_epoch, &cut).await? else {
-                continue;
+        self.run_root(writer_epoch, Some(&cut), None, root_run::begin(DROP_ATTEMPTS)).await?.ok_or_else(|| {
+            Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Erase ledger entries kept landing while the root was written; the root is cut again later")
+        })
+    }
+
+    /// Carries out the steps of [`root_run`]. A root of `cut` is cut anew when an entry overtakes it. Without a cut the root
+    /// was prepared elsewhere, and its preparer decides what follows.
+    async fn run_root(
+        &mut self, writer_epoch: AppendAuthority, cut: Option<&RootCut>, planned: Option<&rtdb_fold_core::erasure::LedgerMark>,
+        first: Next<Ask<Stored<RootPublish>>, RootRun<Stored<RootPublish>>, std::result::Result<Option<u64>, Refusal<Anomaly>>>,
+    ) -> Result<Option<Lsn>> {
+        let Ok((end, _)) = drive(lent(first, self), |(ask, writer)| async move {
+            let told = match ask {
+                Ask::Prepare => writer.prepare_root(writer_epoch).await.map(|()| Told::Done),
+                Ask::Stage => match cut {
+                    Some(cut) => writer.stage_root(writer_epoch, cut).await
+                        .map(|staged| Told::Staged(staged.map(|(stored, retires)| named(stored, retires)))),
+                    None => Ok(Told::Staged(None)),
+                },
+                Ask::Judge { .. } => writer.root_erasure_current(planned).await.map(Told::Judged),
+                Ask::Append(stored) => writer.database.writes().append_root_record(writer_epoch, stored).await
+                    .map(|at| Told::Appended(at.map(|at| at.0))),
+                Ask::Follow { root } => Ok(Told::Followed { owes: writer.follow_root(writer_epoch, root).await }),
+                Ask::Cover { at, root } => writer.record_covered(writer_epoch, at, root).await.map(|()| Told::Done),
+                Ask::Register { .. } => writer.database.flush_read().register_roots(writer_epoch, None).await.map(|_| Told::Done),
             };
-            if let Some(root_published) = self.append_root(writer_epoch, stored, retires, None).await? {
-                return Ok(root_published);
-            }
+            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), writer))
+        }).await;
+        end.map(|at| at.map(Lsn)).map_err(|refusal| match refusal {
+            Refusal::Failed(error) => error,
+            Refusal::Stray => Anomaly::from_code(crate::errors::FLUSH, "A step of the root's publication answered another one"),
+        })
+    }
+
+    async fn prepare_root(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        self.database.flush_read().require_settled_root(writer_epoch)?;
+        self.drop_inherited_sketches(writer_epoch).await
+    }
+
+    /// Runs or arms the erase jobs that the files of an appended root owe, and answers whether one is still owed.
+    async fn follow_root(&mut self, writer_epoch: AppendAuthority, root: Named) -> bool {
+        if let Err(error) = self.database.erasure_work().cover_unrooted((root.through, root.root)).await {
+            tracing::error!(code = %error.code, database = %self.database.options.database,
+                "An erase newer than the versions a root holds could not be run for it");
         }
-        Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
-            "Erase ledger entries kept landing while the root was written; the root is cut again later"))
+        if let Err(error) = self.log_punctures(writer_epoch).await {
+            tracing::warn!(code = %error.code, database = %self.database.options.database,
+                "The punctures of the chain's erase jobs were not logged; the next root logs them");
+        }
+        if root.retires {
+            self.database.flush_read().arm_collect().await;
+        }
+        owes_jobs(self.database.flush_cut.unrooted.is_some(), self.database.flush_cut.sketches_dropped)
+    }
+
+    async fn record_covered(&mut self, writer_epoch: AppendAuthority, at: u64, root: Named) -> Result<()> {
+        let covered = rtdb_fold_persisted::sections::RootCovered { publication: at, through: root.through, root: root.root };
+        let sections = rtdb_history::Entry::single(&covered)?;
+        self.database.writes().append_section_group(writer_epoch, vec![sections]).await.map(drop)
     }
 
     /// The step before every root of a serving writer. It finishes an erase that still owes its masking mark, or fails with
@@ -1621,30 +1677,8 @@ impl FlushWriter<'_> {
         &mut self, writer_epoch: AppendAuthority, stored: Stored<RootPublish>, retires: bool,
         planned: Option<&rtdb_fold_core::erasure::LedgerMark>,
     ) -> Result<Option<Lsn>> {
-        if !self.root_erasure_current(planned).await? { return Ok(None); }
-        let root = (stored.named().through.0, stored.named().root);
-        let Some(root_published) = self.database.writes().append_root_record(writer_epoch, stored).await? else { return Ok(None) };
-        if let Err(error) = self.database.erasure_work().cover_unrooted(root).await {
-            tracing::error!(code = %error.code, database = %self.database.options.database,
-                "An erase newer than the versions a root holds could not be run for it");
-        }
-        if let Err(error) = self.log_punctures(writer_epoch).await {
-            tracing::warn!(code = %error.code, database = %self.database.options.database,
-                "The punctures of the chain's erase jobs were not logged; the next root logs them");
-        }
-        if retires {
-            self.database.flush_read().arm_collect().await;
-        }
-        // Without this record the root is withheld, for this writer's next root and for a successor alike.
-        if !owes_jobs(self.database.flush_cut.unrooted.is_some(), self.database.flush_cut.sketches_dropped) {
-            let covered = rtdb_fold_persisted::sections::RootCovered {
-                publication: root_published.0, through: root.0, root: root.1,
-            };
-            let sections = rtdb_history::Entry::single(&covered)?;
-            self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
-        }
-        self.database.flush_read().register_roots(writer_epoch, None).await?;
-        Ok(Some(root_published))
+        let (stored, root) = named(stored, retires);
+        self.run_root(writer_epoch, None, planned, root_run::begin_stored(stored, root)).await
     }
 
     /// Flushes every live row and publishes a root at the head, whose `RootPublish` records the restorable floor a raise

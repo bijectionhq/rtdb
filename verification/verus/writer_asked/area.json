@@ -96,8 +96,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
-          "find": "exists|made: Box<C>| call_ensures(control, (reply,), *made) && #[trigger] call_ensures(carry, (made,), out.carries())",
-          "replace": "exists|made: Box<C>| #[trigger] call_ensures(carry, (made,), out.carries())"
+          "find": "exists|made: Box<C>| #[trigger] call_ensures(control, (reply,), *made)",
+          "replace": "exists|made: Box<C>, other: R| #[trigger] call_ensures(control, (other,), *made)"
         }
       ],
       "expect": [

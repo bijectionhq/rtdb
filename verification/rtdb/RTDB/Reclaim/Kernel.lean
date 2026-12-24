@@ -199,24 +199,27 @@ structure HoldOrigin where
   writerEpoch : Option Nat
   ruling : Option HoldRuling
   original : Option DroppedOriginal
+  /-- The lineage shows that the decision was taken for this database, or for one that it continues after declared losses. -/
+  listed : Bool
 
 /-- `original_dropped_first`: whether the drop of the original settles the order of its branch. -/
 def originalDroppedFirst (parent founder : Db) (ruling : HoldRuling) (original : DroppedOriginal) : Bool :=
   decide (original.database = parent ∧ founder = parent ∧ original.founder = some parent ∧ original.parent = none ∧
     original.writerEpoch.isSome = true ∧ original.fence.isSome = true ∧ ruling = original.ruling)
 
-/-- `later_holds_step`: the one decision that the hold decision of a drop's order is still true. -/
+/-- `later_holds_step`: the one decision that the hold decision of a drop's order is still true. A decision that was taken for
+another database settles nothing. -/
 def laterHolds (o : HoldOrigin) : LaterHolds :=
-  match o.ended, o.parent, o.founder, o.writerEpoch with
-  | some ended, some parent, _, _ =>
+  match o.listed, o.ended, o.parent, o.founder, o.writerEpoch with
+  | true, some ended, some parent, _, _ =>
     if ended.branch = o.database ∧ ended.original = parent then .branchEndedFirst else .possible
-  | none, none, some founder, some _ => if founder = o.database then .closedBeforeOrder else .possible
-  | none, some parent, some founder, some _ =>
+  | true, none, none, some founder, some _ => if founder = o.database then .closedBeforeOrder else .possible
+  | true, none, some parent, some founder, some _ =>
     match o.ruling, o.original with
     | some ruling, some original =>
       if originalDroppedFirst parent founder ruling original = true then .originalDroppedFirst else .possible
     | _, _ => .possible
-  | _, _, _, _ => .possible
+  | _, _, _, _, _ => .possible
 
 /-- `drop_writer_step`: whether the writer epoch that a drop's order names still stands. `current` is the epoch of the head, and
 `suspended` the one that its suspension froze. `barred` says that nothing can suspend the head. -/

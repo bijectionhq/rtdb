@@ -154,8 +154,8 @@ private def settles (parent founder : Option Nat) (ruling : Option RTDB.Reclaim.
 /-- `later_holds_step` is `laterHolds` on an order that names no end. -/
 theorem link_later_code_without_an_end (database : Nat) (founder parent writer : Option Nat) (branch original : Nat)
     (ruling : Option RTDB.Reclaim.Kernel.HoldRuling) (dropped : Option RTDB.Reclaim.Kernel.DroppedOriginal) :
-    later_code database founder parent false writer.isSome branch original (settles parent founder ruling dropped) =
-      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, none, writer, ruling, dropped⟩) := by
+    later_code true database founder parent false writer.isSome branch original (settles parent founder ruling dropped) =
+      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, none, writer, ruling, dropped, true⟩) := by
   cases parent with
   | some source =>
     cases founder with
@@ -181,8 +181,8 @@ theorem link_later_code_without_an_end (database : Nat) (founder parent writer :
 /-- `later_holds_step` is `laterHolds` on an order that names the end of a branch. -/
 theorem link_later_code_with_an_end (database : Nat) (founder parent writer : Option Nat) (branch original : Nat)
     (ruling : Option RTDB.Reclaim.Kernel.HoldRuling) (dropped : Option RTDB.Reclaim.Kernel.DroppedOriginal) :
-    later_code database founder parent true writer.isSome branch original (settles parent founder ruling dropped) =
-      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, some ⟨branch, original⟩, writer, ruling, dropped⟩) := by
+    later_code true database founder parent true writer.isSome branch original (settles parent founder ruling dropped) =
+      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, some ⟨branch, original⟩, writer, ruling, dropped, true⟩) := by
   cases parent with
   | none => cases founder <;> simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode]
   | some source =>
@@ -190,11 +190,14 @@ theorem link_later_code_with_an_end (database : Nat) (founder parent writer : Op
       simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode, named, recorded]
 
 /-- `later_holds_step` is `laterHolds`. -/
-theorem link_later_code (database : Nat) (founder parent writer : Option Nat) (ended : Bool) (branch original : Nat)
+theorem link_later_code (listed : Bool) (database : Nat) (founder parent writer : Option Nat) (ended : Bool) (branch original : Nat)
     (ruling : Option RTDB.Reclaim.Kernel.HoldRuling) (dropped : Option RTDB.Reclaim.Kernel.DroppedOriginal) :
-    later_code database founder parent ended writer.isSome branch original (settles parent founder ruling dropped) =
+    later_code listed database founder parent ended writer.isSome branch original (settles parent founder ruling dropped) =
       laterCode (RTDB.Reclaim.Kernel.laterHolds
-        ⟨database, founder, parent, if ended then some ⟨branch, original⟩ else none, writer, ruling, dropped⟩) := by
+        ⟨database, founder, parent, if ended then some ⟨branch, original⟩ else none, writer, ruling, dropped, listed⟩) := by
+  cases listed
+  · cases ended <;> cases parent <;> cases founder <;> cases writer <;>
+      simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode]
   cases ended with
   | false => exact link_later_code_without_an_end database founder parent writer branch original ruling dropped
   | true => exact link_later_code_with_an_end database founder parent writer branch original ruling dropped

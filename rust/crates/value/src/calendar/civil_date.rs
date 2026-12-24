@@ -8,6 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+// `verus_spec` lets a proof in another module read the value of a constant.
 #[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const MIN_CALENDAR_YEAR: i32 = -999_999_999;
 #[cfg_attr(verus_keep_ghost, verus_spec)]

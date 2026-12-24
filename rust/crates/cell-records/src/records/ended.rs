@@ -322,7 +322,7 @@ mod tests {
     fn the_end_of_a_drop_tells_when_it_was_admitted_and_whether_it_was_ordered() {
         let db = Db(uuid::Uuid::from_u128(1));
         let hour = std::time::Duration::from_secs(3600);
-        let ordered = DropHolds::ordered(HoldStatement { dropped: db, decision: HoldDecision::NoInstallation }, db).unwrap();
+        let ordered = DropHolds::ordered(HoldStatement { dropped: db, listed: db, decision: HoldDecision::NoInstallation }, db).unwrap();
         let told = |holds| EndedAt::of(4, 9, Some(&DropRecord::stamp(50, hour, DropOrigin::default(), holds)), 80);
         assert_eq!((told(ordered.clone()).dropped_at_micros, told(ordered.clone()).ordered), (Some(50), Some(true)));
         assert_eq!((told(DropHolds::Unbound).dropped_at_micros, told(DropHolds::Unbound).ordered), (Some(50), Some(false)));

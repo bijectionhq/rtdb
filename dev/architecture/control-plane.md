@@ -1212,6 +1212,10 @@ Every order that drops a database carries a `HoldDecision`, what the owner of th
 `DiscardFork` is the one order that ends a database without such a decision, and it ends only a fork that was never attached. It says nothing about holds, so it excuses no wait of the disposal for them.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).
 The issuer states that id where it decides, because an id copied from the order proves nothing.
+It also names the database that its own records list for the decision (`listed_database_id`), such as the original of the installation, a branch or a custody ledger.
+The head is ended only if the dropped database is that one or continues it, and the order is refused with the same code otherwise (`LifecycleActs::require_listed`).
+A database continues another one only if the signed birth of each successor, from the last back to the listed one, says that it succeeds the declared loss of the one before it. A birth that cannot be read shows nothing, so the order is refused and the end stays owed.
+An issuer learns the successor of a lost database from an answer of RTDB, and without this comparison a wrong answer would end a living database of another owner under a decision that never looked at its holds.
 The ledger and position it was decided at are kept as evidence, and RTDB does not judge them.
 The order for a branch names the end that the branch's parent recorded (`BranchRetired`), and it is refused if it names another parent than the birth record.
 For the successor of a declared loss it names the successor and the parent of the branch that was lost.
@@ -2053,11 +2057,11 @@ Status: a design, not built. The owner decides.
 
 A rebuild recovers the lineage from the ledgers' own histories.
 `recover_lineage` (`rtdb-cell/src/fence_rebuild.rs`) needs the complete stamp of the greatest edition that any drained ledger shows.
-It refuses `registers_unavailable` in two cases:
+Where no ledger recorded the lineage, the rebuild ends with the lineage that stands.
+Where none stands either, and where the greatest edition has no complete stamp, the rebuild is refused before it marks anything.
 
-- No drained ledger holds any fence record of the identity.
-- A ledger holds a write confirmed under a greater edition than every complete stamp. The ledger that stamped that edition is lost.
-
+One case is left: the ledgers could answer that first question, and a greater edition without its stamp is recorded before the drain.
+A swap answers its winner so that the winner stamps before it acts, so this takes a ledger that stamped the edition and is lost in between, or a client that acts before it stamps.
 By then `begin_rebuild` has written the drain admission, and nothing closes it.
 While it stands, the cell refuses every read of the lineage, every swap, every new enrollment, every first installation, and a rebuild under another UUID.
 The same UUID repeats the same scan and the same refusal.
@@ -2069,6 +2073,11 @@ What the cell knows at that point:
 - Every enrolled database, from the disposal index and the scanned directories.
 - The greatest edition and the sealed sets that the scanned ledgers show, possibly none. They are a lower bound.
 - A swap answers its winner so that the winner stamps before it acts. Without any stamp, no surviving ledger acted under the lost lineage. A ledger that is gone may have.
+
+Before anybody states anything, the cell reads the lineage register again:
+
+- A lineage stands at the greatest edition that the scan shows, or at a later one. Then nothing is lost: the register is itself the missing stamp, and the rebuild ends with it. No operator is needed.
+- A lineage stands at an earlier edition, or none stands. Only a statement of the operator ends the rebuild. The cell never takes the last complete stamp instead: it would forget what the later editions sealed.
 
 What the operator must state, on the operator listener, with the UUID of the open rebuild:
 
@@ -2082,6 +2091,10 @@ What the cell checks before it accepts the statement:
 - The serving ledger exists, and the statement does not seal it.
 - The statement contains every sealed set that the scan shows, and its edition passes every edition that the scan shows.
 - Every other scanned ledger with a record of this identity is in the sealed set, or the refusal names it.
+- The statement is published by the exchange that ends every rebuild, under the drain mark that this call read. A later edition that stands then still stays.
+
+What the cell proposes to the operator: the serving ledger of the greatest edition, sealed below its last stamped place, or below its first place where no stamp names that ledger.
+A place that is too low only refuses a later clean-up. One that is too high would seal keys that are in use.
 
 What may be lost:
 

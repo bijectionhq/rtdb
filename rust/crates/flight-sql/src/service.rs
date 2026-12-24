@@ -459,6 +459,8 @@ impl Service {
         };
         let (share, admission, reservation) = place;
         drop(unknown);
+        // From here the caller's own memory pays for the message.
+        if let Some(arrived) = request.extensions().get::<rtdb_grpc::request_body::DecodeMemory>() { arrived.release(); }
         let (database, attachment) = if route.session_close {
             session.resolve_close_route(requested_database, &self.0.node)?
         } else {

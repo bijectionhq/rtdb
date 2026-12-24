@@ -362,7 +362,7 @@ pub fn begin<S, K, E>(at: u64) -> Step<S, K, E> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Next::Ask(_, plan) ==> plan.walked@.len() == walked@.len() + 1 && plan.walked@.len() <= usize::MAX
-            && (plan.stage is Link || plan.stage is Record),
+            && (plan.stage is Link || plan.stage is Record) && (found is Segment ==> plan.stage is Link),
         arrives(at, walked@, above, place, found)
             ==> leads::<Ask<S, K>, Told<S, K, E>, Result<Extent<S, E>, Refusal>, ExtentRead<S, K, E>>(out, at),
 ))]
@@ -420,32 +420,34 @@ fn open_next<S, K, E>(
         let ghost sound = searching(at, walked@, lost, None, rest@, newest, unopened@);
         let ghost all = rest@.len();
     }
-    let mut rest = rest;
+    let mut left = rest;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            rest@.len() <= all,
-            sound ==> searching(at, walked@, lost, None, rest@, newest, unopened@),
+            all == rest@.len(),
+            sound == searching(at, walked@, lost, None, rest@, newest, unopened@),
+            left@.len() <= all,
+            sound ==> searching(at, walked@, lost, None, left@, newest, unopened@),
         ensures
-            rest@.len() == 0,
-        decreases rest@.len(),
+            left@.len() == 0,
+        decreases left@.len(),
     ))]
     loop {
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost before = rest@; }
-        let Some(kept) = rest.pop_front() else { break };
+        proof_decl! { let ghost before = left@; }
+        let Some(kept) = left.pop_front() else { break };
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(rest@ =~= before.subrange(1, before.len() as int));
+            assert(left@ =~= before.subrange(1, before.len() as int));
             if sound {
-                assert forall|id: u128| #[trigger] on_record(before, id) implies kept.id == id || on_record(rest@, id) by {
+                assert forall|id: u128| #[trigger] on_record(before, id) implies kept.id == id || on_record(left@, id) by {
                     first_of_record(before, id);
                 }
-                assert(searching(at, walked@, lost, Some(kept.id), rest@, newest, unopened@));
+                assert(searching(at, walked@, lost, Some(kept.id), left@, newest, unopened@));
             }
         }
         if !listed(walked.as_slice(), kept.id) {
             let id = kept.id;
-            return Next::Ask(Ask::Open { kept }, ExtentRead { at, walked, stage: Stage::Open { id, rest, lost, newest, unopened } });
+            return Next::Ask(Ask::Open { kept }, ExtentRead { at, walked, stage: Stage::Open { id, rest: left, lost, newest, unopened } });
         }
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -480,44 +482,98 @@ fn prove_next<S, K, E>(
         let ghost sound = proving(at, walked@, lost, None, rest@, evidence@);
         let ghost all = rest@.len();
     }
-    let (mut rest, mut evidence) = (rest, evidence);
+    let (mut left, mut proofs) = (rest, evidence);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            rest@.len() <= all,
-            sound ==> proving(at, walked@, lost, None, rest@, evidence@),
+            all == rest@.len(),
+            sound == proving(at, walked@, lost, None, rest@, evidence@),
+            left@.len() <= all,
+            sound ==> proving(at, walked@, lost, None, left@, proofs@),
         ensures
-            rest@.len() == 0,
-        decreases rest@.len(),
+            left@.len() == 0,
+        decreases left@.len(),
     ))]
     loop {
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost before = rest@; }
-        let Some(unopened) = rest.pop_front() else { break };
+        proof_decl! { let ghost before = left@; }
+        let Some(unopened) = left.pop_front() else { break };
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(rest@ =~= before.subrange(1, before.len() as int));
+            assert(left@ =~= before.subrange(1, before.len() as int));
             if sound {
                 assert forall|id: u128| #[trigger] still_closed(before, id) implies
-                    (unopened matches Unopened::Closed(kept) && kept.id == id) || still_closed(rest@, id) by {
+                    (unopened matches Unopened::Closed(kept) && kept.id == id) || still_closed(left@, id) by {
                     first_of_closed(before, id);
                 }
-                assert forall|i: int| 0 <= i < rest@.len() implies
-                    ((#[trigger] rest@[i]) matches Unopened::Gone(evidence) ==> proves(evidence, at)) by {
-                    assert(rest@[i] == before[i + 1]);
+                assert forall|i: int| 0 <= i < left@.len() implies
+                    ((#[trigger] left@[i]) matches Unopened::Gone(evidence) ==> proves(evidence, at)) by {
+                    assert(left@[i] == before[i + 1]);
                 }
             }
         }
         match unopened {
-            Unopened::Gone(gone) => evidence.push(gone),
+            Unopened::Gone(gone) => proofs.push(gone),
             Unopened::Closed(kept) => return Next::Ask(
-                Ask::Gone { kept, from: at }, ExtentRead { at, walked, stage: Stage::Prove { rest, lost, evidence } },
+                Ask::Gone { kept, from: at }, ExtentRead { at, walked, stage: Stage::Prove { rest: left, lost, evidence: proofs } },
             ),
         }
     }
     let through = lost.through;
     // The ledger took over whatever else lay here, or it was never this log's own. The lost segment held the only link.
-    if evidence.len() == 0 { evidence.push(lost.evidence); }
-    Next::Done(Ok(Extent::Unreadable { through, evidence }))
+    if proofs.len() == 0 { proofs.push(lost.evidence); }
+    Next::Done(Ok(Extent::Unreadable { through, evidence: proofs }))
+}
+
+/// Takes in what the segment `id` said, and goes on to the next one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Next::Ask(_, plan) ==> match plan.stage {
+            Stage::Open { rest: later, unopened: others, .. } => plan.walked@ == walked@
+                && later@.len() < rest@.len() && others@.len() <= unopened@.len() + 1,
+            Stage::Prove { rest: later, .. } => plan.walked@ == walked@ && later@.len() <= unopened@.len(),
+            Stage::Link { .. } => plan.walked@.len() == walked@.len() + 1 && plan.walked@.len() <= usize::MAX,
+            _ => false,
+        },
+        searching(at, walked@, lost, Some(id), rest@, newest, unopened@) && opened_true(id, opened)
+            ==> leads::<Ask<S, K>, Told<S, K, E>, Result<Extent<S, E>, Refusal>, ExtentRead<S, K, E>>(out, at),
+))]
+#[allow(clippy::too_many_arguments, reason = "They are the whole state of the search and the answer.")]
+fn take_in<S, K, E>(
+    at: u64, walked: Vec<u128>, id: u128, lost: Lost<E>, rest: VecDeque<Kept<K>>, newest: Option<Held<S>>,
+    unopened: VecDeque<Unopened<K, E>>, opened: Opened<S, K, E>,
+) -> Step<S, K, E> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost sound = searching(at, walked@, lost, Some(id), rest@, newest, unopened@) && opened_true(id, opened);
+        let ghost before = unopened@;
+    }
+    let (mut furthest, mut others) = (newest, unopened);
+    match opened {
+        Opened::Opens { segment, base, end } => match beside_lost(base, end, lost.base) {
+            BesideLost::Newer => {}
+            BesideLost::Overlaps => return Next::Done(Err(Refusal::Broken)),
+            BesideLost::Older => {
+                let further = match &furthest { Some(held) => carries_on(Some(held.place.end), end), None => true };
+                if further { furthest = Some(Held { place: Place { id, base, end }, segment }); }
+            }
+        },
+        Opened::Retired(evidence) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if sound {
+                    assert(proves(evidence, at));
+                    one_more(before, Unopened::Gone(evidence), at);
+                }
+            }
+            others.push_back(Unopened::Gone(evidence));
+        }
+        Opened::Closed(keepers) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { if sound { one_more(before, Unopened::Closed(Kept { id, keepers }), at); } }
+            others.push_back(Unopened::Closed(Kept { id, keepers }));
+        }
+    }
+    open_next(at, walked, lost, rest, furthest, others)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -542,38 +598,8 @@ impl<S, K, E> Plan<Ask<S, K>, Told<S, K, E>, Result<Extent<S, E>, Refusal>> for 
             },
             (Stage::Named { above, place }, Told::Gone(evidence)) => arrive(at, walked, above, place, Found::Lost(evidence)),
             (Stage::Record { lost }, Told::Record(record)) => open_next(at, walked, lost, record, None, VecDeque::new()),
-            (Stage::Open { id, rest, lost, newest, unopened }, Told::Opened(opened)) => {
-                let (mut newest, mut unopened) = (newest, unopened);
-                match opened {
-                    Opened::Opens { segment, base, end } => match beside_lost(base, end, lost.base) {
-                        BesideLost::Newer => {}
-                        BesideLost::Overlaps => return Next::Done(Err(Refusal::Broken)),
-                        BesideLost::Older => {
-                            let further = match &newest { Some(held) => carries_on(Some(held.place.end), end), None => true };
-                            if further { newest = Some(Held { place: Place { id, base, end }, segment }); }
-                        }
-                    },
-                    Opened::Retired(evidence) => {
-                        #[cfg(verus_keep_ghost)]
-                        proof! {
-                            if gone_with_evidence(unopened@, at) && proves(evidence, at) {
-                                one_more(unopened@, Unopened::Gone(evidence), at);
-                            }
-                        }
-                        unopened.push_back(Unopened::Gone(evidence));
-                    }
-                    Opened::Closed(keepers) => {
-                        #[cfg(verus_keep_ghost)]
-                        proof! {
-                            if gone_with_evidence(unopened@, at) {
-                                one_more(unopened@, Unopened::Closed(Kept { id, keepers }), at);
-                            }
-                        }
-                        unopened.push_back(Unopened::Closed(Kept { id, keepers }));
-                    }
-                }
-                open_next(at, walked, lost, rest, newest, unopened)
-            }
+            (Stage::Open { id, rest, lost, newest, unopened }, Told::Opened(opened)) =>
+                take_in(at, walked, id, lost, rest, newest, unopened, opened),
             (Stage::Prove { rest, lost, evidence }, Told::Gone(gone)) => {
                 let mut evidence = evidence;
                 evidence.push(gone);

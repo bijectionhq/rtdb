@@ -1,0 +1,91 @@
+{
+  "summary": "The order in which a writer publishes a root. It appends a root only on erase ledgers that were read after the root's object was written, and the log calls a root covered only when no erase job is owed to its files. An overtaken root is cut again a bounded number of times.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "required_functions": {
+    "proof::root_run::begin": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+    "proof::root_run::begin_stored": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+    "proof::root_run::RootRun::step": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+    "proof::root_run::an_overtaken_root_is_not_appended": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+    "proof::root_run::a_root_that_is_owed_a_job_stays_withheld": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+    "proof::laws::a_published_root_is_covered_or_owed": "verification/verus/root_run/laws.rs"
+  },
+  "controls": {
+    "an_overtaken_root_is_appended": {
+      "defect": "A root is appended although an erase entry landed while it was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "Told::Judged(true)) =>",
+          "replace": "Told::Judged(_)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_that_owes_a_job_is_covered": {
+      "defect": "The log calls a root covered while an erase job is still owed to its files.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "Told::Followed { owes }) => if owes {",
+          "replace": "Told::Followed { owes }) => if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncovered_root_is_registered_as_told": {
+      "defect": "A root that owes nothing never gets its record, and stays withheld for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "Told::Followed { owes }) => if owes {",
+          "replace": "Told::Followed { owes }) => if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attempts_without_end": {
+      "defect": "An overtaken root is cut again without counting the attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "RootRun { spare: attempts - 1, stage: Stage::Preparing }",
+          "replace": "RootRun { spare: attempts, stage: Stage::Preparing }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

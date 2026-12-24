@@ -63,6 +63,7 @@ struct FakeHeads {
     begun_births: Mutex<BTreeSet<Db>>,
     /// The source that the signed birth of a database names, and `None` in it for one that is no fork.
     signed_sources: Mutex<BTreeMap<Db, Option<Db>>>,
+    signed_predecessors: Mutex<BTreeMap<Db, Db>>,
     loss_predecessors: Mutex<BTreeMap<Db, Db>>,
     loss_statuses: Mutex<BTreeMap<(Db, Db), LossSuccessorStatus>>,
     /// Restores that were refused for good.
@@ -405,6 +406,7 @@ impl HeadAuthority for FakeHeads {
     }
     async fn birth_began(&self, db: Db) -> Result<bool> { Ok(self.begun_births.lock().contains(&db)) }
     async fn signed_source(&self, child: Db) -> Result<Option<Option<Db>>> { Ok(self.signed_sources.lock().get(&child).copied()) }
+    async fn signed_predecessor(&self, successor: Db) -> Result<Option<Db>> { Ok(self.signed_predecessors.lock().get(&successor).copied()) }
     async fn arm_unborn_disposal(&self, db: Db) -> Result<()> {
         self.unborn_disposals.lock().push(db);
         Ok(())

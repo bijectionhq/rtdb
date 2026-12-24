@@ -171,12 +171,12 @@ pub fn original_dropped_projects_to_the_link(parent: u128, founder: u128, ruling
 
 /// `laterHolds` coded: 0 possible, 1 closed before the order, 2 the branch ended first, 3 its original was dropped first.
 /// `branch` and `original` count only if the order names an end. `writer` says that it names a writer epoch, whose value does
-/// not count. `dropped` is the answer of `original_dropped_first`.
+/// not count. `dropped` is the answer of `original_dropped_first`. `listed` says that the decision was taken for this database.
 // lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.laterHolds
 pub open spec fn later_code(
-    database: nat, founder: Option<nat>, parent: Option<nat>, ended: bool, writer: bool, branch: nat, original: nat, dropped: bool,
+    listed: bool, database: nat, founder: Option<nat>, parent: Option<nat>, ended: bool, writer: bool, branch: nat, original: nat, dropped: bool,
 ) -> int {
-    match parent {
+    if !listed { 0 } else { match parent {
         Some(source) => if ended && branch == database && original == source { 2 } else {
             match founder {
                 Some(first) => if !ended && writer && dropped { 3 } else { 0 },
@@ -187,16 +187,16 @@ pub open spec fn later_code(
             Some(first) => if !ended && writer && first == database { 1 } else { 0 },
             None => 0,
         },
-    }
+    } }
 }
 
 pub fn later_holds_projects_to_the_link(
     database: u128, founder: Option<u128>, parent: Option<u128>, ended: bool, writer: bool, epoch: u64, branch: u128, original: u128,
-    ruling: Option<HoldRuling>, drop: Option<DroppedOriginal>,
+    ruling: Option<HoldRuling>, drop: Option<DroppedOriginal>, listed: bool,
 ) {
     let origin = HoldOrigin {
         database, founder, parent, ended: if ended { Some(EndedBranch { branch, original }) } else { None },
-        writer_epoch: if writer { Some(epoch) } else { None }, ruling, original: drop,
+        writer_epoch: if writer { Some(epoch) } else { None }, ruling, original: drop, listed,
     };
     let later = later_holds_step(&origin);
     let ghost observed = match later {
@@ -212,7 +212,7 @@ pub fn later_holds_projects_to_the_link(
         (Some(parent), Some(founder), Some(ruling), Some(drop)) => original_dropped_first_of(parent, founder, ruling, drop),
         _ => false,
     };
-    assert(observed == later_code(database as nat, first, source, ended, writer, branch as nat, original as nat, dropped));
+    assert(observed == later_code(listed, database as nat, first, source, ended, writer, branch as nat, original as nat, dropped));
 }
 
 pub fn unread_projects_to_the_link(

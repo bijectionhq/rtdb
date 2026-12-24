@@ -449,12 +449,22 @@ pub fn an_order_that_names_no_end_is_final_only_for_a_founder_or_after_the_drop_
     assert(later is Possible);
 }
 
+/// The Store named a successor that is somebody else's database, and the order drops that one. Whatever else the order says, a
+/// hold on it stays possible.
+pub fn a_decision_for_another_database_is_never_final(origin: HoldOrigin)
+    requires
+        !origin.listed,
+{
+    let later = later_holds_step(&origin);
+    assert(later is Possible);
+}
+
 /// The drop of the original counts only for a direct branch of the founder, over a frozen writer and under one decision.
 pub fn the_drop_of_an_original_settles_only_its_own_direct_branch(origin: HoldOrigin) {
     let later = later_holds_step(&origin);
     if matches!(later, LaterHolds::OriginalDroppedFirst) {
         let ghost original = origin.original->Some_0;
-        assert(origin.ended is None && origin.writer_epoch is Some);
+        assert(origin.listed && origin.ended is None && origin.writer_epoch is Some);
         assert(origin.original is Some && origin.parent == Some(original.database) && origin.founder == origin.parent);
         assert(original.founder == origin.parent && original.parent is None);
         assert(original.writer_epoch is Some && original.fence is Some);
