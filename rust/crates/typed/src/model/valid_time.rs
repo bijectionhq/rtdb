@@ -31,6 +31,25 @@ pub open spec fn holds(valid: ValidTime, at: i64) -> bool { shown(valid.from, va
 /// Where an index stores the end: the greatest instant for an open one.
 pub open spec fn stored_end(to: Option<i64>) -> i64 { match to { Some(end) => end, None => i64::MAX } }
 
+/// The version ends after `i` and not after `at`.
+pub open spec fn ends_between(valid: ValidTime, i: i64, at: i64) -> bool { valid.to matches Some(end) && i < end && end <= at }
+
+/// The version starts after `at` and not after `i`.
+pub open spec fn starts_between(valid: ValidTime, at: i64, i: i64) -> bool { at < valid.from && valid.from <= i }
+
+/// Where none of the first `count` versions of `held` holds at `at`, `free` holds there and at no instant of theirs, and an
+/// instant that it lacks has one of them between itself and `at`.
+pub open spec fn fills_the_gap(free: ValidTime, held: Seq<ValidTime>, count: int, at: i64) -> bool {
+    (forall|k: int| 0 <= k < count ==> !holds(#[trigger] held[k], at)) ==> {
+        &&& holds(free, at)
+        &&& forall|k: int, i: i64| 0 <= k < count && #[trigger] holds(held[k], i) ==> !holds(free, i)
+        &&& forall|i: i64| i < at && !#[trigger] holds(free, i)
+            ==> exists|k: int| 0 <= k < count && #[trigger] ends_between(held[k], i, at)
+        &&& forall|i: i64| at < i < i64::MAX && !#[trigger] holds(free, i)
+            ==> exists|k: int| 0 <= k < count && #[trigger] starts_between(held[k], at, i)
+    }
+}
+
 /// The version of these edges, where it holds at an instant before the greatest one.
 pub open spec fn made(from: i64, to: Option<i64>) -> Option<ValidTime> {
     if from < stored_end(to) { Some(ValidTime { from, to }) } else { None }
@@ -157,6 +176,58 @@ pub fn kept_parts(held: &[ValidTime], edit: ValidTime) -> Vec<(usize, ValidTime)
     kept
 }
 
+/// The valid time of a version that is made at `at`, beside the versions of the row that `held` lists: the whole gap around `at`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures at < i64::MAX ==> fills_the_gap(out, held@, held@.len() as int, at)))]
+pub fn gap_at(held: &[ValidTime], at: i64) -> ValidTime {
+    let mut free = ValidTime { from: i64::MIN, to: None };
+    let mut next: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= held@.len(),
+            at < i64::MAX ==> fills_the_gap(free, held@, next as int, at),
+        decreases held@.len() - next,
+    ))]
+    while next < held.len() {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = free; }
+        let other = held[next];
+        free = free.beside(other, at);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let count = next as int + 1;
+            if at < i64::MAX && (forall|k: int| 0 <= k < count ==> !holds(#[trigger] held@[k], at)) {
+                assert(!holds(held@[next as int], at));
+                assert(holds(before, at));
+                assert forall|k: int, i: i64| 0 <= k < count && #[trigger] holds(held@[k], i) implies !holds(free, i) by {
+                    if holds(free, i) {
+                        assert(holds(before, i) && !holds(other, i));
+                    }
+                }
+                assert forall|i: i64| i < at && !#[trigger] holds(free, i) implies
+                    exists|k: int| 0 <= k < count && #[trigger] ends_between(held@[k], i, at) by {
+                    if holds(before, i) {
+                        assert(ends_between(held@[next as int], i, at));
+                    } else {
+                        let k = choose|k: int| 0 <= k < next && #[trigger] ends_between(held@[k], i, at);
+                        assert(0 <= k < count && ends_between(held@[k], i, at));
+                    }
+                }
+                assert forall|i: i64| at < i < i64::MAX && !#[trigger] holds(free, i) implies
+                    exists|k: int| 0 <= k < count && #[trigger] starts_between(held@[k], at, i) by {
+                    if holds(before, i) {
+                        assert(starts_between(held@[next as int], at, i));
+                    } else {
+                        let k = choose|k: int| 0 <= k < next && #[trigger] starts_between(held@[k], at, i);
+                        assert(0 <= k < count && starts_between(held@[k], at, i));
+                    }
+                }
+            }
+        }
+        next += 1;
+    }
+    free
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ValidTime {
     /// The open end is the last instant and is not part of the valid time, so a version that starts there holds nowhere.
@@ -213,8 +284,8 @@ impl ValidTime {
             holds(self, at) && !holds(other, at) ==> {
                 &&& holds(out, at)
                 &&& forall|i: i64| #[trigger] holds(out, i) ==> holds(self, i) && !holds(other, i)
-                &&& forall|i: i64| #[trigger] holds(self, i) && !holds(out, i) && i < at ==> (other.to matches Some(end) && i < end)
-                &&& forall|i: i64| #[trigger] holds(self, i) && !holds(out, i) && at < i ==> other.from <= i
+                &&& forall|i: i64| #[trigger] holds(self, i) && !holds(out, i) && i < at ==> ends_between(other, i, at)
+                &&& forall|i: i64| #[trigger] holds(self, i) && !holds(out, i) && at < i ==> starts_between(other, at, i)
             },
             holds(other, at) ==> out == self,
     ))]
@@ -255,14 +326,13 @@ mod tests {
 
     #[test]
     fn a_new_version_takes_the_gap_between_its_neighbours() {
-        let gap = |held: &[ValidTime], at| held.iter().fold(ValidTime::ALWAYS, |free, other| free.beside(*other, at));
         let held = [valid(30, None), valid(-9, Some(2)), valid(10, Some(20)), valid(2, Some(5))];
-        assert_eq!(gap(&held, 7), valid(5, Some(10)));
-        assert_eq!(gap(&held, 5), valid(5, Some(10)));
-        assert_eq!(gap(&held, 25), valid(20, Some(30)));
-        assert_eq!(gap(&held, -10), valid(i64::MIN, Some(-9)));
-        assert_eq!(gap(&held[1..], 25), valid(20, None));
-        assert_eq!(gap(&[], 7), ValidTime::ALWAYS);
+        assert_eq!(gap_at(&held, 7), valid(5, Some(10)));
+        assert_eq!(gap_at(&held, 5), valid(5, Some(10)));
+        assert_eq!(gap_at(&held, 25), valid(20, Some(30)));
+        assert_eq!(gap_at(&held, -10), valid(i64::MIN, Some(-9)));
+        assert_eq!(gap_at(&held[1..], 25), valid(20, None));
+        assert_eq!(gap_at(&[], 7), ValidTime::ALWAYS);
     }
 
     #[test]

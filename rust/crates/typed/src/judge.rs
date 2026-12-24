@@ -13,7 +13,7 @@ use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_liv
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::held_losses::{LossKind, LossTally, MAX_UNFOUND};
 use crate::query::tuple_expr::compare_values;
-use crate::{erase::{hold_cover::covered, HELD_IMAGE, HOLD_ID, SOURCE_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::kept_parts, expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{hold_cover::covered, HELD_IMAGE, HOLD_ID, SOURCE_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::{gap_at, kept_parts}, expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_source, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
@@ -212,8 +212,8 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// sides. An expired slice is absent, so the new row covers it. A table without valid time has no other slice to keep.
     fn free_span<'r>(&self, def: &TableDef, slices: impl FnOnce() -> Result<Cow<'r, [Row]>, Refusal>) -> Result<ValidTime, Refusal> {
         if !def.valid_time() { return Ok(ValidTime::ALWAYS); }
-        Ok(slices()?.iter().filter(|row| row.live_at(self.time))
-            .fold(ValidTime::ALWAYS, |free, row| free.beside(row.valid, self.time)))
+        let live: Vec<ValidTime> = slices()?.iter().filter(|row| row.live_at(self.time)).map(|row| row.valid).collect();
+        Ok(gap_at(&live, self.time))
     }
 
     fn slice(&self, rows: &[Row]) -> Option<Row> {

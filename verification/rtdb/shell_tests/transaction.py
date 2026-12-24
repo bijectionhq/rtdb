@@ -3192,7 +3192,7 @@ class TransactionShellTests(ShellCase):
             ("condition bounds read the predecessor and the resulting writes compose within each row",
              "match accumulated.or(live) {", "match live {"),
             ("the row that an add creates fills the gap between the live slices of the row, as the mutations before the add leave them",
-             ".iter().filter(|row| row.live_at(self.time))\n            .fold(", ".iter()\n            .fold("),
+             ".iter().filter(|row| row.live_at(self.time)).map(|row| row.valid)", ".iter().map(|row| row.valid)"),
             ("the row that an add creates fills the gap between the live slices of the row, as the mutations before the add leave them",
              "judged.free_span(&def, || overlay.slices(&add.table,", "judged.free_span(&def, || view.versions(&add.table,"),
             ("condition bounds read the predecessor and the resulting writes compose within each row",

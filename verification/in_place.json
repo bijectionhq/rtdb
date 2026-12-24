@@ -2124,6 +2124,7 @@
         "rtdb_typed::model::valid_time::ValidTime::stored": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::model::valid_time::ValidTime::to": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::model::valid_time::an_overwrite_leaves_the_rest": "rust/crates/typed/src/model/valid_time.rs",
+        "rtdb_typed::model::valid_time::gap_at": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::model::valid_time::kept_parts": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::model::valid_time::one_more_part": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::ordered_merge::selection::advance": "rust/crates/typed/src/ordered_merge/selection.rs",
@@ -2296,7 +2297,20 @@
         "rust/crates/typed/src/submit/evidence.rs",
         "rust/crates/typed/src/submit/instant.rs"
       ],
-      "controls": {}
+      "controls": {
+        "a_new_version_reaches_over_the_last_one": {
+          "function": "rtdb_typed::model::valid_time::gap_at",
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "while next < held.len() {\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before",
+          "replace": "while next + 1 < held.len() {\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before"
+        },
+        "a_new_version_takes_the_time_of_an_earlier_one": {
+          "function": "rtdb_typed::model::valid_time::ValidTime::beside",
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "from: if self.from < end { end } else { self.from }, to: self.to",
+          "replace": "from: self.from, to: self.to"
+        }
+      }
     }
   }
 }
