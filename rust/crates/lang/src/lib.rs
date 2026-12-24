@@ -63,7 +63,7 @@ pub use types::{
     CastTarget, CastTimezone, DecimalRounding, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,
     MALFORMED_XTQL_CAST, SqlInteger, TemporalField, boolean_type,
     default_decimal_type, fractional_precision, is_float_scalar, is_integer_scalar, is_null_only,
-    is_numeric_scalar, is_temporal_scalar, least_upper_bound, promote_scalar,
+    is_numeric_scalar, is_temporal_scalar, least_upper_bound, promote_scalar, remainder_type,
     unify_temporal, validate_comparison_types, validate_equality_types, validate_predicate_comparison_types, validate_sort_key_types,
 };
 pub use value_ops::{

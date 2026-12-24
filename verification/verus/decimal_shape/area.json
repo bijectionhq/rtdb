@@ -1,5 +1,5 @@
 {
-  "summary": "The type of + - * / over decimals. A sum and a product have room for each fraction digit, a quotient for one digit more than the product and at least six, and a scale past the range has no type (arithmetic_shape). The precision is 32 or 64, and the width holds it. That a result with more digits than that is refused is a check on big integers in value_ops.rs and is read, not proved. The planner has its own copy of the rule for the scale (rust/crates/plan/src/expr.rs).",
+  "summary": "The type of + - * / over decimals. A sum and a product have room for each fraction digit, a quotient for one digit more than the product and at least six, and a scale past the range has no type (arithmetic_shape). The precision is 32 or 64, and the width holds it. That a result with more digits than that is refused is a check on big integers in value_ops.rs and is read, not proved. The planner has its own copy of the rule for the scale (rust/crates/plan/src/expr.rs). What % leaves of an integer and a decimal has the digits of the decimal before the point and all of its fraction (remainder_shape). That a rest is no longer than the decimal is read, not proved.",
   "caller_sources": [
     "rust/crates/lang/src/value_ops.rs"
   ],
@@ -7,7 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::decimal_shape::arithmetic_shape": "rust/crates/lang/src/decimal_shape.rs"
+    "proof::decimal_shape::arithmetic_shape": "rust/crates/lang/src/decimal_shape.rs",
+    "proof::decimal_shape::remainder_shape": "rust/crates/lang/src/decimal_shape.rs"
   },
   "controls": {
     "a_product_loses_fraction_digits": {
@@ -91,6 +92,57 @@
         {
           "file": "rust/crates/lang/src/decimal_shape.rs",
           "function": "arithmetic_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rest_of_hundreds_keeps_their_scale": {
+      "defect": "150 % 100 over a decimal that counts in hundreds has no type for the rest 50.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "if scale >= 0 { return Some(DecimalShape { precision, scale, bit_width }); }",
+          "replace": "if scale >= i32::MIN { return Some(DecimalShape { precision, scale, bit_width }); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "remainder_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rest_has_too_few_digits": {
+      "defect": "The rest over a decimal of hundreds loses its first digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "precision: digits as i32, scale: 0",
+          "replace": "precision, scale: 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "remainder_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rest_is_longer_than_256_bits": {
+      "defect": "A rest of 80 digits is planned into 256 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "if digits > 76 {",
+          "replace": "if digits > 80 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "remainder_shape",
           "category": "postcondition not satisfied"
         }
       ]

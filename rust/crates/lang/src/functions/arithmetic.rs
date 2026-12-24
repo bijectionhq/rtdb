@@ -94,8 +94,7 @@ fn exact(op: DecimalArithmetic, args: &[Value]) -> Option<Result<Value>> {
     crate::value_ops::decimal_arithmetic(op, left, right)
 }
 
-/// The type of `%` and MOD, leg by leg, which is the one that a plan gives `%`. A remainder is no longer than the
-/// divisor and no longer than the dividend, so the common type of two exact numbers holds it.
+/// The type of `%` and MOD, leg by leg, which is the one that a plan gives `%`.
 fn remainder_type(args: &[LogicalType]) -> Result<LogicalType> {
     let [left, right] = args else { return Err(type_mismatch("MOD expects 2 arguments")); };
     if args.contains(&LogicalType::Nothing) { return Ok(LogicalType::Nothing); }
@@ -106,8 +105,8 @@ fn remainder_type(args: &[LogicalType]) -> Result<LogicalType> {
                 results.push(LogicalType::Null);
                 continue;
             }
-            let common = crate::types::least_upper_bound(&[left.clone(), right.clone()]);
-            results.push(common.ok_or_else(|| type_mismatch("MOD requires numeric operands"))?);
+            let remainder = crate::types::remainder_type(&left, &right);
+            results.push(remainder.ok_or_else(|| type_mismatch("MOD requires numeric operands"))?);
         }
     }
     Ok(LogicalType::join_all(&results))

@@ -62,3 +62,23 @@ pub fn arithmetic_shape(op: DecimalOp, left: (i32, i32), right: (i32, i32)) -> O
     let (precision, bit_width) = if left.0 <= 32 && right.0 <= 32 { (32, 128) } else { (64, 256) };
     Some(DecimalShape { precision, scale: scale as i32, bit_width })
 }
+
+/// The type of what `%` leaves of an integer and a decimal, whichever is the divisor, or none where 256 bits do not hold it.
+///
+/// It is the decimal's own type, because the rest is no longer than the decimal and has no digit past its fraction. The
+/// integer's type decides nothing: a row can hold a longer integer than its plan says, and its rest has the planned type
+/// all the same. A decimal that counts in tens or hundreds takes the rest to the ones.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> scale < 0 && precision - scale > 76,
+    // As many digits before the point as the decimal has, and room for each digit after it.
+    out matches Some(shape) ==> shape.precision - shape.scale == precision - scale,
+    out matches Some(shape) ==> shape.scale >= scale && shape.scale >= 0,
+    out matches Some(shape) ==> (scale >= 0 ==> shape == DecimalShape { precision, scale, bit_width }),
+    out matches Some(shape) ==> (scale < 0 ==> shape.bit_width == if shape.precision <= 38 { 128int } else { 256int }),
+))]
+pub fn remainder_shape(precision: i32, scale: i32, bit_width: u16) -> Option<DecimalShape> {
+    if scale >= 0 { return Some(DecimalShape { precision, scale, bit_width }); }
+    let digits = precision as i64 - scale as i64;
+    if digits > 76 { return None; }
+    Some(DecimalShape { precision: digits as i32, scale: 0, bit_width: if digits <= 38 { 128 } else { 256 } })
+}

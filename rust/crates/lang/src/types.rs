@@ -10,6 +10,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use crate::common_type::{CommonZone, Number, common_number, common_zone, finer_unit};
+use crate::decimal_shape::remainder_shape;
 
 /// Only reachable COALESCE arguments contribute result types.
 /// An unbound parameter cannot rule out later arguments.
@@ -926,6 +927,20 @@ pub fn unify_temporal(left: &ScalarType, right: &ScalarType) -> Option<ScalarTyp
         }),
         _ => None,
     }
+}
+
+/// The type of `left % right`. A decimal beside an integer keeps its type ([`crate::decimal_shape::remainder_shape`]). A
+/// remainder over two other numbers is no longer than either, so their common type holds it.
+pub fn remainder_type(left: &LogicalType, right: &LogicalType) -> Option<LogicalType> {
+    if let (LogicalType::Scalar(one), LogicalType::Scalar(other)) = (left, right)
+        && let (Some(one), Some(other)) = (number_of(one), number_of(other))
+        && let (Number::Decimal { precision, scale, bit_width }, Number::Signed(_) | Number::Unsigned(_))
+            | (Number::Signed(_) | Number::Unsigned(_), Number::Decimal { precision, scale, bit_width }) = (one, other)
+    {
+        let shape = remainder_shape(precision, scale, bit_width)?;
+        return Some(LogicalType::Scalar(ScalarType::Decimal { precision: shape.precision, scale: shape.scale, bit_width: shape.bit_width }));
+    }
+    least_upper_bound(&[left.clone(), right.clone()])
 }
 
 /// Computes the least upper bound across a slice of logical types (Pass I §3.4, M17).

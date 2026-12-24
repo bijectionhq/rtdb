@@ -864,7 +864,7 @@ fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalTyp
                 _ => None,
             };
             let has_decimal = [&left, &right].iter().any(|ty| matches!(ty, LogicalType::Scalar(ScalarType::Decimal { .. })));
-            let result = if op == BinaryOp::Modulo { rtdb_lang::least_upper_bound(&[left.clone(), right.clone()]) } else if has_decimal {
+            let result = if op == BinaryOp::Modulo { rtdb_lang::remainder_type(&left, &right) } else if has_decimal {
                 if let (Some((lp, ls)), Some((rp, rs))) = (decimal_parts(&left), decimal_parts(&right)) {
                     let precision = if lp <= 32 && rp <= 32 { 32 } else { 64 };
                     decimal_arithmetic_scale(op, ls, rs).ok().map(|scale| LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width: if precision <= 32 { 128 } else { 256 } }))

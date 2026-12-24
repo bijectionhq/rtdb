@@ -533,7 +533,7 @@ fn align(value: BigInt, shift: i64, maximum: usize) -> Result<BigInt> {
 pub(crate) enum DecimalArithmetic { Add, Subtract, Multiply, Divide, Remainder }
 
 /// `+ - * / %` over exact numbers when one of them is a decimal, else none. The result has the type that the plan gives
-/// it: [`arithmetic_shape`], and for `%` the common type of the two. A result with more digits than the precision of
+/// it: [`arithmetic_shape`], and for `%` [`crate::types::remainder_type`]. A result with more digits than the precision of
 /// that type is an overflow.
 pub(crate) fn decimal_arithmetic(op: DecimalArithmetic, left: &Value, right: &Value) -> Option<Result<Value>> {
     fn parts(value: &Value) -> Option<(BigInt, i32, i32)> {
@@ -552,7 +552,7 @@ pub(crate) fn decimal_arithmetic(op: DecimalArithmetic, left: &Value, right: &Va
     }
     let (one, other) = (parts(left)?, parts(right)?);
     Some(if matches!(op, DecimalArithmetic::Remainder) {
-        crate::types::least_upper_bound(&[left.logical_type(), right.logical_type()])
+        crate::types::remainder_type(&left.logical_type(), &right.logical_type())
             .ok_or_else(overflow)
             .and_then(|common| decimal_remainder((one.0, one.2), (other.0, other.2), &common))
     } else {

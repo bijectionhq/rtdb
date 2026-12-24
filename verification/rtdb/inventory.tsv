@@ -10789,12 +10789,6 @@ verification/verus/message_place/laws.rs	-	verus	keep	r-w1-core	The prefix, meta
 verification/verus/message_place/laws.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
 verification/verus/message_place/proof.rs	-	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
 verification/verus/message_place/proof.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
-rust/crates/lang/src/decimal_shape.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
-rust/crates/lang/src/value_ops.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
-verification/verus/decimal_shape/area.json	-	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
-verification/verus/decimal_shape/area.json	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
-verification/verus/decimal_shape/proof.rs	-	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
-verification/verus/decimal_shape/proof.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
 rust/crates/typed/src/maintained/counts.rs	failed_pairs	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	active
 rust/crates/typed/src/maintained/failed_pairs.rs	failed_pairs	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	active
 rust/crates/typed/src/maintained.rs	failed_pairs	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	inferred	active
@@ -11163,3 +11157,9 @@ verification/verus/arrow_slice_rules/laws.rs	-	verus	keep	r-w1-core	the offsets 
 verification/verus/arrow_slice_rules/laws.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
 verification/verus/arrow_slice_rules/proof.rs	-	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
 verification/verus/arrow_slice_rules/proof.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+rust/crates/lang/src/decimal_shape.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
+rust/crates/lang/src/value_ops.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
+verification/verus/decimal_shape/area.json	-	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
+verification/verus/decimal_shape/area.json	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
+verification/verus/decimal_shape/proof.rs	-	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
+verification/verus/decimal_shape/proof.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
