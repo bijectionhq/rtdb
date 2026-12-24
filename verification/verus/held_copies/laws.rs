@@ -1,5 +1,5 @@
 // The copies of an erase are final or they go (spec/erasure.allium `HeldCopiesAreFinalOrGone`).
-use crate::held_copies_step::{cut_short, step, HeldCopies, HeldCopiesStep};
+use crate::held_copies_step::{cut_short, final_later, step, HeldCopies, HeldCopiesStep};
 use vstd::prelude::*;
 
 verus! {
@@ -52,6 +52,27 @@ pub fn a_cut_before_the_closing_record_never_closes(state: HeldCopies, copies: u
     let open = short.is_open();
     let closed = step(Some(short), HeldCopiesStep::Finished { copies });
     assert(open && closed is None);
+}
+
+/// The record that closes a preparation changes no answer at an older cut. The copies are hidden there before it, because the
+/// preparation is open, and after it. From the closing record on they are shown.
+pub fn an_older_cut_answers_the_same_before_and_after_the_close(copies: u64, first: u64, end: u64, cut: u64)
+    requires first <= cut, first < end,
+{
+    let open = HeldCopies::Writing { copies };
+    let hidden_before = open.is_open();
+    let closed = step(Some(open), HeldCopiesStep::Finished { copies }).unwrap();
+    let hidden_after = closed.is_open() || final_later(closed, first, Some(end), cut);
+    assert(hidden_before);
+    assert(hidden_after == (cut < end));
+}
+
+/// Below its first record a preparation changes nothing, so a cut that no preparation spans is read as it was.
+pub fn a_cut_below_the_first_copy_hides_nothing(state: HeldCopies, first: u64, ended: Option<u64>, cut: u64)
+    requires cut < first,
+{
+    let hidden = final_later(state, first, ended, cut);
+    assert(!hidden);
 }
 
 }

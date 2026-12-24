@@ -4304,6 +4304,18 @@ class TransactionShellTests(ShellCase):
             shell, "the evidence of a held erase covers every unit its copies would carry",
             ".flat_map(rtdb_typed::erase::source_attachments);", (".flat_map(|image| image.units.clone());",))
 
+    def test_an_older_cut_shows_no_copy_of_an_erase_that_closed_later(self):
+        law = "a read at an older cut is shown no copy of an erase that closed later, and is not refused"
+        for original, mutants in (
+            ("final_later(preparation.state, preparation.first, preparation.ended, cut.0)", ("false", "preparation.ended.is_some()")),
+            ("        masks.close_units(hidden, rtdb_value::timestamp::Timestamp::MAX);\n", ("",)),
+            ("        let head = masked.unwrap_or(head);\n", ("",)),
+            ("        let head = head.fold().read_at(cut.basis.version());\n", ("        let head = std::borrow::Cow::Borrowed(head.fold());\n",)),
+            ("        let head = head.read_at(cut.basis.version()).into_owned();\n", ("",)),
+            ("    let (home, owner) = (home.read_at(cut.basis.version()), owner.read_at(cut.basis.version()));\n", ("",)),
+        ):
+            self.check_rejected_replacements("held-copy-subject-erase", law, original, mutants)
+
     def test_a_hold_copies_what_it_is_on_and_nothing_else(self):
         shell = "held-copy-subject-erase"
         for law, original, mutants in (

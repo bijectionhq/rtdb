@@ -23,6 +23,8 @@ pub(crate) async fn read_strict_scan_at(
     let Shape::StrictScan { cells, project, limit } = &query.shape else {
         return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The physical scan needs a strict scan query"));
     };
+    let head = head.read_at(cut.basis.version());
+    let head = &*head;
     let started = report.enabled().then(|| storage.engine_files().monotonic().now());
     let mut budget = storage.read_budget()?;
     let table = query.predicate.table.table_ref();

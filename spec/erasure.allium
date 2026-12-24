@@ -679,7 +679,8 @@ rule UnfinishedCopiesAreHidden {
     -- A head that serves a read masks the unit of an open preparation, so no point read, scan, count, index read, answer or witness shows one of its copies.
     -- A change feed goes no further than the last position before an open preparation. A cursor that stood between its first copy and its closing record reads the table again, because no change after the cursor names the copies below it.
     -- A guard on sys.held whose basis lies there conflicts at the closing record for the same reason.
-    -- Once the closing record stands, a read of sys.held at a cut between the first copy and that record is refused by name and told the first position that shows every copy. The sources of the copies are hidden at every cut, so a part of the copies, or none, would read as the whole hold.
+    -- Once the closing record stands, a read at a cut between the first copy and that record is shown none of the copies, as before. The answer there is that of the last position before the first copy, and no read is refused.
+    -- So two states that differ only in the copies that an erase was writing at the cut answer every read at that cut alike, whichever hold the copies are under.
     when: ReadServed(database)
     ensures:
         reply.unfinished_copies = 0

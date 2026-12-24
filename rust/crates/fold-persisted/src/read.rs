@@ -187,12 +187,11 @@ pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRe
 }
 
 /// Opens `head` at `cut` with `tables` resident under the read law, refusing `rtdb/erased-since-basis` before
-/// exposing any table whose post-cut erase is not yet carried by the head's masks, and `rtdb/held-copies-later` for the
-/// held copies where an erase had written only some of them at `cut`.
+/// exposing any table whose post-cut erase is not yet carried by the head's masks. Held copies that became final after `cut` are
+/// hidden ([`HeadState::read_at`]).
 pub async fn open(head: &HeadState, cut: TimedCut, tables: &[TableRef]) -> Result<Read> {
     check_erasure_pending(head, cut.basis, tables).await?;
-    head.meta.check_held_copies_shown(cut.basis.version(), tables)?;
-    read(&head.make_resident(tables).await?, None, cut)
+    read(&head.read_at(cut.basis.version()).make_resident(tables).await?, None, cut)
 }
 
 /// `base` with the writes `buffer` holds over it, for the transaction buffering them to read its own writes.

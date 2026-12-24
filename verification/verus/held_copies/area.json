@@ -1,5 +1,5 @@
 {
-  "summary": "The states of one preparation of held copies: records write copies, one record closes it and names all of them, or records take them away until none is left. A removal never turns back, a stopped one goes on at its next part, and a history cut before the closing record never closes it.",
+  "summary": "The states of one preparation of held copies: records write copies, one record closes it and names all of them, or records take them away until none is left. A removal never turns back, a stopped one goes on at its next part, and a history cut before the closing record never closes it. A read at a cut between the first copy and the closing record is shown no copy, before the close and after it.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -19,7 +19,10 @@
     "proof::laws::a_removal_never_turns_back": "verification/verus/held_copies/laws.rs",
     "proof::laws::an_ended_preparation_takes_no_step": "verification/verus/held_copies/laws.rs",
     "proof::laws::a_stopped_removal_is_asked_again": "verification/verus/held_copies/laws.rs",
-    "proof::laws::a_cut_before_the_closing_record_never_closes": "verification/verus/held_copies/laws.rs"
+    "proof::laws::a_cut_before_the_closing_record_never_closes": "verification/verus/held_copies/laws.rs",
+    "proof::held_copies_step::final_later": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+    "proof::laws::an_older_cut_answers_the_same_before_and_after_the_close": "verification/verus/held_copies/laws.rs",
+    "proof::laws::a_cut_below_the_first_copy_hides_nothing": "verification/verus/held_copies/laws.rs"
   },
   "controls": {
     "miscounted_close": {
@@ -103,6 +106,40 @@
         {
           "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
           "function": "next_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_of_the_copies_is_shown": {
+      "defect": "A read at a cut between the copies is shown those that stand there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "        (HeldCopies::Finished { .. }, Some(end)) => first <= cut && end > cut,\n",
+          "replace": "        (HeldCopies::Finished { .. }, Some(_)) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "function": "final_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "final_copies_stay_hidden": {
+      "defect": "The copies are hidden at the closing record too.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "        (HeldCopies::Finished { .. }, Some(end)) => first <= cut && end > cut,\n",
+          "replace": "        (HeldCopies::Finished { .. }, Some(end)) => first <= cut && end >= cut,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "function": "final_later",
           "category": "postcondition not satisfied"
         }
       ]

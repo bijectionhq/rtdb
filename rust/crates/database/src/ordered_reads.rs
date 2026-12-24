@@ -41,12 +41,11 @@ pub struct OrderedRanges<'a> {
 
 impl<'a> OrderedRanges<'a> {
     pub async fn open(head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, tables: &BTreeSet<TableRef>) -> Result<Self> {
-        let head = head.fold();
         let table_list: Vec<_> = tables.iter().cloned().collect();
-        rtdb_fold_persisted::read::check_erasure_pending(head, cut.basis, &table_list).await?;
-        head.meta.check_held_copies_shown(cut.basis.version(), &table_list)?;
+        rtdb_fold_persisted::read::check_erasure_pending(head.fold(), cut.basis, &table_list).await?;
+        let head = head.fold().read_at(cut.basis.version());
         let missing = head.unresident(tables);
-        let head = if missing.is_empty() { Cow::Borrowed(head) } else { Cow::Owned(head.make_resident(&table_list).await?) };
+        let head = if missing.is_empty() { head } else { Cow::Owned(head.make_resident(&table_list).await?) };
         let erasures = rtdb_fold_persisted::read::masks(&head);
         Ok(Self { head, storage, cut, erasures })
     }

@@ -3,10 +3,10 @@
 //! One preparation is open at a time, because its records follow each other in one turn of the writer. A writer that finds
 //! one open at its head has the whole answer here: the log holds no closing record, so the copies go.
 
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{meta::Map, proto::erasure_snapshot::{self as wire, held_copies::State}};
-use super::{DbHead, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, step}, snapshots::{invalid, SNAPSHOT}};
+use super::{DbHead, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, final_later, step}, snapshots::{invalid, SNAPSHOT}};
 
 /// One preparation of held copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,24 +114,18 @@ impl DbHead {
 
     /// The record that showed copies which a reader at `since` was not shown, although they were stored at or below it.
     pub fn held_copies_shown_after(&self, since: Version) -> Option<Version> {
-        self.index.erasure.held_copies.0.values()
-            .filter(|preparation| preparation.first <= since.0 && matches!(preparation.state, HeldCopies::Finished { .. }))
-            .filter_map(|preparation| preparation.ended).filter(|&end| end > since.0).map(Version).min()
+        self.final_after(since).filter_map(|preparation| preparation.ended).map(Version).min()
     }
 
-    /// Refuses `rtdb/held-copies-later` a read at `cut` of one of `tables` that stores held copies, where an erase that has
-    /// closed since wrote some of its copies at or below `cut` and closed above it. The sources of those copies are hidden
-    /// at every cut, so an answer with a part of the copies, or with none, would read as the whole hold.
-    ///
-    /// A preparation that is still open is no such case: its sources stand, and its copies are hidden everywhere. Other
-    /// tables are read at `cut` as before.
-    pub fn check_held_copies_shown(&self, cut: Version, tables: &[TableRef]) -> Result<()> {
-        if !tables.iter().any(TableRef::stores_legal_holds) { return Ok(()); }
-        let Some(shown) = self.held_copies_shown_after(cut) else { return Ok(()) };
-        Err(Anomaly::from_code(crate::errors::HELD_COPIES_LATER, format!(
-            "Position {} lies inside an erase that wrote its held copies in several records. Some of the copies stand there and others \
-            do not. All of them stand from position {} on: read the held copies there or later", cut.0, shown.0))
-            .with_context("readable-from", shown.0.into()))
+    /// The units whose copies stand at `cut` in part and became final after it. A read at `cut` is shown none of them
+    /// ([`crate::HeadState::read_at`]).
+    pub(crate) fn held_copies_hidden_at(&self, cut: Version) -> impl Iterator<Item = [u8; 32]> + '_ {
+        self.final_after(cut).map(|preparation| preparation.unit)
+    }
+
+    fn final_after(&self, cut: Version) -> impl Iterator<Item = &HeldPreparation> {
+        self.index.erasure.held_copies.0.values()
+            .filter(move |preparation| final_later(preparation.state, preparation.first, preparation.ended, cut.0))
     }
 
     /// This head after its record made `next` in the preparation whose copies carry the unit with digest `unit`.

@@ -285,6 +285,14 @@ impl CapturedHead {
 
     pub fn erasure_fingerprint(&self) -> [u8; 32] { self.0.erasure_fingerprint() }
 
+    /// This head as a read at `cut` sees it ([`HeadState::read_at`]).
+    pub(crate) fn read_at(&self, cut: Version) -> std::borrow::Cow<'_, Self> {
+        match self.0.read_at(cut) {
+            std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(self),
+            std::borrow::Cow::Owned(head) => std::borrow::Cow::Owned(Self(head)),
+        }
+    }
+
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
         self.0.meta.check_not_undone(position)
     }
@@ -581,6 +589,7 @@ impl StatelessAnalyticalReader {
         head.fold().meta.require_database_id(cut.basis)?;
         head.check_not_undone(cut.basis.position())?;
         exact(&head, &storage, cut.basis).await?;
+        let head = head.read_at(cut.basis.version()).into_owned();
         let erase_mask_digest = head.erasure_fingerprint();
         Ok(Self { head, storage, cut, memory, reader_scope, erase_mask_digest })
     }
@@ -634,9 +643,6 @@ impl StatelessAnalyticalReader {
         &self,
         entities: impl IntoIterator<Item = (TableRef, rtdb_value::id::Iid)>,
     ) -> Result<super::read_files::PointHistories> {
-        let entities: Vec<_> = entities.into_iter().collect();
-        let tables: Vec<TableRef> = entities.iter().map(|(table, _)| table).filter(|table| table.stores_legal_holds()).cloned().collect();
-        self.head.0.meta.check_held_copies_shown(self.cut.basis.version(), &tables)?;
         self.storage
             .point_histories(&self.head, self.cut, entities, self.memory.limit_bytes() as u64, &self.reader_scope)
             .await

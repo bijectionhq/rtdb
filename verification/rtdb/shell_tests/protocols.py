@@ -1803,7 +1803,7 @@ class ProtocolsShellTests(ShellCase):
         snap_law = "the change-feed snapshot applies erase masking before range filtering"
         self.check_rejected_replacements(
             "change-feed", snap_law,
-            "rtdb_fold_persisted::read::check_erasure_pending(head, cut.basis, &table_list).await?;",
+            "rtdb_fold_persisted::read::check_erasure_pending(head.fold(), cut.basis, &table_list).await?;",
             ("",),
         )
         self.check_rejected_replacements(

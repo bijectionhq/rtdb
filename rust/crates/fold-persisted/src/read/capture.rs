@@ -236,6 +236,11 @@ impl AdmittedCut {
 
     fn new(head: HeadState, cut: ReadCut, cap: Option<Timestamp>) -> Result<Self> {
         let basis = temporal_basis_for(cut.recorded_time, ReadCut::row_fold(&head, head.cut()).recorded_time)?;
+        let masked = match head.read_at(cut.basis.version()) {
+            std::borrow::Cow::Owned(masked) => Some(masked),
+            std::borrow::Cow::Borrowed(_) => None,
+        };
+        let head = masked.unwrap_or(head);
         Ok(Self { head, selected: cut.basis, basis, cap })
     }
 
@@ -313,7 +318,6 @@ impl AdmittedCut {
     /// Opens the selected tables against the admitted fold. Residency replaces only the snapshot.
     pub async fn open_read(&self, tables: &[TableRef]) -> Result<Read> {
         check_erasure_pending(self.head(), self.cut().basis, tables).await?;
-        self.head().meta.check_held_copies_shown(self.cut().basis.version(), tables)?;
         let head = self.head().make_resident(tables).await?;
         statement_cap(read_prefix(&head, None, self.cut())?, self)
     }

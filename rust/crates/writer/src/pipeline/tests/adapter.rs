@@ -10370,18 +10370,15 @@ async fn a_held_erase_of_more_copies_than_one_record_carries_writes_them_ahead_a
     assert_eq!(shown_after(before.position()), None, "every copy is a change after this one");
     assert_eq!(shown_after(position), None);
 
-    // A read of the held copies there would show some of them. It is refused by name, and says where all of them stand.
-    let held = rtdb_typed::model::legal_hold_definition().table.table_ref();
-    let read = |table: &TableRef, position| writer.head().meta.check_held_copies_shown(
-        rtdb_value::coord::Version(position), std::slice::from_ref(table),
-    );
-    for between in before.position() + 1..position {
-        let refused = read(&held, between).unwrap_err();
-        assert_eq!(refused.code.name, "rtdb/held-copies-later");
-        assert!(refused.message.unwrap().contains(&format!("from position {position} on")));
-        read(&adapter_table().table_ref(), between).expect("another table is read there as before");
-    }
-    for whole in [before.position(), position] { read(&held, whole).unwrap(); }
+    // A read of an older position has the copies hidden there together, and is told nothing. No other position is touched.
+    let hidden = |position| {
+        let head = writer.head();
+        let seen = head.read_at(rtdb_value::coord::Version(position));
+        let closed = |head: &rtdb_fold_persisted::HeadState| head.snapshot().lineage_erasures().closed_units().count();
+        closed(&seen) - closed(head)
+    };
+    for between in before.position() + 1..position { assert_eq!(hidden(between), 1, "one unit is on every copy"); }
+    for whole in [before.position(), position] { assert_eq!(hidden(whole), 0); }
 }
 
 /// Unrun. The ledger has room for the record of the erase and not for the removal of its copies as well. The erase is refused

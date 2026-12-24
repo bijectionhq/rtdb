@@ -168,6 +168,62 @@
       "require": {
         "the copies written ahead of an erase are of the versions that its decision counts": "filter\\(\\|erase\\|\\s*!erase\\.units\\.is_disjoint\\(\\&source\\.units\\)\\)\\.filter_map\\(\\|erase\\|\\s*erase\\.hold\\.as_ref\\(\\)\\)\\s*\\.filter\\(\\|hold\\|\\s*hold\\.covers\\(image\\)\\)\\.map\\(\\|hold\\|\\s*\\{\\s*let\\s*mut\\s*copy\\s*=\\s*held_copy\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/held_copies.rs"
+      ],
+      "require": {
+        "a read at an older cut is shown no copy of an erase that closed later, and is not refused": "pub\\(crate\\)\\s*fn\\s*held_copies_hidden_at\\(\\&self,\\s*cut:\\s*Version\\)\\s*\\->\\s*impl\\s*Iterator<Item\\s*=\\s*\\[u8;\\s*32\\]>\\s*\\+\\s*'_\\s*\\{\\s*self\\.final_after\\(cut\\)\\.map\\(\\|preparation\\|\\s*preparation\\.unit\\)\\s*\\}\\s*fn\\s*final_after\\(\\&self,\\s*cut:\\s*Version\\)\\s*\\->\\s*impl\\s*Iterator<Item\\s*=\\s*\\&HeldPreparation>\\s*\\{\\s*self\\.index\\.erasure\\.held_copies\\.0\\.values\\(\\)\\s*\\.filter\\(move\\s*\\|preparation\\|\\s*final_later\\(preparation\\.state,\\s*preparation\\.first,\\s*preparation\\.ended,\\s*cut\\.0\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "a read at an older cut is shown no copy of an erase that closed later, and is not refused": "let\\s*mut\\s*hidden\\s*=\\s*self\\.meta\\.held_copies_hidden_at\\(cut\\)\\.filter\\(\\|unit\\|\\s*!erased\\.closes_in_memory\\(unit\\)\\)\\.peekable\\(\\);\\s*if\\s*hidden\\.peek\\(\\)\\.is_none\\(\\)\\s*\\{\\s*return\\s*std::borrow::Cow::Borrowed\\(self\\);\\s*\\}\\s*let\\s*mut\\s*masks\\s*=\\s*\\(\\*\\*erased\\)\\.clone\\(\\);\\s*masks\\.close_units\\(hidden,\\s*rtdb_value::timestamp::Timestamp::MAX\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read/capture.rs"
+      ],
+      "require": {
+        "a read at an older cut is shown no copy of an erase that closed later, and is not refused": "let\\s*masked\\s*=\\s*match\\s*head\\.read_at\\(cut\\.basis\\.version\\(\\)\\)\\s*\\{\\s*std::borrow::Cow::Owned\\(masked\\)\\s*=>\\s*Some\\(masked\\),\\s*std::borrow::Cow::Borrowed\\(_\\)\\s*=>\\s*None,\\s*\\};\\s*let\\s*head\\s*=\\s*masked\\.unwrap_or\\(head\\);\\s*Ok\\(Self\\s*\\{\\s*head,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/ordered_reads.rs"
+      ],
+      "require": {
+        "a read at an older cut is shown no copy of an erase that closed later, and is not refused": "let\\s*head\\s*=\\s*head\\.fold\\(\\)\\.read_at\\(cut\\.basis\\.version\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_capture.rs"
+      ],
+      "require": {
+        "a read at an older cut is shown no copy of an erase that closed later, and is not refused": "exact\\(\\&head,\\s*\\&storage,\\s*cut\\.basis\\)\\.await\\?;\\s*let\\s*head\\s*=\\s*head\\.read_at\\(cut\\.basis\\.version\\(\\)\\)\\.into_owned\\(\\);\\s*let\\s*erase_mask_digest"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "a read at an older cut is shown no copy of an erase that closed later, and is not refused": "async fn read_typed_at_mode_inner\\([\\s\\S]*?require_read_owner\\(head\\.fold\\(\\),\\s*cut\\.basis\\)\\?;\\s*let\\s*head\\s*=\\s*head\\.read_at\\(cut\\.basis\\.version\\(\\)\\);\\s*let\\s*head\\s*=\\s*&\\*head;[\\s\\S]*?async fn family_subject_rows\\([\\s\\S]*?let\\s*\\(home,\\s*owner\\)\\s*=\\s*\\(home\\.read_at\\(cut\\.basis\\.version\\(\\)\\),\\s*owner\\.read_at\\(cut\\.basis\\.version\\(\\)\\)\\);[\\s\\S]*?async fn capture_indexed_interest\\([\\s\\S]*?require_read_owner\\(head\\.fold\\(\\),\\s*cut\\.basis\\)\\?;\\s*let\\s*head\\s*=\\s*head\\.read_at\\(cut\\.basis\\.version\\(\\)\\);\\s*let\\s*head\\s*=\\s*&\\*head;[\\s\\S]*?async fn capture_indexed_registry\\([\\s\\S]*?require_read_owner\\(head\\.fold\\(\\),\\s*cut\\.basis\\)\\?;\\s*let\\s*head\\s*=\\s*head\\.read_at\\(cut\\.basis\\.version\\(\\)\\);\\s*let\\s*head\\s*=\\s*&\\*head;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read/strict_scan.rs"
+      ],
+      "require": {
+        "a read at an older cut is shown no copy of an erase that closed later, and is not refused": "let\\s*head\\s*=\\s*head\\.read_at\\(cut\\.basis\\.version\\(\\)\\);\\s*let\\s*head\\s*=\\s*&\\*head;"
+      }
     }
   ]
 }

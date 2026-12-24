@@ -319,6 +319,8 @@ async fn read_typed_at_mode_inner(
     index_stats_out: Option<&mut IndexCoverageStats>,
 ) -> Result<AdapterRows> {
     require_read_owner(head.fold(), cut.basis)?;
+    let head = head.read_at(cut.basis.version());
+    let head = &*head;
     let TypedReadOptions { record_answers, prefer_columnar, max_page_bytes } = options;
     read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
@@ -855,6 +857,8 @@ pub(crate) async fn family_subject_rows(
 
     let mut budget = storage.read_budget()?;
     require_read_owner(home.fold(), cut.basis)?;
+    let (home, owner) = (home.read_at(cut.basis.version()), owner.read_at(cut.basis.version()));
+    let (home, owner) = (&*home, &*owner);
     let names = selection_tables(std::iter::once(&query.predicate));
     let (mut source, definitions) =
         open_typed_sections(home, storage, cut, scope, &names, &mut budget).await?;
@@ -936,6 +940,8 @@ pub(crate) async fn capture_indexed_interest(
     selection: IndexedSelection, positioned: bool, now: Timestamp, _report: &read::ReadReport,
 ) -> Result<WitnessInterest> {
     require_read_owner(head.fold(), cut.basis)?;
+    let head = head.read_at(cut.basis.version());
+    let head = &*head;
     let mut admission = storage.read_budget()?;
     let names = selection_tables(std::iter::once(selection.predicate()));
     let (source, definitions) = open_typed_sections(head, storage, cut, scope, &names, &mut admission).await?;
@@ -952,6 +958,8 @@ pub(super) async fn capture_indexed_registry(
 ) -> Result<RegistrySnapshot> {
     super::adapter_changes::certify_home_history(head)?;
     require_read_owner(head.fold(), cut.basis)?;
+    let head = head.read_at(cut.basis.version());
+    let head = &*head;
     let names = selection_tables(selections.values().map(IndexedSelection::predicate));
     // `cut` already carries home's batch time, the version line's: no owner is pinned for the membership clock.
     let (source, definitions) = open_typed_sections(head, storage, cut, scope, &names, admission).await?;

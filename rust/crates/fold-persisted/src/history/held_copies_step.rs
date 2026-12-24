@@ -120,3 +120,16 @@ fn remove(parts: u64, part: u64, more: bool) -> Option<HeldCopies> {
 pub fn cut_short(state: HeldCopies, closed: bool) -> HeldCopies {
     if closed { state } else { HeldCopies::Removing { parts: 0 } }
 }
+
+/// Whether the copies became final after `cut`, which already holds some of them. `first` is the position of the first
+/// record of the preparation and `ended` that of its last. A read at such a cut is not shown its copies, as no reader
+/// was who stood there while they were written.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (state is Finished && first <= cut && (ended matches Some(end) && end > cut)),
+))]
+pub fn final_later(state: HeldCopies, first: u64, ended: Option<u64>, cut: u64) -> bool {
+    match (state, ended) {
+        (HeldCopies::Finished { .. }, Some(end)) => first <= cut && end > cut,
+        _ => false,
+    }
+}
