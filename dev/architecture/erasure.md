@@ -1000,6 +1000,7 @@ The birth record keeps its form. The stored statement is a new one, so the owner
 ## A masking mark that was lost
 
 No step of RTDB deletes a masking mark, so only something outside it loses one: a deleted object, or a store restored to an older state.
+`erase-ledger/src/masking_mark/ledger.rs` compares the mark with the listed and the retired entries. Verus area `ledger_marks` states that a mark put back counts every one of them.
 A reader sees the loss as a missing mark under a ledger with entries, or as a mark at no position over two entries or a retired one.
 It refuses with `rtdb.erasure/masking-mark-missing`, because an older answer could show erased rows.
 If the mark and every entry are gone, the ledger alone reads as one that never erased.

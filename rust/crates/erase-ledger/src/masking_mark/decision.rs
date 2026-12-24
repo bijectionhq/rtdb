@@ -418,7 +418,7 @@ pub fn in_order(first: u64, numbers: &[u64]) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == accounted(positions@, retired, at)))]
-fn is_accounted(positions: &[u64], retired: Option<u64>, at: u64) -> bool {
+pub(super) fn is_accounted(positions: &[u64], retired: Option<u64>, at: u64) -> bool {
     if at_or_above(retired, at) { return true; }
     let mut n: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

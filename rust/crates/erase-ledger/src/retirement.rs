@@ -21,28 +21,14 @@ use super::{
     purge_archive::ArchivedPurge,
 };
 
+mod record;
 mod window;
+
+pub use record::Retirement;
+pub(crate) use record::{entries, through};
 
 const RECORD: &[u8] = format_tag::named(b"rtdb/erase-retirement/v1\0");
 const HEAD: &[u8] = format_tag::named(b"rtdb/erase-retirement-head/v1\0");
-
-/// A durable commitment through one ledger position. Deletion can follow only a published record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Retirement {
-    pub through: u64,
-    /// Exclusive ledger boundary reported on retired purge receipts.
-    pub floor: u64,
-    pub digest: [u8; 32],
-    /// How many entries of the ledger were retired. A reader adds the ones it lists, and compares with the masking mark.
-    pub entries: u64,
-}
-
-/// The last retired position.
-pub(super) fn through(retired: Option<Retirement>) -> Option<u64> { retired.map(|record| record.through) }
-
-/// How many entries were retired.
-pub(super) fn entries(retired: Option<Retirement>) -> u64 { retired.map_or(0, |record| record.entries) }
 
 /// A checked next journal entry, bound to its own issuer and previous retirement commitment.
 pub struct EligibleRetirement {
