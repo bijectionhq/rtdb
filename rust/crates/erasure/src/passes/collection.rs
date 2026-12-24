@@ -2287,7 +2287,7 @@ impl Reclamation<'_> {
     /// the decision no object of `db` goes. After it the root goes with the rest.
     async fn holds_leftover_root(&self, db: Uuid) -> Result<bool> {
         match self.loss_remains(db).await? {
-            LossRemains::Kept { end } => self.leaves_root_past(db, end).await,
+            LossRemains::Kept { end, .. } => self.leaves_root_past(db, end).await,
             LossRemains::Free => Ok(false),
         }
     }
@@ -2895,7 +2895,7 @@ impl Reclamation<'_> {
                 }
                 unneeded = unneeded.earliest(withdrawn.since);
             }
-            // Only a record above the end of a lost log can name it, and a legal hold may protect that.
+            // It can hold a commit above the end of a lost log, and a legal hold may protect that.
             if remains.keeps(claims_of_key) {
                 pending += 1;
                 continue;
@@ -3434,7 +3434,7 @@ impl Reclamation<'_> {
             None => records.open_loss_holds(lost, log.loss_line(head).await?, now).await?,
         };
         if holds.settled() { return Ok(false); }
-        if !records.loss_leaves_objects(lost).await? && log.lost_segments_stored_nowhere(head, self.destroyed).await?
+        if !records.loss_leaves_objects(&holds).await? && log.lost_segments_stored_nowhere(head, self.destroyed).await?
             && !self.leaves_root_past(lost.db(), holds.end_at).await?
         {
             records.close_empty_loss(lost, now).await?;

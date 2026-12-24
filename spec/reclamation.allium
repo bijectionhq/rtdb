@@ -273,7 +273,8 @@ entity ReclamationState {
 -- The decision is written once. An exact repeat gets the first answer and another decision is refused. A decision that rests on having read to the end counts only where a fence of the lost segment itself chose that end.
 -- The wait also ends when every keeper store of the segment holds nothing or is recorded as destroyed, and no such object is left. After 24 hours it is told to the operator.
 -- A loss whose record does not say where its successor starts opens no wait and is not released. Each pass that meets it tells the operator the lost database and the cause.
--- Until then the last segment and its key, the staged payload keys and every object claimed above the end stay, and the disposal sweeps nothing. Older segments go.
+-- Until then the last segment and its key, the staged payload keys and every object that can hold a commit above the end stay, and the disposal sweeps nothing. Older segments go.
+-- An object can hold such a commit if a record above the end claims it, if a writer uploaded it and did not name a version at or below the end, or if a rewrite uploaded it. A flush that never ended leaves such files, which no record and no root names. After the decision they are destroyed with their claims.
 -- A root stored past the end of a declared loss blocks no release. Until the decision a root past the start of the successor keeps every object of the lost database, and the loss is not closed as empty. After it the root goes with the rest, and the disposal is not finished before. For a database that was not lost a root past the end contradicts the end.
 -- A root register is deleted, and a log's history given up, only with an ending read back from the final retirement or the tombstone. Records that disagree are refused.
 -- A checked drop may release only a predecessor whose lost end names the dropped database.

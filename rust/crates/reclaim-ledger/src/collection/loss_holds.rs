@@ -1,5 +1,5 @@
 //! Whether the remains of a declared loss may be destroyed: the last segment of the lost log, and the objects outside the
-//! log that only its records above the end name. The end is the place up to which the successor continues the lost history.
+//! log that can hold a commit above the end. The end is the place up to which the successor continues the lost history.
 //! The `End` of the lost log can stand above it, where the segment before the last one was lost too.
 //!
 //! The record keeps the end in two numbers. RTDB compares the position with records of the lost log. The custodian is told the
@@ -20,14 +20,14 @@ use logkeeper_contract::Refusal;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_log::lost_end::LostEnd;
-use rtdb_unit_store::publication::claims::Claimant;
+use rtdb_unit_store::{passthrough::Passthrough, publication::claims::Claimant};
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub use super::loss_step::LossRemains;
-use super::loss_step::{Reading, Standing, Verdict, judge, remains};
+use super::loss_step::{Claimed, Reading, Recorded, Standing, Verdict, judge, remains};
 use super::{COLLECTION_FORMAT, Claim, CollectionKey, CollectionRecords, DisposalEnd, StoredEnding, malformed_retirement};
 
 /// How long a loss waits for its decision before each pass over it raises an incident.
@@ -193,6 +193,10 @@ impl LossHolds {
     /// Whether the remains may be destroyed.
     pub fn settled(&self) -> bool { !matches!(self.state, LossHoldState::Waiting { .. }) }
 
+    fn recorded(&self) -> Recorded {
+        Recorded { settled: self.settled(), end: self.end_at, end_version: self.loss.end_version.0 }
+    }
+
     /// Since when a loss that is overdue at `now` waits.
     pub fn overdue(&self, now: i64) -> Option<i64> {
         match self.state {
@@ -221,11 +225,27 @@ impl LossHolds {
 impl LossRemains {
     pub fn kept(self) -> bool { matches!(self, Self::Kept { .. }) }
 
-    /// Whether `claims`, all those of one object, say that a record above the end can name it. The claim of an ended
-    /// database protects nothing else.
-    pub fn keeps(self, claims: &[Claim]) -> bool {
-        claims.iter().any(|claim| matches!(claim.claimant, Claimant::LogTail { position, .. } if self.keeps_record(position)))
+    /// Whether `claims`, all those of one object, say that it can hold a commit above the end. A flush stores its files under
+    /// the claim of its writer alone, and claims them for the log only after the last one. So such a claim keeps its file too,
+    /// unless it names a version at or below the end. The claim of an ended database protects nothing else.
+    pub fn keeps(self, claims: &[Claim]) -> bool { claims.iter().any(|claim| self.keeps_claimed(claimed(claim))) }
+}
+
+fn claimed(claim: &Claim) -> Claimed {
+    match claim.claimant {
+        Claimant::LogTail { position, .. } => Claimed::Record(position),
+        Claimant::WriterEpoch { .. } if names_root(claim) => Claimed::Root,
+        Claimant::WriterEpoch { projected, .. } => Claimed::Upload(projected.0),
+        Claimant::Rewrite(_) => Claimed::Rewrite,
+        Claimant::EraseJob { .. } => Claimed::Patch,
     }
+}
+
+/// Whether the claimed object lies in the directory of its database's root objects.
+fn names_root(claim: &Claim) -> bool {
+    Passthrough::roots(claim.db).is_ok_and(|roots| {
+        claim.object.as_str().strip_prefix(roots.as_str()).is_some_and(|name| name.starts_with('/'))
+    })
 }
 
 fn busy() -> Anomaly { rtdb_log::log_error(Refusal::Busy) }
@@ -243,11 +263,11 @@ impl CollectionRecords<'_> {
     }
 
     /// What may go of a database that ended as `ended` says. Before a pass opened the wait, no end is known here, so
-    /// everything that a log record can name stays.
+    /// everything that can hold a commit stays.
     pub async fn loss_remains(&self, ended: &StoredEnding) -> Result<LossRemains> {
         let lost = ended.ending() == DisposalEnd::DeclaredLoss;
         let record = if lost { self.loss_holds(ended.database()).await? } else { None };
-        Ok(remains(lost, record.map(|record| (record.settled(), record.end_at))))
+        Ok(remains(lost, record.map(|record| record.recorded())))
     }
 
     /// What is recorded about `lost`. `None` before a pass opened the wait.
@@ -302,11 +322,12 @@ impl CollectionRecords<'_> {
         }
     }
 
-    /// Whether an object outside the log is left that only a record above the end of `lost` can name, or a payload key.
-    pub async fn loss_leaves_objects(&self, lost: LostEnd) -> Result<bool> {
-        if self.holds_staged_payloads(lost.db()).await? { return Ok(true); }
-        let kept = LossRemains::Kept { end: end_at(lost)? };
-        Ok(self.claims(lost.db()).await?.values().any(|claims| kept.keeps(claims)))
+    /// Whether an object outside the log is left that the wait `holds` keeps ([`LossRemains::keeps`]), or a payload key.
+    pub async fn loss_leaves_objects(&self, holds: &LossHolds) -> Result<bool> {
+        let database = holds.loss.database;
+        if self.holds_staged_payloads(database).await? { return Ok(true); }
+        let kept = remains(true, Some(holds.recorded()));
+        Ok(self.claims(database).await?.values().any(|claims| kept.keeps(claims)))
     }
 
     /// Whether custody of a payload key of `database` is left.
@@ -324,6 +345,8 @@ impl CollectionRecords<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_blob::key::ObjectKey;
+    use rtdb_value::coord::WriterEpoch;
 
     /// A loss of an imported database, whose versions lie 100 above the positions of its log.
     const LOSS: LossNamed = LossNamed { database: Uuid::from_u128(1), successor: Uuid::from_u128(2), end_version: Version(109) };
@@ -389,6 +412,31 @@ mod tests {
         assert_eq!(decided.nothing_left(7), decided);
         let empty = waiting(AboveEnd::Unknown).nothing_left(6);
         assert_eq!(empty.decide(LOSS, LossHoldDecision::NoInstallation, 7), Ok(empty));
+    }
+
+    /// The files of a flush that never ended have only the claim of its writer. An upload at the end holds what the successor
+    /// has, and one that names no version can hold anything.
+    #[test]
+    fn an_upload_stays_unless_its_version_is_known_and_not_above_the_end() {
+        let claim = |claimant, object: &str| Claim {
+            db: LOSS.database, claimant, object: ObjectKey::new(object).unwrap(), ring: None, key: ObjectKey::new("claim").unwrap(),
+        };
+        let upload = |projected| Claimant::WriterEpoch { epoch: WriterEpoch(3), projected: Version(projected), expires: 5 };
+        let record = |position| Claimant::LogTail { position, projected: Version(0) };
+        let patch = Claimant::EraseJob { issuer: LOSS.database, position: 200, expires: 0 };
+        let open = remains(true, Some(waiting(AboveEnd::Unknown).recorded()));
+        for (claimant, kept) in [
+            (upload(0), true), (upload(1), false), (upload(109), false), (upload(110), true),
+            (record(9), false), (record(10), true), (Claimant::Rewrite(Uuid::from_u128(4)), true), (patch, false),
+        ] {
+            assert_eq!(open.keeps(&[claim(claimant, "~objects/file")]), kept, "{claimant:?}");
+            assert!(!LossRemains::Free.keeps(&[claim(claimant, "~objects/file")]), "{claimant:?} after the decision");
+        }
+        assert!(open.keeps(&[claim(upload(1), "~objects/file"), claim(record(10), "~objects/file")]), "one claim is enough");
+        assert!(remains(true, None).keeps(&[claim(upload(1), "~objects/file")]), "no end is known before the wait opens");
+        let roots = Passthrough::roots(LOSS.database).unwrap();
+        assert!(!open.keeps(&[claim(upload(0), &format!("{roots}/{:020}/x", 9))]), "a root says its position in its name");
+        assert!(open.keeps(&[claim(upload(0), &format!("{roots}-x/9"))]));
     }
 
     #[test]

@@ -2290,14 +2290,18 @@ async fn a_final_retirement_keeps_what_only_an_undecided_loss_can_name() {
     let records = CollectionRecords::new(store);
     records.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
     lineage::record_child(store, PARENT, CHILD, lineage::Birth::Fork { at: 0, as_of: None }, None).await.unwrap();
-    let [at_end, above, replaced] = ["at-end", "above", "replaced"]
+    let [at_end, above, replaced, flushed_at_end, flushed_above] = ["at-end", "above", "replaced", "flushed-at-end", "flushed-above"]
         .map(|name| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap());
     let patch = ObjectKey::new(format!("data/test/patches/{}/{:016x}-p.pages", CHILD.simple(), 1)).unwrap();
-    for key in [&at_end, &above, &replaced, &patch] { cell.publish_unit(CHILD, PARENT, key, Bytes::from_static(b"bytes")).await; }
+    for key in [&at_end, &above, &replaced, &flushed_at_end, &flushed_above, &patch] { cell.publish_unit(CHILD, PARENT, key, Bytes::from_static(b"bytes")).await; }
     let named_at = async |key: &ObjectKey, position: u64| {
         records.claim(CHILD, Claimant::LogTail { position, projected: rtdb_value::coord::Version(0) }, None, key.clone()).await.unwrap();
     };
     for (key, position) in [(&at_end, 0), (&above, 1), (&replaced, 0)] { named_at(key, position).await; }
+    for (key, version) in [(&flushed_at_end, 100), (&flushed_above, 101)] {
+        let upload = Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: Version(version), expires: 5 };
+        records.claim(CHILD, upload, None, key.clone()).await.unwrap();
+    }
     let seal = store.seal_of(&replaced).await.unwrap();
     let successor = Successor { patch: patch.to_string(), page: 0, scope: *CHILD.as_bytes(), segment: 1 };
     let link = NonEmptySuccessors::one(PageSuccessor { page: 0, successor, over: Default::default() });
@@ -2313,7 +2317,7 @@ async fn a_final_retirement_keeps_what_only_an_undecided_loss_can_name() {
     release().await;
     let written = records.final_retirement(CHILD).await.unwrap().expect("the release writes the final retirement").retired_keys();
     assert!(written.contains(&at_end) && written.contains(&above) && !written.contains(&patch), "{written:?}");
-    for key in [&at_end, &above, &replaced, &patch] { assert!(cell.raw.holds(key).await, "no wait is open yet: {key}"); }
+    for key in [&at_end, &above, &replaced, &flushed_at_end, &flushed_above, &patch] { assert!(cell.raw.holds(key).await, "no wait is open yet: {key}"); }
 
     // Only the walk from `replaced` leads the final retirement to the patch.
     named_at(&patch, 1).await;
@@ -2323,7 +2327,8 @@ async fn a_final_retirement_keeps_what_only_an_undecided_loss_can_name() {
     for _ in 0..2 {
         release().await;
         assert!(!cell.raw.holds(&at_end).await, "a record at the end names nothing that a hold needs");
-        for key in [&above, &patch] { assert!(cell.raw.holds(key).await, "nobody decided: {key}"); }
+        assert!(!cell.raw.holds(&flushed_at_end).await, "the successor has all that an upload at the end holds");
+        for key in [&above, &flushed_above, &patch] { assert!(cell.raw.holds(key).await, "nobody decided: {key}"); }
     }
     let named = LossNamed::of(lost, line).unwrap();
     assert_eq!(named.end_version, Version(100));
@@ -2335,11 +2340,11 @@ async fn a_final_retirement_keeps_what_only_an_undecided_loss_can_name() {
     let decision = read_at(101);
     assert!(records.decide_loss_holds(LossNamed { end_version: Version(0), ..named }, decision, 11).await.unwrap().unwrap().is_err());
     release().await;
-    for key in [&above, &patch] { assert!(cell.raw.holds(key).await, "a decision about another loss frees nothing: {key}"); }
+    for key in [&above, &flushed_above, &patch] { assert!(cell.raw.holds(key).await, "a decision about another loss frees nothing: {key}"); }
 
     records.decide_loss_holds(named, decision, 12).await.unwrap().unwrap().unwrap();
     release().await;
-    for key in [&at_end, &above, &replaced, &patch] { assert!(!cell.raw.holds(key).await, "the decision is recorded: {key}"); }
+    for key in [&at_end, &above, &replaced, &flushed_at_end, &flushed_above, &patch] { assert!(!cell.raw.holds(key).await, "the decision is recorded: {key}"); }
 }
 
 /// An End without a root stands above the point where the successor starts. When nobody can read that point, the loss is not
@@ -2385,7 +2390,6 @@ async fn a_loss_whose_start_is_unknown_keeps_everything_and_opens_no_wait() {
         let released = cell.reclamation(CHILD).release_lost(lost).await;
         assert!(matches!(released, Err(super::LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::UncertifiedCoverage))));
         assert!(records.open_loss_holds(lost, FrameCoordinates::default(), 10).await.is_err());
-        assert!(records.loss_leaves_objects(lost).await.is_err(), "nobody can say that nothing is left");
         for (position, object) in &objects { assert!(cell.raw.holds(object).await, "position {position}"); }
     }
     assert!(!records.has_final_retirement(CHILD).await.unwrap() && !records.is_disposed(CHILD).await.unwrap());
@@ -2444,6 +2448,46 @@ async fn a_pass_over_an_undecided_loss_keeps_its_tail_and_tells_the_operator_aft
     pass().await;
     assert!(!cell.raw.holds(&object).await);
     assert_eq!(alerts(), 1, "a decided loss waits for nobody");
+}
+
+/// The writer stops after it stored a file of a flush and before it claimed the file for the log. The keepers lose the tail,
+/// and no root and no record names the file, which can hold the only copy of the lost commits. It waits for the decision like
+/// everything else above the end, and then goes with its claim.
+#[tokio::test]
+async fn a_file_of_a_flush_that_never_ended_waits_for_the_hold_decision_and_goes_after_it() {
+    use rtdb_reclaim_ledger::collection::{LossHoldDecision, LossHoldState};
+    use rtdb_unit_store::publication::claims::Claimant;
+    use rtdb_value::coord::{Version, WriterEpoch};
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let [flushed, unknown, rewritten] = ["flushed", "unknown", "rewritten"]
+        .map(|name| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap());
+    let upload = |projected| Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(projected), expires: 5 };
+    let files = [(&flushed, upload(2)), (&unknown, upload(0)), (&rewritten, Claimant::Rewrite(Uuid::from_u128(9)))];
+    for (key, claimant) in files {
+        cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"lost rows")).await;
+        records.claim(CHILD, claimant, None, key.clone()).await.unwrap();
+    }
+    let log = cell.lose(CHILD).await;
+    records.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
+
+    let pass = async || cell.reclamation(CHILD).collect_db(&log).await.unwrap();
+    for _ in 0..3 {
+        assert!(pass().await.pending > 0, "the pass stays owed");
+        for (key, _) in files { assert!(cell.raw.holds(key).await, "nobody decided: {key}"); }
+        let waiting = records.loss_holds(CHILD).await.unwrap().expect("the first pass opens the wait");
+        assert!(matches!(waiting.state, LossHoldState::Waiting { .. }), "it is not closed as empty");
+        assert!(records.loss_leaves_objects(&waiting).await.unwrap());
+    }
+
+    let loss = records.loss_holds(CHILD).await.unwrap().unwrap().loss;
+    records.decide_loss_holds(loss, LossHoldDecision::Released { statement: [7; 32] }, 11).await.unwrap().unwrap().unwrap();
+    for _ in 0..2 { pass().await; }
+    for (key, _) in files { assert!(!cell.raw.holds(key).await, "the decision is recorded: {key}"); }
+    let left = records.claims(CHILD).await.unwrap();
+    for (key, _) in files { assert!(!left.contains_key(key), "nothing keeps a claim after the decision: {key}"); }
 }
 
 #[test]

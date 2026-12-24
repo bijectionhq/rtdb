@@ -1,5 +1,5 @@
 {
-  "summary": "What is left of a lost log stays until one decision about its legal holds is recorded, and that decision lasts. Premise: LossHolds::decide and CollectionRecords::loss_remains read the stored record of exactly this database, and the record changes by compare and swap.",
+  "summary": "What is left of a lost log stays until one decision about its legal holds is recorded, and that decision lasts. Premises: a claim comes before its object, a writer names in it a version that no content of the object lies above, and LossHolds::decide and CollectionRecords::loss_remains read the stored record of exactly this database, and the record changes by compare and swap.",
   "caller_sources": [
     "rust/crates/reclaim-ledger/src/collection/loss_holds.rs",
     "rust/crates/erasure/src/passes/collection.rs"
@@ -10,8 +10,11 @@
   "required_functions": {
     "proof::loss_step::judge": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::loss_step::remains": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-    "proof::loss_step::LossRemains::keeps_record": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::loss_step::LossRemains::keeps_claimed": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::laws::an_open_loss_keeps_what_lies_above_its_end": "verification/verus/loss_step/laws.rs",
+    "proof::laws::an_open_loss_keeps_an_upload_that_can_hold_a_lost_commit": "verification/verus/loss_step/laws.rs",
+    "proof::laws::a_settled_loss_keeps_nothing": "verification/verus/loss_step/laws.rs",
+    "proof::laws::unsettled": "verification/verus/loss_step/laws.rs",
     "proof::laws::a_recorded_decision_lasts": "verification/verus/loss_step/laws.rs",
     "proof::laws::a_reading_that_misses_holds_records_nothing": "verification/verus/loss_step/laws.rs"
   },
@@ -21,7 +24,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-          "find": "        None => LossRemains::Kept { end: 0 },",
+          "find": "        None => LossRemains::Kept { end: 0, end_version: 0 },",
           "replace": "        None => LossRemains::Free,"
         }
       ],
@@ -72,14 +75,116 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-          "find": "Self::Kept { end } => position > end,",
-          "replace": "Self::Kept { .. } => false,"
+          "find": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n",
+          "replace": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(_) => false,\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-          "function": "keeps_record",
+          "function": "keeps_claimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_upload_above_the_end_goes": {
+      "defect": "A file of a flush that never ended is destroyed while the loss waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n            Claimed::Upload(projected) => projected == 0 || projected > end_version,\n",
+          "replace": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n            Claimed::Upload(projected) => projected == 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "keeps_claimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_upload_of_no_known_version_goes": {
+      "defect": "A file whose writer named no version is taken for one below the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n            Claimed::Upload(projected) => projected == 0 || projected > end_version,\n",
+          "replace": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n            Claimed::Upload(projected) => projected > end_version,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "keeps_claimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_upload_is_judged_by_the_position": {
+      "defect": "The version of an upload is compared with the log position of the end, which an imported database counts apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n            Claimed::Upload(projected) => projected == 0 || projected > end_version,\n",
+          "replace": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n            Claimed::Upload(projected) => projected == 0 || projected > end,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "keeps_claimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewrite_goes": {
+      "defect": "The output of a rewrite is destroyed while the loss waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n            Claimed::Upload(projected) => projected == 0 || projected > end_version,\n            Claimed::Rewrite => true,\n",
+          "replace": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n            Claimed::Upload(projected) => projected == 0 || projected > end_version,\n            Claimed::Rewrite => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "keeps_claimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_or_a_patch_stays": {
+      "defect": "A root below the end or a patch keeps a loss waiting that has nothing left.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n            Claimed::Upload(projected) => projected == 0 || projected > end_version,\n            Claimed::Rewrite => true,\n            Claimed::Root | Claimed::Patch => false,\n",
+          "replace": "        let Self::Kept { end, end_version } = self else { return false };\n        match claimed {\n            Claimed::Record(position) => position > end,\n            Claimed::Upload(projected) => projected == 0 || projected > end_version,\n            Claimed::Rewrite => true,\n            Claimed::Root | Claimed::Patch => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "keeps_claimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_loss_keeps_for_ever": {
+      "defect": "The remains stay after the decision is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        Some(Recorded { settled: true, .. }) => LossRemains::Free,",
+          "replace": "        Some(Recorded { settled: true, end, end_version }) => LossRemains::Kept { end, end_version },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "remains",
           "category": "postcondition not satisfied"
         }
       ]

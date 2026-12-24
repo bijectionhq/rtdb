@@ -5334,13 +5334,13 @@ verification/verus/kept_votes/laws.rs	-	verus	keep	r-w1-core	Which end a round o
 verification/verus/kept_votes/laws.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
 verification/verus/kept_votes/proof.rs	-	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
 verification/verus/kept_votes/proof.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
-rust/crates/reclaim-ledger/src/collection/loss_step.rs	loss_step	verus	keep	r-w1-core	LOSS-STEP-1/2/3: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
-verification/verus/loss_step/area.json	-	verus	keep	r-w1-core	LOSS-STEP-1/2/3: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
-verification/verus/loss_step/area.json	loss_step	verus	keep	r-w1-core	LOSS-STEP-1/2/3: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
-verification/verus/loss_step/laws.rs	-	verus	keep	r-w1-core	LOSS-STEP-1/2/3: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
-verification/verus/loss_step/laws.rs	loss_step	verus	keep	r-w1-core	LOSS-STEP-1/2/3: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
-verification/verus/loss_step/proof.rs	-	verus	keep	r-w1-core	LOSS-STEP-1/2/3: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
-verification/verus/loss_step/proof.rs	loss_step	verus	keep	r-w1-core	LOSS-STEP-1/2/3: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
+rust/crates/reclaim-ledger/src/collection/loss_step.rs	loss_step	verus	keep	r-w1-core	LOSS-STEP-1 to 5: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
+verification/verus/loss_step/area.json	-	verus	keep	r-w1-core	LOSS-STEP-1 to 5: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
+verification/verus/loss_step/area.json	loss_step	verus	keep	r-w1-core	LOSS-STEP-1 to 5: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
+verification/verus/loss_step/laws.rs	-	verus	keep	r-w1-core	LOSS-STEP-1 to 5: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
+verification/verus/loss_step/laws.rs	loss_step	verus	keep	r-w1-core	LOSS-STEP-1 to 5: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
+verification/verus/loss_step/proof.rs	-	verus	keep	r-w1-core	LOSS-STEP-1 to 5: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
+verification/verus/loss_step/proof.rs	loss_step	verus	keep	r-w1-core	LOSS-STEP-1 to 5: what is left of a lost log stays until one decision about its legal holds is recorded	design	active
 rust/crates/blob/src/read_lease/verdict.rs	blob_lease	verus	keep	r-w1-core	BLOB-LEASE-1/2: a missing object is a loss only while the lease that protects it runs	design	active
 verification/verus/blob_lease/area.json	-	verus	keep	r-w1-core	BLOB-LEASE-1/2: a missing object is a loss only while the lease that protects it runs	design	active
 verification/verus/blob_lease/area.json	blob_lease	verus	keep	r-w1-core	BLOB-LEASE-1/2: a missing object is a loss only while the lease that protects it runs	design	active
@@ -7072,7 +7072,7 @@ rust/crates/erase-ledger/src/purge_archive.rs	finished_erase	verus	keep	r-w7-era
 rust/crates/erasure/src/footprint.rs	overlooked_erase	verus	keep	r-w7-erase	RTDB.Erase: a file is passed over only if no version in it can be one that the erase ended, and a loss is recorded without an alert only if no erase is known to be lost [spec/erasure.allium]	inferred	active
 rust/crates/erasure/src/passes/collection.rs	birth_release	verus	keep	r-w3-reclaim	Caller of birth_release: RTDB.Erase.ReverseBirth.BirthReleaseCheck.ready: a certified leaf without holds or a pending registry may release its birth [spec/reclamation.allium; rtdb-reclaim]	inferred	active
 rust/crates/erasure/src/passes/collection.rs	lineage_membership	verus	keep	r-w10-system	RTDB.System.Compose.Lifecycle (never_born_again, a_linked_child_holds_its_parent, nothing_joins_a_spent_database, every_counted_child_can_leave, an_edit_can_always_be_finished, a_closed_database_gets_no_new_reader): over every order of births, links, disposals and crashes no id is spent while a child is linked to it, an ended id is never born again, and nobody new reads through a database that its disposal closed [spec/history.allium]	inferred	active
-rust/crates/erasure/src/passes/collection.rs	loss_step	verus	keep	r-w1-core	LOSS-STEP-1/2/3: what is left of a lost log stays until one decision about its legal holds is recorded	inferred	active
+rust/crates/erasure/src/passes/collection.rs	loss_step	verus	keep	r-w1-core	LOSS-STEP-1 to 5: what is left of a lost log stays until one decision about its legal holds is recorded	inferred	active
 rust/crates/erasure/src/passes/erasure/audit.rs	erase_joins	verus	keep	r-w7-erase	RTDB.Erase.ForkScope (starts_clean_is_sound, late_fork_starts_clean, repeats_are_bounded): a database that joined after the walk	inferred	active
 rust/crates/erasure/src/passes/erasure/images.rs	erase_audits	verus	keep	r-w7-erase	RTDB.Erase: an audit of an erase that passed counts only while every audit that failed has an answer from a pass that began after it [spec/erasure.allium]	inferred	active
 rust/crates/erasure/src/passes/owed_erase.rs	overlooked_erase	verus	keep	r-w7-erase	RTDB.Erase: a file is passed over only if no version in it can be one that the erase ended, and a loss is recorded without an alert only if no erase is known to be lost [spec/erasure.allium]	inferred	active
@@ -7456,7 +7456,7 @@ rust/crates/query/src/catalog_relation.rs	byte_sum	verus	keep	r-w2-fold	Caller o
 rust/crates/query/src/join_statistics.rs	byte_sum	verus	keep	r-w2-fold	Caller of byte_sum: the sum of byte counts that an allocation is funded with is refused once it exceeds addressable memory	inferred	active
 rust/crates/reclaim-ledger/src/collection.rs	decimal20	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	inferred	active
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	inferred	active
-rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_step	verus	keep	r-w1-core	LOSS-STEP-1/2/3: what is left of a lost log stays until one decision about its legal holds is recorded	inferred	active
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_step	verus	keep	r-w1-core	LOSS-STEP-1 to 5: what is left of a lost log stays until one decision about its legal holds is recorded	inferred	active
 rust/crates/reclaim-ledger/src/collection/release.rs	reclaim_kernel	verus	keep	r-w3-reclaim	Shared input of reclaim_kernel: what one row still owes for the bytes of a dropped segment	inferred	active
 rust/crates/reclaim-ledger/src/collection/retirement.rs	drop_scope	verus	keep	r-w1-core	Which log segments a writer may let go, and which it holds back (drop_scope)	inferred	active
 rust/crates/reclaim-ledger/src/collection/trim.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	inferred	active
