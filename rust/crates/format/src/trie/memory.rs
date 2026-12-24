@@ -4,9 +4,10 @@ use std::sync::{Arc, OnceLock};
 use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, IidReader}}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use super::leaf_find_step::rows_of_iid;
-use super::insert_step::{insert_row, insert_rows, Insert, Node, Opened};
+use super::insert_step::Insert;
 use super::leaf_sort_step::{merge_pending_rows, KeyedRow};
 use super::leaf_split_step::SplitContents;
+use super::node::{self, stored};
 use super::walk_step::{nodes_of, Listed};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,17 +25,14 @@ impl TrieConfig {
 }
 impl Default for TrieConfig { fn default() -> Self { Self { log_limit: 64, page_limit: 1024 } } }
 
-#[derive(Debug)]
-pub struct Leaf {
-    path: Vec<u8>,
-    data: Arc<[u32]>,
-    log: Box<[u32]>,
-    sorted: OnceLock<Arc<[u32]>>,
-}
+/// The rows of a leaf in order, once a reader asked for them.
+pub type Sorted = OnceLock<Arc<Vec<u32>>>;
+impl node::Memo for Sorted { fn nothing() -> Self { Self::new() } }
+
+pub type Leaf = node::Leaf<Sorted>;
+pub type TrieNode = node::TrieNode<Sorted>;
 
 impl Leaf {
-    fn empty() -> Self { Self::new(Vec::new(), Arc::from([]), Box::default()) }
-    fn new(path: Vec<u8>, data: Arc<[u32]>, log: Box<[u32]>) -> Self { Self { path, data, log, sorted: OnceLock::new() } }
     /// The buckets from the root down to this leaf.
     pub fn path(&self) -> &[u8] { &self.path }
     pub fn len(&self) -> usize { self.data.len() + self.log.len() }
@@ -42,10 +40,10 @@ impl Leaf {
     pub fn data(&self) -> &[u32] { &self.data }
     pub fn pending(&self) -> &[u32] { &self.log }
 
-    pub fn sorted_rows<R: IidReader + ?Sized>(&self, reader: &R) -> Result<Arc<[u32]>> {
+    pub fn sorted_rows<R: IidReader + ?Sized>(&self, reader: &R) -> Result<Arc<Vec<u32>>> {
         if self.log.is_empty() { return Ok(Arc::clone(&self.data)); }
         if let Some(sorted) = self.sorted.get() { return Ok(Arc::clone(sorted)); }
-        let merged: Arc<[u32]> = self.merge_rows(reader)?.into();
+        let merged = Arc::new(self.merge_rows(reader)?);
         let _ = self.sorted.set(Arc::clone(&merged));
         Ok(merged)
     }
@@ -78,12 +76,6 @@ impl Leaf {
     }
 }
 
-#[derive(Debug)]
-pub enum TrieNode {
-    Branch { path: Vec<u8>, children: [Option<Arc<TrieNode>>; 4] },
-    Leaf(Leaf),
-}
-
 impl TrieNode {
     /// The buckets from the root down to this node.
     pub fn path(&self) -> &[u8] { match self { Self::Branch { path, .. } => path, Self::Leaf(leaf) => leaf.path() } }
@@ -112,7 +104,7 @@ pub enum StoredNode<'a> {
 pub struct MemoryHashTrie { root: Arc<TrieNode>, config: TrieConfig }
 
 impl MemoryHashTrie {
-    pub fn new(config: TrieConfig) -> Self { Self { root: Arc::new(TrieNode::Leaf(Leaf::empty())), config } }
+    pub fn new(config: TrieConfig) -> Self { Self { root: stored(Vec::new(), SplitContents::Leaf(Vec::new())), config } }
     pub fn root(&self) -> &Arc<TrieNode> { &self.root }
     pub fn config(&self) -> TrieConfig { self.config }
 
@@ -169,15 +161,15 @@ impl MemoryHashTrie {
             read_iid: |row: u32| reader.iid(row).map(|iid| iid.0),
             depth_error: || Anomaly::from_code(crate::errors::TRIE_DEPTH, "IID bucketing exceeds 128 bits"),
             size_error: || Anomaly::from_code(crate::errors::TRIE_SIZE, "Trie row count overflow"),
-            store: stored,
+            store: (),
             log_limit: self.config.log_limit,
             page_limit: self.config.page_limit,
         };
         if rows.len() == 1 && let Some(row) = rows.next() {
             let iid = reader.iid(row)?;
-            return Ok(Self { root: insert_row(&self.root, row, &iid.0, insert)?, config: self.config });
+            return Ok(Self { root: node::insert_row(&self.root, row, &iid.0, insert)?, config: self.config });
         }
-        Ok(Self { root: insert_rows(&self.root, rows.collect(), insert)?, config: self.config })
+        Ok(Self { root: node::insert_rows(&self.root, rows.collect(), insert)?, config: self.config })
     }
 
     pub fn sorted_rows<R: IidReader + ?Sized>(&self, reader: &R) -> Result<Vec<u32>> {
@@ -188,42 +180,6 @@ impl MemoryHashTrie {
 }
 
 impl Default for MemoryHashTrie { fn default() -> Self { Self::new(TrieConfig::default()) } }
-
-/// The constructors give back the layer they are given, which is all that [`super::insert_step`] asks of a tree.
-impl Node for Arc<TrieNode> {
-    fn buckets(&self) -> &[u8] { self.path() }
-
-    fn open(&self) -> Opened<'_, Self> {
-        match self.as_ref() {
-            TrieNode::Leaf(leaf) => Opened::Leaf { data: &leaf.data, log: &leaf.log },
-            TrieNode::Branch { children, .. } => Opened::Branch(children),
-        }
-    }
-
-    #[allow(clippy::unreachable, reason = "`insert_step` logs a row only in a node that opened as a leaf.")]
-    fn logged(&self, log: Vec<u32>) -> Self {
-        let TrieNode::Leaf(leaf) = self.as_ref() else { unreachable!("a branch has no log") };
-        Arc::new(TrieNode::Leaf(Leaf::new(leaf.path.clone(), Arc::clone(&leaf.data), log.into_boxed_slice())))
-    }
-
-    #[allow(clippy::unreachable, reason = "`insert_step` regrows only a node that opened as a branch.")]
-    fn regrown(&self, next: [Option<Self>; 4]) -> Self {
-        let TrieNode::Branch { path, children } = self.as_ref() else { unreachable!("a leaf has no children") };
-        let mut children = children.clone();
-        for (child, next) in children.iter_mut().zip(next) {
-            if next.is_some() { *child = next; }
-        }
-        Arc::new(TrieNode::Branch { path: path.clone(), children })
-    }
-}
-
-/// The node at `path` with these ordered rows, or these children.
-fn stored(path: Vec<u8>, contents: SplitContents<Arc<TrieNode>>) -> Arc<TrieNode> {
-    Arc::new(match contents {
-        SplitContents::Leaf(rows) => TrieNode::Leaf(Leaf::new(path, rows.into(), Box::default())),
-        SplitContents::Branch(children) => TrieNode::Branch { path, children },
-    })
-}
 
 #[cfg(test)]
 mod tests {

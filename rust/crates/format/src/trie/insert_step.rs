@@ -3,7 +3,7 @@
 //! to. Nothing else is in it, and an error gives no tree.
 //!
 //! A tree is a [`Node`]: one layer of it is a leaf or four children, and the constructors store the layer they are given.
-//! That is all the proof asks of `Arc<TrieNode>`.
+//! That is all the proof asks of a tree, and [`super::node`] proves it for `Arc<TrieNode>`.
 
 #![allow(unexpected_cfgs)]
 
@@ -685,11 +685,11 @@ where
             times_add(held, added, row);
         }
     }
-    let mut pending = Vec::with_capacity(log.len());
+    let overflows = count > log_limit;
+    let mut pending = Vec::with_capacity(if overflows { log.len() } else { count });
     pending.extend_from_slice(log);
     #[cfg(verus_keep_ghost)]
     proof! { assert(pending@ =~= log@); }
-    let overflows = count > log_limit;
     let merged = if overflows {
         let waiting = pending.into_iter();
         let arriving = rows.into_iter();

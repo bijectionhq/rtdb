@@ -14,6 +14,8 @@ mod leaf_split_step;
 pub(crate) mod partition_step;
 mod memory;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod node;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod walk_step;
