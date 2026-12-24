@@ -28,6 +28,11 @@
         {
           "file": "rust/crates/format/src/entity_history/tiling.rs",
           "function": "accept",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "accept",
           "category": "precondition not satisfied"
         }
       ]
@@ -42,6 +47,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "accept",
+          "category": "assertion failed"
+        },
         {
           "file": "rust/crates/format/src/entity_history/tiling.rs",
           "function": "accept",

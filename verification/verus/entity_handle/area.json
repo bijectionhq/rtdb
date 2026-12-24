@@ -62,7 +62,7 @@
         {
           "file": "rust/crates/value/src/id/handle.rs",
           "function": "split",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

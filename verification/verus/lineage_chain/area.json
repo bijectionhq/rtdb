@@ -5,7 +5,9 @@
     "--triggers-mode",
     "silent",
     "--verify-module",
-    "chain"
+    "chain",
+    "--verify-module",
+    "members"
   ],
   "caller_sources": [
     "rust/crates/lineage/src/lineage.rs",

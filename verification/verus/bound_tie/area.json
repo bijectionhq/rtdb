@@ -94,7 +94,7 @@
         {
           "file": "rust/crates/query-scan/src/bound_tie.rs",
           "function": "turn",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied before loop"
         }
       ]
     }

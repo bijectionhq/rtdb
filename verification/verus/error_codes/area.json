@@ -13,7 +13,7 @@
     "proof::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
     "proof::laws::a_code_answers_for_itself_alone": "verification/verus/error_codes/laws.rs",
     "proof::laws::a_code_is_among_those_that_name_it": "verification/verus/error_codes/laws.rs",
-    "proof::code::Kind::code": "rust/crates/value/src/error/code.rs",
+    "proof::carried::Kind::code": "rust/crates/value/src/error/code.rs",
     "proof::laws::the_codes_of_two_kinds_stay_apart": "verification/verus/error_codes/laws.rs"
   },
   "controls": {

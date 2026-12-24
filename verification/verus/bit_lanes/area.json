@@ -35,6 +35,11 @@
           "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
           "function": "push",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "function": "push",
+          "category": "invariant not satisfied before loop"
         }
       ]
     },
@@ -48,6 +53,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "function": "finish",
+          "category": "assertion failed"
+        },
         {
           "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
           "function": "finish",
@@ -69,6 +79,11 @@
           "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
           "function": "eight",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "function": "eight",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

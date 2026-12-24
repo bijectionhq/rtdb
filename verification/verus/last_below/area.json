@@ -29,7 +29,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
-          "function": "LastBelow::wants",
+          "function": "wants",
           "category": "postcondition not satisfied"
         }
       ]
@@ -46,7 +46,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
-          "function": "LastBelow::wants",
+          "function": "wants",
           "category": "postcondition not satisfied"
         }
       ]
@@ -63,7 +63,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
-          "function": "LastBelow::settles",
+          "function": "settles",
           "category": "postcondition not satisfied"
         }
       ]

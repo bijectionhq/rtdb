@@ -26,7 +26,9 @@
     "--verify-module",
     "answer",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "limbs"
   ],
   "required_functions": {
     "proof::state::same_sum": "rust/crates/value/src/exact_sum/state.rs",

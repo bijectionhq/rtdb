@@ -7,7 +7,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::late_key::gone": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
     "proof::late_key::is_gone": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
     "proof::laws::a_destroyed_key_opens_nothing_again": "verification/verus/late_key/laws.rs",
     "proof::laws::a_tombstone_always_counts": "verification/verus/late_key/laws.rs",
