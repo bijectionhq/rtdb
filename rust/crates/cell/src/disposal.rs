@@ -648,9 +648,8 @@ impl DatabaseHeads for HeadRegisters {
             if !receipt.child.same_database(&address) {
                 return Err(unreadable(format!("{db}'s unborn fence in {pool} names another database")));
             }
-            if receipt.child.pool != address.pool {
-                return Ok(None);
-            }
+            // The slot is one per storage domain, so the fence of another pool of the domain bars the birth here as well. The
+            // disposal in the pool that reserved the birth has to see it, because no other one forgets that birth's record.
             return Ok(Some(ObservedHead::RetiredUnborn(receipt)));
         }
         let record = rtdb_log::scoped_head::decode_head_record(&bytes).filter(|record| record.db.same_database(&address))
@@ -786,15 +785,19 @@ impl RegisterDisposer<'_> {
     ///
     /// A fence says that nothing is born under `db` in the storage domain of `pool`, and no more. A birth that a pool of another
     /// domain reserved goes on there. Its record holds the audience of the database, so it stays for the timer of that pool.
+    /// A pool of the same domain that reserved it finds this fence, and its own disposal forgets the record.
+    ///
+    /// The birth record is read once, and only that version of it is forgotten. A birth that is reserved meanwhile stays.
     async fn dispose_registers(
         &self, cell: &Cell, pool: &Pool, db: Db, selected_predecessor: Option<u64>,
         end: Option<(DatabaseEnd, EndedAt)>,
     ) -> Result<()> {
         let records = self.0.control_records();
+        let (birth, read_at) = records.named(cell, db).await?.map(|record| (record.value, record.tag)).unzip();
         if end.is_none()
-            && let Some(birth) = records.named(cell, db).await?.map(|record| record.value)
-            && let Some(reserved) = birth.fork_reservation_pool.or_else(|| birth.provisioned.map(|reserved| reserved.pool))
-            && reserved != *pool
+            && let Some(birth) = &birth
+            && let Some(reserved) = birth.fork_reservation_pool.as_ref().or_else(|| birth.provisioned.as_ref().map(|reserved| &reserved.pool))
+            && reserved != pool
         {
             return self.forget_disposed_dues(pool, db).await;
         }
@@ -828,7 +831,6 @@ impl RegisterDisposer<'_> {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL,
                 format!("{db} ended by a drop in {pool} but {elsewhere} still names it; its cell registers are kept")));
         }
-        let birth = records.named(cell, db).await?.map(|record| record.value);
         // Only an unborn id proves that nothing lives under it without naming the end of a database.
         if end.is_none()
             && let Some(unborn) = birth.as_ref().and_then(|birth| birth.provisioned.as_ref())
@@ -864,7 +866,10 @@ impl RegisterDisposer<'_> {
         }
         self.forget_disposed_dues(pool, db).await?;
         records.end_fork_attach(cell, pool, db).await?;
-        records.forget_named(cell, db).await?;
+        if !records.forget_named_at(cell, db, read_at.as_ref()).await? {
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_PENDING,
+                format!("{db}'s birth record changed while its registers were disposed of")));
+        }
         self.0.directory().shared().terminals().forget_decision(cell, db).await
     }
 
@@ -1262,6 +1267,55 @@ async fn register_disposal_accepts_a_retired_unborn_head_slot() {
         let unborn = records.unborn_birth(&cell, db).await.unwrap().expect("the caller of the birth can still learn its end");
         assert!(unborn.was_ordered_by(db, &owner, "aa"));
         assert!(records.ended(&cell, db).await.unwrap().is_none(), "no database ended");
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn the_reserving_pool_forgets_a_birth_that_another_pool_of_its_domain_fenced() {
+    use rtdb_cell_records::records::{NamedRecord, Provisioned, RetryId};
+
+    for (domain, same) in [("d1", true), ("d2", false)] {
+        let registers = DueStore::in_memory();
+        let records = registers.control_records();
+        let (cell, node, db) = (Cell::new("c"), NodeId::new("n"), Db(uuid::Uuid::from_u128(9)));
+        let (fences, reserves) = (Pool::new("p"), Pool::new("q"));
+        records.bind_pool_domain(&fences, &rtdb_identity::issuer_records::StorageBinding::in_memory("d1")).await.unwrap();
+        records.bind_pool_domain(&reserves, &rtdb_identity::issuer_records::StorageBinding::in_memory(domain)).await.unwrap();
+        records.create_named(&cell, db, &NamedRecord {
+            provisioned: Some(Provisioned {
+                owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: reserves.clone(), stale_work_bound_micros: None,
+                held_until_micros: Some(7),
+            }),
+            ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        }).await.unwrap();
+        let child = logkeeper_contract::DbRef {
+            cell: logkeeper_contract::CellId::new(cell.as_str()).unwrap(), pool: records.log_pool(&fences).await.unwrap(),
+            db: logkeeper_contract::DbId(db.0.as_u128()),
+        };
+        let slot = logkeeper::locator::head_key(&child);
+        let receipt = logkeeper_contract::RetireUnborn {
+            child, feed_key: logkeeper_contract::FeedKey::new(b"abandoned".to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
+        }.receipt();
+        let objects = registers.directory().shared().objects().clone();
+        objects.create(&slot, receipt.bytes()).await.unwrap();
+        let heads = HeadRegisters::new(cell.clone(), objects, registers.control_records());
+
+        for pool in [&fences, &reserves] {
+            let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+            registers.timers().arm(&disposal, "node").await.unwrap();
+            let key = claimed(&registers, &disposal, &node).await.marker.key();
+            let requester = DisposalRequester { pool, node: &node };
+            let fired = RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &heads, 0, &key).await;
+            let kept = records.named(&cell, db).await.unwrap().is_some();
+            if pool == &fences {
+                fired.unwrap();
+                assert!(kept, "the pool that reserved the birth forgets it");
+            } else {
+                assert_eq!((fired.is_ok(), kept), (same, !same), "a fence says nothing of another storage domain");
+            }
+        }
+        assert_eq!(records.unborn_birth(&cell, db).await.unwrap().is_some(), same);
     }
 }
 

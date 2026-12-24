@@ -1060,9 +1060,23 @@ impl ControlRecords {
         self.name_bindings().create(&key, &record).await
     }
 
+    /// Forgets the birth record of `db` that was read at `read`, and then its declared loss. `false`: another record stands
+    /// there by now, and nothing was forgotten. Without a `read` no record is touched, also not one that was written since.
+    pub async fn forget_named_at(&self, cell: &Cell, db: Db, read: Option<&Tag>) -> Result<bool> {
+        if let Some(read) = read
+            && self.name_bindings().delete_tagged(&self.named_key(cell, db)?, read).await? == rtdb_blob::DeleteOutcome::Conflict
+        {
+            return Ok(false);
+        }
+        self.declared_losses().delete(&self.declared_loss_key(cell, db)?).await?;
+        Ok(true)
+    }
+
+    /// Forgets whatever birth record `db` has.
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn forget_named(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.name_bindings().delete(&self.named_key(cell, db)?).await?;
-        self.declared_losses().delete(&self.declared_loss_key(cell, db)?).await
+        let read = self.named(cell, db).await?.map(|record| record.tag);
+        self.forget_named_at(cell, db, read.as_ref()).await.map(drop)
     }
 
     pub fn route_key(&self, cell: &Cell, database: Db) -> Result<RegisterKey> {
