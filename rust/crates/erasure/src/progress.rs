@@ -299,9 +299,10 @@ impl EraseEvidence {
         }
     }
 
-    /// What the last review found holding `database`'s frames, while their destruction is not recorded.
+    /// What the last review found holding `database`'s frames, while [`Self::frames_destroyed_at`] has no time for their
+    /// destruction: until then the receipt waits for them.
     pub fn frames_held(&self, database: Uuid) -> Option<(i64, rtdb_typed::purge::FramesHeld)> {
-        self.held_frames.get(database.as_bytes()).copied().filter(|_| !self.frames_destroyed(database))
+        self.held_frames.get(database.as_bytes()).copied().filter(|_| self.frames_destroyed_at(database).is_none())
     }
 
     /// Whether `database` stores no image or upload from before the erase: by recorded evidence, or by its settled disposal.

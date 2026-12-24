@@ -744,10 +744,10 @@ mod tests {
         let body = Buffer::from(Vec::from((-2_i64).to_le_bytes()));
         let cases = [
             (-1, 8, 8, false, invalid(usize::try_from(-1_i64).unwrap_err())),
-            (1, -1, 1, false, invalid(usize::try_from(-1_i64).unwrap_err())),
+            (1, -1, 1, false, invalid(super::super::admission::NOT_A_COUNT)),
             (1, 8, 1, false, invalid("Arrow buffer exceeds its message body")),
             (1, 0, 7, true, invalid("Compressed Arrow buffer has no length")),
-            (1, 0, 8, true, invalid(usize::try_from(-2_i64).unwrap_err())),
+            (1, 0, 8, true, invalid(super::super::admission::NOT_A_COUNT)),
         ];
         for (skipped_rows, offset, length, compressed, expected) in cases {
             let descriptors = metadata(
