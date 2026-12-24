@@ -299,7 +299,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)": "Some\\(deadline\\)\\ =>\\ records_erasure\\s*\\&\\&\\ deadline\\ >=\\ tx\\.erase_requested\\(\\)\\?\\.map_or\\(receipt\\.system_time,\\ \\|requested\\|\\ requested\\.min\\(receipt\\.system_time\\)\\),"
+        "a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)": "let asked = if records_erasure && receipt\\.erasure\\.is_some\\(\\) \\{ tx\\.erase_requested\\(\\)\\? \\} else \\{ None \\};\\s*let erasure_stated = record_shape::is_erasure_stated\\(\\s*receipt\\.erasure\\.map\\(\\|deadline\\| deadline\\.0\\), records_erasure, receipt\\.system_time\\.0, asked\\.map\\(\\|asked\\| asked\\.0\\),\\s*\\);"
       }
     },
     {

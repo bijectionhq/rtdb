@@ -19,7 +19,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_typed::{client_write::posts_units, model::TableName};
 use rtdb_value::{coord::{Cut as Basis, DatabaseId}, error::{Anomaly, FaultKind, Kind, Result}};
 
-use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::{Occasion, Piece}, held::Records};
+use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::{Occasion, Piece}, held::Records, record_shape};
 use crate::{errors::{EVIDENCE_NOT_READ, STORED_CONTRADICTION, UNRECORDABLE_DECISION, invalid_record}, record_effect::Effect};
 
 /// The proof that the record of a decision was checked before its append, over the head it follows.
@@ -128,11 +128,10 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occ
     // recompute and never needs to: it checks that an erase states one, no other record does, and that it lies at or after
     // the time it runs from, which is the commit's or the earlier one the erase was asked for at.
     let records_erasure = tx.effects.iter().any(Effect::records_erasure);
-    let erasure_stated = match receipt.erasure {
-        Some(deadline) => records_erasure
-            && deadline >= tx.erase_requested()?.map_or(receipt.system_time, |requested| requested.min(receipt.system_time)),
-        None => !records_erasure,
-    };
+    let asked = if records_erasure && receipt.erasure.is_some() { tx.erase_requested()? } else { None };
+    let erasure_stated = record_shape::is_erasure_stated(
+        receipt.erasure.map(|deadline| deadline.0), records_erasure, receipt.system_time.0, asked.map(|asked| asked.0),
+    );
     if let Some(updates) = tx.text_writes() {
         use rtdb_fold_persisted::sections::TextWriteUpdates;
         use rtdb_value::schema::Schema;
@@ -170,9 +169,9 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occ
         before.cut(), position, receipt.timed_cut(), receipt.is_request_local(),
         before.meta.census_fold().moment_time(), tx.census_moment,
     ).ok_or_else(invalid_record)?;
-    if (matches!(&receipt.outcome, Outcome::Refused { .. })
-            && (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))
-        || !erasure_stated
+    let refused = matches!(&receipt.outcome, Outcome::Refused { .. });
+    if !erasure_stated
+        || !record_shape::is_outcome_kept(refused, !tx.metadata.is_empty(), tx.adapter_frame.is_some(), !tx.effects.is_empty())
     {
         return Err(invalid_record());
     }
