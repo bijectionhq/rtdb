@@ -202,7 +202,7 @@ impl Collector {
     }
 
     /// Whether `database` ended for good, so that it writes no entry any more.
-    async fn ended(&self, database: Uuid) -> Result<bool> {
+    pub(super) async fn ended(&self, database: Uuid) -> Result<bool> {
         Ok(self.storage.disposed(database).await?
             || CollectionRecords::new(self.storage.store().as_ref()).final_retirement(database).await?.is_some())
     }

@@ -121,10 +121,10 @@ Every section after this one records what became of an earlier law at the commit
 | [`embedded-reservation`](shells/embedded-reservation.json) | 15 | 0 | `positional_form` | `history`, `index`, `tx`, `typed-memory`, `typed`, `value` |
 | [`erase-follow-up-dues`](shells/erase-follow-up-dues.json) | 19 | 2 | - | `cell-due`, `cell`, `erasure`, `writer` |
 | [`erase-retirement-refused-until-safe`](shells/erase-retirement-refused-until-safe.json) | 1 | 0 | - | `erase-ledger` |
-| [`erase-retirement`](shells/erase-retirement.json) | 36 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `reclaim-ledger` |
-| [`erase-shards`](shells/erase-shards.json) | 18 | 0 | - | `erasure`, `lineage`, `unit-store` |
+| [`erase-retirement`](shells/erase-retirement.json) | 41 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `reclaim-ledger` |
+| [`erase-shards`](shells/erase-shards.json) | 19 | 0 | - | `erasure`, `lineage`, `unit-store` |
 | [`erased-units`](shells/erased-units.json) | 76 | 1 | - | `adapter-server`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `tx`, `typed`, `value`, `writer` |
-| [`erasure-removal`](shells/erasure-removal.json) | 89 | 4 | - | `budget`, `catalog`, `cell`, `erase-ledger`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
+| [`erasure-removal`](shells/erasure-removal.json) | 91 | 4 | - | `budget`, `catalog`, `cell`, `erase-ledger`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
 | [`error-as-answer`](shells/error-as-answer.json) | 0 | 2 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `erase-ledger`, `erasure`, `host`, `keys`, `lineage`, `log`, `maintenance`, `pool-feed`, `reclaim-ledger`, `reclaim`, `session`, `unit-store`, `writer` |
 | [`escrow-bounds`](shells/escrow-bounds.json) | 9 | 0 | - | `typed` |
 | [`every-place-authority`](shells/every-place-authority.json) | 3 | 0 | - | `adapter-server` |
@@ -223,7 +223,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`log-progress-coordinates`](shells/log-progress-coordinates.json) | 4 | 0 | - | `log`, `writer` |
 | [`logkeeper-domain-issuance`](shells/logkeeper-domain-issuance.json) | 6 | 0 | - | `aws/terraform`, `identity-aws`, `identity-issuer`, `identity` |
 | [`logkeeper-head-domains`](shells/logkeeper-head-domains.json) | 21 | 3 | - | `aws/terraform`, `cell-membership`, `cell-records`, `deploy`, `host` |
-| [`lost-regions`](shells/lost-regions.json) | 13 | 0 | - | `cell`, `erasure`, `keys`, `lineage` |
+| [`lost-regions`](shells/lost-regions.json) | 15 | 0 | - | `adapter-server`, `cell`, `erasure`, `keys`, `lineage` |
 | [`lost-roots`](shells/lost-roots.json) | 40 | 3 | - | `adapter-server`, `cell`, `erasure`, `log`, `reclaim-ledger`, `reclaim` |
 | [`mark-compose-incremental-same-root`](shells/mark-compose-incremental-same-root.json) | 1 | 0 | - | `history` |
 | [`mark-fold-inputs`](shells/mark-fold-inputs.json) | 3 | 0 | - | `tx`, `writer` |
@@ -333,7 +333,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`retained-root-after-purge`](shells/retained-root-after-purge.json) | 3 | 0 | - | `fold-persisted`, `lineage` |
 | [`retained-trust-predecessor`](shells/retained-trust-predecessor.json) | 18 | 0 | - | `erasure`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer` |
 | [`retirement-gate`](shells/retirement-gate.json) | 4 | 0 | - | `cell`, `erase-ledger`, `erasure` |
-| [`reverse-birth`](shells/reverse-birth.json) | 71 | 4 | - | `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `writer` |
+| [`reverse-birth`](shells/reverse-birth.json) | 73 | 4 | - | `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `writer` |
 | [`root-chain`](shells/root-chain.json) | 13 | 0 | - | `tx`, `writer` |
 | [`root-publication-exclusive`](shells/root-publication-exclusive.json) | 8 | 0 | - | `lineage`, `writer` |
 | [`root-ranking-coordinates`](shells/root-ranking-coordinates.json) | 2 | 0 | - | `erasure`, `reclaim` |

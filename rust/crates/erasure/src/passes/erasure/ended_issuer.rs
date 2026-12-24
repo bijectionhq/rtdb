@@ -1,0 +1,118 @@
+//! Ends the search by unit of an erase whose issuer ended before a root at or past the erase was searched.
+//!
+//! The settled disposal of the issuer ends it too, but that waits for each living fork, and the receipt would wait with it. Once
+//! no root of the issuer is left, only its relatives can read its files. A fork that resolved the erase searches them with its
+//! own entry. A database that was born or continued behind the erase owes no such entry, so its files are searched here, under
+//! the entry of the issuer.
+//!
+//! A normal drop parks the database first, and the root of that seal covers its whole log, so the usual search finds a root
+//! past the last erase. A lost database has none, nor has one that was dropped in quarantine or that no writer could park. The
+//! roots of any ended database can also leave before a pass ran.
+
+use super::{*, searched_step::{Judged, Relative, by_own_entry, issuer_is_over, nothing_left}};
+use rtdb_unit_store::publication::ending::{EndMark, is_closed};
+use crate::{passes::collection::current_roots_unbounded, progress::{EraseEvidence, EraseProgress, EraseProgressRecords}};
+
+impl Collector {
+    /// Records for each erase of `positions` that waits for its search that nothing is left to search, where that is so.
+    ///
+    /// Of an issuer that no pass covered nothing is asked, since it gets no receipt either way. Neither is a family without a
+    /// birth record, which has lost the key that its records are sealed under.
+    pub(super) async fn end_searches(&self, issuer: Uuid, positions: impl Iterator<Item = u64>) -> Result<()> {
+        if !self.ended(issuer).await? { return Ok(()); }
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        match rtdb_lineage::lineage_secrets::lineage_of(store, issuer).await {
+            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => return Ok(()),
+            founder => { founder?; }
+        }
+        let records = EraseProgressRecords::new(store, domain);
+        for position in positions {
+            let evidence = records.evidence(issuer, position).await?;
+            let entry = erase_ledger::entry(store, domain, issuer, position).await?;
+            if !evidence.covered.contains_key(&issuer) || !evidence.owes_search(issuer, position, &entry) { continue; }
+            if let Some(relatives) = self.nothing_left_of(issuer, position, &entry, evidence).await? {
+                self.storage.record_progress(issuer, &[(position, EraseProgress::NothingLeftToSearch { relatives })]).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The relatives of `issuer` that can still read its files, where each of them had its files searched and nothing else is
+    /// left to search. `None` where something is.
+    async fn nothing_left_of(
+        &self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, evidence: EraseEvidence,
+    ) -> Result<Option<BTreeSet<[u8; 16]>>> {
+        // The issuer is read before its relatives. Without a root no database is born of it any more, so the scope that is read
+        // afterwards names each one that reads its files or a parent that such a one is being born of.
+        let now = self.time.witness_scope().await?;
+        let claims_closed = is_closed(self.storage.store().as_ref(), issuer, EndMark::Writers).await?;
+        let open_upload = self.images_through(issuer, issuer, position, now, &entry.units).await?.is_err();
+        let roots = self.roots_left(issuer).await?;
+        if !issuer_is_over(true, claims_closed, open_upload, roots) { return Ok(None); }
+
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let (_, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
+        let (marks, marking) = self.storage.issuer_marks(issuer).await?;
+        let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain, issuer, position };
+        let auditor = ErasureAudit::over(&self.storage);
+        let mut content = auditor.content_audit(&subjects, &entry.units, evidence.audited, Some(record));
+        let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units, rows_owed: entry.rows_owed };
+        let judged = self.relatives_searched(&erased, &auditor, &mut content).await;
+        // What was read clean is kept, also where a later relative failed.
+        content.checkpoint().await?;
+        let judged = judged?;
+        // A fork that linked during the search is in none of the judgements. Its parent may have lost the root that it was born
+        // on since, and then counts as gone. Read after the last judgement, the scope names the fork, and the next pass judges it.
+        let again: Vec<_> = ErasePlan::over(&self.storage).scope(issuer).await?.iter().map(Uuid::as_u128).collect();
+        Ok(nothing_left(true, issuer.as_u128(), &judged, &again).then(|| {
+            judged.iter().filter(|judged| judged.relative == Relative::Searched).map(|judged| judged.database.to_be_bytes()).collect()
+        }))
+    }
+
+    /// How each relative of the issuer stands to its files. A row that the unit index missed is an incident and fails.
+    async fn relatives_searched(
+        &self, erased: &Erased<'_>, auditor: &ErasureAudit<'_>, content: &mut audit::ContentAudit<'_>,
+    ) -> Result<Vec<Judged>> {
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let plan = ErasePlan::over(&self.storage);
+        let records = EraseProgressRecords::new(store, domain);
+        let mut judged = Vec::new();
+        for database in plan.scope(erased.issuer).await?.into_iter().filter(|database| *database != erased.issuer) {
+            let settled = CollectionRecords::new(store).disposal_settled(database).await?.is_some();
+            let relative = if settled || (self.ended(database).await? && self.roots_left(database).await? == 0) {
+                Relative::Gone
+            } else if let Some(at) = erase_ledger::resolution(store, domain, database, erased.issuer, erased.position).await?.last {
+                let own = erase_ledger::entry(store, domain, database, at).await?;
+                let closes = erased.closed_units.iter().all(|unit| own.units.contains(unit));
+                by_own_entry(closes, records.evidence(database, at).await?.owes_search(database, at, &own))
+            } else {
+                match plan.member(database).await? {
+                    Some(reader) => match auditor.search_shared(erased, &plan, &reader, content).await? {
+                        Some(0) => Relative::Searched,
+                        Some(unnamed_files) => return Err(self.found_unnamed(erased, unnamed_files)),
+                        None => Relative::Unsearched,
+                    },
+                    None => Relative::Unsearched,
+                }
+            };
+            judged.push(Judged { database: database.as_u128(), relative });
+        }
+        Ok(judged)
+    }
+
+    fn found_unnamed(&self, erased: &Erased<'_>, unnamed_files: usize) -> Anomaly {
+        let (issuer, position) = (erased.issuer, erased.position);
+        let audit = EraseAudit { unnamed_files, ..EraseAudit::default() };
+        ErasureIncident::AuditFailed { issuer, position, audit }.raise(self.storage.incidents());
+        Anomaly::from_code(crate::errors::ERASE_AUDIT_FAILED,
+            format!("A relative of {issuer} still reads rows of a closed unit that the erase at {position} does not name"))
+    }
+
+    /// How many roots of `database`, which ended, are still listed or kept, those of a living fork's pin included.
+    async fn roots_left(&self, database: Uuid) -> Result<usize> {
+        let store = self.storage.store().as_ref();
+        let retained = current_roots_unbounded(store, database, self.storage.disposed(database).await?).await?;
+        let listed = store.list(Some(&rtdb_unit_store::passthrough::Passthrough::roots(database)?)).await?.len();
+        Ok(retained.cut.live.len() + retained.pending.len() + usize::from(retained.birth.is_some()) + listed)
+    }
+}

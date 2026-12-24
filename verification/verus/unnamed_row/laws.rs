@@ -1,4 +1,4 @@
-use crate::{searched_step, unnamed_step::{self, missed, CarryingRow}};
+use crate::{searched_step::{self, Judged, Relative, is_judged}, unnamed_step::{self, missed, CarryingRow}};
 use vstd::prelude::*;
 
 verus! {
@@ -73,6 +73,62 @@ fn one_root_past_the_erase_ends_the_search(units: usize, before: Option<u64>, pa
     let read = searched_step::read_through(read, after, erased_at);
     let owed = searched_step::search_owed(units, false, erased_at, read, false);
     assert(!owed);
+}
+
+/// UNNAMED-9: while a root of the issuer is listed, an upload of it is open or its writers can claim one, something is left to
+/// search, however its relatives stand.
+fn an_issuer_that_is_not_over_keeps_the_search_owed(
+    claims_closed: bool, open_upload: bool, roots: usize, issuer: u128, judged: &[Judged], again: &[u128],
+)
+    requires roots > 0 || open_upload || !claims_closed,
+{
+    let over = searched_step::issuer_is_over(true, claims_closed, open_upload, roots);
+    let left = searched_step::nothing_left(over, issuer, judged, again);
+    assert(!left);
+}
+
+/// UNNAMED-10: the search never ends over a file that somebody still reads and nobody searched. `reads` are the files of the
+/// issuer that a database can open. One that is gone opens none, and one that counts as searched only searched files. `who` is
+/// any database that the second reading of the scope names, one that was born during the search included.
+fn no_file_that_somebody_reads_escapes_its_search(
+    over: bool, issuer: u128, judged: &[Judged], again: &[u128], Ghost(reads): Ghost<spec_fn(u128) -> Set<int>>,
+    Ghost(searched): Ghost<Set<int>>, Ghost(who): Ghost<int>, Ghost(file): Ghost<int>,
+)
+    requires
+        forall|i: int| 0 <= i < judged@.len() ==> match (#[trigger] judged@[i]).relative {
+            Relative::Gone => reads(judged@[i].database) == Set::<int>::empty(),
+            Relative::Searched => reads(judged@[i].database).subset_of(searched),
+            Relative::Unsearched => true,
+        },
+        0 <= who < again@.len(), again@[who] != issuer, reads(again@[who]).contains(file), !searched.contains(file),
+{
+    let left = searched_step::nothing_left(over, issuer, judged, again);
+    proof {
+        if left {
+            assert(is_judged(judged@, again@[who]));
+            let i = choose|i: int| 0 <= i < judged@.len() && (#[trigger] judged@[i]).database == again@[who];
+            assert(!(judged@[i].relative is Unsearched));
+        }
+    }
+    assert(!left);
+}
+
+/// UNNAMED-11: a fork whose own search is missing, or whose entry leaves out a unit of the erase, keeps the search owed.
+fn a_fork_without_its_own_search_keeps_the_search_owed(issuer: u128, fork: u128, closes: bool, owed: bool, again: &[u128])
+    requires !closes || owed,
+{
+    let judged = [Judged { database: fork, relative: searched_step::by_own_entry(closes, owed) }];
+    let left = searched_step::nothing_left(true, issuer, &judged, again);
+    proof { assert(judged@[0].relative is Unsearched); }
+    assert(!left);
+}
+
+/// UNNAMED-12: a fork that only the second reading of the scope names keeps the search owed, however the others stand.
+fn a_fork_that_was_born_during_the_search_keeps_it_owed(issuer: u128, judged: &[Judged], again: &[u128], Ghost(who): Ghost<int>)
+    requires 0 <= who < again@.len(), again@[who] != issuer, !is_judged(judged@, again@[who]),
+{
+    let left = searched_step::nothing_left(true, issuer, judged, again);
+    assert(!left);
 }
 
 }

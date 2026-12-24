@@ -71,7 +71,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     let (at, root) = parent.retained_root(None).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
-    lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }, None).await.unwrap();
+    lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
     let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, logkeeper_contract::Lsn(at), 1, [0; 32], b"fixture").unwrap();
     cell.plant(&key, bytes::Bytes::from_static(b"bad independent root")).await;
 
@@ -4014,6 +4014,50 @@ async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still
     assert!(cell.incidents.count(rtdb_erasure::incidents::ISSUER_UNRESOLVED_TOTAL) > before, "the incident is counted");
 }
 
+/// Unrun. The issuer erases a unit and is dropped without a root past the erase, as a lost database is. Its fork lives, so the
+/// disposal does not settle. The search ends only once the last root is gone and the fork's own entry was searched.
+#[tokio::test]
+async fn the_search_of_an_ended_issuer_waits_for_its_roots_and_for_its_forks_own_search() {
+    use rtdb_erasure::progress::EraseProgressRecords;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put(1, 1, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    cell.at(2_000);
+    erase_unit(&cell, &mut parent, DATABASE, &[0x11; 16]).await;
+    let position = *rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap().last().unwrap();
+    drop(parent);
+    let evidence = async || EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap();
+    let pass = async |issuer| Collector::over(&cell.erasure(), cell.keeper_time(issuer)).run_erasures(issuer).await;
+    assert!(pass(DATABASE).await.unwrap()[&position].unsearched, "the only root is older than the erase");
+
+    let ended = cell.end(DATABASE).await;
+    let dispose = async || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE))
+        .dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), ended).await.unwrap();
+    dispose().await;
+    let _pinned = pass(DATABASE).await;
+    assert!(!evidence().await.nothing_left_to_search, "the fork still pins a root of the issuer");
+
+    let mut child = cell.writer(CHILD, 1).await;
+    child.retained_root(None).await.unwrap();
+    rtdb_lineage::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
+    dispose().await;
+    let roots = rtdb_fold_persisted::durable_roots::roots_prefix_key(DATABASE).unwrap();
+    assert!(cell.store.list(Some(&roots)).await.unwrap().is_empty(), "nothing pins a root of the issuer any more");
+    let _refused = pass(DATABASE).await.unwrap_err();
+    assert!(!evidence().await.nothing_left_to_search, "the fork's own entry was not searched");
+
+    pass(CHILD).await.unwrap();
+    let _refused = pass(DATABASE).await.unwrap_err();
+    let evidence = evidence().await;
+    assert!(evidence.nothing_left_to_search && evidence.searched.is_none());
+    assert!(evidence.disposed.is_empty(), "the disposal still waits for the fork");
+}
+
 #[tokio::test]
 async fn a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its_successor_a_mark_covering_the_entry() {
     let cell = Cell::new();
@@ -5217,8 +5261,8 @@ async fn a_collection_pass_refuses_only_an_interrupted_birth_whose_root_nothing_
     assert_eq!(lineage::birth_root_reference(store, DATABASE, SIBLING).await.unwrap(), Some((at, root)));
     assert_eq!(lineage::birth_root_reference(store, DATABASE, OTHER).await.unwrap(), None);
     let birth = lineage::Birth::fork(at, None, None);
-    lineage::record_child(store, DATABASE, SIBLING, birth, None).await.unwrap();
-    let late = lineage::record_child(store, DATABASE, OTHER, birth, None).await.unwrap_err();
+    lineage::record_child(store, DATABASE, SIBLING, birth, None, lineage::BornOn::default()).await.unwrap();
+    let late = lineage::record_child(store, DATABASE, OTHER, birth, None, lineage::BornOn::default()).await.unwrap_err();
     assert_eq!(late.code, rtdb_lineage::errors::LINEAGE_UNLINKED);
 }
 
@@ -5591,8 +5635,8 @@ async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_wit
     lineage::reference_birth_root(store, OTHER, won_elsewhere, at, root).await.unwrap();
     lineage::reference_birth_root(store, DATABASE, won_here, at, root).await.unwrap();
     let birth = lineage::Birth::fork(at, None, None);
-    lineage::record_child(store, OTHER, won_elsewhere, birth, None).await.unwrap();
-    lineage::record_child(store, DATABASE, won_here, birth, None).await.unwrap();
+    lineage::record_child(store, OTHER, won_elsewhere, birth, None, lineage::BornOn::default()).await.unwrap();
+    lineage::record_child(store, DATABASE, won_here, birth, None, lineage::BornOn::default()).await.unwrap();
 
     cell.at(6_000);
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement)

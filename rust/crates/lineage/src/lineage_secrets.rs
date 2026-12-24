@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rtdb_unit_store::passthrough::{framed, unframed};
 pub use rtdb_keys::family_head::recovery::replaced::{
-    CertifiedControl, CheckedDestruction, ControlStatements, DestroyedRegion, ReplacedRegion, ReplacedRegions, SignedDestroyedRegion,
+    CertifiedControl, CheckedDestruction, ControlStatements, DestroyedRegion, RegionHoldDecision, ReplacedRegion, ReplacedRegions, SignedDestroyedRegion,
 };
 use rtdb_keys::{DataKey, keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
@@ -140,7 +140,7 @@ async fn checked_statement(store: &UnitStore, statement: SignedDestroyedRegion) 
     statement.checked(statements).await
 }
 
-const DESTROYED_FORMAT: u8 = 2;
+const DESTROYED_FORMAT: u8 = 3;
 
 fn destruction_record(loss: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::register_entry(Register::Lineage, &format!("lost-regions/{}", loss.simple()))?)
@@ -164,7 +164,8 @@ pub async fn region_destruction(store: &UnitStore, lost: &ReplacedRegion) -> Res
 }
 
 /// Records `statement` for good, for a loss that the family of `database` was imported from, once this node checked its
-/// signature. The first statement about a loss stands, and a repeat returns it.
+/// signature. The first statement about a loss stands, and a repeat returns it. A statement carries the decision about legal
+/// holds, so without a decision there is none, and nothing but this statement waits for it.
 pub async fn record_region_destruction(
     store: &UnitStore, database: Uuid, statement: SignedDestroyedRegion, recorded_at: Timestamp,
 ) -> Result<RegionDestruction> {
@@ -175,6 +176,8 @@ pub async fn record_region_destruction(
         return Err(Anomaly::from_code(crate::errors::LOST_REGION_UNKNOWN,
             format!("The fork family of {database} was not imported from {} by the loss {}", named.source_cell, named.loss)));
     };
+    // A carried statement was judged where it was taken, and the cut of this family can lie above that of the family there.
+    if named.carried_from.is_none() { named.holds.read_after(lost)?; }
     let statement = checked_statement(store, statement).await?.signed().clone();
     let recorded = RegionDestruction { recorded_at, statement };
     let body = serde_json::to_vec(&recorded).map_err(|error| Anomaly::from_code(crate::errors::BIRTH_RECORD,
@@ -699,7 +702,8 @@ mod tests {
         write_birth(&store, OTHER, OTHER).await.unwrap();
         let statement = |cell: &str, loss: u128, text: &str| SignedDestroyedRegion {
             destroyed: DestroyedRegion {
-                source_cell: cell.into(), loss: Uuid::from_u128(loss), replacement_cell: "here".into(), statement: text.into(), carried_from: None,
+                source_cell: cell.into(), loss: Uuid::from_u128(loss), replacement_cell: "here".into(), statement: text.into(),
+                holds: RegionHoldDecision::NoneStands { readings: [3; 32], read_at: Timestamp(18) }, carried_from: None,
             },
             signature: vec![1],
             control: CertifiedControl { trust_revision: std::num::NonZeroU64::MIN, certificate_chain: Vec::new(), spki: Vec::new() },
@@ -711,6 +715,9 @@ mod tests {
         let forged = SignedDestroyedRegion { signature: vec![2], ..statement("east-cell", 1, "gone") };
         assert!(record_region_destruction(&store, CHILD, forged, Timestamp(40)).await.is_err());
         assert!(record_region_destruction(&bare, CHILD, statement("east-cell", 1, "gone"), Timestamp(40)).await.is_err());
+        let mut early = statement("east-cell", 1, "gone");
+        early.destroyed.holds = RegionHoldDecision::NoneStands { readings: [3; 32], read_at: Timestamp(17) };
+        assert!(record_region_destruction(&store, CHILD, early, Timestamp(40)).await.is_err(), "the holds were read at the certified cut");
         let first = record_region_destruction(&store, CHILD, statement("east-cell", 1, "gone"), Timestamp(40)).await.unwrap();
         assert_eq!(record_region_destruction(&store, CHILD, statement("east-cell", 1, "again"), Timestamp(50)).await.unwrap(), first);
         let destroyed = async |lost: &ReplacedRegion| {

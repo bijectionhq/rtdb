@@ -1,0 +1,87 @@
+{
+  "summary": "A container of a serialized bitmap answers for exactly the low values in its bytes, whether they are a list, bits or runs. A list or runs that do not ascend are no container. So the containers of a stored Bloom filter keep what the walk of its places asks of them (`run_container`).",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "container"
+  ],
+  "caller_sources": [
+    "rust/crates/format/src/bloom.rs"
+  ],
+  "required_functions": {
+    "proof::container::of_list": "rust/crates/format/src/bloom/container.rs",
+    "proof::container::of_bits": "rust/crates/format/src/bloom/container.rs",
+    "proof::container::of_runs": "rust/crates/format/src/bloom/container.rs",
+    "proof::container::holds": "rust/crates/format/src/bloom/container.rs"
+  },
+  "controls": {
+    "an_ascending_list_is_refused": {
+      "defect": "A list that ascends is no container.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "find": "Some(values) => Some(Stored { kind: Kind::List(values) }),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "function": "of_list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bits_are_read_from_elsewhere": {
+      "defect": "A container of bits forgets the bits that it was given.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "find": "{ Stored { kind: Kind::Bits(bits) } }",
+          "replace": "{ let _ = bits; Stored { kind: Kind::Bits(&[0u8; 8192]) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "function": "of_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "good_runs_are_refused": {
+      "defect": "Runs that stand apart are no container.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "find": "Some(runs) => Some(Stored { kind: Kind::Runs(runs) }),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "function": "of_runs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_of_a_run_is_denied": {
+      "defect": "A container of runs denies each value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "find": "Kind::Runs(runs) => runs.holds(low),",
+          "replace": "Kind::Runs(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

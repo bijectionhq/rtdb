@@ -25,14 +25,14 @@
         {
           "file": "rust/crates/format/src/zone_map/lattice.rs",
           "find": "while tags.len() < count {",
-          "replace": "while tags.len() + 1 < count {"
+          "replace": "while tags.len() < count && tags.len() != count - 1 {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/zone_map/lattice.rs",
           "function": "read_tags",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -110,14 +110,14 @@
         {
           "file": "rust/crates/format/src/zone_map/lattice.rs",
           "find": "while at < tags.len() {",
-          "replace": "while at + 1 < tags.len() {"
+          "replace": "while at < tags.len() && at != tags.len() - 1 {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/zone_map/lattice.rs",
           "function": "write_tags",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -127,14 +127,14 @@
         {
           "file": "rust/crates/format/src/zone_map/lattice.rs",
           "find": "            while at < pages.len() {\n                let bits",
-          "replace": "            while at + 1 < pages.len() {\n                let bits"
+          "replace": "            while at < pages.len() && at != pages.len() - 1 {\n                let bits"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/zone_map/lattice.rs",
           "function": "write_lattice",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

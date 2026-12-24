@@ -324,6 +324,8 @@ It says nothing about another database, and it is about when a change was acknow
 * `PurgeReceipt.lost_regions` (field 19) is new and part of the sealed content.
 It names each lost region whose copies an erase waited for, with the digest of the signed statement that ended the wait.
 `rtdb destroyed-region` records that statement (`Operator.RecordDestroyedRegion`).
+* `RecordDestroyedRegionRequest.holds` (field 5) is required: what the owner of the legal holds decided about the commits of the lost cell above its certified cut.
+A request without it is refused. `DestroyedRegion.holds` (field 7) gives it back, and `rtdb destroyed-region` takes it as `--holds`.
 * `PurgeReceipt.key_home` (field 21) is new and part of the sealed content.
 It says whether the keys of the erase lay in two attested buckets or in local files, where a purge proves nothing.
 An older client that verifies refuses a receipt with this field, so both sides of a call move together.

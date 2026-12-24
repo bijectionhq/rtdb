@@ -227,6 +227,9 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
 
 // The nested adapter and deadline messages remain generated. Their
 // byte counts and writes are the leaf contracts of the answer proof.
+/// Believed of the code that `prost` generates, which has no proof here: a message has one encoding while nothing changes it,
+/// `encoded_len` is its length, and `encode_raw` appends it whole and changes no byte before it.
+/// `a_nested_message_is_appended_in_its_declared_length` tests it.
 impl<M: Message> answer_writer::Nested for M {
     fn length(&self) -> usize { self.encoded_len() }
     fn emit(&self, out: &mut Vec<u8>) { self.encode_raw(out); }
@@ -789,6 +792,29 @@ mod tests {
             let (n, write) = receipt_writer(stored, include_adapter).unwrap();
             assert_eq!(n, expected.len());
             assert_eq!(write(prefix.clone()).unwrap(), [prefix, expected].concat());
+        }
+    }
+
+    #[test]
+    fn a_nested_message_is_appended_in_its_declared_length() {
+        use answer_writer::Nested as _;
+
+        for size in [0, 1, 126, 127, 128, 16_383, 16_384, 70_000] {
+            for deadlines in [0, 1, 200] {
+                let refused = proto::AdapterRefusal::default();
+                let applied = proto::adapter_evidence::Applied {
+                    batch_digest: Some(vec![0x80; size]),
+                    erasures: vec![vec![7; 16]; deadlines],
+                    ..Default::default()
+                };
+                let mut out = vec![0xfe, 0x01, 0x80];
+                for _ in 0..2 { applied.emit(&mut out); }
+                refused.emit(&mut out);
+                let (one, none) = (applied.encode_to_vec(), refused.encode_to_vec());
+                assert_eq!((applied.length(), refused.length()), (one.len(), none.len()));
+                assert_eq!(out, [&[0xfe, 0x01, 0x80][..], &one, &one, &none].concat());
+                assert_eq!(proto::adapter_evidence::Applied::decode(&one[..]).unwrap(), applied);
+            }
         }
     }
 

@@ -13,7 +13,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries}, history::DbHead};
 use sha2::{Digest, Sha256};
-use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::{Anomaly, Result}, id::TableRef}};
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis, id::TableRef}};
 use uuid::Uuid;
 
 use super::{
@@ -562,14 +562,25 @@ impl<'a> ErasureAudit<'a> {
         &self, erased: &Erased<'_>, catalog: &BoundedCatalog, sources: &SourceCuts, content: &mut ContentAudit<'_>,
         ledgers: &mut ReadLedgers<'_>,
     ) -> Result<BTreeSet<(TableRef, String)>> {
-        let mut missed = BTreeSet::new();
-        if !searched_step::answers_for_rows(erased.closed_units.len(), erased.rows_owed) { return Ok(missed); }
+        if !searched_step::answers_for_rows(erased.closed_units.len(), erased.rows_owed) { return Ok(BTreeSet::new()); }
         let head = self.storage.open_head(catalog)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
         let basis = head.head().basis;
         if basis.database_id() != erased.issuer.into_bytes() || !searched_step::is_asked(basis.version().0, erased.position) {
-            return Ok(missed);
+            return Ok(BTreeSet::new());
         }
+        let missed = self.unnamed_in(erased, catalog, &head, sources, content, ledgers).await?;
+        content.searched = searched_step::read_through(content.searched, basis.version().0, erased.position);
+        Ok(missed)
+    }
+
+    /// The files of `catalog`, a root with `head` whose history holds the erase, that hold a row of a closed unit which no
+    /// entry of `ledgers` names.
+    async fn unnamed_in(
+        &self, erased: &Erased<'_>, catalog: &BoundedCatalog, head: &DbHead, sources: &SourceCuts, content: &mut ContentAudit<'_>,
+        ledgers: &mut ReadLedgers<'_>,
+    ) -> Result<BTreeSet<(TableRef, String)>> {
+        let mut missed = BTreeSet::new();
         for entry in catalog.table_catalog().entries() {
             let table = &entry.table;
             let posted = rtdb_typed::client_write::posts_units(table);
@@ -578,13 +589,34 @@ impl<'a> ErasureAudit<'a> {
             for file in catalog.erasure_tries(table).await?.files() {
                 if !unnamed_step::is_read(posted, attached, super::plan::may_hold_emptied(&file.descriptor, erased.closed_units)?) { continue; }
                 let source = sources.bind(file.source_catalog)?;
-                if content.unnamed_rows(table, &entry.slug, file, source, &head, ledgers).await? == Read::Holds {
+                if content.unnamed_rows(table, &entry.slug, file, source, head, ledgers).await? == Read::Holds {
                     missed.insert((table.clone(), file.descriptor.trie_key().to_owned()));
                 }
             }
         }
-        content.searched = searched_step::read_through(content.searched, basis.version().0, erased.position);
         Ok(missed)
+    }
+
+    /// Searches the files of `reader` for rows of the closed units that no ledger entry names, as a search of the issuer's own
+    /// root does. `reader` was born or continued behind the erase, so its history holds the erase and it owes no entry of its
+    /// own. Answers how many files hold such a row, and `None` where the search is not finished or a root of `reader` does not
+    /// hold the erase.
+    pub(super) async fn search_shared(
+        &self, erased: &Erased<'_>, plan: &ErasePlan<'_>, reader: &Member, content: &mut ContentAudit<'_>,
+    ) -> Result<Option<usize>> {
+        let (database, members) = (reader.database, std::slice::from_ref(reader));
+        let sources = SourceCuts::read(self.storage.store().as_ref(), database, members).await?
+            .ordering(&self.storage, erased.issuer, erased.position, members, &BTreeSet::from([database]))?;
+        let chain = std::iter::once(database).chain(reader.chain.iter().copied().filter(|ancestor| *ancestor != database)).collect();
+        let mut ledgers = ReadLedgers { storage: self.storage, chain, masks: None };
+        let mut missed = BTreeSet::new();
+        for catalog in plan.retained_catalogs(reader).await? {
+            let head = self.storage.open_head(&catalog)?
+                .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
+            if !head.contains_origin(Basis::new(erased.issuer.into_bytes(), erased.position)) { return Ok(None); }
+            missed.extend(self.unnamed_in(erased, &catalog, &head, &sources, content, &mut ledgers).await?);
+        }
+        Ok((!missed.is_empty() || !content.budget.unfinished).then_some(missed.len()))
     }
 
     /// What the metadata patches of `issuer`'s erases took out of the views of `file`, an original: walking every

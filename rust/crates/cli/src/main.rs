@@ -371,6 +371,23 @@ async fn ended_node_logs(arguments: &Arguments, effects: &rtdb_effects::Effects)
         .give_up_node_logs(&cell, &pool, &node, arguments.required("statement")?, now).await
 }
 
+/// What the owner of the legal holds decided about a lost cell.
+fn region_holds(arguments: &Arguments) -> Result<rtdb_adapter_api::operator::v1::RegionHoldDecision> {
+    use rtdb_adapter_api::operator::v1::{RegionHoldDecision, region_hold_decision::{Decision, NoInstallation, NoneStands, Released}};
+    let digest = |flag: &str| rtdb_value::ordered_hex::parse_hex_bytes::<32>(arguments.required(flag)?)
+        .map(|digest| digest.to_vec()).ok_or_else(|| usage(format!("--{flag} must be 64 hexadecimal digits")));
+    let decision = match arguments.required("holds")? {
+        "none-stand" => Decision::NoneStands(NoneStands {
+            readings_digest: digest("readings")?,
+            read_micros: arguments.required("read-micros")?.parse().map_err(|_| usage("--read-micros must be a whole number".into()))?,
+        }),
+        "released" => Decision::Released(Released { statement_digest: digest("release")? }),
+        "no-installation" => Decision::NoInstallation(NoInstallation {}),
+        _ => return Err(usage("--holds must be none-stand, released or no-installation".into())),
+    };
+    Ok(RegionHoldDecision { decision: Some(decision) })
+}
+
 /// `destroyed-region`: has Control sign and record that everything a lost cell stored is destroyed. Prints the statement
 /// that stands, which can be an earlier one.
 async fn destroyed_region(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
@@ -380,6 +397,7 @@ async fn destroyed_region(arguments: &Arguments, effects: &rtdb_effects::Effects
             source_cell: arguments.required("lost-cell")?.to_owned(),
             loss_operation_id: parse_db_id(arguments.required("loss")?).map_err(|_| usage("--loss must be a UUID".into()))?.0.to_vec(),
             statement: arguments.required("statement")?.to_owned(),
+            holds: Some(region_holds(arguments)?),
         }).await?;
     print(&serde_json::json!({
         "lost_cell": recorded.source_cell, "loss": arguments.required("loss")?, "recorded_by": recorded.replacement_cell,

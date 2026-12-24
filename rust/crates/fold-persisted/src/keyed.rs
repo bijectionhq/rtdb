@@ -50,6 +50,8 @@ pub trait Tables<K, L>: Shown<K, L> {
     fn set(&mut self, table: K, made: L);
 }
 
+/// Believed of `imbl`, which has no proof here: `insert` puts one entry in place and leaves the others, in this map alone and not
+/// in the maps that share its nodes, and `get` gives the entry of its key. `a_shared_map_is_a_map` compares it with a plain one.
 #[cfg(not(verus_keep_ghost))]
 impl<'a, L: Clone> Tables<&'a TableRef, L> for imbl::OrdMap<TableRef, L> {
     fn get(&self, table: &&'a TableRef) -> Option<&L> { imbl::OrdMap::get(self, *table) }
@@ -76,4 +78,27 @@ pub(crate) fn change_one<K: Copy, L, E, M: Tables<K, L>, Change: FnOnce(Option<&
     proof! { assert(makes(change, tables.held(table), made)); }
     tables.set(table, made);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use super::*;
+
+    #[test]
+    fn a_shared_map_is_a_map() {
+        let names: Vec<_> = (0..200).map(|i| TableRef::new("public", &format!("t{}", i * 37 % 200))).collect();
+        let shows = |shared: &imbl::OrdMap<TableRef, usize>, plain: &BTreeMap<TableRef, usize>| {
+            for name in &names { assert_eq!(Tables::get(shared, &name), plain.get(name), "{name:?}"); }
+        };
+        let (mut shared, mut plain) = (imbl::OrdMap::new(), BTreeMap::new());
+        let mut before = Vec::new();
+        for (made, name) in names.iter().chain(&names[..50]).enumerate() {
+            if made % 50 == 0 { before.push((shared.clone(), plain.clone())); }
+            shared.set(name, made);
+            plain.insert(name.clone(), made);
+            shows(&shared, &plain);
+        }
+        for (shared, plain) in &before { shows(shared, plain); }
+    }
 }

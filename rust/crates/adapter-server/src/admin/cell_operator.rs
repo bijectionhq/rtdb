@@ -5,6 +5,7 @@ use std::sync::Arc;
 use rtdb_adapter_api::{operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::invalid_request_status};
 use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read};
 use rtdb_cell::control::ControlPlane;
+use rtdb_keys::family_head::recovery::replaced::RegionHoldDecision;
 use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, ImportRequest, OperatorRecovery, SurvivingCertificateRequest};
 use rtdb_keys::family_head::recovery::{CertificateReadRefusal, cell::AdmittedLoss};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
@@ -79,7 +80,7 @@ impl CellOperatorService {
         let loss = uuid::Uuid::from_slice(&body.loss_operation_id)
             .map_err(|_| invalid_request_status("The operation ID of the declared loss is required"))?;
         let recorded = port.record_destroyed(DestroyedRegionRequest {
-            database, source_cell: body.source_cell, loss, statement: body.statement,
+            database, source_cell: body.source_cell, loss, statement: body.statement, holds: decode_holds(body.holds)?,
         }).await.map_err(edit_refusal)?;
         let destroyed = recorded.statement.destroyed;
         Ok(proto::DestroyedRegion {
@@ -89,8 +90,32 @@ impl CellOperatorService {
             statement: destroyed.statement,
             signature: recorded.statement.signature,
             recorded_micros: recorded.recorded_at.0,
+            holds: Some(encode_holds(destroyed.holds)),
         })
     }
+}
+
+fn decode_holds(holds: Option<proto::RegionHoldDecision>) -> Result<RegionHoldDecision, Status> {
+    use proto::region_hold_decision::Decision;
+    let digest = |bytes: Vec<u8>| <[u8; 32]>::try_from(bytes).map_err(|_| invalid_request_status("A decision about legal holds names a digest of 32 bytes"));
+    Ok(match holds.and_then(|holds| holds.decision) {
+        Some(Decision::NoneStands(none)) => RegionHoldDecision::NoneStands {
+            readings: digest(none.readings_digest)?, read_at: rtdb_value::timestamp::Timestamp(none.read_micros),
+        },
+        Some(Decision::Released(released)) => RegionHoldDecision::Released { statement: digest(released.statement_digest)? },
+        Some(Decision::NoInstallation(_)) => RegionHoldDecision::NoInstallation,
+        None => return Err(invalid_request_status("The owner of the legal holds has to decide before a lost region is stated destroyed")),
+    })
+}
+
+fn encode_holds(holds: RegionHoldDecision) -> proto::RegionHoldDecision {
+    use proto::region_hold_decision::{Decision, NoInstallation, NoneStands, Released};
+    proto::RegionHoldDecision { decision: Some(match holds {
+        RegionHoldDecision::NoneStands { readings, read_at } =>
+            Decision::NoneStands(NoneStands { readings_digest: readings.to_vec(), read_micros: read_at.0 }),
+        RegionHoldDecision::Released { statement } => Decision::Released(Released { statement_digest: statement.to_vec() }),
+        RegionHoldDecision::NoInstallation => Decision::NoInstallation(NoInstallation {}),
+    }) }
 }
 
 impl OperatorReads<'_> {

@@ -155,6 +155,11 @@ impl ForkedBirth {
             one_import(origin, other, cut.identity().2, cut.identity().3, cut.identity().4);
         }
     }
+
+    pub proof fn a_branch_imports_nothing(self, origin: ForkOrigin)
+        requires self.comes_from(origin),
+        ensures origin is Branch ==> self.import() is None,
+    {}
 }
 
 impl Birth {

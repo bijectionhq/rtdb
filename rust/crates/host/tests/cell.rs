@@ -3780,7 +3780,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
         let objects = cell.objects();
         let disposal = CollectionRecords::new(&objects);
         let late = Db(uuid::Uuid::new_v4());
-        match lineage::record_child(&objects, parent.0, late.0, lineage::Birth::fork(cut, None, None), None).await {
+        match lineage::record_child(&objects, parent.0, late.0, lineage::Birth::fork(cut, None, None), None, lineage::BornOn::default()).await {
             Ok(()) => {
                 for _ in 0..4 { node.dispose_due().await.unwrap(); }
                 let held = lineage::lineage(&objects, parent.0).await.unwrap();
@@ -3919,7 +3919,7 @@ async fn a_fork_of_a_closed_parent_is_refused_for_good_and_every_retry_says_so()
     node.kill().await;
     let node = cell.start_node().await.unwrap();
     // The stalled attempt still owns its edge, so it can link. Its child has no head slot to be born in.
-    let linked = lineage::record_child(&objects, parent.0, child.0, lineage::Birth::fork(position, None, None), None).await;
+    let linked = lineage::record_child(&objects, parent.0, child.0, lineage::Birth::fork(position, None, None), None, lineage::BornOn::default()).await;
     assert!(linked.is_ok() || linked.unwrap_err().code == rtdb_lineage::errors::LINEAGE_UNLINKED);
     assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap_err().code, FORK_ID_SPENT);
     let late = Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(i64::MAX)));
