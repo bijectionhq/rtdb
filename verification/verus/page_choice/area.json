@@ -32,7 +32,8 @@
     "proof::laws::a_plain_read_looks_for_every_version": "verification/verus/page_choice/laws.rs",
     "proof::page_choice::IdSummary::may_name": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
     "proof::page_choice::joined_until": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
-    "proof::page_choice::keys_meet": "rust/crates/fold-persisted/src/persisted/page_choice.rs"
+    "proof::page_choice::keys_meet": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::laws::the_page_of_a_sought_key_is_opened": "verification/verus/page_choice/laws.rs"
   },
   "controls": {
     "a_page_without_known_keys_is_passed_over": {
@@ -405,6 +406,40 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
           "function": "keys_meet",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_row_of_a_page_is_skipped": {
+      "defect": "A read of one row, or of the rows of a range, passes over the page whose first or last row it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "!before(&last.0, &least.0) && !before(&most.0, &first.0)",
+          "replace": "before(&least.0, &last.0) && before(&first.0, &most.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "overlap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_point_asks_for_the_keys_after_its_own": {
+      "defect": "The exact point route asks for a range that its key is not in.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "find": "Looks { keys: Some((lo, hi)), named: false,",
+          "replace": "Looks { keys: Some((hi, lo)), named: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "function": "the_page_of_a_sought_key_is_opened",
           "category": "assertion failed"
         }
       ]

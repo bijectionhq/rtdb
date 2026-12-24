@@ -470,7 +470,8 @@ pub proof fn a_drained_seek_reports_its_range(
 /// A page the exact point route meets, with the row identities on it and the keys it holds.
 pub ghost struct PointPage { pub bounds: Option<Range>, pub iids: Option<Range>, pub keys: Set<Seq<u8>> }
 
-/// The page is passed over: `key_bound::byte_bounds_meet` or `key_bound::may_hold_row` refuses it.
+/// The page is passed over: its keys or its ids leave no room for the row. `page_choice::Looks::opens` passes over no other
+/// one (PAGE-CHOICE-6).
 pub open spec fn passed_over(page: PointPage, key: Seq<u8>, end: Seq<u8>, iid: Seq<u8>) -> bool {
     ||| (page.bounds matches Some(b) && !overlaps(b, key, end))
     ||| (page.iids matches Some(b) && (lex::before(iid, b.0) || lex::before(b.1, iid)))

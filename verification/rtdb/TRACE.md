@@ -1208,7 +1208,7 @@ The table says what is registered. A run record says what passed.
 | [`packed_bits`](../verus/packed_bits/area.json) | 27 | 25 | `rust/crates/format/src/packed_bits.rs`, `rust/crates/format/src/trie/filter_frame.rs`, `rust/crates/format/src/trie/filter_step.rs` |
 | [`packed_cells`](../verus/packed_cells/area.json) | 10 | 11 | `rust/crates/format/src/packed_cells.rs` |
 | [`packet_turn`](../verus/packet_turn/area.json) | 4 | 2 | `rust/crates/tx/src/replay/packet.rs` |
-| [`page_choice`](../verus/page_choice/area.json) | 16 | 22 | `rust/crates/fold-persisted/src/persisted/page_choice.rs` |
+| [`page_choice`](../verus/page_choice/area.json) | 17 | 24 | `rust/crates/fold-persisted/src/persisted/page_choice.rs` |
 | [`page_codes`](../verus/page_codes/area.json) | 59 | 23 | `rust/crates/format/src/series_pack/code_frame.rs`, `rust/crates/format/src/series_pack/float_frame.rs`, `rust/crates/format/src/series_pack/page_codes.rs`, `rust/crates/format/src/series_pack/stream.rs` |
 | [`page_cut`](../verus/page_cut/area.json) | 12 | 7 | `rust/crates/format/src/trie/page_cut.rs` |
 | [`page_end`](../verus/page_end/area.json) | 4 | 5 | `rust/crates/log/src/segment_log/page_step.rs` |
@@ -1253,7 +1253,7 @@ The table says what is registered. A run record says what passed.
 | [`point_withdrawal`](../verus/point_withdrawal/area.json) | 7 | 5 | `rust/crates/erasure/src/passes/collection/withdrawal.rs` |
 | [`pool_role`](../verus/pool_role/area.json) | 8 | 7 | `rust/crates/identity/src/pool_role.rs` |
 | [`position_holder`](../verus/position_holder/area.json) | 2 | 3 | `rust/crates/fold-core/src/ancestry.rs` |
-| [`primary_walk`](../verus/primary_walk/area.json) | 81 | 35 | `rust/crates/format/src/key_bound.rs`, `rust/crates/typed/src/key_walk.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/lex.rs` |
+| [`primary_walk`](../verus/primary_walk/area.json) | 80 | 34 | `rust/crates/format/src/key_bound.rs`, `rust/crates/typed/src/key_walk.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/lex.rs` |
 | [`probe_rows`](../verus/probe_rows/area.json) | 11 | 12 | `rust/crates/columnar/src/probe_rows.rs` |
 | [`publication_turn`](../verus/publication_turn/area.json) | 14 | 11 | `rust/crates/writer/src/pipeline/writer/publication_turn.rs` |
 | [`publish_run`](../verus/publish_run/area.json) | 4 | 5 | `rust/crates/writer/src/pipeline/writer/publish_run.rs` |
@@ -3160,7 +3160,7 @@ It serves the completeness half of `ReferenceAnswer` for a point read and a prim
 | `root_cover` `names_stored`, `rebuilt_names` | After a file record a catalog names only its former objects and stored ones, and a rebuilt catalog names exactly the objects put for it. | `publication/stored.rs` `all_stored`, `names_agree`; `FileRecords::of`, `InStore::are` |
 | `a_step_keeps_every_key`, `every_step_keeps_every_key` | Taking a live key, reading a page or resolving settled candidates loses no stored key and reports none out of turn. | both seek loops, `walk_step` |
 | `a_stopped_seek_reports_its_prefix`, `a_drained_seek_reports_its_range` | A seek that stops has reported every stored key up to its last one, and a drained seek has reported them all. | `walk_step`, `RangeSeek::exhausted` |
-| `a_point_misses_nothing` | The exact point route resolves the history of its key when a version of it is stored. | `is_point`, `byte_bounds_meet`, `may_hold_row` |
+| `a_point_misses_nothing` | The exact point route resolves the history of its key when a version of it is stored. | `is_point`, `byte_bounds_meet`, `page_choice::Looks::opens` |
 | `a_point_range_holds_its_key_alone` | A point range selects one key, even where another id extends it. | `seek::after_row` |
 | `a_comparison_is_its_key_range`, `keys_of_a_place_order_as_its_ids` | A comparison of an id with a constant is the key range the page narrows to, and keys of one place order as its ids. | `compared`, `narrow` |
 | `an_id_condition_is_its_key_condition` | A comparison of an id, or a prefix of it, is the same condition on the storage key, so the narrowed range holds each row that meets it and no other. | `place_range`, through `compared` and `begun` |

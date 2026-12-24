@@ -3,6 +3,7 @@
 use crate::id::Iid;
 use crate::iid_bounds::between;
 use crate::page_choice::{current_until, file_meets, last_shown, sought, Looks, PageSeen, Rows, Standing, Stored};
+use crate::lex;
 use crate::page_ids;
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
@@ -122,6 +123,23 @@ fn a_plain_read_looks_for_every_version(cut: Timestamp, first: Iid, last: Iid, v
     let looks = Looks::at(cut, rows);
     assert(rows.has(version@.id));
     assert(looks.wants(version@));
+}
+
+/// PAGE-CHOICE-6. The exact point route opens each page that holds a version of its key: the ends of the keys leave the key in,
+/// and the ends of the ids its one row. This is what PRIMARY-WALK-13 asks of a page that is not passed over.
+fn the_page_of_a_sought_key_is_opened(
+    page: &PageSeen<'_>, lo: &[u8], hi: &[u8], row: &[Iid], cut: Timestamp, version: Ghost<Stored>,
+) -> (out: bool)
+    requires
+        row@.len() == 1, page.encloses(version@), version@.id == row@[0].0@, version@.times.system_from <= cut.0,
+        version@.key matches Some(key) && !lex::before(key, lo@) && (hi@.len() == 0 || lex::before(key, hi@)),
+    ensures out,
+{
+    let rows = Rows::Each(row);
+    let looks = Looks { keys: Some((lo, hi)), named: false, rows, cut, standing: None, valid: None, since: None };
+    assert(rows.has(version@.id));
+    assert(looks.wants(version@));
+    looks.opens(page)
 }
 
 }

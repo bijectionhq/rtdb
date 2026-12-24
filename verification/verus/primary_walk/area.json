@@ -30,7 +30,6 @@
     "proof::key_bound::cuts_order": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::is_point": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::joined": "rust/crates/format/src/key_bound.rs",
-    "proof::key_bound::may_hold_row": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::page_order": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::settles": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::trailing_page_holds_later_keys": "rust/crates/format/src/key_bound.rs",
@@ -383,23 +382,6 @@
           "file": "rust/crates/typed/src/key_walk.rs",
           "function": "begun",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "last_row_skipped": {
-      "defect": "Pass over a page whose greatest row identity is the point's.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/key_bound.rs",
-          "find": "!matches!(lex_native::compare(last, iid), Ordering::Less)",
-          "replace": "matches!(lex_native::compare(iid, last), Ordering::Less)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/key_bound.rs",
-          "function": "may_hold_row",
-          "category": "postcondition not satisfied"
         }
       ]
     },

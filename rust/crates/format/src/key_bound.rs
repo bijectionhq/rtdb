@@ -346,18 +346,6 @@ pub fn is_point(lo: &[u8], hi: &[u8]) -> bool {
     matches!(lex_native::compare(head, lo), Ordering::Equal)
 }
 
-/// Whether a page may hold a version of the row `iid`, by the least and greatest row identity on it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (iids matches Some(b) ==> !lex::before(iid@, b.0@) && !lex::before(b.1@, iid@)),
-))]
-pub fn may_hold_row(iids: Option<(&[u8], &[u8])>, iid: &[u8]) -> bool {
-    match iids {
-        None => true,
-        Some((first, last)) => !matches!(lex_native::compare(iid, first), Ordering::Less)
-            && !matches!(lex_native::compare(last, iid), Ordering::Less),
-    }
-}
-
 /// Pages in the order a walk reads them: those without bounds first, then by the bound the walk approaches from.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -488,9 +476,5 @@ mod tests {
         assert!(is_point(b"k", b"k\0"));
         assert!(is_point(b"", b"\0"));
         for hi in [b"".as_slice(), b"k", b"k\x01", b"j\0", b"k\0\0"] { assert!(!is_point(b"k", hi)); }
-        assert!(may_hold_row(None, b"b"));
-        assert!(may_hold_row(Some((b"b", b"b")), b"b"));
-        assert!(!may_hold_row(Some((b"c", b"d")), b"b"));
-        assert!(!may_hold_row(Some((b"a", b"a")), b"b"));
     }
 }
