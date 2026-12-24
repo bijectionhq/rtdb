@@ -230,7 +230,7 @@
         "a catalog names the partition of each live file, and none has two": "if leaf\\.live\\.iter\\(\\)\\.any\\(\\|\\(name, file\\)\\| !leaf\\.life\\.contains_key\\(name\\) \\|\\| file\\.meta\\(\\)\\.part != \\*prefix\\) \\{\\s*return Err\\("
       },
       "forbid": {
-        "no other code takes a file from the live ones": "\\.live\\.remove\\((?!&name\\);\\s*leaf\\.masks\\.remove\\(&name\\);\\s*\\}\\);\\s*\\}\\s*self\\.by_name\\.insert|input\\);)|\\.live\\.(retain|extract|split|without)|\\.live = "
+        "no other code takes a file from the live ones": "\\.live\\.remove\\((?!&name\\);\\s*\\}\\);\\s*\\}\\s*self\\.by_name\\.insert|input\\);)|\\.live\\.(retain|extract|split|without)|\\.live = "
       }
     },
     {
