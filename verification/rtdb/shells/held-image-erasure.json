@@ -92,10 +92,10 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/unit_digest.rs"
+        "rust/crates/value/src/unit_digest/generation_name.rs"
       ],
       "require": {
-        "generation selection binds both the protection and the exact generation": "\\[Self::DOMAIN, &image\\(&self\\)\\]\\.concat\\(\\)"
+        "generation selection binds both the protection and the exact generation": "unit\\.extend_from_slice\\(DOMAIN\\);\\s*let named = image\\(&self\\);\\s*unit\\.extend_from_slice\\(&named\\);"
       }
     },
     {

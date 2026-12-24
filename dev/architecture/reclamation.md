@@ -842,6 +842,8 @@ A checkpoint records every non-initial floor, and a fork inherits the floor at i
 Restoring rows to an earlier cut and compacting their history preserve this register.
 The shared typed judge uses the ordered owner's floor and the exact purges of the selected arm for every unit of a new wrapped put or add.
 No writer raises a floor directly: only an exact generation purge raises one.
+A floor is never removed. The register holds one entry of about 40 bytes for each protection of which a generation was purged, and stays small: Bijection purges a generation only when an operator orders it for a leaked key, while the erase of a person closes ordinary units and adds no floor.
+Each purge also closes its generation as a unit in the family ledger, so `domainStorage.eraseLedgerBytes` refuses further purges at about 1.4 million closed units by default, unless `domainStorage.eraseRetirement` is on. A producer that purged one generation for each erased person would need a rule by which floors end first.
 A new wrapped unit also needs the trusted adapter's live generation publication naming its exact generation at the ordered time.
 An exact generation purge orders the successor of that generation in the same decision, even if it finds no matching row.
 The committed family erase ledger names the largest purged generation by protection digest.
