@@ -1,22 +1,29 @@
 {
-  "summary": "What a claim of memory does at one budget. A refusal leaves the budget's own count, the budgets above it and the share of its tenant as they were, however far the claim got, and what goes back goes to each of them once. An overdraft gives its parent back only what the parent gave. A budget that was paid for before moves its lease by exactly what it moves above. So each kind of budget keeps the promise of `Account`, which a reservation rests on (`memory_reservation`), once the account above it does: over a chain of budgets that is read and not proved, as is which parts a budget has. Read too: that an atomic number and a lock keep the promises of `Count` and `Reserve`, and that the pool of the tenants keeps that of `Account`.",
+  "summary": "A budget of memory and all those above it, to any depth, by induction over the pointer to the parent. A budget has one kind: the memory of a node, a budget under another, one with a share of what the databases share, an overdraft, or a region that was paid for before. After every claim, refusal and return, what is held is what was taken: at a budget by its holders, and above it by the budget below, an overdraft counted together with what it holds beyond its parent. No budget passes its limit, at no single step does anybody see less held above than below, and nobody gives back more than it took. A chain is never longer than its maximum, so the calls end. So a budget keeps the promise of `Account`, which a reservation rests on (`memory_reservation`). Believed of the port `Books`: that an atomic number and a lock do what the standard library says. The sheet follows the steps of one thread at a time. That the steps of several threads add up is read and not proved: each only adds or takes off its own bytes.",
   "caller_sources": [
-    "rust/crates/budget/src/memory.rs"
+    "rust/crates/budget/src/memory.rs",
+    "rust/crates/budget/src/memory/kinds.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::held::admitted": "rust/crates/budget/src/memory/held.rs",
-    "proof::levels::take_own": "rust/crates/budget/src/memory/levels.rs",
-    "proof::levels::take_both": "rust/crates/budget/src/memory/levels.rs",
-    "proof::levels::give_both": "rust/crates/budget/src/memory/levels.rs",
-    "proof::levels::take_beyond": "rust/crates/budget/src/memory/levels.rs",
-    "proof::levels::give_beyond": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::depth_under": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::level": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::count": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::take_above": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::give_above": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::take_prepaid": "rust/crates/budget/src/memory/levels.rs",
-    "proof::levels::give_prepaid": "rust/crates/budget/src/memory/levels.rs",
-    "proof::laws::a_claim_comes_back_whole": "verification/verus/budget_level/laws.rs",
-    "proof::laws::an_overdraft_gives_back_what_it_took": "verification/verus/budget_level/laws.rs"
+    "proof::levels::shrink": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::take_at": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::give_at": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::settle_at": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::account": "rust/crates/budget/src/memory/levels.rs",
+    "proof::laws::every_use_keeps_the_chain": "verification/verus/budget_level/laws.rs",
+    "proof::laws::returned": "verification/verus/budget_level/laws.rs",
+    "proof::laws::a_claim_goes_back_once": "verification/verus/budget_level/laws.rs",
+    "proof::laws::a_new_budget_stands": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
     "an_admitted_claim_is_not_counted": {
@@ -36,6 +43,40 @@
         }
       ]
     },
+    "a_child_stands_at_the_depth_of_its_parent": {
+      "defect": "A child has the depth of its parent, so a chain has no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "{ Some(parent.depth + 1) }",
+          "replace": "{ Some(parent.depth) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "depth_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_budget_too_deep_keeps_its_limit": {
+      "defect": "A budget under a full chain charges nobody and still admits up to its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "None => Level { up: Up::TooDeep, limit: 0,",
+          "replace": "None => Level { up: Up::TooDeep, limit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lost_race_counts_as_taken": {
       "defect": "The count was moved by another thread, and the claim passes without being counted.",
       "mutate": [
@@ -48,93 +89,59 @@
       "expect": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "function": "take_own",
+          "function": "count",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "an_own_count_never_falls": {
-      "defect": "A budget's own count keeps what was given back.",
+    "a_refused_database_keeps_its_share": {
+      "defect": "The budgets above refuse, and the pool of the databases keeps the bytes of the claim.",
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "let _ = self.0.lower(bytes);",
-          "replace": "let _ = bytes;"
+          "find": "            if out.is_err() {\n                books.give_share(level, share, bytes);\n",
+          "replace": "            if out.is_err() {\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "function": "give_back",
-          "category": "postcondition not satisfied"
+          "function": "take_above",
+          "category": "precondition not satisfied"
         }
       ]
     },
-    "a_refusal_keeps_what_was_taken_above": {
-      "defect": "The budget itself refuses, and the budgets above keep the bytes of the claim.",
+    "an_overdraft_needs_no_turn": {
+      "defect": "An overdraft that is not at its turn goes beyond its parent, and nothing counts it.",
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "            first.give_back(bytes);\n            Err(refusal)",
-          "replace": "            Err(refusal)"
+          "find": "if !books.hold(level, excess, bytes) { return Err(books.lent(level, bytes)); }",
+          "replace": "let _ = books.hold(level, excess, bytes);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "function": "take_both",
-          "category": "postcondition not satisfied"
+          "function": "take_above",
+          "category": "precondition not satisfied"
         }
       ]
     },
-    "the_budgets_above_get_bytes_back_twice": {
-      "defect": "What is given back goes to the budgets above twice.",
+    "a_share_is_never_given_back": {
+      "defect": "What a database gives back stays counted against its share.",
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "    last.give_back(bytes);\n    first.give_back(bytes);\n",
-          "replace": "    last.give_back(bytes);\n    first.give_back(bytes);\n    first.give_back(bytes);\n"
+          "find": "let ghost given = books.sheet(); let ghost second = books.seen(); }\n            books.give_share(level, share, bytes);\n",
+          "replace": "let ghost given = books.sheet(); let ghost second = books.seen(); }\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "function": "give_both",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_refused_overdraft_stays_counted": {
-      "defect": "An overdraft that is not at its turn is refused, and its own count keeps the bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "            own.give_back(bytes);\n            Err(beyond",
-          "replace": "            Err(beyond"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/budget/src/memory/levels.rs",
-          "function": "take_beyond",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_parent_gets_back_what_it_never_gave": {
-      "defect": "The parent of an overdraft gets back also what the overdraft held beyond it.",
-      "mutate": [
-        {
-          "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "above.give_back(bytes - repaid)",
-          "replace": "above.give_back(bytes)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/budget/src/memory/levels.rs",
-          "function": "give_beyond",
-          "category": "postcondition not satisfied"
+          "function": "give_above",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -143,7 +150,7 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "            lease.keep(before, above);\n",
+          "find": "            shrink(level, payer, books, &mut paid, before);\n",
           "replace": ""
         }
       ],
@@ -155,53 +162,155 @@
         }
       ]
     },
-    "a_settled_lease_never_shrinks": {
-      "defect": "A settled budget gives bytes back, and its lease keeps them.",
+    "a_payer_never_gets_the_rest": {
+      "defect": "A lease shrinks, and the payer keeps counting the rest.",
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "lease.keep(left, above)",
-          "replace": "lease.keep(before, above)"
+          "find": "    give_at(payer, books, rest);\n",
+          "replace": ""
         }
       ],
       "expect": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "function": "give_prepaid",
+          "function": "shrink",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_claim_is_not_given_back": {
-      "defect": "A claim that was taken stays taken.",
+    "a_refusal_keeps_what_was_taken_above": {
+      "defect": "The budget itself refuses, and the budgets above keep the bytes of the claim.",
       "mutate": [
         {
-          "file": "verification/verus/budget_level/laws.rs",
-          "find": "Ok(()) => { give_both::<R, A, B>(&mut level.first, &mut level.last, bytes); }",
-          "replace": "Ok(()) => {}"
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "        Err(refusal) => {\n            give_above(level, books, bytes);\n",
+          "replace": "        Err(refusal) => {\n"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/budget_level/laws.rs",
-          "function": "a_claim_comes_back_whole",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "take_at",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "an_overdraft_keeps_its_claim": {
-      "defect": "A claim of an overdraft stays taken.",
+    "only_the_budget_itself_gets_bytes_back": {
+      "defect": "What is given back never reaches the budgets above.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "    give_above(level, books, bytes);\n    #[cfg(verus_keep_ghost)]\n    proof! { then_watched(*level, start, lowered,",
+          "replace": "    #[cfg(verus_keep_ghost)]\n    proof! { then_watched(*level, start, lowered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "give_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_lease_may_grow": {
+      "defect": "A lease that is settled is set to what the budget holds, even where that is more than was paid.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "if shown < paid.bytes() {",
+          "replace": "if shown != paid.bytes() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "settle_at",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_works_on_the_account_of_nobody": {
+      "defect": "A reservation works on an account that shows nothing of what it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "books.work_for(level, bytes);",
+          "replace": "books.work_for(level, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "account",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_is_never_dropped": {
+      "defect": "One of the holders ends without giving back.",
       "mutate": [
         {
           "file": "verification/verus/budget_level/laws.rs",
-          "find": "Ok(()) => { give_beyond::<R, O, A, E>(&mut own, &mut above, &mut beyond, bytes); }",
-          "replace": "Ok(()) => {}"
+          "find": "    books = returned(level, books, two, two);\n",
+          "replace": ""
         }
       ],
       "expect": [
         {
           "file": "verification/verus/budget_level/laws.rs",
-          "function": "an_overdraft_gives_back_what_it_took",
+          "function": "every_use_keeps_the_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_return_never_reaches_the_chain": {
+      "defect": "A holder gives back, and no budget hears of it.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "    give_at(level, &mut books, bytes);\n    books\n",
+          "replace": "    books\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "returned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_same_bytes_go_back_twice": {
+      "defect": "The same bytes go back twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "        give_at(level, &mut books, bytes);\n",
+          "replace": "        give_at(level, &mut books, bytes);\n        give_at(level, &mut books, bytes);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "a_claim_goes_back_once",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_new_budget_owes_for_its_siblings": {
+      "defect": "A new budget counts what its siblings hold as its own.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "sheet.held[parent.depth as int] - paid),\n    }",
+          "replace": "0),\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "a_new_budget_stands",
           "category": "postcondition not satisfied"
         }
       ]

@@ -96,7 +96,7 @@ Each of them reads the ledger from the bucket when it asks, where the masks say 
 - The sketches need no read. The time of the latest erase of each table stays in memory.
 - The audit goes on counting a page without a key as clean. To wait until no kept root names one would let a history window, a pin or a kept copy hold X back for as long as it lasts.
 
-**Not done:** a write that asks whether a deadline of its row ended (`asked_row` in `tx/src/transact/adapter_resolve/deadlines.rs`) still takes the masks of its head. It decides without a wait, so its head has to be made whole before, like that of the guards [below](#a-request-that-starts-before-the-erase). No opening leaves a row out until both are built.
+A write that asks whether a deadline of its row ended (`asked_row` in `tx/src/transact/adapter_resolve/deadlines.rs`) needs no read. It judges the versions that the files hold, and they hold none that a settled erase names. The names only spared it a read, so rows that were left out count as "may be this one" there.
 
 ## Three checks, read to the end
 
@@ -143,7 +143,20 @@ The rows in memory do more than hide. They also answer "was this row erased afte
 So each of them needs one rule: if it starts before the newest settled erase on its own line, it first reads the rows of the ledger from the bucket.
 The entries are still there, so nothing is lost. Such a request takes longer, and its rows count against its own memory.
 For an inherited erase, the line that counts is the reader's: the position of its resolution, which stays in memory.
-To make a forgotten caller impossible, the masks in memory should not answer such a question at all, but return "read the ledger".
+To make a forgotten caller impossible, the masks in memory do not answer such a question at all: `LineageErasures::named_rows` gives the rows only if no entry that the question is about was left out, and else that entry (`LeftInLedger`).
+This covers each reader of the named rows. The masks that hide a version (`table`, `slot`, `erases`) can still be asked without it, and they stay right, because no file holds a version that a settled erase names.
+
+What each of them does with that answer:
+
+| Who asks | What it does |
+|---|---|
+| A feed from a cursor before the erase | reads the rows from the bucket for the page (`CapturedHead::telling`). A caller that forgets it gets an expired cursor or "not known now", never silence |
+| A guard or a witness with a basis before the erase | is refused like one before a retired entry, and its reader reads again. A write decides without a wait, so it reads no bucket |
+| A claim, a closing that may reach the table, a read that opened before the erase | takes it that the erase may have taken the row |
+| Published text statistics before the erase | are left out, and the exact summary answers |
+| A reaction whose source is older than the erase | reads the rows from the bucket once for each gate. The log can still name the row, and no reaction fires for an erased one |
+
+An entry that was retired before this was built says nothing here. There are no users, so an installation is reset.
 
 ## What has to hold before it is built
 

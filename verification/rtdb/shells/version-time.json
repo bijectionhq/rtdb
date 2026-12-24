@@ -314,7 +314,7 @@
       ],
       "require": {
         "a captured read carries the exact version into the primary snapshot and its label declarations": "(?s)RowPrefix::Capped \\{ position, time \\} => \\{\\s*let snapshot = snapshot\\.with_position_cap\\(position\\);\\s*match time \\{\\s*Some\\(time\\) => snapshot\\.with_system_time_cap\\(Some\\(time\\)\\)\\?,\\s*None => snapshot,\\s*\\}.*?let label_version = if reads_suffix \\{ meta\\.head\\(\\)\\.basis\\.version\\(\\) \\} else \\{ cut\\.basis\\.version\\(\\) \\};.*?label_columns_at\\(&meta, label_version\\).*?meta\\.tables_at_version\\(version\\)",
-        "published text epochs cannot cover an exact erase later than the selected version": "if erasures\\.boundaries\\(&key\\.table\\)\\.is_some_and\\(\\|rows\\| \\{\\s*rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|boundary\\| \\{\\s*head\\.meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|erased_at\\| erased_at > at\\)\\s*\\}\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);",
+        "published text epochs cannot cover an exact erase later than the selected version": "let later = \\|issuer, position\\| head\\.meta\\.erase_on_history\\(issuer, position\\)\\.is_none_or\\(\\|erased_at\\| erased_at > at\\);\\s*let Ok\\(named\\) = erasures\\.named_rows\\(&key\\.table, \\|left\\| later\\(left\\.issuer, left\\.position\\)\\) else \\{ return Ok\\(None\\) \\};\\s*if named\\.is_some_and\\(\\|rows\\| rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|boundary\\| later\\(boundary\\.issuer, boundary\\.version\\.0\\)\\)\\) \\{\\s*return Ok\\(None\\);",
         "the row fold is whole at or above its version, otherwise capped by the selected version and optional recorded time": "if cut\\.basis\\.version\\(\\) >= head\\.meta\\.head\\(\\)\\.basis\\.version\\(\\) \\{\\s*Self::Whole\\s*\\} else \\{\\s*Self::Capped \\{ position: cut\\.basis\\.version\\(\\), time: cut\\.recorded_time \\}\\s*\\}",
         "the whole row fold applies neither a version cap nor a time cap": "match RowPrefix::at\\(root, cut\\) \\{\\s*RowPrefix::Whole => snapshot,\\s*RowPrefix::Capped"
       }
@@ -357,7 +357,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "a typed proof checks an erase after its basis on the receiving line even before reflection": "(?s)fn ledger_erase_after\\(.*?entry_after\\(since\\.0, meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.map\\(\\|at\\| at\\.0\\)\\).*?fn inherited_erase_since\\(.*?boundary\\.issuer != meta\\.head\\(\\)\\.basis\\.database_id\\(\\)\\s*&& ledger_erase_after\\(meta, boundary, since\\)"
+        "a typed proof checks an erase after its basis on the receiving line even before reflection": "(?s)fn ledger_erase_after\\(.*?entry_after\\(since\\.0, erase_position\\(meta, issuer, position\\)\\).*?fn inherited_erase_since\\(.*?let inherited = \\|issuer: \\[u8; 16\\], position: u64\\| issuer != meta\\.head\\(\\)\\.basis\\.database_id\\(\\) && ledger_erase_after\\(meta, issuer, position, since\\);.*?Err\\(left\\) => return vec!\\[erase_position\\(meta, left\\.issuer, left\\.position\\)\\],.*?\\.filter\\(\\|boundary\\| inherited\\(boundary\\.issuer, boundary\\.version\\.0\\)\\).*?fn erase_position\\([^{]*\\{\\s*meta\\.erase_on_history\\(issuer, position\\)\\.map\\(\\|at\\| at\\.0\\)"
       }
     },
     {

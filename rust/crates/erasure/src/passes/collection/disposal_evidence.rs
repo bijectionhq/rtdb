@@ -694,7 +694,8 @@ mod tests {
             format!("collection/retired/{id}"), format!("collection/final-retirement/{id}"), format!("collection/claims/{id}")]));
         assert_eq!(swept(SweptWith::Progress), BTreeSet::from([format!("data/test/erase-ledger/{id}"),
             format!("data/test/erase-ledger/pages/{id}"), format!("data/test/erase-ledger/punctured/{id}"),
-            format!("data/test/erase-ledger/settled/{id}"),
+            format!("data/test/erase-ledger/settled/{id}"), format!("data/test/erase-ledger/closed/{id}"),
+            format!("data/test/erase-ledger/closed-pages/{id}"),
             format!("data/test/erase-progress/{id}")]));
         assert_eq!(swept(SweptWith::Ledger), BTreeSet::from([format!("data/test/patches/{id}")]));
     }

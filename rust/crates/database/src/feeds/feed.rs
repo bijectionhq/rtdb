@@ -416,18 +416,20 @@ impl ChangeSource<'_> {
     ) -> Result<Option<u64>> {
         if starts_empty || upper <= after { return Ok(None); }
         let every_table = if tables.is_empty() { self.head.fold().snapshot().tables() } else { Default::default() };
-        let order = &self.head.fold().meta;
-        let database_id = self.head.cut().basis.database_id();
+        let (head, _rows) = self.head.telling(self.storage, |table| tables.is_empty() || tables.contains(table), after.saturating_add(1)).await?;
+        let head = &*head;
+        let order = &head.fold().meta;
+        let database_id = head.cut().basis.database_id();
         let mut erases = BTreeMap::<u64, BTreeSet<(TableRef, bool, EraseLine)>>::new();
         let mut unnamed: Option<u64> = None;
         for table in every_table.iter().chain(tables).filter(|table| table.schema != time_map::SCHEMA) {
-            let erasures = RangeErasures::new(self.head, order, table);
+            let erasures = RangeErasures::new(head, order, table, after.saturating_add(1))?;
             for (iid, at, line) in erasures.boundaries(Iid::MIN..=Iid::MAX) {
                 if within(at, after, upper, false) { erases.entry(at).or_default().insert((table.clone(), shows(at, table, iid), line)); }
             }
             // No change of the page can say which rows such an erase hides, because no record names them yet.
             for at in erasures.closings(|at| within(at, after, upper, false)) {
-                let visibility = crate::visibility::visibility_at_cut(self.head, table, Basis::new(database_id, at));
+                let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(database_id, at));
                 let (reads, may_read) = reads_erased_sample(scope, visibility);
                 if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
                     unnamed = Some(unnamed.map_or(at, |first| first.min(at)));
@@ -438,14 +440,14 @@ impl ChangeSource<'_> {
             if unnamed.is_some_and(|first| first <= at) { break; }
             let mut named = None;
             for (table, shown, line) in erased {
-                let visibility = crate::visibility::visibility_at_cut(self.head, &table, Basis::new(database_id, at));
+                let visibility = crate::visibility::visibility_at_cut(head, &table, Basis::new(database_id, at));
                 let reader = erase_reader(scope, visibility.is_some());
                 let remains = match (reader, scope) {
                     // No batch here recorded the labels of another database's erase.
                     (Reader::Labels, ReaderScope::Scoped { labels }) if line == EraseLine::Own => {
                         let names = match named {
                             Some(names) => names,
-                            None => *named.insert(self.storage.batch_names(self.head, self.memory, labels, at).await?),
+                            None => *named.insert(self.storage.batch_names(head, self.memory, labels, at).await?),
                         };
                         names.map_or(Remains::Unknown, Remains::Recorded)
                     }

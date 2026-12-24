@@ -5,6 +5,14 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
+        "a claim over rows that the masks left in the ledger counts as changed": "let Ok\\(rows\\) = masks\\.named_rows\\(table, \\|left\\| named_after\\(left\\.issuer, left\\.position\\)\\) else \\{ return true \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
         "An inherited binding premise requires its source descendant": "Effect::BindingPremise \\{ adopted_from, \\.\\. \\} if adopted_from.is_none\\(\\) =>\\s*return Err\\(crate::errors::invalid_record\\(\\)\\)"
       }
     },
@@ -375,7 +383,7 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "a resolution lets an ancestor's erase of a posting hide only the postings of the shared history": "if\\s*self\\.shared_postings\\.contains\\(table\\)\\s*\\&\\&\\s*common\\.is_none_or\\(\\|through\\|\\s*boundary\\.version\\.0\\s*>\\s*through\\)\\s*\\{\\s*masks\\.erase_shared\\(iid,\\s*common\\.unwrap_or\\(0\\),\\s*time\\);\\s*continue;\\s*\\}[\\s\\S]*?if\\s*self\\.has_unresolved\\(\\)\\s*\\{\\s*masks\\.shared_postings\\s*=\\s*self\\.boundaries\\.keys\\(\\)\\.filter\\(\\|table\\|\\s*posts_units\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*masks\\.projected\\s*=\\s*None;"
+        "a resolution lets an ancestor's erase of a posting hide only the postings of the shared history": "if\\s*self\\.shared_postings\\.contains\\(table\\)\\s*\\&\\&\\s*common\\.is_none_or\\(\\|through\\|\\s*boundary\\.version\\.0\\s*>\\s*through\\)\\s*\\{\\s*masks\\.erase_shared\\(iid,\\s*common\\.unwrap_or\\(0\\),\\s*time\\);\\s*continue;\\s*\\}[\\s\\S]*?if\\s*self\\.has_unresolved\\(\\)\\s*\\{\\s*masks\\.shared_postings\\s*=\\s*self\\.erased_tables\\(\\)\\.filter\\(\\|table\\|\\s*posts_units\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*masks\\.projected\\s*=\\s*None;"
       }
     },
     {

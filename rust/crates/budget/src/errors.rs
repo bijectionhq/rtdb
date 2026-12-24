@@ -28,6 +28,8 @@ pub const ERASE_READS_TOO_LONG: Code = Code::new("rtdb/erase-reads-too-long", Ki
 pub const ERASE_PAGE_TOO_LARGE: Code = Code::new("rtdb/erase-page-too-large", Kind::Busy(BusyKind::ResourceExhausted));
 /// Another erase of the node holds the memory beyond its budget. The writer waits for it.
 pub const ERASE_RESERVE_LENT: Code = Code::new("rtdb/erase-reserve-lent", Kind::Busy(BusyKind::ResourceExhausted));
+/// A budget stands under more others than `memory::MOST_LEVELS` allows. The code that opened it is wrong, and no limit helps.
+pub const TOO_MANY_BUDGET_LEVELS: Code = Code::new("rtdb/too-many-budget-levels", Kind::Fault(FaultKind::Internal));
 /// A read, or the decision of a write, needs more memory than its budget ever gives. Waiting does not help: a smaller request or a
 /// larger budget does.
 pub const READ_OVER_MEMORY: Code = Code::new(

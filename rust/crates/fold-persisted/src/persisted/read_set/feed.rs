@@ -304,7 +304,9 @@ impl<'a> FeedReader<'a> {
         self.charge.bytes = before;
         self.charge.admission.release(held as u64);
 
-        let erased = self.reader.snapshot.lineage_erasures().boundaries(self.table);
+        // An entry whose rows the masks left in the ledger lies before the window: a feed that starts before it reads them
+        // first, and `RangeErasures::new` refuses one that did not. No file holds a row of such an entry any more.
+        let erased = self.reader.snapshot.lineage_erasures().named_rows(self.table, |_| false).ok().flatten();
         let (needs, pool) = (self.needs, self.reader.storage);
         let mut whole = Vec::new();
         let mut rows = Vec::with_capacity(iids.len());

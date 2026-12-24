@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/database/src/feeds/feed.rs"
+      ],
+      "require": {
+        "the ordinary feed reads the erased rows that its masks left in the ledger": "self\\.head\\.telling\\(self\\.storage, \\|table\\| tables\\.is_empty\\(\\) \\|\\| tables\\.contains\\(table\\), after\\.saturating_add\\(1\\)\\)\\.await\\?;\\s*let head = &\\*head;[\\s\\S]*?RangeErasures::new\\(head, order, table, after\\.saturating_add\\(1\\)\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/ordered_reads.rs"
+      ],
+      "require": {
+        "a page that tells of an erase refuses masks that left its rows in the ledger": "erasures\\.named_rows\\(\\)\\.map_err\\(\\|left\\| rtdb_erase_ledger::erase_ledger::not_known\\([\\s\\S]*?\\)\\)\\?;\\s*Ok\\(erasures\\)[\\s\\S]*?self\\.masks\\.named_rows\\(self\\.table, \\|left\\| self\\.order\\.left_erase_since\\(left, self\\.from\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/statement_read.rs"
       ],
       "require": {
@@ -252,7 +268,7 @@
       ],
       "require": {
         "the Multi feed reads each page on its selected head": "(?s)pub async fn changes\\((?:(?!\\n    \\}).)*?self\\.changes_with_storage\\(request, &self\\.storage, &ReaderScope::Unrestricted, cancellation\\)\\.await(?:(?!\\nimpl ).)*?pub async fn changes_with_storage\\((?:(?!\\n    \\}).)*?request\\.poll_attachment\\(self\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\| read_past_erase\\(None, move \\|\\| async move\\s*\\{\\s*let \\(head, floor\\) = self\\.admitted_change_head\\(\\)\\.await\\?;\\s*let page = change_page\\(self\\.change_source_with\\(&head, storage, floor\\),\\s*request,\\s*scope\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)",
-        "the Multi change source retains its head argument": "fn change_source[^\\n]*-> ChangeSource<'a> \\{\\s*self\\.change_source_with\\(head, &self\\.storage, floor\\)\\s*\\}\\s*fn change_source_with[^\\n]*-> ChangeSource<'a> \\{\\s*let named = head\\.fold\\(\\)\\.erases_named_from\\(\\)\\.map_or\\(0, \\|at\\| at\\.0\\);\\s*ChangeSource \\{ head, storage, memory: &self\\.memory, floor: floor\\.max\\(named\\) \\}"
+        "the Multi change source retains its head argument": "fn change_source[^\\n]*-> ChangeSource<'a> \\{\\s*self\\.change_source_with\\(head, &self\\.storage, floor\\)\\s*\\}\\s*fn change_source_with[^\\n]*-> ChangeSource<'a> \\{\\s*let named = head\\.fold\\(\\)\\.erases_named_from\\(\\|_\\| false\\)\\.map_or\\(0, \\|at\\| at\\.0\\);\\s*ChangeSource \\{ head, storage, memory: &self\\.memory, floor: floor\\.max\\(named\\) \\}"
       }
     },
     {

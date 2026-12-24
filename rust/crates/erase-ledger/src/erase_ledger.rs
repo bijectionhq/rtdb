@@ -275,10 +275,11 @@ fn pages(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
     Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/pages"), issuer)?)
 }
 
-/// Every prefix `issuer`'s ledger lives under in `domain`: its entries, their pages, its puncture records, and the
-/// markers of its settled entries.
-pub fn prefixes(domain: &str, issuer: Uuid) -> Result<[ScopedObjectPath; 4]> {
-    Ok([entries(domain, issuer)?, pages(domain, issuer)?, punctured_prefix(domain, issuer)?, crate::settled::directory(domain, issuer)?])
+/// Every prefix `issuer`'s ledger lives under in `domain`: its entries, their pages, its puncture records, the
+/// markers of its settled entries, and its runs of closed units with their markers.
+pub fn prefixes(domain: &str, issuer: Uuid) -> Result<[ScopedObjectPath; 6]> {
+    Ok([entries(domain, issuer)?, pages(domain, issuer)?, punctured_prefix(domain, issuer)?, crate::settled::directory(domain, issuer)?,
+        crate::closed_units::markers(domain, issuer)?, crate::closed_units::stored(domain, issuer)?])
 }
 
 /// How a refresh reads an ancestor's masking mark.
@@ -1309,6 +1310,17 @@ async fn store_pages(sealing: &UnitStore, domain: &str, issuer: Uuid, position: 
         }
         return Ok(set);
     }
+}
+
+/// Writes an entry that closes `units` and names no row.
+#[cfg(test)]
+pub(crate) async fn enter_units(
+    sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, number: u64, units: &[[u8; 32]],
+) -> Result<()> {
+    write_entry(
+        sealing, domain, issuer, position, number, Timestamp(60), Timestamp(95), None, &[], &[], &BTreeSet::new(), units, &[], &[issuer],
+        EraseInflight::DEFAULT, BTreeSet::new(), Default::default(), None, BTreeSet::new(), BTreeMap::new(), false, None,
+    ).await
 }
 
 /// Writes the exact entry and its subject pages.

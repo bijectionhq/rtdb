@@ -1,6 +1,6 @@
-use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_fold_core::erasure::{LineageErasures, Slot};
+use rtdb_fold_core::erasure::{LeftInLedger, LineageErasures, RowBoundaries, Slot};
 use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_index::section::{SectionKey, front::{RangeFront, Reading}};
@@ -9,7 +9,7 @@ use rtdb_value::index_key::{KeyRange, KeyRanges};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, labels::RowAccess, time::NewestEvent, timestamp::Timestamp, coord::Cut as Basis},
-    rtdb_value::coord::TimedCut as Cut,
+    rtdb_value::coord::{TimedCut as Cut, Version},
 };
 
 mod erase_line;
@@ -191,11 +191,22 @@ pub struct RangeErasures<'a> {
     order: &'a rtdb_fold_persisted::history::DbHead,
     table: &'a TableRef,
     masks: Arc<LineageErasures>,
+    from: Version,
 }
 
 impl<'a> RangeErasures<'a> {
-    pub fn new(head: &CapturedHead, order: &'a rtdb_fold_persisted::history::DbHead, table: &'a TableRef) -> Self {
-        Self { order, table, masks: rtdb_fold_persisted::read::masks(head.fold()) }
+    /// For a page that tells of the versions from `from` on. A head whose masks left rows of a later erase of the table in the
+    /// ledger refuses: its caller reads them first ([`CapturedHead::telling`]).
+    pub fn new(head: &CapturedHead, order: &'a rtdb_fold_persisted::history::DbHead, table: &'a TableRef, from: u64) -> Result<Self> {
+        let erasures = Self { order, table, masks: rtdb_fold_persisted::read::masks(head.fold()), from: Version(from) };
+        erasures.named_rows().map_err(|left| rtdb_erase_ledger::erase_ledger::not_known(format_args!(
+            "the page asks for the rows that the erase at {} took, and its head left them in the ledger", left.position,
+        )))?;
+        Ok(erasures)
+    }
+
+    fn named_rows(&self) -> std::result::Result<Option<&BTreeMap<Iid, RowBoundaries>>, LeftInLedger> {
+        self.masks.named_rows(self.table, |left| self.order.left_erase_since(left, self.from))
     }
 
     fn line(&self, boundary: &rtdb_fold_core::erasure::LedgerBoundary) -> EraseLine {
@@ -208,9 +219,9 @@ impl<'a> RangeErasures<'a> {
         EraseLine::of_position(at, self.order.ancestors().first().map(|parent| parent.forked_at))
     }
 
-    /// Each erased row with the receiving version.
+    /// Each erased row with the receiving version. [`Self::new`] refused where a row that the page tells of is not among them.
     pub fn boundaries(&self, range: std::ops::RangeInclusive<Iid>) -> impl Iterator<Item = (Iid, u64, EraseLine)> + '_ {
-        self.masks.boundaries(self.table).into_iter().flat_map(move |entries| entries.range(range.clone())).flat_map(move |(&iid, boundaries)| {
+        self.named_rows().ok().flatten().into_iter().flat_map(move |entries| entries.range(range.clone())).flat_map(move |(&iid, boundaries)| {
             boundaries.iter().filter_map(move |boundary| {
                 self.order.erase_on_history(boundary.issuer, boundary.version.0).map(|at| (iid, at.0, self.line(boundary)))
             })
@@ -226,7 +237,7 @@ impl<'a> RangeErasures<'a> {
     pub fn boundaries_of(&self, iid: Iid) -> impl Iterator<Item = (u64, bool, EraseLine)> + '_ {
         use rtdb_fold_core::erasure::LedgerTarget;
 
-        self.masks.boundaries(self.table).and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten()
+        self.named_rows().ok().flatten().and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten()
             .filter_map(move |boundary| {
                 let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;
                 let on_shared_line = boundary.issuer == self.order.head().basis.database_id()

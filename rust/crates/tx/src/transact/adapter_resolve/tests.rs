@@ -56,10 +56,10 @@ fn typed_erase_guard_uses_the_receiving_reflection_for_an_issuer_beyond_the_fork
         issuer, version: Version(7), time: Timestamp(100), target: LedgerTarget::Whole { ordinal: 1 },
     };
     let open = DbHead::genesis(child).with_ancestors(issuer, 4, &DbHead::genesis(issuer));
-    assert!(ledger_erase_after(&open, &boundary, Version(8)));
+    assert!(ledger_erase_after(&open, boundary.issuer, boundary.version.0, Version(8)));
     let reflected = open.record_lineage_masks(Version(9), &[(issuer, 7)]);
-    assert!(ledger_erase_after(&reflected, &boundary, Version(8)));
-    assert!(!ledger_erase_after(&reflected, &boundary, Version(9)));
+    assert!(ledger_erase_after(&reflected, boundary.issuer, boundary.version.0, Version(8)));
+    assert!(!ledger_erase_after(&reflected, boundary.issuer, boundary.version.0, Version(9)));
 }
 
 #[test]

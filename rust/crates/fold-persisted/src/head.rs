@@ -624,17 +624,28 @@ impl HeadState {
         Ok(census)
     }
 
-    /// The first version from which a feed of this head names every erase after it: no ledger entry of a later erase is
-    /// retired. None if no ledger of the chain retired an entry.
-    pub fn erases_named_from(&self) -> Option<Version> {
-        self.snapshot().lineage_erasures().retired()
-            .filter_map(|(issuer, through)| self.meta.last_erase_through(issuer, through)).max()
+    /// The first version from which this head names every erase after it: no ledger entry of a later erase is retired, and
+    /// the masks left the rows of none in the ledger for a table that `asked` takes. An erase that this history has not
+    /// reflected yet counts at the head. None if every row is named.
+    pub fn erases_named_from(&self, asked: impl Fn(&TableRef) -> bool) -> Option<Version> {
+        let masks = self.snapshot().lineage_erasures();
+        let retired = masks.retired().filter_map(|(issuer, through)| self.meta.last_erase_through(issuer, through));
+        let left = masks.left_rows().filter(|(table, _)| asked(table))
+            .map(|(_, left)| self.meta.erase_on_history(left.issuer, left.position).unwrap_or(self.meta.head().basis.version()));
+        retired.chain(left).max()
+    }
+
+    /// The tables of which the masks left rows in the ledger that an erase took at `from` or later ([`DbHead::left_erase_since`]).
+    pub fn tables_left_since(&self, from: Version) -> BTreeSet<TableRef> {
+        self.snapshot().lineage_erasures().left_rows().filter(|(_, left)| self.meta.left_erase_since(*left, from))
+            .map(|(table, _)| table.clone()).collect()
     }
 
     /// The last version at which an erase whose ledger entry is retired can have taken effect, if a restore to `cut` can undo
-    /// its wake ([`loses_names`](rtdb_history::row_deadline::restored_wake::loses_names)).
+    /// its wake ([`loses_names`](rtdb_history::row_deadline::restored_wake::loses_names)). The restore reads the rows that the
+    /// masks left in the ledger.
     pub fn unnamed_erase_after(&self, cut: Version) -> Option<Version> {
-        self.erases_named_from().filter(|unnamed| rtdb_history::row_deadline::restored_wake::loses_names(cut.0, unnamed.0))
+        self.erases_named_from(|_| false).filter(|unnamed| rtdb_history::row_deadline::restored_wake::loses_names(cut.0, unnamed.0))
     }
 
     pub fn reflected_erase_prefix(&self, database: [u8; 16]) -> Option<u64> {
@@ -983,7 +994,8 @@ impl HeadState {
         self.meta.definition_at_version(table, cut.basis.version()).map_or(0, |definition| definition.generation)
     }
 
-    /// Checks the erase premise of the particular observation under this admitted head.
+    /// Checks the erase premise of the particular observation under this admitted head. Masks that left the rows of a settled
+    /// erase in the ledger are enough: an erase retires every recorded answer that names one of its rows before it settles.
     pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure) -> Result<()> {
         let masks = self.snapshot().lineage_erasures();
         erasure.check(

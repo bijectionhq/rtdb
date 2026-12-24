@@ -137,7 +137,7 @@ pub(super) fn indexed_guard_selection(
         return Ok(Err(History(ChangeError::Unavailable)));
     }
     let cut = if let Some(since) = since {
-        let system_time = match change_basis_time(view, since)? {
+        let system_time = match change_basis_time(view, &predicate.table.table_ref(), since)? {
             Ok(time) => time,
             Err(error) => return Ok(Err(History(error))),
         };
@@ -371,9 +371,10 @@ fn witness_part_at(
     let meta = view.meta();
     let latest = head.frontier(view.head.applied_version()).0;
     let incarnation = meta.incarnation_at(latest);
+    let selected = witness.selection().table.table_ref();
     let context = witness.check_context(head.basis.database_id(), incarnation, scope);
     if context.is_err()
-        || !basis_held::is_held(since, latest, meta.raised_floor().map(|floor| floor.position), view.head.erases_named_from().map(|named| named.0))
+        || !basis_held::is_held(since, latest, meta.raised_floor().map(|floor| floor.position), view.head.erases_named_from(|table| *table == selected).map(|named| named.0))
         || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
         || meta.check_not_undone(since).is_err()
         || rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err()
@@ -697,9 +698,9 @@ fn definition_changes(view: &View<'_>, definition: rtdb_value::id::Iid, since: C
 }
 
 pub(super) fn ledger_erase_after(
-    meta: &rtdb_fold_persisted::history::DbHead, boundary: &rtdb_fold_core::erasure::LedgerBoundary, since: Version,
+    meta: &rtdb_fold_persisted::history::DbHead, issuer: [u8; 16], position: u64, since: Version,
 ) -> bool {
-    crate::claim_step::entry_after(since.0, meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0))
+    crate::claim_step::entry_after(since.0, erase_position(meta, issuer, position))
 }
 
 /// A ledger erase can take effect without an entry in the local row change index. It touches the rows `selection` pins,
@@ -708,11 +709,17 @@ pub(super) fn inherited_erase_since(view: &View<'_>, table: &TableRef, selection
     !inherited_erases(view, table, selection, since).is_empty()
 }
 
-/// Where each such erase after `since` lies on this history, `None` for one that this history has not reflected yet.
+/// Where each such erase after `since` lies on this history, `None` for one that this history has not reflected yet. An
+/// entry whose rows the masks left in the ledger counts, whatever it named.
 fn inherited_erases(view: &View<'_>, table: &TableRef, selection: &Predicate, since: Version) -> Vec<Option<u64>> {
     let snapshot = view.head.snapshot();
-    let Some(rows) = snapshot.lineage_erasures().boundaries(table) else { return Vec::new(); };
     let meta = view.meta();
+    let inherited = |issuer: [u8; 16], position: u64| issuer != meta.head().basis.database_id() && ledger_erase_after(meta, issuer, position, since);
+    let rows = match snapshot.lineage_erasures().named_rows(table, |left| inherited(left.issuer, left.position)) {
+        Ok(Some(rows)) => rows,
+        Ok(None) => return Vec::new(),
+        Err(left) => return vec![erase_position(meta, left.issuer, left.position)],
+    };
     let class = snapshot.placement(table);
     let places = selection.closed_places().filter(|_| class.placed_by_key_place()).map(|places| places.iter().map(|place| {
         crate::typed::placer::place_in(snapshot.lineage_keys(), class, place)
@@ -723,27 +730,29 @@ fn inherited_erases(view: &View<'_>, table: &TableRef, selection: &Predicate, si
     rows.iter().filter(|(iid, _)| {
         pinned.as_ref().is_none_or(|pinned| pinned.contains(*iid))
             && places.as_ref().is_none_or(|places| places.contains(&rtdb_value::cell::Cell::At(iid.cell()).place()))
-    }).flat_map(|(_, boundaries)| boundaries.iter()).filter(|boundary| {
-        boundary.issuer != meta.head().basis.database_id()
-            && ledger_erase_after(meta, boundary, since)
-    }).map(|boundary| erase_position(meta, boundary)).collect()
+    }).flat_map(|(_, boundaries)| boundaries.iter()).filter(|boundary| inherited(boundary.issuer, boundary.version.0))
+        .map(|boundary| erase_position(meta, boundary.issuer, boundary.version.0)).collect()
 }
 
-fn erase_position(meta: &rtdb_fold_persisted::history::DbHead, boundary: &rtdb_fold_core::erasure::LedgerBoundary) -> Option<u64> {
-    meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0)
+fn erase_position(meta: &rtdb_fold_persisted::history::DbHead, issuer: [u8; 16], position: u64) -> Option<u64> {
+    meta.erase_on_history(issuer, position).map(|at| at.0)
 }
 
 /// The position of each erase after `since` that hid a version of the rows at `keys` from a reader who may hold it. An erase
-/// of a row that the reader cannot have read is not told.
+/// of a row that the reader cannot have read is not told. An entry whose rows the masks left in the ledger is told, since it may
+/// name one of these.
 fn history_erases<'a>(
     view: &View<'_>, table: &TableRef, keys: impl Iterator<Item = &'a [u8]>, since: Cut, scope: &rtdb_value::labels::ReaderScope,
     visibility: Option<&rtdb_value::labels::Visibility>,
 ) -> Result<Vec<Option<u64>>> {
     let erasures = view.head.snapshot().lineage_erasures();
-    let boundaries = erasures.boundaries(table);
     let masks = erasures.table(table);
     let meta = view.meta();
     let since = since.basis.version();
+    let boundaries = match erasures.named_rows(table, |left| ledger_erase_after(meta, left.issuer, left.position, since)) {
+        Ok(boundaries) => boundaries,
+        Err(left) => return Ok(vec![erase_position(meta, left.issuer, left.position)]),
+    };
     let mut recorded = BTreeMap::<u64, Option<bool>>::new();
     // The commit of an erase of this history names the labels that it took from readers. Another's erase names none here.
     let mut told = |place: Option<&[u8]>, own: Option<u64>| -> Result<bool> {
@@ -761,8 +770,8 @@ fn history_erases<'a>(
         let iid = view.reads.entity_iid(table, &entity_id(key))?;
         let place = rtdb_value::place::split_key(key).map(|(place, _)| place);
         if let Some(boundaries) = boundaries.and_then(|rows| rows.get(&iid)) {
-            for boundary in boundaries.iter().filter(|boundary| ledger_erase_after(meta, boundary, since)) {
-                let at = erase_position(meta, boundary);
+            for boundary in boundaries.iter().filter(|boundary| ledger_erase_after(meta, boundary.issuer, boundary.version.0, since)) {
+                let at = erase_position(meta, boundary.issuer, boundary.version.0);
                 if told(place, at.filter(|_| boundary.issuer == meta.head().basis.database_id()))? { erases.push(at); }
             }
         } else if let Some(masks) = masks {

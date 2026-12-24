@@ -36,7 +36,7 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-domain", &["rtdb-value"][..]),
         ("rtdb-effects", &["rtdb-crypto", "rtdb-value"][..]),
         ("rtdb-erase-ledger", &[
-            "rtdb-blob", "rtdb-fold-core", "rtdb-index", "rtdb-keys", "rtdb-layout", "rtdb-lineage", "rtdb-log",
+            "rtdb-blob", "rtdb-fold-core", "rtdb-format", "rtdb-index", "rtdb-keys", "rtdb-layout", "rtdb-lineage", "rtdb-log",
             "rtdb-seal", "rtdb-store", "rtdb-typed", "rtdb-unit-store", "rtdb-value",
         ][..]),
         ("rtdb-fold-core", &["rtdb-budget", "rtdb-history", "rtdb-value"][..]),

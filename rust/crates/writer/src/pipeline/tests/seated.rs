@@ -3254,6 +3254,51 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
     assert!(rtdb_fold_persisted::durable_roots::birth_object(cell.store.as_ref(), COPY).await.unwrap().is_none());
 }
 
+/// Unrun. An attempt stops between the admission of its birth and the birth object, and the parent publishes another root. The
+/// retry is born on the root that the register names, from an awake parent and from a parked one. Another child takes the newest.
+#[tokio::test]
+async fn a_retry_is_born_on_the_root_of_its_admitted_birth() {
+    use rtdb_lineage::lineage::{self, Birth, BornOn, Inherits, NamedRoot};
+    let terms = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed);
+    let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+    for parked in [false, true] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (parent, cold) = born(&cell, &log).await;
+        let mut writer = wake(&cell, &parent, cold).await;
+        writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+        let store = cell.store.as_ref();
+        let from = ForkFrom::Position(writer.head().cut().basis.position());
+        let first = writer.forks().fork_root(CHILD, from).await.unwrap();
+        let (version, time) = first.exact().unwrap();
+        rtdb_lineage::lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
+        lineage::reference_birth_root(store, DATABASE, CHILD, first.point.at, first.point.root).await.unwrap();
+        let root = NamedRoot { owner: DATABASE, at: first.point.at, digest: first.point.root };
+        lineage::record_child(store, DATABASE, CHILD, Birth::fork(version.0, Some(time.0), None), None,
+            BornOn { source: Inherits::Root(root), borrowed: Some(root) }).await.unwrap();
+
+        writer.apply_transaction(&put(2, 2, "later")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap();
+        let mut asked = if parked {
+            let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+            writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+            cell.storage.reader_state(DATABASE).await.unwrap()
+        } else {
+            writer
+        };
+        let (retry, other) = if parked {
+            (asked.forks().cold_fork_point(CHILD, from).await.unwrap(), asked.forks().cold_fork_point(COPY, from).await.unwrap())
+        } else {
+            (asked.forks().fork_root(CHILD, from).await.unwrap(), asked.forks().fork_root(COPY, from).await.unwrap())
+        };
+        assert_eq!((retry.point.at, retry.point.root), (first.point.at, first.point.root));
+        assert_ne!((other.point.at, other.point.root), (first.point.at, first.point.root), "the parent published another root");
+        let image = asked.forks().shared_birth(CHILD, &retry, window, None, terms()).await.unwrap();
+        put_birth_root(store, CHILD, &image, None).await.unwrap();
+        assert!(rtdb_fold_persisted::durable_roots::born_object(store, CHILD).await.unwrap().is_some());
+    }
+}
+
 #[tokio::test]
 async fn a_paused_fork_cannot_borrow_a_replacement_pin_or_publish_below_a_new_fence() {
     use rtdb_lineage::lineage;

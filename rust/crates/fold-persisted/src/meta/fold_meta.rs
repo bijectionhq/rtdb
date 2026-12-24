@@ -618,8 +618,15 @@ impl DbHead {
         self.index.erasure.reflected_erase_at(issuer, position)
     }
 
+    /// Whether the erase that masks left in the ledger can take effect on this history at `from` or later. One that this
+    /// history has not reflected yet can.
+    pub fn left_erase_since(&self, left: rtdb_fold_core::erasure::LeftInLedger, from: Version) -> bool {
+        self.erase_on_history(left.issuer, left.position).is_none_or(|at| at >= from)
+    }
+
     /// The version of each erase that `asked` takes, if it closed its units there and left its rows to later records, and can
-    /// have taken a row of `table`. Once every row is named, the names say whether it did.
+    /// have taken a row of `table`. Once every row is named, the names say whether it did. Names that the masks left in the
+    /// ledger may be of the table.
     pub fn closings_reaching(
         &self, masks: &rtdb_fold_core::erasure::LineageErasures, table: &TableRef, asked: impl Fn(u64) -> bool,
     ) -> impl Iterator<Item = u64> {
@@ -627,9 +634,12 @@ impl DbHead {
             // On another line the rows are named by the record that reflects the erase, and it has no version before that.
             if !self.contains_origin(Basis::new(issuer, at)) || !asked(at) { return None; }
             let names = resolved.is_some_and(|last| {
-                masks.boundaries(table).into_iter().flat_map(|entries| entries.values()).flat_map(|boundaries| boundaries.iter())
-                    .filter_map(|boundary| self.erase_on_history(boundary.issuer, boundary.version.0))
-                    .any(|named| at < named.0 && named <= last)
+                let of_it = |issuer, position| self.erase_on_history(issuer, position).is_some_and(|named| at < named.0 && named <= last);
+                match masks.named_rows(table, |left| of_it(left.issuer, left.position)) {
+                    Ok(rows) => rows.into_iter().flat_map(|entries| entries.values()).flat_map(|boundaries| boundaries.iter())
+                        .any(|boundary| of_it(boundary.issuer, boundary.version.0)),
+                    Err(_) => true,
+                }
             });
             rtdb_typed::changes::reaches_table(resolved.is_some(), names).then_some(at)
         })

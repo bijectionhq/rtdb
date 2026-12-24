@@ -1,0 +1,344 @@
+{
+  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and no entry leaves the ledger before a run holds it. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers.",
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/closed_units.rs",
+    "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::runs::next_run": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+    "proof::runs::cover": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+    "proof::runs::joined_from": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+    "proof::runs::is_due": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+    "proof::runs::may_leave": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+    "proof::pages::word": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+    "proof::pages::pages_for": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+    "proof::pages::page_with": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+    "proof::pages::dealt": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+    "proof::pages::filter_of": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+    "proof::pages::asks_for": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+    "proof::pages::is_in": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+    "proof::pages::gather": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+    "proof::pages::answer": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+    "proof::laws::a_unit_of_a_run_is_answered_closed": "verification/verus/closed_units/laws.rs",
+    "proof::laws::an_unread_page_never_admits": "verification/verus/closed_units/laws.rs",
+    "proof::laws::no_unit_is_refused_that_no_erase_closed": "verification/verus/closed_units/laws.rs",
+    "proof::laws::no_entry_lies_between": "verification/verus/closed_units/laws.rs",
+    "proof::laws::every_entry_that_the_runs_reach_is_in_one": "verification/verus/closed_units/laws.rs",
+    "proof::laws::more_markers_never_answer_for_less": "verification/verus/closed_units/laws.rs",
+    "proof::laws::a_joined_run_leaves_out_no_entry": "verification/verus/closed_units/laws.rs",
+    "proof::laws::a_join_drops_no_unit": "verification/verus/closed_units/laws.rs",
+    "proof::laws::an_entry_leaves_only_behind_its_run": "verification/verus/closed_units/laws.rs",
+    "proof::laws::the_runs_stop_at_the_settled_entries": "verification/verus/closed_units/laws.rs"
+  },
+  "controls": {
+    "a_gap_is_passed_over": {
+      "defect": "A run counts although entries before it are in no run.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "reached < span.to && span.from <= reached + 1",
+          "replace": "reached < span.to"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "function": "next_run",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_runs_say_they_end_later": {
+      "defect": "The runs say that they hold one entry more than the last of them does.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "None => return Cover { runs, entries },",
+          "replace": "None => return Cover { runs, entries: if entries < u64::MAX { entries + 1 } else { entries } },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "function": "cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_runs_pass_the_settled_entries": {
+      "defect": "A run is due where nothing more is settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "held < settled && (awaited ||",
+          "replace": "held <= settled && (awaited ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "function": "is_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_awaited_entry_waits_for_more": {
+      "defect": "An entry that waits to leave the ledger waits for a thousand others.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "(awaited || settled - held >= DUE_ENTRIES)",
+          "replace": "settled - held >= DUE_ENTRIES"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "function": "is_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_leaves_before_its_run": {
+      "defect": "An entry leaves where no run stands or none could be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "Some(through) => position <= through, None => false",
+          "replace": "Some(through) => position <= through, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_leaves_past_the_runs": {
+      "defect": "An entry leaves that the runs do not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "Some(through) => position <= through, None => false",
+          "replace": "Some(_) => true, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_unit_lies_in_another_page": {
+      "defect": "A unit is written to a page where nobody looks for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "out[page].push(unit);",
+          "replace": "out[0].push(unit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "dealt",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_run_drops_its_last_unit": {
+      "defect": "The last unit of a run is in no page.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "        out[page].push(unit);",
+          "replace": "        if at + 1 < units.len() { out[page].push(unit); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "dealt",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_filter_is_built_from_fewer_units": {
+      "defect": "The filter leaves out the last unit of its run.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "        mark_entry(&mut marks, word(&units[at], 8), word(&units[at], 16));",
+          "replace": "        if at + 1 < units.len() { mark_entry(&mut marks, word(&units[at], 8), word(&units[at], 16)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "filter_of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_filter_is_asked_for_other_bytes": {
+      "defect": "The filter is asked for other bytes of the digest than it was built from.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "{ admits_entry(marks, word(unit, 8), word(unit, 16)) }",
+          "replace": "{ admits_entry(marks, word(unit, 0), word(unit, 16)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "asks_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_drops_a_unit": {
+      "defect": "A join leaves out the first unit of the run that it takes in.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "        all.push(more[at]);",
+          "replace": "        if at > 0 { all.push(more[at]); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "gather",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unread_page_says_no": {
+      "defect": "A page that could not be read counts as one that does not hold the unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "                out = Answer::NotKnown;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "answer",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_filter_closes_a_unit": {
+      "defect": "A filter that admits a unit closes it, although its page does not hold the unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "            Said::Read(false) | Said::NotAdmitted => {}",
+          "replace": "            Said::Read(false) => return Answer::Closed,\n            Said::NotAdmitted => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_says_the_opposite": {
+      "defect": "A page says that it holds a unit where another one stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "if digest_is(&page[at], unit) {",
+          "replace": "if !digest_is(&page[at], unit) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "is_in",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_lookup_reads_another_page": {
+      "defect": "A lookup chooses its page by other bytes of the digest than the writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "{ (word(unit, 0) % (pages as u64)) as u32 }",
+          "replace": "{ (word(unit, 8) % (pages as u64)) as u32 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "page_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_small_run_has_no_page": {
+      "defect": "A run of few units has no page.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "{ pages as u32 + 1 }",
+          "replace": "{ pages as u32 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "pages_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_bytes_share_their_place": {
+      "defect": "Two bytes of the digest lie over each other in its number.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "((unit[at + 7] as u64) << 56)\n}\n\n/// How many pages",
+          "replace": "((unit[at + 7] as u64) << 48)\n}\n\n/// How many pages"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "more_runs_are_joined_than_stand": {
+      "defect": "The runs are joined from a place behind the last of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "let mut first = sizes.len();",
+          "replace": "let mut first = usize::MAX;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "function": "joined_from",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}
