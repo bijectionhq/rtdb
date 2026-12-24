@@ -104,7 +104,7 @@ impl FrameCoordinates {
 } // verus!
 
 // Cargo Verus does not know Logkeeper's positions, so what a contract says of them holds in the areas.
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 impl FrameCoordinates {
@@ -171,10 +171,10 @@ impl FrameCoordinates {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FrameCoordinates {
     /// Home's alignment at an authenticated predecessor cut: the line on which the log position `at` holds `version`.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == (0 <= version.0 - at.0 <= i64::MAX),
         out matches Ok(line) ==> line.one_line() && at.0 + line.offset == version.0,
     ))]
@@ -186,7 +186,7 @@ impl FrameCoordinates {
     }
 
     /// The version of the frame at its log position.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == self.versioned(at),
         out matches Ok(version) ==> version.0 == at.0 + self.offset,
     ))]
@@ -198,7 +198,7 @@ impl FrameCoordinates {
     }
 
     /// The log position of a version at this frame's offset.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Some) == (0 <= version.0 - self.offset <= u64::MAX),
         out matches Some(at) ==> at.0 + self.offset == version.0,
     ))]
@@ -210,7 +210,7 @@ impl FrameCoordinates {
     }
 
     /// Does this frame name a strictly earlier cut at the supplied version?
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == (publication.0 <= through.0 || self.versioned(through)),
         out matches Ok(earlier) ==> earlier == (through.0 < publication.0 && through.0 + self.offset == frontier.0),
     ))]
@@ -222,7 +222,7 @@ impl FrameCoordinates {
     }
 
     /// The log position of a version that a record of this stream holds.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == (0 <= version.0 - self.offset <= u64::MAX),
         out matches Ok(at) ==> at.0 + self.offset == version.0,
     ))]
@@ -234,7 +234,7 @@ impl FrameCoordinates {
     }
 
     /// Refuses a record whose version is not the one that this line has at its log position.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == (at.0 + self.offset == version.0),
     ))]
     pub fn check_aligned(&self, at: Lsn, version: Version) -> Result<()> {
@@ -245,7 +245,7 @@ impl FrameCoordinates {
     }
 
     /// What the frame at its log position binds besides its database.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == (self.versioned(at) && has_own_number(self.stream)),
         out matches Ok(address) ==> self.names(at, address),
     ))]
@@ -258,11 +258,11 @@ impl FrameCoordinates {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FrameAddress {
     /// Home's frame at `at` on a line whose versions are its log positions, as in a new database and every fork of one. A
     /// child of a line that an import began starts above its log position, so a birth takes its address from its root.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|line: FrameCoordinates| line.one_line() && line.offset == 0 ==> #[trigger] line.names(at, out),
     ))]
     pub fn birth(at: Lsn) -> Self {

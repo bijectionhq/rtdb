@@ -22,6 +22,7 @@ pub mod frame_header;
 pub mod history_pin;
 pub mod lineage;
 pub mod merkle;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pin_charge;
 mod register;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -6,11 +6,12 @@ use logkeeper_contract::{
     BatchSeal, Checkpoint, CheckpointEvidence, Digest32, Lsn, SegmentGenesis, SegmentHeader, SegmentId, SignKind,
     chain_base, verify_signature,
 };
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SealVerificationError {
     BadSignature,
     BadSpan,
@@ -19,6 +20,7 @@ pub enum SealVerificationError {
 /// A writer seal that verified under its segment's genesis.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct VerifiedSeal {
     segment: SegmentId,
     seal: BatchSeal,
@@ -27,13 +29,14 @@ pub struct VerifiedSeal {
 /// A batch end with its chain digest, including the point before a segment's first batch.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct BatchEnd {
     pub segment: SegmentId,
     pub last: Lsn,
     pub chain: Digest32,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn seeded<C: Fn(SegmentId) -> Digest32>(initial: C, segment: SegmentId, seed: Digest32) -> bool {
     forall|answer: Digest32| #[trigger] initial.ensures((segment,), answer) ==> answer == seed
@@ -57,51 +60,6 @@ pub open spec fn unshown<C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind
     seal: &BatchSeal, segment: SegmentId, base: Lsn, limit: Lsn, key: &Digest32, initial: C, verify: F,
 ) -> bool {
     seal.verification(segment, key, verify, false) || !seal.fits(base, limit) || seal.different_seed(base, segment, initial)
-}
-
-/// What `VerifiedSeal::verify` answers. The segment is one that `identify` names for this genesis, and the key, the base
-/// and the cutoff are those of the genesis.
-pub open spec fn checked_under<
-    I: Fn(&SegmentGenesis) -> SegmentId, C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool,
->(
-    genesis: &SegmentGenesis, seal: &BatchSeal, out: Result<VerifiedSeal, SealVerificationError>,
-    identify: I, initial: C, verify: F,
-) -> bool {
-    exists|segment: SegmentId| #[trigger] identify.ensures((genesis,), segment) && match out {
-        Ok(verified) => {
-            &&& verified.value() == *seal && verified.tip().segment == segment
-            &&& shown(seal, segment, genesis.base, genesis.last_allowed, &genesis.segment_key, initial, verify)
-        },
-        Err(SealVerificationError::BadSignature) => seal.verification(segment, &genesis.segment_key, verify, false),
-        Err(SealVerificationError::BadSpan) =>
-            !seal.fits(genesis.base, genesis.last_allowed) || seal.different_seed(genesis.base, segment, initial),
-    }
-}
-
-/// The batch that a committed checkpoint ends with. A fenced one names none here.
-pub open spec fn committed_batch(checkpoint: &Checkpoint) -> Option<&BatchSeal> {
-    match &checkpoint.evidence {
-        CheckpointEvidence::Committed { batch_seal, .. } => Some(batch_seal),
-        CheckpointEvidence::Sealed { .. } => None,
-    }
-}
-
-/// What `VerifiedSeal::for_checkpoint` answers: whether the seal is shown under the checkpoint's own header, and is the
-/// packet at its cut.
-pub open spec fn opened_under<
-    I: Fn(&SegmentHeader) -> SegmentId, C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool,
->(
-    seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn, out: bool, identify: I, initial: C, verify: F,
-) -> bool {
-    let header = checkpoint.header();
-    exists|kept: VerifiedSeal| #[trigger] identify.ensures((&header,), kept.tip().segment) && kept.value() == *seal && {
-        let cut = at_checkpoint(kept, at, checkpoint.through, checkpoint.chain, committed_batch(checkpoint));
-        if out {
-            cut && shown(seal, kept.tip().segment, header.base, header.last_allowed, &header.segment_key, initial, verify)
-        } else {
-            !cut || unshown(seal, kept.tip().segment, header.base, header.last_allowed, &header.segment_key, initial, verify)
-        }
-    }
 }
 
 impl VerifiedSeal {
@@ -310,6 +268,56 @@ pub proof fn path_residual(a: VerifiedSeal, b: VerifiedSeal)
 }
 }
 
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+/// What `VerifiedSeal::verify` answers. The segment is one that `identify` names for this genesis, and the key, the base
+/// and the cutoff are those of the genesis.
+pub open spec fn checked_under<
+    I: Fn(&SegmentGenesis) -> SegmentId, C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool,
+>(
+    genesis: &SegmentGenesis, seal: &BatchSeal, out: Result<VerifiedSeal, SealVerificationError>,
+    identify: I, initial: C, verify: F,
+) -> bool {
+    exists|segment: SegmentId| #[trigger] identify.ensures((genesis,), segment) && match out {
+        Ok(verified) => {
+            &&& verified.value() == *seal && verified.tip().segment == segment
+            &&& shown(seal, segment, genesis.base, genesis.last_allowed, &genesis.segment_key, initial, verify)
+        },
+        Err(SealVerificationError::BadSignature) => seal.verification(segment, &genesis.segment_key, verify, false),
+        Err(SealVerificationError::BadSpan) =>
+            !seal.fits(genesis.base, genesis.last_allowed) || seal.different_seed(genesis.base, segment, initial),
+    }
+}
+
+/// The batch that a committed checkpoint ends with. A fenced one names none here.
+pub open spec fn committed_batch(checkpoint: &Checkpoint) -> Option<&BatchSeal> {
+    match &checkpoint.evidence {
+        CheckpointEvidence::Committed { batch_seal, .. } => Some(batch_seal),
+        CheckpointEvidence::Sealed { .. } => None,
+    }
+}
+
+/// What `VerifiedSeal::for_checkpoint` answers: whether the seal is shown under the checkpoint's own header, and is the
+/// packet at its cut.
+pub open spec fn opened_under<
+    I: Fn(&SegmentHeader) -> SegmentId, C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool,
+>(
+    seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn, out: bool, identify: I, initial: C, verify: F,
+) -> bool {
+    let header = checkpoint.header();
+    exists|kept: VerifiedSeal| #[trigger] identify.ensures((&header,), kept.tip().segment) && kept.value() == *seal && {
+        let cut = at_checkpoint(kept, at, checkpoint.through, checkpoint.chain, committed_batch(checkpoint));
+        if out {
+            cut && shown(seal, kept.tip().segment, header.base, header.last_allowed, &header.segment_key, initial, verify)
+        } else {
+            !cut || unshown(seal, kept.tip().segment, header.base, header.last_allowed, &header.segment_key, initial, verify)
+        }
+    }
+}
+}
+
+// Logkeeper doesn't show Cargo Verus the genesis, the checkpoint, the hashes or the check of a signature yet, so only the area
+// packet_cover proves these four.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl VerifiedSeal {
     /// Check a seal under the genesis of its segment: the segment, the key, the base and the cutoff are all the genesis's.
@@ -334,87 +342,6 @@ impl VerifiedSeal {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(seal.can_verify(segment, &genesis.segment_key, verify)); }
         Self::checked(segment, genesis.base, genesis.last_allowed, &genesis.segment_key, seal, initial, verify)
-    }
-
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-        requires initial.requires((segment,)), seal.can_verify(segment, key, verify),
-        ensures
-            seal.verification(segment, key, verify, !(out matches Err(SealVerificationError::BadSignature))),
-            out matches Ok(verified) ==> verified.segment == segment && verified.seal == *seal &&
-                seal.last.0 <= limit.0 && seal.commit.0 <= limit.0 &&
-                seal.fits(base, limit) && seal.anchored(base, segment, initial),
-            out matches Err(SealVerificationError::BadSpan) ==>
-                (!seal.fits(base, limit) || seal.different_seed(base, segment, initial)),
-            forall|signed: bool| #[trigger] verdict(seal, segment, key, verify, signed) ==>
-                (out matches Err(SealVerificationError::BadSignature)) == !signed,
-            forall|seed: Digest32, signed: bool| #[trigger] seeded(initial, segment, seed)
-                && #[trigger] verdict(seal, segment, key, verify, signed) ==> {
-                    let valid = seal.fits(base, limit) && (seal.previous_last.0 + 1 == base.0 ==> seal.previous == seed);
-                    &&& (out is Ok) == (signed && valid)
-                    &&& (out matches Err(SealVerificationError::BadSpan)) == (signed && !valid)
-                },
-    ))]
-    fn checked<C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool>(
-        segment: SegmentId, base: Lsn, limit: Lsn, key: &Digest32, seal: &BatchSeal, initial: C, verify: F,
-    ) -> Result<Self, SealVerificationError> {
-        let signed = seal.checked_batch(segment, key, &verify);
-        if !signed {
-            return Err(SealVerificationError::BadSignature);
-        }
-        if !seal.in_segment(base, limit, segment, initial) {
-            return Err(SealVerificationError::BadSpan);
-        }
-        Ok(Self { segment, seal: *seal })
-    }
-
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.tip().segment))]
-    pub(super) fn segment_id(&self) -> SegmentId {
-        self.segment
-    }
-
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures *out == self.value()))]
-    pub fn seal(&self) -> &BatchSeal {
-        &self.seal
-    }
-
-    /// Whether the writer had committed this seal's batch when it signed.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out == (self.value().commit.0 >= self.value().last.0)
-    ))]
-    pub fn committed(&self) -> bool {
-        self.seal.commit.0 >= self.seal.last.0
-    }
-
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out == self.tip(), out.last == self.value().last, out.chain == self.value().chain,
-    ))]
-    pub fn end(&self) -> BatchEnd {
-        BatchEnd { segment: self.segment, last: self.seal.last, chain: self.seal.chain }
-    }
-
-    /// Whether the batch holds the position `at`, so that it is the exact seal of a cut there.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out == (self.value().previous_last.0 < at.0 <= self.value().last.0)
-    ))]
-    pub fn holds(&self, at: Lsn) -> bool {
-        self.seal.holds(at)
-    }
-
-    /// Check the kept seal against the cut and optional committed batch
-    /// of an authenticated checkpoint under this same segment header.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out == at_checkpoint(*self, at, through, *chain, committed)
-    ))]
-    fn opens_checkpoint(
-        &self, at: Lsn, through: Lsn, chain: &Digest32, committed: Option<&BatchSeal>,
-    ) -> bool {
-        let exact = self.seal.last.0 == through.0 && self.seal.chain == *chain;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! { if exact { assert(self.seal.chain =~= *chain); } }
-        exact && self.holds(at) && match committed {
-            None => true,
-            Some(c) => c.commit.0 >= through.0 && self.seal.reseals(c),
-        }
     }
 
     /// Authenticate a retained packet under the checkpoint header and
@@ -455,8 +382,92 @@ impl VerifiedSeal {
             at, checkpoint.through, &checkpoint.chain, committed, initial, verify,
         )
     }
+}
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl VerifiedSeal {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires initial.requires((segment,)), seal.can_verify(segment, key, verify),
+        ensures
+            seal.verification(segment, key, verify, !(out matches Err(SealVerificationError::BadSignature))),
+            out matches Ok(verified) ==> verified.segment == segment && verified.seal == *seal &&
+                seal.last.0 <= limit.0 && seal.commit.0 <= limit.0 &&
+                seal.fits(base, limit) && seal.anchored(base, segment, initial),
+            out matches Err(SealVerificationError::BadSpan) ==>
+                (!seal.fits(base, limit) || seal.different_seed(base, segment, initial)),
+            forall|signed: bool| #[trigger] verdict(seal, segment, key, verify, signed) ==>
+                (out matches Err(SealVerificationError::BadSignature)) == !signed,
+            forall|seed: Digest32, signed: bool| #[trigger] seeded(initial, segment, seed)
+                && #[trigger] verdict(seal, segment, key, verify, signed) ==> {
+                    let valid = seal.fits(base, limit) && (seal.previous_last.0 + 1 == base.0 ==> seal.previous == seed);
+                    &&& (out is Ok) == (signed && valid)
+                    &&& (out matches Err(SealVerificationError::BadSpan)) == (signed && !valid)
+                },
+    ))]
+    fn checked<C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool>(
+        segment: SegmentId, base: Lsn, limit: Lsn, key: &Digest32, seal: &BatchSeal, initial: C, verify: F,
+    ) -> Result<Self, SealVerificationError> {
+        let signed = seal.checked_batch(segment, key, &verify);
+        if !signed {
+            return Err(SealVerificationError::BadSignature);
+        }
+        if !seal.in_segment(base, limit, segment, initial) {
+            return Err(SealVerificationError::BadSpan);
+        }
+        Ok(Self { segment, seal: *seal })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.tip().segment))]
+    pub(super) fn segment_id(&self) -> SegmentId {
+        self.segment
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.value()))]
+    pub fn seal(&self) -> &BatchSeal {
+        &self.seal
+    }
+
+    /// Whether the writer had committed this seal's batch when it signed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.value().commit.0 >= self.value().last.0)
+    ))]
+    pub fn committed(&self) -> bool {
+        self.seal.commit.0 >= self.seal.last.0
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.tip(), out.last == self.value().last, out.chain == self.value().chain,
+    ))]
+    pub fn end(&self) -> BatchEnd {
+        BatchEnd { segment: self.segment, last: self.seal.last, chain: self.seal.chain }
+    }
+
+    /// Whether the batch holds the position `at`, so that it is the exact seal of a cut there.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.value().previous_last.0 < at.0 <= self.value().last.0)
+    ))]
+    pub fn holds(&self, at: Lsn) -> bool {
+        self.seal.holds(at)
+    }
+
+    /// Check the kept seal against the cut and optional committed batch
+    /// of an authenticated checkpoint under this same segment header.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == at_checkpoint(*self, at, through, *chain, committed)
+    ))]
+    fn opens_checkpoint(
+        &self, at: Lsn, through: Lsn, chain: &Digest32, committed: Option<&BatchSeal>,
+    ) -> bool {
+        let exact = self.seal.last.0 == through.0 && self.seal.chain == *chain;
+        #[cfg(verus_keep_ghost)]
+        proof! { if exact { assert(self.seal.chain =~= *chain); } }
+        exact && self.holds(at) && match committed {
+            None => true,
+            Some(c) => c.commit.0 >= through.0 && self.seal.reseals(c),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires initial.requires((segment,)), seal.can_verify(segment, key, verify),
         ensures
             out ==> seal.fits(base, limit) && seal.anchored(base, segment, initial)
@@ -480,7 +491,7 @@ impl VerifiedSeal {
     }
 
     /// Conflicting seals under the same segment include inconsistent re-signatures and overlapping batches.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (self.tip().segment == other.tip().segment && {
             let a = self.value();
             let b = other.value();
@@ -502,11 +513,11 @@ impl VerifiedSeal {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 /// May this image cover the replay start? At the boundary, the caller
 /// checks the predecessor's separate evidence. Above it, the image must
 /// carry this segment's checkpoint at the exact position it skips to.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == spans_image(segment, base, limit, through, owner),
 ))]
 pub fn admits_replay(
@@ -518,10 +529,11 @@ pub fn admits_replay(
     through.0 >= base.0 && id.0 == segment.0 && last.0 == through.0
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl BatchEnd {
     /// Decide whether a checked checkpoint can replace this fenced end.
     /// The caller checks the carried fence and any final packet.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == covers_image(*self, base, root),
     ))]
     pub fn covers_image(&self, base: Lsn, root: Option<BatchEnd>) -> bool {
@@ -530,14 +542,14 @@ impl BatchEnd {
         if r.last.0 != self.last.0 { return false; }
         if r.segment.0 != self.segment.0 { return self.last.0 < base.0; }
         let same = r.chain == self.chain;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { if same { assert(r.chain =~= self.chain); } }
         same
     }
 
     /// The first seal must advance. Each later seal extends the previous batch or
     /// re-signs exactly its span, previous chain, end chain and plaintext root.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == connects(*self, path@, *target),
         final(inspected)@ <= path@.len(),
         forall|i: int| 0 <= i < final(inspected)@ - 1 ==> #[trigger] step(*self, path@, i),
@@ -547,10 +559,10 @@ impl BatchEnd {
     ))]
     pub fn reaches(
         &self, path: &[VerifiedSeal], target: &BatchEnd,
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected: &mut Ghost<nat>,
+        #[cfg(verus_keep_ghost)] inspected: &mut Ghost<nat>,
     ) -> bool {
         let mut i = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= path@.len(),
                 forall|j: int| 0 <= j < i ==> #[trigger] step(*self, path@, j),
@@ -565,24 +577,24 @@ impl BatchEnd {
                 next.seal.reseals(before) || next.seal.links_onto(before)
             };
             if next.segment.0 != self.segment.0 || !linked {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     *inspected = Ghost(i as nat + 1);
                     assert(!step(*self, path@, i as int));
                 }
                 return false;
             }
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 assert(step(*self, path@, i as int));
             }
             i += 1;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { *inspected = Ghost(i as nat); }
         let at = if i == 0 { *self } else { path[i - 1].end() };
         let exact = at.segment.0 == target.segment.0 && at.last.0 == target.last.0 && at.chain == target.chain;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { if exact { assert(at.chain =~= target.chain); } }
         exact
     }

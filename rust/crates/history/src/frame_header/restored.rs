@@ -3,13 +3,13 @@
 #![allow(unexpected_cfgs)]
 
 use crate::basis::marker_bytes;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use crate::lineage::RestoreMark;
 use logkeeper_contract::Lsn;
 use rtdb_value::big_endian as word;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use crate::basis::{RestoreBoundary, RestoreStep, reverse};
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
@@ -17,6 +17,7 @@ use rtdb_value::{coord::Version, timestamp::Timestamp};
 /// `restore_time_micros` is the R127 commit instant assigned to the marker by the writer.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RestoredControlFields {
     pub marker_position: Lsn,
     pub marker_version: Version,
@@ -26,7 +27,7 @@ pub struct RestoredControlFields {
     pub restore_time_micros: Option<i64>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 impl RestoredControlFields {
@@ -50,9 +51,9 @@ impl RestoredControlFields {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RestoredControlFields {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Some <==> value is Some,
             out matches Some(time) ==> value == Some(time.0),
@@ -61,14 +62,14 @@ impl RestoredControlFields {
         match value { Some(time) => Some(Timestamp(time)), None => None }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == self.named(),
     ))]
     fn predecessor(&self) -> Option<u64> {
         match self.previous_marker { Some(p) => Some(p.0), None => None }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == self.projected(),
     ))]
     pub fn link(&self) -> crate::basis::RestoreLink {
@@ -80,7 +81,7 @@ impl RestoredControlFields {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == self.admitted(),
     ))]
     pub fn valid(&self) -> bool {
@@ -89,7 +90,7 @@ impl RestoredControlFields {
     }
 
     /// Every signed field agrees. Destructuring keeps a new field from being ignored.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (*self == *other),
     ))]
     pub fn same(&self, other: &Self) -> bool {
@@ -105,7 +106,7 @@ impl RestoredControlFields {
     }
 
     /// Check this opened record against every newer record read so far.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires reverse::represents(newer, all@),
         ensures
             !(out is Discontinuous) <==>
@@ -131,7 +132,7 @@ impl RestoredControlFields {
     }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 impl RestoredControlFields {
@@ -206,11 +207,11 @@ impl RestoredControlFields {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RestoredControlFields {
     /// The common marker prefix determines the length. Three more words
     /// bind the physical slot, previous version (zero at birth) and commit.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Some <==> self.admitted(),
             out matches Some(raw) ==> raw@ == self.image()
@@ -223,7 +224,7 @@ impl RestoredControlFields {
         bytes.extend_from_slice(&word::encode(self.marker_position.0));
         bytes.extend_from_slice(&word::encode(self.predecessor().unwrap_or(0)));
         bytes.extend_from_slice(&word::encode(self.restore_time_micros? as u64));
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             self.inverse();
             assert(bytes@ =~= self.image());
@@ -231,14 +232,14 @@ impl RestoredControlFields {
         Some(bytes)
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == Self::parse(raw@),
             out matches Some(fields) ==> fields.admitted()
                 && raw@ == fields.image() && raw@.len() == fields.width(),
     ))]
     pub(super) fn read(raw: &[u8]) -> Option<Self> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { reveal(RestoredControlFields::parse); }
         let (mark, tail) = marker_bytes::split(raw)?;
         if tail.len() != 24 { return None; }
@@ -253,10 +254,10 @@ impl RestoredControlFields {
             previous_marker: if name == 0 { None } else { Some(Version(name)) },
             restore_time_micros: Some(time as i64),
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(rest@ =~= tail@.skip(16)); }
         if !fields.valid() { return None; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             fields.inverse();
             assert(time as i64 as u64 == time) by (bit_vector);
@@ -267,7 +268,7 @@ impl RestoredControlFields {
     }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 type Fields = RestoredControlFields;
