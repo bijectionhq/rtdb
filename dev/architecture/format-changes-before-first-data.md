@@ -38,6 +38,12 @@ Four records of the cell name the fence of a suspension by its version too, and 
 | The evidence of a terminal seal or a split (`TerminalSealEvidenceRecord`, also in the annex of the ended head) | the cut by its version (`cut_version`), and the kept seal with the frame at the cut. The digest is `rtdb/terminal-seal-evidence/v3` | A database that an earlier build ended this way answers neither its receipt nor a fork, and a repeat of the order is refused. Nothing is deleted by that |
 | A frozen member of a fence census | `fence_version` in place of `fence` | `ReadFenceRebuild` and the disposal of that member fail |
 
+One more value moved the identity of the transaction batch after the pins of 2026-12-23.
+
+| Record | What changed | What an operator sees with a database of an earlier build |
+|---|---|---|
+| The transaction batch (`rtdb.fold.TxBatch`, `outcome.proto`) | `7e2f86f7ce`: a reaction that settles lost history can name the reason `REASON_ERASED` (4). No earlier value changed | The database is refused with `BehindSchema` when it opens. The new identity is not pinned yet, because only a build can compute it |
+
 **No refusal here deletes anything.** The head stays as it is, and the build that wrote it still reads it. A cell never runs nodes of both builds across this step.
 
 The other records that took the derived codec kept their bytes and close nothing.

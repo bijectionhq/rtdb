@@ -342,6 +342,9 @@ An image of an earlier build is refused, so take a new one after the upgrade.
 * The stored suspension of a head, the order of a drop, the receipts of `Suspend` and `Resume` and the frozen members of a fence rebuild name the fence by its version, in a required field.
 A record of an earlier build is refused, and nothing is deleted by that. Start the cell anew, and never run nodes of both builds across this step.
 
+* `7e2f86f7ce`: the transaction batch has a new identity, because a reaction can now settle lost history for the reason `REASON_ERASED`.
+A database of an earlier build is refused when it opens. Nothing converts it, so start from new databases.
+
 === The fence of a suspension is a version
 
 `Suspend`, `ReadSuspension` and `Resume` answered the place of the fence in the log. Everything else that a client reads or names is a version, and on a database that was imported from another region, or on a fork of one, the two differ.
