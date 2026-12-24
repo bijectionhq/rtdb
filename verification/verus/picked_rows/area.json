@@ -2,8 +2,10 @@
   "summary": "Rows picked from pages. Rows that count as one slice read as that slice of their page. A pick outside its page is refused, and no other one. The rows of one span of each page are these parts of the pages, one after another. Rows that are named over the pages they use, each listed once, read as before.",
   "caller_sources": [
     "rust/crates/columnar/src/batch.rs",
+    "rust/crates/columnar/src/funded.rs",
     "rust/crates/columnar/src/gather.rs",
     "rust/crates/columnar/src/interleave.rs",
+    "rust/crates/columnar/src/kernel.rs",
     "rust/crates/query-operators/src/hash_spill.rs",
     "rust/crates/query-operators/src/keys/selection.rs",
     "rust/crates/query-operators/src/sort/batches.rs",

@@ -611,10 +611,8 @@ pub fn interleave_batches(
         Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection has no input batch")
     })?;
     if first.num_columns() == 0 {
-        for &(batch_idx, row) in indices {
-            if batches.get(batch_idx).is_none_or(|b| row >= b.num_rows()) {
-                return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave row index out of range"));
-            }
+        if !crate::picks::all_held(indices, batches.len(), |batch| batches.get(batch).map_or(0, |batch| batch.num_rows())) {
+            return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave row index out of range"));
         }
         return FundedBatch::zero_columns(Arc::clone(first.schema()), indices.len());
     }

@@ -778,13 +778,10 @@ impl FundedBatch {
                 return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Input batch schemas differ"));
             }
         }
+        let held = crate::picks::all_held(rows, sources.len(), |batch| sources.get(batch).map_or(0, |source| source.num_rows()));
         let mut seen = std::collections::BTreeSet::new();
-        for &(batch, row) in rows {
-            if sources.get(batch).is_none_or(|source| row >= source.num_rows())
-                || !seen.insert((batch, row))
-            {
-                return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection contains an invalid or repeated position"));
-            }
+        if !held || !rows.iter().all(|row| seen.insert(row)) {
+            return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection contains an invalid or repeated position"));
         }
         drop(seen);
         if schema.fields().is_empty() {
