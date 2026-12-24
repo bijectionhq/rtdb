@@ -1,0 +1,121 @@
+{
+  "summary": "The part of valid time that a write reads and stores. A decision that reads its row from the least start on has read all that the write meets, however late it commits. A put row is live at exactly the instants of its interval before its expiry, and a deletion covers the rest. A lifetime ends after the put, or the put is refused.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/candidate.rs",
+    "rust/crates/tx/src/transact/state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::span::least_start": "rust/crates/tx/src/valid_time/span.rs",
+    "proof::span::lives_until": "rust/crates/tx/src/valid_time/span.rs",
+    "proof::span::expires_at": "rust/crates/tx/src/valid_time/span.rs",
+    "proof::laws::a_write_starts_nowhere_below_what_was_read": "verification/verus/row_span/laws.rs",
+    "proof::laws::a_put_row_lives_from_its_start_to_its_end": "verification/verus/row_span/laws.rs"
+  },
+  "controls": {
+    "a_write_may_start_below_what_was_read": {
+      "defect": "A write that starts before its commit is read from the commit on.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "find": "if offset < 0 {",
+          "replace": "if offset < -1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "function": "least_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_start_is_read_alone": {
+      "defect": "A write that starts after its commit is read from the offset itself, whatever the cut is.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "find": "} else { cut }",
+          "replace": "} else { Timestamp(offset) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "function": "least_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_put_is_stored": {
+      "defect": "A row that expired before its interval is stored as live up to its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "find": "if end <= from { return from; }",
+          "replace": "if end <= from { return to; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "function": "lives_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_outlives_its_interval": {
+      "defect": "A row that expires after its interval is stored past it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "find": "if end < to { end } else { to }",
+          "replace": "end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "function": "lives_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_a_lifetime_expires_at_once": {
+      "defect": "A put without an expiry is stored as deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "find": "None => to,",
+          "replace": "None => from,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "function": "lives_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lifetime_of_nothing_is_taken": {
+      "defect": "A put with a lifetime of zero expires at its own commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "find": "if micros == 0 || micros",
+          "replace": "if micros"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "function": "expires_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

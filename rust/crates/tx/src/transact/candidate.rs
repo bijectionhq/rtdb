@@ -1138,18 +1138,6 @@ pub(super) fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Resu
     }
 }
 
-/// Sound lower bound on `valid`'s resolved start instant for any decision time at or after `cut`.
-pub(super) fn valid_lower(valid: Option<ValidTime>, cut: Timestamp) -> Timestamp {
-    match valid {
-        None => cut,
-        Some(ValidTime::Literal(interval)) => interval.lower(),
-        Some(ValidTime::Relative { from: crate::valid_time::ValidTimeBound::Instant(at), .. }) => at,
-        Some(ValidTime::Relative { from: crate::valid_time::ValidTimeBound::TransactionMicros(offset), .. }) => {
-            if offset < 0 { Timestamp(cut.0.saturating_add(offset)) } else { cut }
-        }
-    }
-}
-
 /// The least valid time a decision of `request` at `cut` over `meta` may inspect.
 ///
 /// A decision defaults to complete history (`Timestamp::MIN`) whenever any guard, write, erase, visibility check, or
@@ -1212,12 +1200,12 @@ pub(super) fn read_valid_from(meta: &DbHead, request: &GuardedWrite, cut: Cut) -
                 RowEffect::Put { table, rows, .. } => {
                     fold_table_constraints(table, &mut floor);
                     for row in rows {
-                        floor = floor.min(valid_lower(row.valid, cut.system_time));
+                        floor = floor.min(crate::valid_time::least_start(row.valid, cut.system_time));
                     }
                 }
                 RowEffect::Delete { table, valid, .. } | RowEffect::DeletePlaced { table, valid, .. } => {
                     fold_table_constraints(table, &mut floor);
-                    floor = floor.min(valid_lower(*valid, cut.system_time));
+                    floor = floor.min(crate::valid_time::least_start(*valid, cut.system_time));
                 }
                 RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => return Timestamp::MIN,
             }
@@ -1306,15 +1294,14 @@ pub(super) fn dropped_storage(definition: BranchTable, position: u64) -> BranchT
 
 /// The stored put and trailing deletion, either of which can be absent.
 pub(super) fn put_intervals(valid: Interval, expires_at: Option<Timestamp>) -> Result<(Option<Interval>, Option<Interval>)> {
-    let until = expires_at.map_or(valid.upper(), |at| at.clamp(valid.lower(), valid.upper()));
+    let until = Timestamp(crate::valid_time::lives_until(valid.lower().0, valid.upper().0, expires_at.map(|at| at.0)));
     let live = (until > valid.lower()).then(|| Interval::new(valid.lower(), until)).transpose()?;
     let expired = (until < valid.upper()).then(|| Interval::new(until, valid.upper())).transpose()?;
     Ok((live, expired))
 }
 
 pub(super) fn expiry(time: Timestamp, ttl: u64) -> Result<Timestamp> {
-    let duration = i64::try_from(ttl).ok().filter(|ttl| *ttl > 0);
-    duration.and_then(|ttl| time.0.checked_add(ttl)).map(Timestamp).ok_or_else(|| {
+    crate::valid_time::expires_at(time.0, ttl).map(Timestamp).ok_or_else(|| {
         Anomaly::from_code(crate::errors::INVALID_TTL, "TTL must be a positive interval in the timestamp range")
     })
 }

@@ -11170,3 +11170,16 @@ verification/verus/seat_run/laws.rs	-	verus	keep	r-w1-core	A seat sends one seal
 verification/verus/seat_run/laws.rs	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
 verification/verus/seat_run/proof.rs	-	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
 verification/verus/seat_run/proof.rs	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
+rust/crates/tx/src/valid_time/span.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+verification/verus/row_span/area.json	-	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+verification/verus/row_span/area.json	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+verification/verus/row_span/laws.rs	-	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+verification/verus/row_span/laws.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+verification/verus/row_span/proof.rs	-	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+verification/verus/row_span/proof.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+rust/crates/tx/src/transact/candidate.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+rust/crates/tx/src/transact/state.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+rust/crates/tx/src/valid_time/written.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+rust/crates/value/src/interval_step.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+rust/crates/value/src/time/interval.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+rust/crates/value/src/timestamp.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active

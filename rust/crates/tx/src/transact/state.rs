@@ -11,7 +11,6 @@ use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
 use super::checked::{Appendable, Checked, unrecordable};
-use super::candidate::valid_lower;
 use super::cut_step::{CutSource, claim_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
@@ -2393,7 +2392,7 @@ pub(super) fn read_keys(
     // No commit lies before the head, so a write that begins at its commit begins at the head's time or later.
     let head_time = meta.head().system_time;
     let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>, valid: Option<ValidTime>|
-        rows(table).of(id, locality).map(|iid| row_read(table, iid, valid_lower(valid, head_time).min(head_time)));
+        rows(table).of(id, locality).map(|iid| row_read(table, iid, crate::valid_time::least_start(valid, head_time).min(head_time)));
     let learned = snapshot.contains_table(&crate::typed::routers::router_models_table());
     let erased = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| {
         let iid = rows(table).of(id, locality);

@@ -1,6 +1,8 @@
 use rtdb_value::{error::Result, time::Interval};
 
+mod span;
 mod written;
+pub(crate) use span::{expires_at, least_start, lives_until};
 pub use written::{ValidTime, ValidTimeBound, Written, written};
 
 impl ValidTime {
