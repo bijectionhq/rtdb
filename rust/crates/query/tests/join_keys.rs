@@ -183,7 +183,7 @@ async fn a_side_that_fails_fails_the_join_only_when_a_row_of_the_other_side_asks
 }
 
 #[tokio::test]
-async fn a_key_that_fails_is_excused_by_another_conjunct_that_is_false_for_the_pair() {
+async fn a_key_that_fails_fails_the_join_only_where_every_other_conjunct_is_true() {
     let (left, right) = (kept(0, &[0, 1], true), kept(1, &[1], true));
     let [first, second] = [&left, &right].map(|input| input.schema().fields()[0].expression());
     let inverse = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), first.clone());
@@ -210,6 +210,33 @@ async fn a_key_that_fails_is_excused_by_another_conjunct_that_is_false_for_the_p
 }
 
 #[tokio::test]
+async fn an_unknown_key_beside_one_that_fails_lets_the_failure_go_and_one_that_fails_too_does_not() {
+    let one = || Expr::Literal(Value::I64(1));
+    let zero = || Expr::Literal(Value::I64(0));
+    let (left, right) = (kept(0, &[0], true), kept(1, &[0], true));
+    let [first, second] = [&left, &right].map(|input| input.schema().fields()[0].expression());
+    let inverse = |of: &Expr| Expr::binary(BinaryOp::Divide, one(), of.clone());
+    let equal = |first: Expr, second: Expr| Expr::binary(BinaryOp::Eq, first, second);
+    // NULL for a zero.
+    let absent = |of: &Expr| Expr::Case { branches: vec![(equal(of.clone(), zero()), Expr::Literal(Value::Null))], otherwise: Box::new(of.clone()) };
+    for (condition, fails) in [
+        (Expr::binary(BinaryOp::And, equal(inverse(&first), second.clone()), equal(first.clone(), absent(&second))), false),
+        (Expr::binary(BinaryOp::And, equal(inverse(&second), first.clone()), equal(second.clone(), absent(&first))), false),
+        (Expr::binary(BinaryOp::And, equal(inverse(&first), second.clone()), equal(first.clone(), second.clone())), true),
+        (Expr::binary(BinaryOp::And, equal(inverse(&second), first.clone()), equal(first.clone(), second.clone())), true),
+        (Expr::binary(BinaryOp::And, equal(inverse(&first), second.clone()), equal(first.clone(), inverse(&second))), true),
+        (Expr::binary(BinaryOp::And, equal(inverse(&first), second.clone()), Expr::binary(BinaryOp::Lt, first.clone(), absent(&second))), false),
+    ] {
+        for join_build_rows in [i64::MAX, 0] {
+            let context = join_context(&CancellationToken::new(), join_build_rows);
+            let answer = collect(&join(left.clone(), right.clone(), JoinKind::Full, condition.clone()), &context).await;
+            if fails { assert!(answer.is_err(), "{condition:?}"); } else { assert_eq!(answer.unwrap().len(), 2, "{condition:?}"); }
+            support::assert_spill_released(|| context.spill_bytes()).await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn cached_keys_are_removed_from_matched_and_unmatched_join_outputs() {
     for (kind, expected) in [
         (JoinKind::Inner, vec![vec![Value::I64(1), Value::I64(2)]]),
@@ -230,12 +257,12 @@ async fn cached_keys_are_removed_from_matched_and_unmatched_join_outputs() {
 }
 
 #[tokio::test]
-async fn computed_build_keys_run_before_an_empty_probe_opens() {
+async fn a_build_key_that_fails_fails_no_join_without_a_probe_row() {
     let left = numbers(0, "l", &[0]); let right = numbers(1, "r", &[]);
     let key = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), left.schema().fields()[0].expression());
     let condition = Expr::binary(BinaryOp::Eq, key, right.schema().fields()[0].expression());
     let context = context(&CancellationToken::new());
-    assert!(collect(&join(left, right, JoinKind::Inner, condition), &context).await.is_err());
+    assert!(collect(&join(left, right, JoinKind::Inner, condition), &context).await.unwrap().is_empty());
     support::assert_spill_released(|| context.spill_bytes()).await; assert_eq!(context.memory.used_bytes(), 0);
 }
 

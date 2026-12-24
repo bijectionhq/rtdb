@@ -119,8 +119,9 @@ impl JoinInput {
 ///
 /// The condition is asked only for a pair of rows, so a key that fails is not yet a failure of the query. The row gets NULL
 /// for that key, which matches nothing, and goes into the [`FailedRows`] of its batch. The join asks the condition for each
-/// pair of such a row and a row of the other side. The pair is no match in any case. The failure is raised unless another
-/// conjunct is false for the pair, which is where the query as written can do without the key.
+/// pair of such a row and a row of the other side. The pair is no match in any case. The failure is raised if every other
+/// conjunct that has a value is true for the pair. One that is false or unknown lets it go: the pair is no match whatever the
+/// key is, and a page that another key rules out can be left unread, so the answer must not depend on whether it was.
 pub(crate) struct KeyedBatches {
     input: BoxBatchCursor,
     /// The columns of the side, and then its keys.
@@ -130,8 +131,23 @@ pub(crate) struct KeyedBatches {
     execution: ExpressionExecution,
 }
 
-/// Rows of one side with a key that failed, each with its failure. The key is NULL in `rows`.
-pub(crate) struct FailedRows { pub(crate) rows: ColumnBatch, pub(crate) errors: PaidVec<Anomaly> }
+/// Rows of one side with a key that failed, each with its first failure. The key is NULL in `rows`.
+pub(crate) struct FailedRows {
+    pub(crate) rows: ColumnBatch,
+    pub(crate) errors: PaidVec<Anomaly>,
+    /// Whether each computed key of each row failed, row by row.
+    keys: PaidVec<bool>,
+    /// The columns before the computed keys.
+    width: usize,
+}
+
+impl FailedRows {
+    /// Whether the key in column `position` failed for `row`.
+    pub(crate) fn has_failed(&self, row: usize, position: usize) -> bool {
+        let computed = self.rows.columns.len() - self.width;
+        position.checked_sub(self.width).is_some_and(|key| self.keys[row * computed + key])
+    }
+}
 
 impl KeyedBatches {
     pub(crate) async fn next(&mut self) -> Result<Option<(ColumnBatch, Option<FailedRows>)>> {
@@ -157,7 +173,9 @@ impl KeyedBatches {
         let mut errors = PaidVec::new(memory);
         let mut first_failures = PaidVec::<Option<Anomaly>>::new(memory);
         first_failures.fill_to(batch.len, None)?;
-        for key in keys {
+        let mut failing = PaidVec::<bool>::new(memory);
+        failing.fill_to(batch.len.checked_mul(keys.len()).ok_or_else(size_error)?, false)?;
+        for (index, key) in keys.iter().enumerate() {
             let scope = self.execution.scope()?;
             let mut values = PaidVec::with_capacity(memory, batch.len)?;
             for (row, failure) in first_failures.iter_mut().enumerate() {
@@ -169,6 +187,7 @@ impl KeyedBatches {
                     Err(error) => {
                         context.check_cancelled()?;
                         if failure.is_none() { *failure = Some(error); }
+                        failing[row * keys.len() + index] = true;
                         Value::Null
                     }
                 };
@@ -178,8 +197,10 @@ impl KeyedBatches {
             if let Column::Arrow { field, array, .. } = &column { rtdb_columnar::validate_projected_decimals(field, array.as_ref())?; }
             keyed.append_column(column, reservation, memory)?;
         }
+        let mut of_failed = PaidVec::new(memory);
         for (row, failure) in first_failures.into_iter().enumerate() {
             if let Some(error) = failure {
+                for key in 0..keys.len() { of_failed.push(failing[row * keys.len() + key])?; }
                 failed.push((0, row))?;
                 errors.push(error)?;
             }
@@ -187,7 +208,7 @@ impl KeyedBatches {
         if failed.is_empty() { return Ok((keyed, None)); }
         let columns = (0..keyed.columns.len()).collect::<Vec<_>>();
         let rows = gather_rows(&[&keyed], &failed, &columns, GatherCustody::Compact, memory)?;
-        Ok((keyed, Some(FailedRows { rows, errors })))
+        Ok((keyed, Some(FailedRows { rows, errors, keys: of_failed, width: self.width })))
     }
 }
 

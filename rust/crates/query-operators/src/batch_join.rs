@@ -678,7 +678,7 @@ impl Spec {
         let mut probe = BlockWriter::new(&layout.right.schema, context).await?;
         while let Some((batch, failed)) = input.next().await? {
             batch.validate_readable(context)?;
-            self.ask_failed_builds(&batch).await?;
+            self.ask_failed_builds(&batch, failed.as_ref()).await?;
             probe_failed.extend(failed);
             probe.append(batch, context).await?;
         }
@@ -689,7 +689,7 @@ impl Spec {
             for partition in 0..build.count() {
                 for frame in 0..build.frames(partition)? {
                     let batch = build.read(partition, frame).await?;
-                    for failed in &probe_failed { self.ask_failed(failed, false, &batch).await?; }
+                    for failed in &probe_failed { self.ask_failed(failed, false, &batch, None).await?; }
                 }
             }
         }
@@ -811,7 +811,7 @@ impl Spec {
             for (candidate, ordinal) in table.general_index()?.candidates(hash).enumerate() {
                 context.check_cancelled_at(candidate)?;
                 let (batch, offset) = table.position(ordinal);
-                let Some(keys) = self.residual_keys(table.page(batch), offset, probe, row, probe_key.as_ref(), &equality)? else { continue; };
+                let Some(keys) = self.residual_keys(table.page(batch), offset, probe, row, probe_key.as_ref(), &equality, |_| false)? else { continue; };
                 candidates.push(ResidualCandidate { build: (batch, offset), probe: row, known_key: keys }, memory)?;
             }
             drop(probe_key);
@@ -915,7 +915,7 @@ impl Spec {
             let accepted = if let Some(residual) = residual {
                 self.matches_residual(residual, build, offset, probe, row, key.as_ref(), equality).await?
             } else if self.theta.requires_residual_keys() {
-                let keys = self.residual_keys(build, offset, probe, row, key.as_ref(), equality)?;
+                let keys = self.residual_keys(build, offset, probe, row, key.as_ref(), equality, |_| false)?;
                 if keys == Some(false) { continue; }
                 self.theta.matches((build, offset), (probe, row), self.shape, context.memory())? && keys == Some(true)
             } else {
@@ -934,23 +934,36 @@ impl Spec {
         Ok(matched)
     }
 
-    /// Asks the condition for each pair of a build row with a key that failed and a row of `probe`.
-    async fn ask_failed_builds(&self, probe: &ColumnBatch) -> Result<()> {
-        for failed in &self.failed { self.ask_failed(failed, true, probe).await?; }
+    /// Asks the condition for each pair of a build row with a key that failed and a row of `probe`, of which `failed` are
+    /// those with a key that failed.
+    async fn ask_failed_builds(&self, probe: &ColumnBatch, failed: Option<&FailedRows>) -> Result<()> {
+        for build in &self.failed {
+            self.ask_failed(build, true, probe, None).await?;
+            // A key that failed is NULL among the rows of `probe`, which would let the pair go.
+            if let Some(failed) = failed { self.ask_failed(build, true, &failed.rows, Some(failed)).await?; }
+        }
         Ok(())
     }
 
-    /// Raises the failure of a row of `failed` unless a conjunct of the condition is false for its pair with each row of
-    /// `other`, which is of the other side.
-    async fn ask_failed(&self, failed: &FailedRows, on_build: bool, other: &ColumnBatch) -> Result<()> {
+    /// Raises the failure of a row of `failed` if every conjunct of the condition that has a value is true for its pair with
+    /// a row of `other`, which is of the other side. `other_failed` says which keys failed for the rows of `other`.
+    async fn ask_failed(&self, failed: &FailedRows, on_build: bool, other: &ColumnBatch, other_failed: Option<&FailedRows>) -> Result<()> {
         let beside = self.beside_keys.as_ref().map(|predicate| predicate.prepare(&self.execution)).transpose()?;
         let scratch = self.execution.scope()?;
+        let (own_keys, other_keys) = if on_build { (&self.build_keys, &self.probe_keys) } else { (&self.probe_keys, &self.build_keys) };
         for (row, error) in failed.errors.iter().enumerate() {
             for other_row in 0..other.len {
                 self.work.check_cancelled_at(other_row)?;
                 let (build, build_row, probe, probe_row) = if on_build { (&failed.rows, row, other, other_row) } else { (other, other_row, &failed.rows, row) };
-                match self.pair_truth(beside.as_ref(), build, build_row, probe, probe_row, None, &scratch).await {
-                    Ok(Some(false)) => {}
+                let without_value = |key: usize| failed.has_failed(row, own_keys[key])
+                    || other_failed.is_some_and(|other| other.has_failed(other_row, other_keys[key]));
+                let keys = self.residual_keys(build, build_row, probe, probe_row, None, &scratch, without_value);
+                let truth = match (keys, &beside) {
+                    (Ok(Some(true)), Some(residual)) => self.residual_truth(residual, build, build_row, probe, probe_row, &scratch).await,
+                    (keys, _) => keys,
+                };
+                match truth {
+                    Ok(Some(false) | None) => {}
                     Err(error) if is_of_the_query(&error) => return Err(error),
                     _ => {
                         self.work.check_cancelled()?;
@@ -962,44 +975,46 @@ impl Spec {
         Ok(())
     }
 
+    /// Whether the condition is true for a pair: the keys, and `residual` beside them.
     #[allow(clippy::too_many_arguments)]
     async fn matches_residual(&self, residual: &PreparedResidual<'_>, build: &ColumnBatch, build_row: usize,
         probe: &ColumnBatch, probe_row: usize, probe_key: Option<&Key<'_>>, scratch: &rtdb_budget::allocation::AllocationScope) -> Result<bool> {
-        Ok(self.pair_truth(Some(residual), build, build_row, probe, probe_row, probe_key, scratch).await? == Some(true))
+        let keys = self.residual_keys(build, build_row, probe, probe_row, probe_key, scratch, |_| false)?;
+        if keys == Some(false) { return Ok(false); }
+        // The pair joins when the keys and the residual condition are true together (Lean `Relational.select_conj`).
+        let condition = self.residual_truth(residual, build, build_row, probe, probe_row, scratch).await?;
+        Ok(rtdb_value::truth::and(keys, condition) == Some(true))
     }
 
-    /// The truth of the condition for a pair: the keys, and `residual` beside them where there is one. A key that failed is
-    /// NULL here, so the truth is false only where another conjunct is.
-    #[allow(clippy::too_many_arguments)]
-    async fn pair_truth(&self, residual: Option<&PreparedResidual<'_>>, build: &ColumnBatch, build_row: usize,
-        probe: &ColumnBatch, probe_row: usize, probe_key: Option<&Key<'_>>, scratch: &rtdb_budget::allocation::AllocationScope) -> Result<Option<bool>> {
-        let keys = self.residual_keys(build, build_row, probe, probe_row, probe_key, scratch)?;
-        let Some(residual) = residual.filter(|_| keys != Some(false)) else { return Ok(keys) };
+    /// The truth of the condition beside the keys for a pair.
+    async fn residual_truth(&self, residual: &PreparedResidual<'_>, build: &ColumnBatch, build_row: usize,
+        probe: &ColumnBatch, probe_row: usize, scratch: &rtdb_budget::allocation::AllocationScope) -> Result<Option<bool>> {
         let input = JoinRow { build, build_row, probe, probe_row, sides: residual.sides, admit_dates: self.shape.map(BatchShape::admits_dates) };
         if let Some((period, point)) = residual.period_point
             && let Some(matched) = input.period_contains_point(period, point)
         {
-            return Ok(rtdb_value::truth::and(keys, Some(matched)));
+            return Ok(matched);
         }
         let value = self.execution.evaluate_invocation_row(scratch, &residual.comparison, rtdb_eval::ExpressionRow::Borrowed(&input)).await?;
         let condition = if matches!(value, Value::Null | Value::Undefined) { None } else { Some(rtdb_lang::is_true(&value)?) };
         drop(value);
         scratch.reset()?;
-        // The pair joins when the keys and the residual condition are true together (Lean `Relational.select_conj`).
-        Ok(rtdb_value::truth::and(keys, condition))
+        Ok(condition)
     }
 
     /// The truth of a residual join's equality keys for a pair: the conjunction of each key's equality (`truth::and`),
     /// with an absent key unknown (`truth::absent_equality` under the equality of the hash) whatever the join kind, since
     /// every hash key is an `=` of the ON clause (Lean `Operators.left_join_absent_key_extended`). It stops at the first
-    /// unequal key.
+    /// unequal key, and leaves out the keys that `without_value` holds for.
+    #[allow(clippy::too_many_arguments)]
     fn residual_keys(&self, build: &ColumnBatch, build_row: usize, probe: &ColumnBatch, probe_row: usize,
-        probe_key: Option<&Key<'_>>, equality: &rtdb_budget::allocation::AllocationScope)
-        -> Result<Option<bool>> {
+        probe_key: Option<&Key<'_>>, equality: &rtdb_budget::allocation::AllocationScope,
+        without_value: impl Fn(usize) -> bool) -> Result<Option<bool>> {
         let memory = self.work.memory();
         let nulls = self.hash.equality();
         let mut keys = Some(true);
         for (index, ((&left, &right), &build_first)) in self.build_keys.iter().zip(&self.probe_keys).zip(&self.order).enumerate() {
+            if without_value(index) { continue; }
             let (left, right) = (crate::column_at(build, left)?, crate::column_at(probe, right)?);
             let equal = if let Some(typed) = direct_key_equal(left, build_row, right, probe_row, nulls) {
                 typed
@@ -1351,9 +1366,9 @@ impl BatchCursor for BatchJoin {
                         }
                         Err(error) => return Err(error),
                     };
-                    self.spec.ask_failed_builds(&batch).await?;
+                    self.spec.ask_failed_builds(&batch, failed.as_ref()).await?;
                     if let Some(failed) = failed {
-                        for build in &table.batches { self.spec.ask_failed(&failed, false, build).await?; }
+                        for build in &table.batches { self.spec.ask_failed(&failed, false, build, None).await?; }
                     }
                     let mut outputs = self.spec.probe_batch(&mut table, batch).await?;
                     if outputs.is_empty() {
