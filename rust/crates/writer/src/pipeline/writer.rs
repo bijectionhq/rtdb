@@ -451,7 +451,7 @@ impl Work {
         let lower = seat.witnessed.latest_safe_lower()
             .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()))
             .max(meta.witnessed_lo().unwrap_or(Timestamp::MIN));
-        self.can_use_append_witness(durable, lower, append_ceiling(seat, wall), meta)
+        append_ceiling(seat, wall).is_some_and(|ceiling| self.can_use_append_witness(durable, lower, ceiling, meta))
     }
 
     async fn prepare(
@@ -540,10 +540,11 @@ impl Work {
     }
 }
 
-/// The latest time that a keeper can stamp an append sent now.
-fn append_ceiling(seat: &rtdb_log::segment_log::SeatedLog, wall: &dyn logkeeper_contract::effects::WallClock) -> Timestamp {
-    let max_behind = i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap_or(i64::MAX);
-    Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()).saturating_add(max_behind))
+/// The latest time that a keeper can stamp an append sent now, if this host's clock may propose one.
+fn append_ceiling(
+    seat: &rtdb_log::segment_log::SeatedLog, wall: &dyn logkeeper_contract::effects::WallClock,
+) -> Option<Timestamp> {
+    seat.append_time(wall.now().as_micros(), seat.log.clock_bounds().max_behind_us)
 }
 
 /// Owns the serial writer actor task, isolating it onto a dedicated single-thread runtime when the writer's runtime port

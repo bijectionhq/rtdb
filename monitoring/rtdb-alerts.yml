@@ -77,6 +77,14 @@ groups:
         for: 5m
         annotations:
           summary: The wall clock of a host is more than half a second from the keepers' time
+      - alert: RtdbKeeperTimeBeyondReach
+        expr: increase(rtdb_keeper_time_beyond_reach_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: The keepers agree on a time that is more than ten minutes past what a right clock can tell, and the node refused it. Either two keepers' clocks are wrong together or, right after its start, this node's clock is far behind. Writes that need the keepers' time wait. Compare the clocks before anything is restarted. See monitoring/README.adoc
+      - alert: RtdbNodeClockBehind
+        expr: increase(rtdb_node_clock_behind_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: This node's clock is more than ten minutes behind the keepers' time, so every write on it asks the keepers for its time first and is slower. Repair the time service of the host
       - alert: RtdbWriterEquivocated
         # Two seals of one segment key that cannot lie on one history. The counter is per process, so a restart ends the
         # alert and not the finding: the database stays in quarantine.

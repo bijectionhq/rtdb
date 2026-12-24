@@ -285,6 +285,15 @@ impl SeatedLog {
     /// The segment this writer alone appends to.
     pub fn segment(&self) -> SegmentRef { self.writer.segment() }
 
+    /// The latest time that a keeper can stamp an append sent now, whose clock may be `max_behind_us` late: the time that such
+    /// an append takes. `None` where this host's clock may propose none, since it is too far from the keepers' time: the write
+    /// asks them for its time first. So a wrong clock here moves no commit time past the limit that holds for a round.
+    pub fn append_time(&self, local_wall_us: i64, max_behind_us: u64) -> Option<rtdb_value::timestamp::Timestamp> {
+        let ceiling = self.writer.propose_witness_ceiling(local_wall_us)?;
+        let at = ceiling.saturating_add(i64::try_from(max_behind_us).unwrap_or(i64::MAX));
+        self.log.reaches(at).then_some(rtdb_value::timestamp::Timestamp(at))
+    }
+
     /// Its segment and the tail below it, as one value.
     pub fn stand(&self) -> Arc<crate::seat::Stand> { self.writer.stand() }
 
@@ -1143,13 +1152,13 @@ impl SegmentLog {
         let round_time = timer.elapsed_us().map_err(crate::time::unwitnessed)?;
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| crate::time::unwitnessed("an idle stamp round has no challenge"))?;
-        let round = stamps.verify_online_round(
+        let verified = stamps.verify_online_round(
             &segment.genesis.header(),
             nonce,
             seat.log.verifier.now(),
             round_time,
             seat.log.policy_floor(),
-        ).map_err(crate::time::unwitnessed)?;
+        );
         let mut chains = std::collections::BTreeMap::new();
         chains.insert(segment.genesis.predecessor_end(), logkeeper_contract::chain_base(segment.id));
         for stamp in &stamps.stamps {
@@ -1168,8 +1177,7 @@ impl SegmentLog {
                 return Err(invalid_entry());
             }
         }
-        seat.log.observe_clock_bounds(round.signed_bounds());
-        let round = round.strengthen_policy(seat.log.policy_floor()).map_err(crate::time::unwitnessed)?;
+        let round = seat.log.take_round(verified)?.strengthen_policy(seat.log.policy_floor()).map_err(crate::time::unwitnessed)?;
         seat.require_current().map_err(segment_log_error)?;
         if !seat.stand().same_opening(&stand) { return Err(crate::no_writer()); }
         Ok(IdleTimeSample { opening: stand.opening(), database: self.database, stamps, round, min_strict_floor: None })

@@ -89,11 +89,11 @@ async fn wall_ahead_redecides_with_a_stamp_then_uses_the_learned_offset() {
     let writer = WriterHandle::new(database);
     cell.at(1_000);
     cell.set_keeper_interval(500_000, 500_000);
-    assert!(seat.writer.propose_witness_ceiling(1_000) < 500_000);
+    assert!(seat.writer.propose_witness_ceiling(1_000).unwrap() < 500_000);
     let before = seat.stamp_rounds();
     let first = writer.transact(put(1, 1, "retry")).await.unwrap();
     assert!(first.system_time >= Timestamp(500_000));
-    assert!(seat.writer.propose_witness_ceiling(1_000) > 500_000);
+    assert!(seat.writer.propose_witness_ceiling(1_000).unwrap() > 500_000);
     let rounds = seat.stamp_rounds();
     assert!(rounds > before);
     cell.set_keeper_interval(501_000, 501_000);
@@ -101,6 +101,33 @@ async fn wall_ahead_redecides_with_a_stamp_then_uses_the_learned_offset() {
     assert_eq!(seat.stamp_rounds(), rounds);
     assert!(next.system_time > first.system_time);
     assert!(next.system_time >= Timestamp(501_000));
+}
+
+#[tokio::test]
+async fn a_node_far_behind_asks_for_its_time_until_the_clocks_meet() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    const ELEVEN_MINUTES: i64 = 660_000_000;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let database = cell.writer(DATABASE, 1).await;
+    let seat = database.db_log.seat().unwrap().clone();
+    let writer = WriterHandle::new(database);
+    cell.at(1_000);
+    cell.set_keeper_interval(ELEVEN_MINUTES, ELEVEN_MINUTES);
+    let first = writer.transact(put(1, 1, "refused")).await.unwrap();
+    assert!(first.system_time >= Timestamp(ELEVEN_MINUTES));
+    assert_eq!(seat.writer.propose_witness_ceiling(1_000), None, "the clock here is too far behind to propose a time");
+    let rounds = seat.stamp_rounds();
+    writer.transact(put(2, 2, "stamped")).await.unwrap();
+    assert!(seat.stamp_rounds() > rounds);
+
+    cell.at(ELEVEN_MINUTES + 1_000);
+    writer.transact(put(3, 3, "stamped still")).await.unwrap();
+    assert!(seat.writer.propose_witness_ceiling(ELEVEN_MINUTES).is_some(), "an accepted append opens the path again");
+    let rounds = seat.stamp_rounds();
+    writer.transact(put(4, 4, "append")).await.unwrap();
+    assert_eq!(seat.stamp_rounds(), rounds);
 }
 
 #[tokio::test]

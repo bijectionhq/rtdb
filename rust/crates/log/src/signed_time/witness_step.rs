@@ -8,6 +8,13 @@
 //!
 //! One law holds for all of them: a reported bound is never tighter than what the evidence shows. A floor is one that some
 //! round read, so its span ended at or after it, and an upper end is at or above every one that the evidence gave.
+//!
+//! A time that becomes a commit time has a second law, since what is stored never falls again: with at most one wrong clock,
+//! the keepers' or this host's, it lies no further past the true time than what the keepers signed and one limit allow. A
+//! round's upper end and the ceiling of an append are both held to it (`taken`), from the last instant that is known to have
+//! passed (`carried`). The offset of this host's clock is learned from appends and refusals under the same limit
+//! (`shown`, `learned`).
+//!
 //! `verification/verus/witness_floor` mounts this file. Lean `RecordedTime.keeperAdvance` is the rule of `floor` and
 //! `enclosing`.
 
@@ -46,6 +53,23 @@ verus! {
             Some(prior) if covers => Some(prior as int),
             _ => None,
         }
+    }
+
+    /// The instant `known` after `passed` microseconds, or the end of the signed range.
+    pub open spec fn later(known: int, passed: int) -> int {
+        if known + passed > i64::MAX { i64::MAX as int } else { known + passed }
+    }
+
+    /// How far a clock that read `at` is ahead of one that read `local`.
+    pub open spec fn beyond(at: int, local: int) -> int {
+        if at > local { at - local } else { 0 }
+    }
+
+    /// The offset that an accepted append shows: the least reading of its quorum in full, since a right clock read no less,
+    /// and the greatest, which one wrong clock decides, up to `usual`.
+    pub open spec fn offset_of(local: int, lo: int, hi: int, usual: int) -> int {
+        let most = if beyond(hi, local) > usual { usual } else { beyond(hi, local) };
+        if beyond(lo, local) > most { beyond(lo, local) } else { most }
     }
 
     /// The bounds `(lower, upper)` are true of a span that began at `began` and ended at `ended`.
@@ -106,4 +130,111 @@ pub fn raised(held: i64, at: i64, behind: u64) -> i64 {
     let most = if behind > i64::MAX as u64 { i64::MAX } else { behind as i64 };
     let end = if at > i64::MAX - most { i64::MAX } else { at + most };
     if end > held { end } else { held }
+}
+
+/// What a writer does with the time that it was told.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Taken {
+    /// It may become a commit time, as it was told.
+    Time,
+    /// The keepers told none: too few answered, or their signed bounds do not meet. Another round may tell it.
+    Unknown,
+    /// It lies past `reach`, the last instant that a right clock can tell now. More than one clock is wrong.
+    Beyond { reach: i64 },
+}
+
+/// The instant `known` after `passed` microseconds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == later(known as int, passed as int)))]
+pub fn carried(known: i64, passed: u64) -> i64 {
+    let at = known as i128 + passed as i128;
+    if at > i64::MAX as i128 { i64::MAX } else { at as i64 }
+}
+
+/// Whether the time `told` may become a commit time at `now`, an instant that is known to have passed. Nothing brings a
+/// stored time down again, so one that lies more than `most` past `now` is refused, and never cut to fit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == match told {
+            None => Taken::Unknown,
+            Some(at) => if at <= later(now as int, most as int) {
+                Taken::Time
+            } else {
+                Taken::Beyond { reach: later(now as int, most as int) as i64 }
+            },
+        },
+))]
+pub fn taken(told: Option<i64>, now: i64, most: u64) -> Taken {
+    let reach = carried(now, most);
+    match told {
+        None => Taken::Unknown,
+        Some(at) => if at <= reach { Taken::Time } else { Taken::Beyond { reach } },
+    }
+}
+
+/// How far the keepers' clocks are ahead of this host's, which read `local`, after an append that they accepted with the
+/// readings `lo` to `hi`. `None` where it is more than `most`: this host's clock proposes no commit time then.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires usual <= most, most <= i64::MAX,
+    ensures out == if offset_of(local as int, lo as int, hi as int, usual as int) <= most {
+        Some(offset_of(local as int, lo as int, hi as int, usual as int) as i64)
+    } else {
+        None::<i64>
+    },
+))]
+pub fn shown(local: i64, lo: i64, hi: i64, usual: u64, most: u64) -> Option<i64> {
+    let least = ahead(lo, local);
+    let furthest = ahead(hi, local);
+    let furthest = if furthest > usual as i128 { usual as i128 } else { furthest };
+    let offset = if least > furthest { least } else { furthest };
+    if offset <= most as i128 { Some(offset as i64) } else { None }
+}
+
+/// The offset after all keepers refused an append because their clocks were past its ceiling, `wall` by a quorum of them:
+/// a `margin` more than what they told. `None` where they are more than `most` ahead.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires margin <= i64::MAX - most, most <= i64::MAX,
+    ensures out == if beyond(wall as int, local as int) <= most {
+        Some((beyond(wall as int, local as int) + margin) as i64)
+    } else {
+        None::<i64>
+    },
+))]
+pub fn learned(local: i64, wall: i64, margin: u64, most: u64) -> Option<i64> {
+    let ahead = ahead(wall, local);
+    if ahead <= most as i128 { Some((ahead + margin as i128) as i64) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == beyond(at as int, local as int)))]
+fn ahead(at: i64, local: i64) -> i128 {
+    if at > local { at as i128 - local as i128 } else { 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIMIT: u64 = 600_000_000;
+    const YEAR: i64 = 365 * 86_400 * 1_000_000;
+
+    #[test]
+    fn a_time_is_taken_up_to_the_limit_and_never_cut() {
+        assert_eq!(taken(Some(LIMIT as i64 + 7), 7, LIMIT), Taken::Time);
+        assert_eq!(taken(Some(LIMIT as i64 + 8), 7, LIMIT), Taken::Beyond { reach: LIMIT as i64 + 7 });
+        assert_eq!(taken(None, 7, LIMIT), Taken::Unknown);
+        assert_eq!(taken(Some(i64::MAX), i64::MAX - 1, LIMIT), Taken::Time);
+    }
+
+    #[test]
+    fn the_offset_falls_again_and_one_fast_keeper_moves_it_a_second_at_most() {
+        // A refused append opens a margin above what it told, and the next accepted one gives it back.
+        assert_eq!(learned(1_000, 501_000, 250_000, LIMIT), Some(750_000));
+        assert_eq!(shown(1_000, 1_000, 1_200, 1_000_000, LIMIT), Some(200));
+        assert_eq!(shown(1_000, 1_000, 1_000 + YEAR, 1_000_000, LIMIT), Some(1_000_000));
+        // A host that is behind both readings of a quorum follows them, up to the limit.
+        assert_eq!(shown(0, 300_000_000, 300_000_001, 1_000_000, LIMIT), Some(300_000_000));
+        assert_eq!(shown(0, LIMIT as i64 + 1, LIMIT as i64 + 1, 1_000_000, LIMIT), None);
+        assert_eq!(learned(0, YEAR, 250_000, LIMIT), None);
+        assert_eq!(learned(5_000, 1_000, 250_000, LIMIT), Some(250_000));
+    }
 }

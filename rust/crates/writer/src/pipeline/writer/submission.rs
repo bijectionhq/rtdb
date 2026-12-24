@@ -1207,9 +1207,9 @@ async fn stage_distinct_batch(
     if let Some(writer) = database.seat.phase.serving() {
         advance_prepared_receipts(&writer.pipeline, &mut queued);
     }
-    let append_context = database.seat.phase.serving().zip(database.db_log.seat()).map(|(writer, seat)| {
+    let append_context = database.seat.phase.serving().zip(database.db_log.seat()).and_then(|(writer, seat)| {
         let lower = writer.keeper_time.lower();
-        (lower, append_ceiling(seat, database.options.wall.as_ref()), writer.pipeline.meta())
+        Some((lower, append_ceiling(seat, database.options.wall.as_ref())?, writer.pipeline.meta()))
     });
     let requests = queued.iter_mut()
         .map(|work| decisions::DecisionInput {
@@ -1833,7 +1833,7 @@ mod tests {
         let original = original.await.unwrap().unwrap();
         let later = later.await.unwrap().unwrap();
         let duplicate = duplicate.await.unwrap().unwrap();
-        assert!(seat.writer.propose_witness_ceiling(1_000) > 500_000);
+        assert!(seat.writer.propose_witness_ceiling(1_000).unwrap() > 500_000);
         assert!(original.system_time < later.system_time);
         assert_eq!(later.basis.position(), original.basis.position() + 1);
         assert_eq!(duplicate, Receipt { replayed: true, ..original });
@@ -2877,7 +2877,7 @@ mod tests {
         let writer = WriterHandle::new(database);
         cell.at(1_000);
         cell.set_keeper_interval(500_000, 500_000);
-        assert!(seat.writer.propose_witness_ceiling(1_000) < 500_000, "the keepers refuse the first group by their clock");
+        assert!(seat.writer.propose_witness_ceiling(1_000).unwrap() < 500_000, "the keepers refuse the first group by their clock");
 
         gate.arm();
         let (first, first_reply) = oneshot::channel();

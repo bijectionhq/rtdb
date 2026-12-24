@@ -22,7 +22,7 @@ use rtdb_effects::plan::drive;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
-use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, link}, roll_lead, segment_log::{Claimed, SealedGroup}};
+use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, link}, roll_lead, segment_log::{Claimed, SealedGroup}, signed_time::witness_step};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod claims;
@@ -358,8 +358,10 @@ impl Stand {
     }
 }
 
-const DEFAULT_WITNESS_MARGIN_US: i64 = 250_000;
-const MAX_ADAPTIVE_MARGIN_US: i64 = 1_000_000;
+const DEFAULT_WITNESS_MARGIN_US: u64 = 250_000;
+const MAX_ADAPTIVE_MARGIN_US: u64 = 1_000_000;
+/// The offset of a clock that is further behind the keepers' than the limit allows.
+const OUT_OF_LIMIT: i64 = i64::MAX;
 
 impl Seat {
     pub(crate) fn accepts_epoch(&self, epoch: u64) -> bool {
@@ -382,20 +384,32 @@ impl Seat {
         self.stand().owns_segment(segment)
     }
 
-    /// A proposal for an inclusive append bound. Only signed replies establish time.
-    pub fn propose_witness_ceiling(&self, local_wall_us: i64) -> i64 {
-        local_wall_us.saturating_add(self.clock_offset_us.load(Ordering::Relaxed).max(0))
-            .saturating_add(DEFAULT_WITNESS_MARGIN_US)
+    /// A proposal for an inclusive append bound. Only signed replies establish time. `None` while this host's clock is too far
+    /// behind the keepers' to propose any: a write asks them for its time first.
+    pub fn propose_witness_ceiling(&self, local_wall_us: i64) -> Option<i64> {
+        let offset = self.clock_offset_us.load(Ordering::Relaxed);
+        (offset != OUT_OF_LIMIT).then(|| local_wall_us.saturating_add(offset).saturating_add(DEFAULT_WITNESS_MARGIN_US as i64))
     }
 
+    /// Whether [`Self::propose_witness_ceiling`] proposes nothing.
+    pub fn proposes_no_ceiling(&self) -> bool { self.clock_offset_us.load(Ordering::Relaxed) == OUT_OF_LIMIT }
+
+    /// The offset is what the last accepted append shows, so it falls as well as grows.
     pub fn observe_append_witness(&self, decided_wall_us: i64, witness: logkeeper_contract::TimeWitness) {
-        let offset = witness.hi.saturating_sub(decided_wall_us).max(0).min(MAX_ADAPTIVE_MARGIN_US);
-        self.clock_offset_us.fetch_max(offset, Ordering::Relaxed);
+        self.set_clock_offset(witness_step::shown(
+            decided_wall_us, witness.lo, witness.hi, MAX_ADAPTIVE_MARGIN_US, crate::wall_gap::TIME_LIMIT_US,
+        ));
     }
 
+    /// Every keeper refused an append whose ceiling a quorum's clocks had passed, at `wall_us` or later.
     pub fn observe_wall_ahead(&self, local_wall_us: i64, wall_us: i64) {
-        let offset = wall_us.saturating_sub(local_wall_us).max(0).saturating_add(DEFAULT_WITNESS_MARGIN_US);
-        self.clock_offset_us.fetch_max(offset, Ordering::Relaxed);
+        self.set_clock_offset(witness_step::learned(
+            local_wall_us, wall_us, DEFAULT_WITNESS_MARGIN_US, crate::wall_gap::TIME_LIMIT_US,
+        ));
+    }
+
+    fn set_clock_offset(&self, offset: Option<i64>) {
+        self.clock_offset_us.store(offset.unwrap_or(OUT_OF_LIMIT), Ordering::Relaxed);
     }
 
     /// Acquires a `Hot` seal for `log` over the head `decided`, whose control section must still stand.

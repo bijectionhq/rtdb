@@ -101,6 +101,9 @@ pub const TAIL_BEYOND_ROOT: Code = Code::new("rtdb/tail-beyond-root", Kind::Conf
 pub const UNKNOWN_DATABASE: Code = Code::new("rtdb/unknown-database", Kind::NotFound(NotFoundKind::NoHead));
 pub const UNKNOWN_KEEPER: Code = Code::new("rtdb.log/unknown-keeper", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNPROVEN_LOSS: Code = Code::new("rtdb/unproven-loss", Kind::Incorrect(IncorrectKind::Invalid));
+/// The keepers agree on a time that lies further past the last known one than any right clock can tell. It is an incident:
+/// more than one clock of the cell is wrong, or this node's own. No time is taken from it.
+pub const BEYOND_REACH: Code = Code::new("rtdb.clock/beyond-reach", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const UNWITNESSED: Code = Code::new("rtdb.clock/unwitnessed", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The code of an append a keeper answered as equivocation: an incident, since two processes hold one writer key.
 pub const WRITER_EQUIVOCATED: Code = Code::new("rtdb/writer-equivocated", Kind::Interrupted(InterruptedKind::Equivocated));

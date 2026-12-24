@@ -50,6 +50,10 @@ class WriterShellTests(ShellCase):
             ("let stamps = stand.last_append_stamps()?;",),
         )
         self.check_rejected_replacements(
+            "exact-before-fence", "a round becomes a time only within reach",
+            "return Err(Anomaly::from_code(crate::errors::BEYOND_REACH,", ("drop(Anomaly::from_code(crate::errors::BEYOND_REACH,",),
+        )
+        self.check_rejected_replacements(
             "n1-idle-floor", "append lower bounds are group minima and fold monotonically",
             "prev.durable_fact().max_floor(folded.durable_fact())", ("folded.durable_fact()",),
         )

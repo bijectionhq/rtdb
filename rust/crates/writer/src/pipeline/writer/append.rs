@@ -902,7 +902,9 @@ impl Writes<'_> {
         if !acknowledged::belongs_to(&cut, self.database.db_log.database_id(), writer_epoch.epoch) {
             return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
         }
-        if frames.iter().any(|frame| frame.write.witness_ceiling.is_some()) {
+        // A closed path has no ceiling left to learn from, so there every accepted append says whether the clocks meet again.
+        let proposes_none = self.database.db_log.seat().is_some_and(|seat| seat.writer.proposes_no_ceiling());
+        if proposes_none || frames.iter().any(|frame| frame.write.witness_ceiling.is_some()) {
             let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
             let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min()
                 .unwrap_or_else(|| self.database.options.wall.now().as_micros());

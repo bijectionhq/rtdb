@@ -1,5 +1,5 @@
 // What a run of appends keeps of its keepers' readings (`rtdb_log::signed_time::WitnessedTime`).
-use crate::witness_step::{bounds, enclosing, floor, joined, latest, raised};
+use crate::witness_step::{Taken, beyond, bounds, carried, enclosing, floor, joined, latest, learned, offset_of, raised, shown, taken};
 use vstd::prelude::*;
 
 verus! {
@@ -45,6 +45,39 @@ pub fn a_met_round_is_no_tighter_than_its_evidence(
 {
     let (lower, _) = floor(held, covers, round.0);
     (lower, enclosing(lower, round.1))
+}
+
+/// A time that a writer takes lies no more than the limit past the true time, whoever told it and however wrong their clocks
+/// are: what was known to have passed did pass, and the clock that measured the wait since then ran no faster than the time.
+/// Its own error is the premise's, so it adds to the limit.
+pub fn no_time_is_taken_far_past_the_true_one(
+    told: Option<i64>, known: i64, passed: u64, most: u64, Ghost(truth): Ghost<int>,
+) -> (out: Option<i64>)
+    requires known + passed <= truth,
+    ensures
+        out matches Some(at) ==> told == Some(at) && at <= truth + most,
+        told matches Some(at) ==> at <= known + passed + most && at < i64::MAX ==> out == Some(at),
+{
+    match taken(told, carried(known, passed), most) {
+        Taken::Time => told,
+        Taken::Unknown => None,
+        Taken::Beyond { .. } => None,
+    }
+}
+
+/// One wrong keeper opens no far ceiling. The least reading of a quorum and the wall that a quorum passed are both at or
+/// below what some right clock read, `right`, so the offset is no more than the right clock's own, or the usual one.
+pub fn one_keeper_moves_no_offset_far(
+    local: i64, lo: i64, hi: i64, wall: i64, usual: u64, margin: u64, most: u64, Ghost(right): Ghost<int>,
+) -> (out: (Option<i64>, Option<i64>))
+    requires lo <= right, wall <= right, usual <= most, most <= i64::MAX, margin <= i64::MAX - most,
+    ensures
+        out.0 matches Some(offset) ==> 0 <= offset <= most
+            && (offset <= usual || offset <= beyond(right, local as int)),
+        out.1 matches Some(offset) ==> 0 <= offset <= most + margin
+            && offset <= beyond(right, local as int) + margin,
+{
+    (shown(local, lo, hi, usual, most), learned(local, wall, margin, most))
 }
 
 /// The upper end of a round covers its lower end and every one of its readings.

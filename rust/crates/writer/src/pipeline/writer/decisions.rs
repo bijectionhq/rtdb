@@ -255,13 +255,11 @@ impl GroupClock {
         // wall-clock path would keep the predecessor above the erase's next ceiling (`erase_hold`, history 2).
         let erase_waits = database.write_state.erase_hold
             .closes_append_bound(database.seat.phase.serving().map(|writer| writer.keeper_time.witnessed_lower()));
-        if append_may_witness(append_witness, erase_waits, request.uses_erasure()) && let Some(bounds) = authenticated_bounds {
+        let local = database.options.wall.now().as_micros();
+        if append_may_witness(append_witness, erase_waits, request.uses_erasure()) && let Some(bounds) = authenticated_bounds
+            && let Some(proposed) = database.db_log.seat().ok_or_else(no_writer)?.append_time(local, bounds.max_behind_us)
+        {
             let append_max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
-            let seat = database.db_log.seat().ok_or_else(no_writer)?;
-            let local = database.options.wall.now().as_micros();
-            let proposed = Timestamp(
-                seat.writer.propose_witness_ceiling(local).saturating_add(append_max_behind),
-            );
             let lower = database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
             let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
             let census_moment = proposed.max(lower).max(writer.census_floor());

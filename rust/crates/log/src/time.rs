@@ -328,14 +328,13 @@ impl crate::segment_log::SeatedLog {
         let round_time = timer.elapsed_us().map_err(unwitnessed)?;
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
-        let round = stamps.verify_online_round(
+        let round = self.log.take_round(stamps.verify_online_round(
             &stand.segment.genesis.header(),
             nonce,
             self.log.verifier.now(),
             round_time,
             self.log.policy_floor(),
-        ).map_err(unwitnessed)?;
-        self.log.observe_clock_bounds(round.signed_bounds());
+        ))?;
         if let Some((gap, begun)) = wall { gap.end(begun, round.online_bounds()); }
         Ok(Arc::new(Stamp {
             opening: stand.opening(),
@@ -466,13 +465,12 @@ impl KeeperTime {
         let timer = RoundTimer::start(self.log.monotonic.as_ref()).map_err(unwitnessed)?;
         let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
         let round_time = timer.elapsed_us().map_err(unwitnessed)?;
-        let round = witnessed.verify_online_round(
+        let round = self.log.take_round(witnessed.verify_online_round(
             &self.log.db.cell,
             self.log.verifier.now(),
             round_time,
             requested_floor,
-        ).map_err(unwitnessed)?;
-        self.log.observe_clock_bounds(round.signed_bounds());
+        ))?;
         if let Some((gap, begun)) = wall { gap.end(begun, round.online_bounds()); }
         let final_floor = self.log.policy_floor().join(requested_floor);
         let round = round.strengthen_policy(final_floor).map_err(unwitnessed)?;
@@ -524,6 +522,33 @@ pub(crate) fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
 }
 
 impl crate::DatabaseLog {
+    /// The one way from a verified round, of a segment or of the cell, to a time that this process uses. Logkeeper refused it
+    /// if the keepers' signed bounds do not meet: the time is unknown, and the caller asks again. A round that tells a time
+    /// beyond reach is an incident ([`crate::errors::BEYOND_REACH`]).
+    pub(crate) fn take_round(
+        &self, round: logkeeper_contract::ReadResult<logkeeper_contract::VerifiedClockRound>,
+    ) -> Result<logkeeper_contract::VerifiedClockRound> {
+        if let Some(gap) = self.wall_gap.as_deref() {
+            let now = self.monotonic.through_suspend().ok_or_else(|| unwitnessed("the clock that counts a suspend is gone"))?;
+            let told = round.as_ref().ok().map(|round| round.online_bounds());
+            if let witness_step::Taken::Beyond { .. } = gap.take(told, now, self.clock_bounds().max_rate_ppm) {
+                return Err(Anomaly::from_code(crate::errors::BEYOND_REACH,
+                    "The keepers agree on a time that no right clock can tell. Compare the clocks of the keepers and of this node"));
+            }
+        }
+        let round = round.map_err(unwitnessed)?;
+        self.observe_clock_bounds(round.signed_bounds());
+        Ok(round)
+    }
+
+    /// Whether an append may take a time that this host's clock proposes. A process that measures its wall clock holds it to
+    /// the limit of a round.
+    pub(crate) fn reaches(&self, at_us: i64) -> bool {
+        self.wall_gap.as_deref().is_none_or(|gap| {
+            gap.reaches(at_us, self.monotonic.through_suspend(), self.clock_bounds().max_rate_ppm)
+        })
+    }
+
     /// Keeper-witnessed time from the round a live settlement of `segment` answered `Undecided` with
     /// (`Writer::settle_live`), measured by `timer`, started before the call that ran it: a measurement longer than the
     /// round only widens the interval. The round's nonce was drawn for it, so it is online evidence like a stamp round's.
@@ -534,14 +559,13 @@ impl crate::DatabaseLog {
         }
         let nonce = round.nonce.as_ref().filter(|nonce| **nonce != [0; 32])
             .ok_or_else(|| unwitnessed("a settlement round has no challenge"))?;
-        let verified = round.verify_online_round(
+        let verified = self.take_round(round.verify_online_round(
             &segment.genesis.header(),
             nonce,
             self.verifier.now(),
             round_time,
             self.policy_floor(),
-        ).map_err(unwitnessed)?;
-        self.observe_clock_bounds(verified.signed_bounds());
+        ))?;
         let verified = verified.strengthen_policy(self.policy_floor()).map_err(unwitnessed)?;
         KeeperTime::new(self).advance_online(verified.online_bounds())
     }
@@ -760,56 +784,93 @@ mod tests {
         });
     }
 
+    /// A pool's log over `keepers`. With `gap` it holds each time to the limit.
+    fn pool_log(keepers: &logkeeper_testkit::MemoryKeepers, gap: Option<Arc<crate::wall_gap::WallGap>>) -> crate::DatabaseLog {
+        use logkeeper_contract::{CellId, NoRoots, NodeId, Scope};
+
+        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+        let tier = crate::keeper::LogTier::new(
+            crate::keeper::KeeperBoundary::standard(
+                keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), crate::keeper::Placement::Static(keepers.members()),
+            ),
+            Arc::new(logkeeper::MemoryRegisters::new()), cell.clone(), pool.clone(), 1_000,
+            logkeeper::LogConfig::new(Duration::from_millis(1_000)), keepers.identities(),
+            Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(NoRoots),
+            crate::keeper::node_ports(&rtdb_effects::system::effects()),
+        ).unwrap();
+        let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool });
+        match gap {
+            Some(gap) => log.with_wall_gap(gap),
+            None => log,
+        }.database(uuid::Uuid::from_u128(2))
+    }
+
+    fn three_keepers() -> logkeeper_testkit::MemoryKeepers {
+        logkeeper_testkit::MemoryKeepers::new(3, 3, 1_000).in_cell(logkeeper_contract::CellId::new("cell").unwrap()).unwrap()
+    }
+
     #[test]
     fn keeper_time_rejects_three_way_disagreement_beyond_x7_bounds() {
-        use logkeeper_contract::{CellId, KeeperId, NodeId, NoRoots, Scope};
-        use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+        use logkeeper_contract::KeeperId;
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
-            rtdb_effects::deterministic::Seed(19),
-            rtdb_effects::deterministic::FaultPlan::empty(),
-        )
-        .unwrap();
+            rtdb_effects::deterministic::Seed(19), rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
         det.block_on(async {
-            let cell = CellId::new("cell").unwrap();
-            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
-            let pool = logkeeper_testkit::test_pool("pool");
-            let tier = crate::keeper::LogTier::new(
-                crate::keeper::KeeperBoundary::standard(
-                    keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()),
-                    crate::keeper::Placement::Static(keepers.members()),
-                ),
-                Arc::new(logkeeper::MemoryRegisters::new()),
-                cell.clone(),
-                pool.clone(),
-                1_000,
-                logkeeper::LogConfig::new(Duration::from_millis(1_000)),
-                keepers.identities(),
-                Arc::new(MemorySegmentKeys::new()),
-                Arc::new(NoRoots),
-                crate::keeper::node_ports(&rtdb_effects::system::effects()),
-            )
-            .unwrap();
-            let scope = Scope { cell, pool };
-            let db_log = crate::PoolLog::new(
-                tier.log().unwrap(),
-                keepers.identities(),
-                crate::CellLimits::TEST_DEFAULT,
-                scope,
-            )
-            .database(uuid::Uuid::from_u128(2));
-            let kt = KeeperTime::new(&db_log);
-
-            // Skew two keepers in opposite directions past X-7 (no 2-of-3 cluster fits).
-            keepers.skew(KeeperId(1), -120_000_000);
+            let keepers = three_keepers();
+            // A minute lies between each two clocks, so no two answers meet.
+            keepers.skew(KeeperId(2), 60_000_000);
             keepers.skew(KeeperId(3), 120_000_000);
-            let err = kt.witness().await.unwrap_err();
-            assert_eq!(err.code.name, crate::errors::UNWITNESSED.name);
+            let kt = KeeperTime::new(&pool_log(&keepers, None));
+            assert_eq!(kt.witness().await.unwrap_err().code, crate::errors::UNWITNESSED);
 
-            // Recovery: bringing keeper 3 back into sync restores a 2-keeper honest cluster.
-            keepers.skew(KeeperId(3), 0);
+            // Two clocks that meet tell a time, without the third.
+            keepers.skew(KeeperId(1), 120_000_000);
+            keepers.restart(KeeperId(1));
+            keepers.stop(KeeperId(2));
             let ok = kt.witness().await.unwrap();
             assert!(ok.lower() <= ok.upper());
+        });
+    }
+
+    /// One keeper is silent and another starts with a clock two years ahead. Its answer once put the time of a database two
+    /// years ahead for good.
+    #[test]
+    fn a_silent_keeper_and_a_fast_one_move_no_time() {
+        use logkeeper_contract::KeeperId;
+        const YEARS: i64 = 2 * 365 * 86_400 * 1_000_000;
+
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(23), rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        det.block_on(async {
+            let keepers = three_keepers();
+            let gap = Arc::new(crate::wall_gap::WallGap::new(
+                rtdb_effects::manual::FixedWall::at_micros(keepers.true_now_us()),
+            ));
+            let kt = KeeperTime::new(&pool_log(&keepers, Some(Arc::clone(&gap))));
+            let before = kt.witness().await.unwrap();
+
+            keepers.stop(KeeperId(2));
+            keepers.skew(KeeperId(1), YEARS);
+            keepers.restart(KeeperId(1));
+            assert_eq!(kt.witness().await.unwrap_err().code, crate::errors::UNWITNESSED);
+            assert_eq!(gap.beyond_reach(), 0, "one wrong keeper is no incident of this kind");
+
+            // The silent keeper is back: time goes on from where it was.
+            keepers.restart(KeeperId(2));
+            keepers.stop(KeeperId(1));
+            let after = kt.witness().await.unwrap();
+            assert!(after.lower() >= before.lower());
+            assert!(after.upper().0 < before.upper().0 + 600_000_000);
+
+            // Two wrong keepers that agree are refused by name.
+            keepers.skew(KeeperId(2), YEARS);
+            keepers.restart(KeeperId(1));
+            keepers.restart(KeeperId(2));
+            keepers.stop(KeeperId(3));
+            assert_eq!(kt.witness().await.unwrap_err().code, crate::errors::BEYOND_REACH);
+            assert!(gap.beyond_reach() > 0);
         });
     }
 
