@@ -8992,3 +8992,29 @@ verification/verus/bound_account/laws.rs	-	verus	keep	r-w1-core	The conserved ac
 verification/verus/bound_account/laws.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
 verification/verus/bound_account/proof.rs	-	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
 verification/verus/bound_account/proof.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+rust/crates/value/src/lex.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/byte_order_keys.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/lex_native.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/big_endian.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/index_key/bound.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/index_key/ordered.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/index_key/field.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/index_key/order.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/algebra/heap.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/page.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/value/src/page_merge.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/typed/src/ordered_merge/selection.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/typed/src/ordered_merge/page.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/typed/src/ordered_merge/position.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/typed/src/ordered_merge/keyset.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/typed/src/filter.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	inferred	active
+rust/crates/typed/src/query/tuple_expr.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	inferred	active
+rust/crates/typed/src/erase/binding.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	inferred	active
+verification/verus/subject_order/area.json	-	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+verification/verus/subject_order/area.json	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+verification/verus/subject_order/laws.rs	-	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+verification/verus/subject_order/laws.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+verification/verus/subject_order/ordered_merge.rs	-	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+verification/verus/subject_order/ordered_merge.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+verification/verus/subject_order/proof.rs	-	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+verification/verus/subject_order/proof.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active

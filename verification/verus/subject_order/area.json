@@ -1,0 +1,60 @@
+{
+  "summary": "The order under which the subject pages of the embedded member are merged. Two indexed values have one lawful order, so the positions made of them have one, whatever their lengths and the directions of their keys, and that is the premise under which a merged page leaves no gap (area paging). The comparison that the member runs for such positions answers with that order. That `compare_values` takes an integer, a byte string or an id to that comparison is read, not proved.",
+  "caller_sources": [
+    "rust/crates/typed/src/filter.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/erase/binding.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::laws::one_of_two_values_comes_first": "verification/verus/subject_order/laws.rs",
+    "proof::laws::three_values_are_a_chain": "verification/verus/subject_order/laws.rs",
+    "proof::laws::values_are_ordered": "verification/verus/subject_order/laws.rs",
+    "proof::laws::the_subject_pages_have_one_order": "verification/verus/subject_order/laws.rs",
+    "proof::laws::two_positions_compare_by_their_values": "verification/verus/subject_order/laws.rs"
+  },
+  "controls": {
+    "an_integer_comes_before_itself": {
+      "defect": "Two equal integers come before each other, so a page tells the row at its position again.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "find": "        (Key::Int64(x), Key::Int64(y)) => x < y,",
+          "replace": "        (Key::Int64(x), Key::Int64(y)) => x <= y,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/subject_order/laws.rs",
+          "function": "one_of_two_values_comes_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_byte_strings_have_no_order": {
+      "defect": "Two different byte strings of a position never decide, so rows of two units tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "find": "        (Key::Binary(x), Key::Binary(y)) => lex::before(x, y),",
+          "replace": "        (Key::Binary(x), Key::Binary(y)) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/subject_order/laws.rs",
+          "function": "one_of_two_values_comes_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
