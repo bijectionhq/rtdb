@@ -67,8 +67,12 @@ The review has five readings, not four: between 2 and 3 it asks that no database
 The markers are swept together with the ledger, never before it.
 A ledger that retired entries before this record existed is never settled, because its first entry is gone. No such ledger exists.
 The record goes to no recovery point, so a database that is opened from one finds nothing settled.
-A fork that registers after the receipt is in none of its records. It answers by its birth, which the walks of the erase prove, or by its settled end, and its images are read like those of the others. Without this, a customer who branches often would never have a settled erase.
+A fork that registers after the receipt is in none of its records. It answers by its birth, which the walks of the erase prove, or by its settled end, and its images are read like those of the others.
+The successor of a declared loss answers by its birth too, but only as long as its birth object stands, which goes once the successor has published a root of its own. After that the reference `birth-roots/<successor>` in the lineage of the catalog's owner still names the root. It is not taken as proof, because an attempt that comes late can write it again with another root. Not built: the position and the digest of the birth root in the successor's own lineage register, which takes one birth and never another.
+Without this, a customer who branches often would never have a settled erase.
 With retirement on, an entry that names versions waits for one review more where a database joined during this one.
+It also waits for a database that has no head yet, because nobody can say which deadlines that one will be born with.
+Both waits end: a birth gets its head, or its timer ends the id and the disposal of the id settles.
 Because nothing is fenced for the record, it also waits until the images of every relative were read or the relative is gone.
 Two things of the retirement are not asked: its windows, and that an erase which the entry resolves is retired.
 

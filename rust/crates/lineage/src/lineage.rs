@@ -1085,9 +1085,13 @@ pub async fn require_fork_cut(store: &UnitStore, parent: Uuid, version: u64) -> 
 
 /// Filtered projection acquires physical custody before the first child file.
 /// Neither a failed upload nor an absent birth object releases that obligation.
+/// The birth record of the child goes before it. An attempt that stops here is then seen to have begun, so its timer ends the id
+/// and its disposal knows the family. Without that the permanent register would list a database that is never born and never
+/// ends, and each review of an erase of the family waits for one of the two.
 pub async fn acquire_filtered_copy(store: &UnitStore, parent: Uuid, child: Uuid, version: u64) -> Result<()> {
     if child == parent { return Err(parent_conflict()); }
     require_birth_open(store, child, Some(parent)).await?;
+    super::lineage_secrets::write_birth(store, child, parent).await?;
     custody::admit(store, parent, child, version).await
 }
 
@@ -2274,6 +2278,21 @@ mod tests {
         retry.unwrap();
         assert!(!lineage(&store, parent).await.unwrap().has_live_children());
         assert!(indexed(&store, parent, LOSSES).await.unwrap().is_empty());
+    }
+
+    /// Unrun. The permanent register lists the child from here on, so its timer must see that the birth began.
+    #[tokio::test]
+    async fn a_filtered_copy_is_seen_to_have_begun_before_its_custody_stands() {
+        use super::super::lineage_secrets;
+
+        let store = rtdb_unit_store::memory::units();
+        let [parent, child] = [1, 2].map(Uuid::from_u128);
+        acquire_filtered_copy(&store, parent, child, 7).await.unwrap_err();
+        assert!(custody::scope(&store, parent).await.unwrap().is_empty(), "no custody without the family of the child");
+        lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
+        acquire_filtered_copy(&store, parent, child, 7).await.unwrap();
+        assert_eq!(custody::scope(&store, parent).await.unwrap(), [child]);
+        assert_eq!(lineage_secrets::lineage_of(&store, child).await.unwrap(), parent);
     }
 
     /// Leaves `parent` as a crash does right after the promise to link `child`.

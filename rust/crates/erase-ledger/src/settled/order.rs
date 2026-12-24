@@ -23,7 +23,8 @@ pub enum Step {
     Receipt,
     /// Each job and member is as the receipt counted it, and each database that joined since ended or was born clean.
     Sources,
-    /// No database that the review knew has a deadline of a row that the entry names. It says nothing of a later fork: one from
+    /// No database that the review knew has a deadline of a row that the entry names, or one without a head could have it and the
+    /// entry stays ([`super::deadline_passes`]). It says nothing of a later fork: one from
     /// a cut before the erase can hold such a deadline. So whoever leaves the rows of a settled erase out reads them from the
     /// ledger before it takes a deadline as ended.
     Deadlines,

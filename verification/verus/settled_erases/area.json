@@ -1,5 +1,5 @@
 {
-  "summary": "How far the ledger of a database is settled. A review makes five readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. A database that joined the family after the receipt ended or was born clean, so none holds the record for ever, and one that nobody asked for its deadlines keeps an entry that names versions. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers. A page without a key is answered as with the whole ledger, although the first entries stay in the bucket. That the rows are the ones that were left out, and that a failed read is passed as such, stays with the callers.",
+  "summary": "How far the ledger of a database is settled. A review makes five readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. A database that joined the family after the receipt ended or was born clean, so none holds the record for ever, and one that nobody asked for its deadlines keeps an entry that names versions. So does one without a head, until it has a head or its disposal is settled. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers. A page without a key is answered as with the whole ledger, although the first entries stay in the bucket. That the rows are the ones that were left out, and that a failed read is passed as such, stays with the callers.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/settled.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
@@ -19,6 +19,9 @@
     "proof::laws::the_family_is_read_after_the_images": "verification/verus/settled_erases/laws.rs",
     "proof::family::all_answered": "rust/crates/erase-ledger/src/settled/family.rs",
     "proof::family::second_reading": "rust/crates/erase-ledger/src/settled/family.rs",
+    "proof::family::deadline_passes": "rust/crates/erase-ledger/src/settled/family.rs",
+    "proof::laws::an_entry_waits_for_a_database_without_a_head": "verification/verus/settled_erases/laws.rs",
+    "proof::laws::a_member_that_never_gets_a_head_ends": "verification/verus/settled_erases/laws.rs",
     "proof::laws::the_record_rises_once_each_fork_that_joined_was_read_or_ended": "verification/verus/settled_erases/laws.rs",
     "proof::laws::a_fork_that_was_not_asked_keeps_the_times_of_the_entry": "verification/verus/settled_erases/laws.rs",
     "proof::page::judged": "rust/crates/erase-ledger/src/settled/page.rs",
@@ -38,6 +41,40 @@
         {
           "file": "rust/crates/erase-ledger/src/settled/order.rs",
           "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_without_a_head_counts_as_free": {
+      "defect": "A database that is being born says no for the deadlines that it may be born with, so the times of the entry are forgotten too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/family.rs",
+          "find": "Some(NamedDeadlines::NotKnown) => !forgets_times,",
+          "replace": "Some(NamedDeadlines::NotKnown) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/family.rs",
+          "function": "deadline_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_database_still_waits": {
+      "defect": "A birth that failed holds the entry also after its disposal is settled, so for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/family.rs",
+          "find": "None | Some(NamedDeadlines::Free) => true,",
+          "replace": "None => false,\n        Some(NamedDeadlines::Free) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/family.rs",
+          "function": "deadline_passes",
           "category": "postcondition not satisfied"
         }
       ]

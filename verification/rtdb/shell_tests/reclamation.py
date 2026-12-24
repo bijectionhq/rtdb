@@ -1138,6 +1138,15 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "erase-retirement", "no entry retires while a database of the family has a deadline of a row that it names",
             "            if !named.is_empty() {\n", ("            if false {\n",))
+        for law, original, changed in (
+            ("no entry retires while a database of the family has a deadline of a row that it names",
+             "settled::deadline_passes(said, retiring.is_some())", "settled::deadline_passes(None, retiring.is_some())"),
+            ("a database without a head does not say that it has no deadline",
+             "return Ok(NamedDeadlines::NotKnown)", "return Ok(NamedDeadlines::Free)"),
+            ("a filtered birth is recorded before the permanent register lists it",
+             "    super::lineage_secrets::write_birth(store, child, parent).await?;\n", ""),
+        ):
+            self.check_rejected_replacements("erase-retirement", law, original, (changed,))
 
     def test_an_erase_is_settled_only_once_every_recorded_keyring_settles_in_both_regions(self):
         law = "the two leading slots are drawn from this and the preceding wrapping turn"

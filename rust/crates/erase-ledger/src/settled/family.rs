@@ -60,3 +60,34 @@ pub fn all_answered(joined: &[Joined]) -> bool {
 pub fn second_reading(joined: &[Joined], forgets_times: bool) -> bool {
     if forgets_times { joined.len() == 0 } else { all_answered(joined) }
 }
+
+/// What a database of the family says of the rows that an entry names.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum NamedDeadlines {
+    /// It has no deadline of one of them.
+    Free,
+    /// It has one, or an append that nobody decided yet may add one.
+    Held,
+    /// It has no head yet, so nobody can say what it will be born with.
+    NotKnown,
+}
+
+/// Whether a database lets an entry pass that names versions. `said` is none for one whose disposal is settled: it needs no
+/// answer, so a database that never got a head holds nothing once its failed birth ended. `forgets_times` says that the entry
+/// leaves with this review. Then nobody reads its times again, and "not known" waits. For the record alone it does not: the
+/// entry stays in the bucket, and whoever asks for a deadline reads it there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        said is None ==> out,
+        said is Some && out && forgets_times ==> said->0 is Free,
+        said is Some && said->0 is Held ==> !out,
+        !out ==> said is Some && (said->0 is Held || (forgets_times && said->0 is NotKnown)),
+))]
+pub fn deadline_passes(said: Option<NamedDeadlines>, forgets_times: bool) -> bool {
+    match said {
+        None | Some(NamedDeadlines::Free) => true,
+        Some(NamedDeadlines::Held) => false,
+        Some(NamedDeadlines::NotKnown) => !forgets_times,
+    }
+}

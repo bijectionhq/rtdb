@@ -45,8 +45,24 @@
         "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
       ],
       "require": {
-        "no entry retires while a database of the family has a deadline of a row that it names": "ErasedRows::of\\(self\\.storage\\.lineage_keys\\(issuer\\)\\.await\\?, versions\\);\\s*if !named\\.is_empty\\(\\) \\{\\s*let disposals = CollectionRecords::new\\(store\\);\\s*for &member in &scope \\{\\s*if disposals\\.disposal_settled\\(member\\)\\.await\\?\\.is_none\\(\\)\\s*&& self\\.storage\\.holds_deadline_of\\([^;{]*\\)\\.await\\?\\s*\\{\\s*result\\.pending \\+= 1;\\s*break 'positions;",
+        "no entry retires while a database of the family has a deadline of a row that it names": "ErasedRows::of\\(self\\.storage\\.lineage_keys\\(issuer\\)\\.await\\?, versions\\);\\s*if !named\\.is_empty\\(\\) \\{\\s*let disposals = CollectionRecords::new\\(store\\);\\s*for &member in &scope \\{\\s*let said = if disposals\\.disposal_settled\\(member\\)\\.await\\?\\.is_some\\(\\) \\{ None \\} else \\{\\s*Some\\(self\\.storage\\.holds_deadline_of\\([^;{]*\\)\\.await\\?\\)\\s*\\};\\s*if !settled::deadline_passes\\(said, retiring\\.is_some\\(\\)\\) \\{\\s*result\\.pending \\+= 1;\\s*break 'positions;",
         "time-only retirement checks resolved ancestors before advancing the frontier": "for &\\(ancestor, erase\\) in entry\\.resolves\\.iter\\(\\)\\.chain\\(&entry\\.part_of\\) \\{\\s*if retirement::at\\(store, domain, Uuid::from_bytes\\(ancestor\\), erase\\)\\.await\\?\\.is_none\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/lineage/src/lineage.rs"
+      ],
+      "require": {
+        "a filtered birth is recorded before the permanent register lists it": "pub async fn acquire_filtered_copy\\([^{]*\\{\\s*if child == parent \\{ return Err\\(parent_conflict\\(\\)\\); \\}\\s*require_birth_open\\(store, child, Some\\(parent\\)\\)\\.await\\?;\\s*super::lineage_secrets::write_birth\\(store, child, parent\\)\\.await\\?;\\s*custody::admit\\(store, parent, child, version\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "a database without a head does not say that it has no deadline": "pub async fn holds_deadline_of\\([\\s\\S]*?Err\\(Refusal::NotFound \\| Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => return Ok\\(NamedDeadlines::NotKnown\\),"
       }
     },
     {

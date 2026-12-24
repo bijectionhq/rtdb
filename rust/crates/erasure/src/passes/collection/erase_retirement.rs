@@ -176,9 +176,10 @@ impl Reclamation<'_> {
             if !named.is_empty() {
                 let disposals = CollectionRecords::new(store);
                 for &member in &scope {
-                    if disposals.disposal_settled(member).await?.is_none()
-                        && self.storage.holds_deadline_of(self.time.cell().as_str(), &self.time.log_of(member), &named).await?
-                    {
+                    let said = if disposals.disposal_settled(member).await?.is_some() { None } else {
+                        Some(self.storage.holds_deadline_of(self.time.cell().as_str(), &self.time.log_of(member), &named).await?)
+                    };
+                    if !settled::deadline_passes(said, retiring.is_some()) {
                         result.pending += 1;
                         break 'positions;
                     }
