@@ -105,6 +105,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "two_bytes_of_a_length_fall_together": {
+      "defect": "The first byte of a big-endian number is read as if it were the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "((b[0] as u32) << 24u32)",
+          "replace": "((b[0] as u32) << 16u32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_byte_is_a_zero": {
+      "defect": "Reserved bytes and padding are taken with any content.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "if bytes[at] != 0 { return false; }",
+          "replace": "if bytes[at] != 0 { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "is_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_frame_is_compact": {
+      "defect": "A frame of fewer than four bytes is taken for a compact one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "Some(magic) => magic == MAGIC, None => false }",
+          "replace": "Some(magic) => magic == MAGIC, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "is_compact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_kind_is_not_asked": {
+      "defect": "A frame that only names its schema is told as one that carries it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": " && bytes[12] == VERSION && bytes[13] == kind",
+          "replace": " && bytes[12] == VERSION"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "begins_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_kinds_are_exchanged": {
+      "defect": "A frame that carries its schema is written as one that only names it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "if schema.is_some() { DEFINITION } else { REFERENCE }",
+          "replace": "if schema.is_some() { REFERENCE } else { DEFINITION }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "write_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

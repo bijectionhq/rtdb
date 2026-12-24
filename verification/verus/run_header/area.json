@@ -66,6 +66,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_short_file_has_a_prefix": {
+      "defect": "A file of fewer than eight bytes is taken for one with a prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "Some(magic) => form(magic).is_some(), None => false }",
+          "replace": "Some(magic) => form(magic).is_some(), None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "function": "begins",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
