@@ -53,6 +53,7 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `collection/retired` | deleted | What a root no longer names | Publication that retires something | Its collection, once every file is gone |
 | `collection/final-retirement` | deleted | What the ended database no longer names | One per disposal | At disposal |
 | `collection/claims` | deleted | Protection of an upload | Upload | Publication, or `collect_orphans` after an abandoned one |
+| `collection/erases-settled` | deleted | Through which erase the ledger is settled | One per database that erased, raised as its erases settle | At disposal |
 | `collection/segment-drops` | deleted | Journal of dropped segments | Dropped log segment | The journal's own reconciliation, at the latest at disposal |
 | `collection/log-keys-retired` | deleted | Proof that no key of an ended log is left | One per ended log | At disposal |
 | `collection/key-sweep` | deleted | Place of the sweep over segment keys | One per database | At disposal |

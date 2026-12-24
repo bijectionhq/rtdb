@@ -516,7 +516,15 @@ impl PoolDueWork for NodePoolDueWork {
         let collector = collection.erase_collector(&opener.parked_floor(), &time);
         use rtdb_erasure::ArchiveVisit;
         let visit = collector.resume_archive(issuer.0, position, turn).await?;
-        if visit == ArchiveVisit::Pending || (visit == ArchiveVisit::Reviewed && collection.erase_retirement_windows().is_some()) {
+        // The collection raises through which erase the ledger is settled, and retires where the policy says so.
+        let owes_collection = match visit {
+            ArchiveVisit::Pending => true,
+            ArchiveVisit::Reviewed => collection.erase_retirement_windows().is_some()
+                || rtdb_erase_ledger::settled::frontier(opener.store().as_ref(), opener.domain_name(), issuer.0).await?
+                    .is_none_or(|settled| settled.through < position),
+            ArchiveVisit::Done => false,
+        };
+        if owes_collection {
             let reporter = opener.due_reporter().ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Archive retirement has no collection reporter")
             })?;

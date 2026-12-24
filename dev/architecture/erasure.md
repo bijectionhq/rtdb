@@ -395,7 +395,8 @@ The default holds about 280,000 rows of one version, or 700,000 more versions of
 The ledgers are charged to the memory of the whole node and not to the database's fair share of it, as the root pages that an opened head keeps are.
 A node that has no room left serves the reads and holds the ledgers beyond its budget, and the count of growing ledgers says so.
 Nothing shortens a ledger unless `eraseRetirement` is set.
-How a settled erase could need less memory without it is a [proposal](settled-erases-proposal.md).
+One record for each database says through which erase its ledger is settled (`rtdb_erase_ledger::settled`). It only rises, one reviewed erase at a time, and it removes nothing.
+How an opening can use it to need less memory is a [proposal](settled-erases-proposal.md) and not built.
 
 ## The key of an erased row in the embedded engine
 

@@ -22,7 +22,7 @@ use super::{
 };
 
 mod record;
-mod window;
+pub(crate) mod window;
 
 pub use record::Retirement;
 pub(crate) use record::{entries, through};
@@ -236,6 +236,11 @@ pub async fn require_lineage_basis(store: &UnitStore, domain: &str, database: Uu
         require_basis(store, domain, inherited.birth.database, basis).await?;
     }
     Ok(())
+}
+
+/// Whether `archive` settles exactly this entry, its subjects and its routers included.
+pub fn is_covered(issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: &ArchivedPurge) -> bool {
+    settled_mask(issuer, position, entry, subjects, archive).is_some()
 }
 
 /// Checks the next ordinary erase without consulting history roots.

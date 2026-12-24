@@ -1,0 +1,107 @@
+{
+  "summary": "How far the ledger of a database is settled. A review makes five readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers.",
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/settled.rs",
+    "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::order::Review::of": "rust/crates/erase-ledger/src/settled/order.rs",
+    "proof::order::Review::passed": "rust/crates/erase-ledger/src/settled/order.rs",
+    "proof::order::raised": "rust/crates/erase-ledger/src/settled/order.rs",
+    "proof::window::following": "rust/crates/erase-ledger/src/retirement/window.rs",
+    "proof::laws::no_unsettled_erase_lies_below": "verification/verus/settled_erases/laws.rs",
+    "proof::laws::raising_never_passes_an_unsettled_erase": "verification/verus/settled_erases/laws.rs",
+    "proof::laws::five_readings_in_their_order_finish_a_review": "verification/verus/settled_erases/laws.rs",
+    "proof::laws::the_family_is_read_after_the_images": "verification/verus/settled_erases/laws.rs"
+  },
+  "controls": {
+    "the_family_is_read_before_the_images": {
+      "defect": "The family is read before the images, so a fork born in between is found by neither.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "find": "let turn = match step { Step::Receipt => 0, Step::Sources => 1, Step::Deadlines => 2, Step::Images => 3, Step::Family => 4 };",
+          "replace": "let turn = match step { Step::Receipt => 0, Step::Sources => 1, Step::Deadlines => 2, Step::Images => 4, Step::Family => 3 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_reading_counts": {
+      "defect": "A reading that does not pass moves the review on.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "find": "if !passes || self.steps != turn",
+          "replace": "if self.steps != turn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "four_readings_settle": {
+      "defect": "An erase settles before the family is read again.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "find": "if review.steps != 5",
+          "replace": "if review.steps < 4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_stands_is_forgotten": {
+      "defect": "The record is raised as if nothing stood, so it can fall back to the first entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "find": "Some(last) => Some((last.through, last.entries))",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_count_does_not_rise": {
+      "defect": "The record names the new position with the old count.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "find": "Some((_, entries)) => Some(Settled { through: review.position, entries })",
+          "replace": "Some((_, entries)) => Some(Settled { through: review.position, entries: entries - 1 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

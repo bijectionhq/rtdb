@@ -1,6 +1,7 @@
 # Proposal: an erase that is done needs less memory
 
-**This is a proposal. Nothing in it is built, and the owner decides.**
+**The record is built, and nothing reads it at an opening yet.** So no memory is saved so far.
+[What is built](#what-is-built) says where it stands, and [what an opening still needs](#what-an-opening-still-needs) says why it stops there.
 It was written on 2026-12-23 from the source. Nothing was run, and every size is an estimate.
 
 ## Recommendation
@@ -51,6 +52,35 @@ X advances over the erases in their order and stops at the first that does not p
 Two parts of retirement are not needed: the windows of the policy, and closing old cuts to new forks.
 
 That order must be one decision with a law of its own, which retirement then uses too.
+
+The review has five readings, not four: between 2 and 3 it asks that no database of the family has a deadline of a row that the entry names. Whether such a deadline ended is asked of the time of the erase, which only the row part of the entry gives.
+
+## What is built
+
+| Part | Where |
+|---|---|
+| The order of the five readings, and that X never passes an erase that is not settled | `erase-ledger` `settled::{Review, Step}` and `order::raised`, Verus area `settled_erases` |
+| The record, one for each issuer | `settled::{frontier, raise}`, `collection/erases-settled/<database>/<domain>` |
+| The readings | `Reclamation::review_in_order`, for the record and for the retirement alike |
+| When | each collection of a database, and the timer that reviews an archived erase asks for one while X is below that erase |
+
+The record goes to no recovery point, so a database that is opened from one finds nothing settled.
+Because nothing is fenced for the record, it also waits until the images of every relative were read or the relative is gone.
+Two things of the retirement are not asked: its windows, and that an erase which the entry resolves is retired.
+
+## What an opening still needs
+
+"No kept root holds what the erase took" is true only for what still opens. The audit of an erase counts a page whose key is destroyed as clean (`audit.rs`, `ContentAudit::data_file`).
+So these readers need the rows too, beside the ones in the table [below](#a-request-that-starts-before-the-erase):
+
+| Who asks | If the row is missing |
+|---|---|
+| A read that meets a page without a key (`explain_missing_page` in `fold-persisted/src/read.rs`) | the loss is not explained, and the read fails |
+| A restore to a cut before the erase, for the reactions to wake (`rows_consumed_at`) | a reaction keeps its copy of an erased row |
+| The census of a fork at a cut before the erase (`without_rows_erased_above`) | the fork counts too few rows |
+| The sketches of a table that an ancestor erased from (`inherited_t_e`) | an old sketch is used again. One time for each table is enough and can stay in memory |
+
+Each of them can read the ledger from the bucket when it asks. Until each does, an opening must keep the rows.
 
 ## Three checks, read to the end
 
