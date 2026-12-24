@@ -348,6 +348,10 @@ A record of an earlier build is refused, and nothing is deleted by that. Start t
 * `7e2f86f7ce`: the transaction batch has a new identity, because a reaction can now settle lost history for the reason `REASON_ERASED`.
 A database of an earlier build is refused when it opens. Nothing converts it, so start from new databases.
 
+* `5cc87514af`: the publication of a catalog no longer counts rows under a cell mask (`RowAccount.unowned`, field 5), because no file has such a mask.
+That gives a new identity to the catalog and root records, the snapshots of the head, the table definitions, the edits of scoped holds and the transaction batch.
+A database of an earlier build is refused when it opens. Nothing converts it, so start from new databases.
+
 === The fence of a suspension is a version
 
 `Suspend`, `ReadSuspension` and `Resume` answered the place of the fence in the log. Everything else that a client reads or names is a version, and on a database that was imported from another region, or on a fork of one, the two differ.

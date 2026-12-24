@@ -38,11 +38,12 @@ Four records of the cell name the fence of a suspension by its version too, and 
 | The evidence of a terminal seal or a split (`TerminalSealEvidenceRecord`, also in the annex of the ended head) | the cut by its version (`cut_version`), and the kept seal with the frame at the cut. The digest is `rtdb/terminal-seal-evidence/v3` | A database that an earlier build ended this way answers neither its receipt nor a fork, and a repeat of the order is refused. Nothing is deleted by that |
 | A frozen member of a fence census | `fence_version` in place of `fence` | `ReadFenceRebuild` and the disposal of that member fail |
 
-One more value moved the identity of the transaction batch after the pins of 2026-12-23.
+Two changes moved identities after the pins of 2026-12-23: a new value in the transaction batch, and a field that left the publication of a catalog. The identity of a family covers every file that its own file imports, so the second one moves 16 families.
 
 | Record | What changed | What an operator sees with a database of an earlier build |
 |---|---|---|
 | The transaction batch (`rtdb.fold.TxBatch`, `outcome.proto`) | `7e2f86f7ce`: a reaction that settles lost history can name the reason `REASON_ERASED` (4). No earlier value changed | The database is refused with `BehindSchema` when it opens. The new identity is not pinned yet, because only a build can compute it |
+| The publication of a catalog (`rtdb.fold.CatalogPublish`) and every other family whose file imports `publication.proto`: `RootCovered`, `RootPublish`, `Removed`, `FlushCut`, `SketchesDropped`, `HeadCutSnapshot`, `HeadWitnessSnapshot`, `LineageSnapshot`, `DefinitionsSnapshot`, `RetentionSnapshot`, `ErasureSnapshot`, `CatalogHeadSnapshot`, `TableDefinitions`, `ScopedHoldEdit` and `TxBatch` | `5cc87514af` and `74adf2913e`: the account of the rows of a source (`Publication.RowAccount`) has no count `unowned` (5) any more, because no file is read under a cell mask. Its number and name are reserved. No other field changed | The same: the database is refused with `BehindSchema` when it opens, and the 16 new identities are not pinned yet |
 
 **No refusal here deletes anything.** The head stays as it is, and the build that wrote it still reads it. A cell never runs nodes of both builds across this step.
 
