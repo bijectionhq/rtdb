@@ -2,6 +2,7 @@
 //! admits them (pass L's `ForkStaging` handle).
 
 pub mod staging;
+mod staging_step;
 
 use serde::{Deserialize, Serialize};
 

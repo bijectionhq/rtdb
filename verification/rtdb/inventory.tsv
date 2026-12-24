@@ -9393,3 +9393,12 @@ verification/verus/stored_keyring/laws.rs	-	verus	keep	r-w1-core	Stored form of 
 verification/verus/stored_keyring/laws.rs	stored_keyring	verus	keep	r-w1-core	Stored form of a keyring (no Lean rule): one object has one name, and two different byte strings are never the same keyring (stored_keyring)	design	active
 verification/verus/stored_keyring/proof.rs	-	verus	keep	r-w1-core	Stored form of a keyring (no Lean rule): one object has one name, and two different byte strings are never the same keyring (stored_keyring)	design	active
 verification/verus/stored_keyring/proof.rs	stored_keyring	verus	keep	r-w1-core	Stored form of a keyring (no Lean rule): one object has one name, and two different byte strings are never the same keyring (stored_keyring)	design	active
+rust/crates/store/src/register/exchange.rs	fork_staging	verus	keep	r-w1-core	STAGING-1..6: an open fork attempt keeps its uploads, and a closed one ends every upload that the provider has	design	active
+rust/crates/store/src/fork_upload/staging_step.rs	fork_staging	verus	keep	r-w1-core	STAGING-1..6: an open fork attempt keeps its uploads, and a closed one ends every upload that the provider has	design	active
+rust/crates/store/src/fork_upload/staging.rs	fork_staging	verus	keep	r-w1-core	STAGING-1..6: an open fork attempt keeps its uploads, and a closed one ends every upload that the provider has	inferred	active
+verification/verus/fork_staging/area.json	-	verus	keep	r-w1-core	STAGING-1..6: an open fork attempt keeps its uploads, and a closed one ends every upload that the provider has	design	active
+verification/verus/fork_staging/area.json	fork_staging	verus	keep	r-w1-core	STAGING-1..6: an open fork attempt keeps its uploads, and a closed one ends every upload that the provider has	design	active
+verification/verus/fork_staging/laws.rs	-	verus	keep	r-w1-core	STAGING-1..6: an open fork attempt keeps its uploads, and a closed one ends every upload that the provider has	design	active
+verification/verus/fork_staging/laws.rs	fork_staging	verus	keep	r-w1-core	STAGING-1..6: an open fork attempt keeps its uploads, and a closed one ends every upload that the provider has	design	active
+verification/verus/fork_staging/proof.rs	-	verus	keep	r-w1-core	STAGING-1..6: an open fork attempt keeps its uploads, and a closed one ends every upload that the provider has	design	active
+verification/verus/fork_staging/proof.rs	fork_staging	verus	keep	r-w1-core	STAGING-1..6: an open fork attempt keeps its uploads, and a closed one ends every upload that the provider has	design	active

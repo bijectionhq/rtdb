@@ -4,16 +4,20 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    fork_upload::{ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler},
-    register::{CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement,
+    fork_upload::{
+        ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome,
+        staging_step::{
+            Custody, Evidence, MAX_LIVE_UPLOADS, Next, Slot, Stage, aborting, admitting, arming, expiring, finishing, owes,
+            paying, settling, visiting,
+        },
+    },
+    register::{Attempts, CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement,
         GrantClass, Identified, Millis, RegisterFamily, RegisterKey, RegisterPrefix,
-        RegisterStore, RemovableRegister, Tagged, WriteDiscipline, is_outcome_unknown},
+        RegisterStore, RemovableRegister, Ruling, Tagged, WriteDiscipline, is_outcome_unknown},
 };
 use rtdb_blob::{ForkUploadId, ForkUploadToken, Tag};
 use rtdb_value::error::{Anomaly, Result};
 
-// Bound discovery as well as dispatch. Admission releases each slot on completion.
-const MAX_LIVE_UPLOADS: usize = 64;
 const SETTLEMENT_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
 const FAMILY: RegisterFamily = RegisterFamily::new(
@@ -74,6 +78,71 @@ impl ForkStagingPhase {
             Self::Preparing { .. } | Self::Writing { .. } | Self::Draining { .. } | Self::Finished => None,
         }
     }
+
+    fn stage(&self) -> Stage {
+        match self {
+            Self::Preparing { .. } => Stage::Preparing,
+            Self::Writing { .. } => Stage::Writing,
+            Self::Draining { .. } => Stage::Draining,
+            Self::LogicallyClosed { .. } => Stage::Owing,
+            Self::Finished => Stage::Finished,
+        }
+    }
+
+    fn uploads(&self) -> Option<&BTreeMap<ForkUploadId, ForkUpload>> {
+        match self {
+            Self::Writing { uploads, .. } | Self::Draining { uploads }
+            | Self::LogicallyClosed { physical_obligations: uploads, .. } => Some(uploads),
+            Self::Preparing { .. } | Self::Finished => None,
+        }
+    }
+
+    fn uploads_mut(&mut self) -> Option<&mut BTreeMap<ForkUploadId, ForkUpload>> {
+        match self {
+            Self::Writing { uploads, .. } | Self::Draining { uploads }
+            | Self::LogicallyClosed { physical_obligations: uploads, .. } => Some(uploads),
+            Self::Preparing { .. } | Self::Finished => None,
+        }
+    }
+
+    fn live(&self) -> usize { self.uploads().map_or(0, BTreeMap::len) }
+
+    /// What is recorded under the id of `named`, which this change would leave as `reached`.
+    fn slot(&self, named: &ForkUpload, reached: Option<&ForkUpload>) -> Slot {
+        match self.uploads().and_then(|uploads| uploads.get(&named.id)) {
+            None => Slot::Absent,
+            Some(recorded) if recorded == named => Slot::Named,
+            Some(recorded) if Some(recorded) == reached => Slot::Reached,
+            Some(_) => Slot::Other,
+        }
+    }
+
+    fn record(&mut self, upload: &ForkUpload) {
+        if let Some(uploads) = self.uploads_mut() { uploads.insert(upload.id, upload.clone()); }
+    }
+
+    /// Closes the attempt. The collection finds what was recorded.
+    fn drain(&mut self) {
+        let uploads = self.uploads_mut().map(std::mem::take).unwrap_or_default();
+        *self = Self::Draining { uploads };
+    }
+}
+
+impl ForkUploadFence {
+    fn custody(&self) -> Custody {
+        match self {
+            Self::Unarmed => Custody::Unarmed,
+            Self::Allocated(_) => Custody::Allocated,
+            Self::Attached(_) => Custody::Attached,
+        }
+    }
+
+    fn token(&self) -> Option<&ForkUploadToken> {
+        match self {
+            Self::Unarmed => None,
+            Self::Allocated(token) | Self::Attached(token) => Some(token),
+        }
+    }
 }
 
 pub struct PendingForkStaging {
@@ -129,13 +198,9 @@ impl WritingForkStaging {
     pub async fn admit(&self, upload: &ForkUpload) -> Result<()> {
         if upload.fence != ForkUploadFence::Unarmed { return Err(staging_pending()); }
         self.staging.update(self.attempt, |phase| {
-            let ForkStagingPhase::Writing { uploads, .. } = phase else { return Err(staging_pending()); };
-            if let Some(recorded) = uploads.get(&upload.id) {
-                return if recorded == upload { Ok(false) } else { Err(staging_pending()) };
-            }
-            if uploads.len() >= MAX_LIVE_UPLOADS { return Err(staging_pending()); }
-            uploads.insert(upload.id, upload.clone());
-            Ok(true)
+            let ruling = admitting(phase.stage(), phase.slot(upload, None), phase.live());
+            if let Ruling::Write(()) = ruling { phase.record(upload); }
+            ruling
         }).await
     }
 
@@ -157,18 +222,9 @@ impl WritingForkStaging {
     async fn transition(&self, upload: &ForkUpload, fence: ForkUploadFence) -> Result<ForkUpload> {
         let attached = ForkUpload { fence, ..upload.clone() };
         let result = self.staging.update(self.attempt, |phase| {
-            let uploads = match phase {
-                ForkStagingPhase::Writing { uploads, .. } => uploads,
-                ForkStagingPhase::Draining { uploads } if matches!(attached.fence, ForkUploadFence::Allocated(_)) => uploads,
-                _ => return Err(staging_pending()),
-            };
-            let recorded = uploads.get_mut(&upload.id).ok_or_else(staging_pending)?;
-            if &*recorded == &attached && matches!(attached.fence, ForkUploadFence::Allocated(_)) {
-                return Ok(false);
-            }
-            if &*recorded != upload { return Err(staging_pending()); }
-            *recorded = attached.clone();
-            Ok(true)
+            let ruling = arming(phase.stage(), phase.slot(upload, Some(&attached)), attached.fence.custody());
+            if let Ruling::Write(()) = ruling { phase.record(&attached); }
+            ruling
         }).await;
         if let Err(error) = result {
             // Register::update already settled this precise WriteId. Another
@@ -206,36 +262,20 @@ impl WritingForkStaging {
     }
 
     pub async fn finish(self) -> Result<()> {
-        self.staging.update(self.attempt, |phase| match phase {
-            ForkStagingPhase::Writing { uploads, .. } if uploads.is_empty() => {
-                *phase = ForkStagingPhase::Finished;
-                Ok(true)
-            }
-            ForkStagingPhase::Preparing { .. }
-            | ForkStagingPhase::Writing { .. }
-            | ForkStagingPhase::Draining { .. }
-            | ForkStagingPhase::LogicallyClosed { .. }
-            | ForkStagingPhase::Finished => Err(staging_pending()),
+        self.staging.update(self.attempt, |phase| {
+            let ruling = finishing(phase.stage(), phase.live());
+            if let Ruling::Write(()) = ruling { *phase = ForkStagingPhase::Finished; }
+            ruling
         }).await
     }
 
     /// Closes an aborted or failed staging attempt immediately so collection can drain any staged uploads without
     /// waiting for the keeper-time expiry deadline.
     pub async fn abort(self) -> Result<()> {
-        self.staging.update(self.attempt, |phase| match phase {
-            ForkStagingPhase::Writing { uploads, .. } if uploads.is_empty() => {
-                *phase = ForkStagingPhase::Finished;
-                Ok(true)
-            }
-            ForkStagingPhase::Writing { uploads, .. } => {
-                *phase = ForkStagingPhase::Draining { uploads: std::mem::take(uploads) };
-                Ok(true)
-            }
-            ForkStagingPhase::Draining { .. }
-            | ForkStagingPhase::LogicallyClosed { .. }
-            | ForkStagingPhase::Finished => Ok(false),
-            ForkStagingPhase::Preparing { .. } => Err(staging_pending()),
-        }).await
+        self.staging.update(self.attempt, |phase| aborting(phase.stage(), phase.live()).map(|next| match next {
+            Next::Unfinished => phase.drain(),
+            Next::Finished => *phase = ForkStagingPhase::Finished,
+        })).await
     }
 }
 
@@ -290,54 +330,35 @@ impl ForkStaging {
         self.register.read_identified(&self.key(attempt)?).await
     }
 
-    async fn update(&self, attempt: Uuid, update: impl Fn(&mut ForkStagingPhase) -> Result<bool>) -> Result<()> {
+    /// Changes the row of an attempt. `step` rules on the row that it is shown, and makes the change that it lets through.
+    async fn update(&self, attempt: Uuid, step: impl Fn(&mut ForkStagingPhase) -> Ruling<(), ()>) -> Result<()> {
         let key = self.key(attempt)?;
-        self.register.cas_update(&key, DEFAULT_CAS_BUDGET, |observed| {
-            let mut next = observed.cloned().ok_or_else(staging_pending)?;
-            Ok(update(&mut next)?.then_some(next))
-        }).await?.or_contended(&key)?;
+        self.register.exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            let Some(held) = held else { return Ruling::Refuse(staging_pending()) };
+            let mut next = held.clone();
+            match step(&mut next) {
+                Ruling::Keep => Ruling::Keep,
+                Ruling::Write(()) => Ruling::Write(next),
+                Ruling::Refuse(()) => Ruling::Refuse(staging_pending()),
+            }
+        }).await?.into_update(&key)?.or_contended(&key)?;
         Ok(())
     }
 
+    /// Removes an upload whose end is proved.
     async fn resolve(&self, attempt: Uuid, upload: &ForkUpload) -> Result<()> {
-        self.update(attempt, |phase| {
-            let uploads = match phase {
-                ForkStagingPhase::Writing { uploads, .. } => {
-                    // Only this writer can resolve a live attachment. An absent slot
-                    // cannot consume a receipt supplied by a different attempt.
-                    if uploads.get(&upload.id) != Some(upload) { return Err(staging_pending()); }
-                    uploads.remove(&upload.id);
-                    return Ok(true);
-                }
-                ForkStagingPhase::Draining { uploads }
-                | ForkStagingPhase::LogicallyClosed { physical_obligations: uploads, .. } => uploads,
-                ForkStagingPhase::Finished => return Ok(false),
-                ForkStagingPhase::Preparing { .. } => return Err(staging_pending()),
-            };
-            let Some(recorded) = uploads.get(&upload.id) else { return Ok(false); };
-            if recorded != upload { return Err(staging_pending()); }
-            uploads.remove(&upload.id);
-            if matches!(
-                phase,
-                ForkStagingPhase::LogicallyClosed { physical_obligations, .. } if physical_obligations.is_empty()
-            ) {
-                *phase = ForkStagingPhase::Finished;
-            }
-            Ok(true)
-        }).await
+        self.update(attempt, |phase| settling(phase.stage(), phase.slot(upload, None), phase.live()).map(|next| match next {
+            Next::Unfinished => if let Some(uploads) = phase.uploads_mut() { uploads.remove(&upload.id); },
+            Next::Finished => *phase = ForkStagingPhase::Finished,
+        })).await
     }
 
     /// Once the keepers witness the immutable deadline, one CAS closes admission before probing any upload.
     pub async fn close_expired(&self, attempt: Uuid, witnessed_lower: Millis) -> Result<()> {
-        self.update(attempt, |phase| match phase {
-            ForkStagingPhase::Writing { deadline, uploads } if witnessed_lower > *deadline => {
-                *phase = ForkStagingPhase::Draining { uploads: std::mem::take(uploads) };
-                Ok(true)
-            }
-            ForkStagingPhase::Draining { .. }
-            | ForkStagingPhase::LogicallyClosed { .. }
-            | ForkStagingPhase::Finished => Ok(false),
-            ForkStagingPhase::Preparing { .. } | ForkStagingPhase::Writing { .. } => Err(staging_pending()),
+        self.update(attempt, |phase| {
+            let ruling = expiring(phase.stage(), phase.deadline(), witnessed_lower);
+            if let Ruling::Write(()) = ruling { phase.drain(); }
+            ruling
         }).await
     }
 
@@ -345,38 +366,35 @@ impl ForkStaging {
     /// that turn. No new ids can enter this ordered set after the Writing CAS loses.
     /// Success completes one visit. Only a fresh identified read can authorize retirement.
     pub async fn drain(&self, attempt: Uuid, provider: &dyn ForkUploadSettler) -> Result<()> {
-        use logkeeper_law::{CancelAuthority, CancelObligation, CancelSettlement, settle_cancel_obligation};
+        use logkeeper_law::{CancelAuthority, CancelObligation, settle_cancel_obligation};
 
         let key = self.key(attempt)?;
-        let reserved = self.register.cas_update(&key, DEFAULT_CAS_BUDGET, |observed| {
-            let (owed, cursor, authority) = match observed {
-                Some(ForkStagingPhase::Draining { uploads }) => {
-                    // Without attachment the writer cannot send even the first payload.
-                    let mut owed = uploads.clone();
-                    owed.retain(|_, upload| matches!(upload.fence, ForkUploadFence::Allocated(_) | ForkUploadFence::Attached(_)));
-                    (owed, None, CancelAuthority::Draining)
-                }
-                Some(ForkStagingPhase::LogicallyClosed { physical_obligations, after }) =>
-                    (physical_obligations.clone(), Some(*after), CancelAuthority::LogicallyClosed),
-                Some(ForkStagingPhase::Finished) | None => return Ok(None),
-                Some(ForkStagingPhase::Preparing { .. } | ForkStagingPhase::Writing { .. }) =>
-                    return Err(staging_pending()),
-            };
+        let reserved = self.register.exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            let Some(held) = held else { return Ruling::Keep };
+            let owed: BTreeMap<ForkUploadId, ForkUpload> = held.uploads().into_iter().flatten()
+                .filter(|(_, upload)| owes(upload.fence.custody()))
+                .map(|(id, upload)| (*id, upload.clone())).collect();
             if owed.len() > MAX_LIVE_UPLOADS || owed.iter().any(|(id, upload)| {
-                *id != upload.id || !matches!(&upload.fence, ForkUploadFence::Allocated(token) | ForkUploadFence::Attached(token) if token.id() == *id)
+                *id != upload.id || upload.fence.token().is_none_or(|token| token.id() != *id)
             }) {
-                return Err(staging_pending());
+                return Ruling::Refuse(staging_pending());
             }
-            let next = owed.keys().find(|id| cursor.is_none_or(|last| **id > last))
-                .or_else(|| owed.keys().next()).copied();
-            let Some(after) = next else { return Ok(Some(ForkStagingPhase::Finished)); };
-            match settle_cancel_obligation(authority, CancelSettlement::Pending) {
-                CancelObligation::LogicallyClosedPhysicalOwed => Ok(Some(ForkStagingPhase::LogicallyClosed {
-                    physical_obligations: owed, after,
-                })),
-                CancelObligation::Open | CancelObligation::PhysicallyDischarged(_) => Err(staging_pending()),
+            // The order of the ids is the order of these numbers.
+            let ids: Vec<u128> = owed.keys().map(|id| id.0.as_u128()).collect();
+            let last = match held {
+                ForkStagingPhase::LogicallyClosed { after, .. } => Some(after.0.as_u128()),
+                _ => None,
+            };
+            match visiting(held.stage(), &ids, last) {
+                Ruling::Keep => Ruling::Keep,
+                Ruling::Refuse(()) => Ruling::Refuse(staging_pending()),
+                Ruling::Write(None) => Ruling::Write(ForkStagingPhase::Finished),
+                Ruling::Write(Some(turn)) => match owed.keys().nth(turn).copied() {
+                    Some(after) => Ruling::Write(ForkStagingPhase::LogicallyClosed { physical_obligations: owed, after }),
+                    None => Ruling::Refuse(staging_pending()),
+                },
             }
-        }).await?.or_contended(&key)?;
+        }).await?.into_update(&key)?.or_contended(&key)?;
         let upload = match reserved.map(|row| row.value) {
             Some(ForkStagingPhase::LogicallyClosed { mut physical_obligations, after }) =>
                 physical_obligations.remove(&after).ok_or_else(staging_pending)?,
@@ -389,20 +407,19 @@ impl ForkStaging {
             .await.map_err(|_| staging_pending())??;
         let outcome = receipt.into_outcome(&obligation).ok_or_else(staging_pending)?;
         let upload = obligation.upload;
-        use crate::fork_upload::UploadOutcome;
-        let paid = match (&upload.fence, outcome) {
-            (ForkUploadFence::Allocated(_), UploadOutcome::Allocation(evidence)) =>
-                evidence.releases_allocation(),
-            (ForkUploadFence::Attached(_), UploadOutcome::Transfer(result)) =>
-                match settle_cancel_obligation(CancelAuthority::LogicallyClosed, result) {
-                    CancelObligation::PhysicallyDischarged(_) => true,
-                    CancelObligation::LogicallyClosedPhysicalOwed => false,
-                    CancelObligation::Open => return Err(staging_pending()),
-                },
-            _ => return Err(staging_pending()),
+        let evidence = match outcome {
+            UploadOutcome::Allocation(answer) => Evidence::Allocation { released: answer.releases_allocation() },
+            UploadOutcome::Transfer(answer) => Evidence::Transfer {
+                settled: matches!(
+                    settle_cancel_obligation(CancelAuthority::LogicallyClosed, answer), CancelObligation::PhysicallyDischarged(_)
+                ),
+            },
         };
-        if paid { self.resolve(attempt, &upload).await?; }
-        Ok(())
+        match paying(upload.fence.custody(), evidence) {
+            Ruling::Write(()) => self.resolve(attempt, &upload).await,
+            Ruling::Keep => Ok(()),
+            Ruling::Refuse(()) => Err(staging_pending()),
+        }
     }
 
     /// A negative result covers continuously present writers under this domain and child.

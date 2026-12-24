@@ -126,6 +126,7 @@ It establishes physical transfer settlement only.
 Claims, reachable contents, regional key retirement, reader leases and the archive remain independent obligations.
 
 `NodePoolDueWork::collect_fork_staging` drains one reserved handle per visit and retains the timer on logical closure with physical debt.
+An allocation whose token was never recorded stands in no row. Its writer cancels it, and after a crash only the provider ends the empty upload, by its own expiry.
 On a fixed drained family with H unpaid handles, one exact outstanding payment landing in each W service steps suffices within H × W steps.
 A provider timeout, repeated interruption before payment or perpetual unrelated Writing rows give no such bound on a successful scan.
 `resume_archive` arms Collect on Reviewed only with retirement windows enabled, and a pending Collect returns NotYet.

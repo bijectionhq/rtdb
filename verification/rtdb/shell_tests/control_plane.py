@@ -3217,9 +3217,27 @@ class ControlPlaneShellTests(ShellCase):
     def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
         self.check_rejected_replacements(
             "staging-disposal", "a drain preserves each attached upload with an unproved outcome",
-            "if uploads.get(&upload.id) != Some(upload) { return Err(staging_pending()); }", ("",),
+            "settling(phase.stage(), phase.slot(upload, None), phase.live())", ("Ruling::Write(Next::Unfinished)",),
         )
         shell = "staging-disposal"
+        for law, original, mutant in (
+            ("a drain preserves each attached upload with an unproved outcome",
+             ".filter(|(_, upload)| owes(upload.fence.custody()))", ""),
+            ("a drain preserves each attached upload with an unproved outcome",
+             "Self::Attached(_) => Custody::Attached,", "Self::Attached(_) => Custody::Unarmed,"),
+            ("a drain preserves each attached upload with an unproved outcome",
+             "Ruling::Keep => Ok(()),", "Ruling::Keep => self.resolve(attempt, &upload).await,"),
+            ("a writing attempt closes only after the witnessed deadline",
+             "expiring(phase.stage(), phase.deadline(), witnessed_lower)", "expiring(phase.stage(), Some(0), witnessed_lower)"),
+            ("authorization consumes exact allocated custody only in Writing",
+             "Some(recorded) if recorded == named => Slot::Named,", "Some(_) => Slot::Named,"),
+            ("the closed visit uses the proved slot and wait caps",
+             "admitting(phase.stage(), phase.slot(upload, None), phase.live())", "admitting(phase.stage(), phase.slot(upload, None), 0)"),
+            ("settlement updates the selected domain child and attempt",
+             "Ruling::Refuse(()) => Ruling::Refuse(staging_pending()),\n            }\n        }).await?.into_update(&key)?.or_contended(&key)?;\n        Ok(())",
+             "Ruling::Refuse(()) => Ruling::Keep,\n            }\n        }).await?.into_update(&key)?.or_contended(&key)?;\n        Ok(())"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
             shell, "provider replies must match handle and request",
             "if &self.token != token || self.request != request {",

@@ -1,0 +1,269 @@
+{
+  "summary": "The uploads of a fork under way, between its writer and the collection. An open attempt keeps its uploads until its deadline is certainly past. A closed one lets nothing new send, visits every upload that the provider has in turn, and is finished only when none is left.",
+  "caller_sources": [
+    "rust/crates/store/src/fork_upload/staging.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "staging_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::staging_step::admitting": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::arming": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::settling": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::finishing": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::aborting": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::expiring": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::owes": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::next_turn": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::visiting": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::paying": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::laws::an_open_attempt_keeps_its_uploads": "verification/verus/fork_staging/laws.rs",
+    "proof::laws::a_closed_attempt_lets_nothing_new_send": "verification/verus/fork_staging/laws.rs",
+    "proof::laws::an_attempt_ends_without_debt": "verification/verus/fork_staging/laws.rs",
+    "proof::laws::every_debt_gets_its_turn": "verification/verus/fork_staging/laws.rs",
+    "proof::laws::a_left_attempt_has_somebody_who_ends_it": "verification/verus/fork_staging/laws.rs",
+    "proof::laws::a_released_allocation_pays_no_attachment": "verification/verus/fork_staging/laws.rs"
+  },
+  "controls": {
+    "the_limit_of_live_uploads_is_left_out": {
+      "defect": "An attempt records more uploads than one visit can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "(Stage::Writing, Slot::Absent) if live < MAX_LIVE_UPLOADS =>",
+          "replace": "(Stage::Writing, Slot::Absent) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "admitting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_attempt_lets_an_upload_send": {
+      "defect": "The right to send is given after the attempt was closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "(Stage::Writing, Custody::Unarmed | Custody::Attached) =>",
+          "replace": "(Stage::Writing | Stage::Draining, Custody::Unarmed | Custody::Attached) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "arming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_payment_is_not_the_end": {
+      "defect": "The attempt is finished with its first paid upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "(Stage::Owing, Slot::Named) if live <= 1 =>",
+          "replace": "(Stage::Owing, Slot::Named) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "settling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_finishes_over_open_uploads": {
+      "defect": "A writer ends its attempt while uploads are recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "matches!(stage, Stage::Writing) && live == 0",
+          "replace": "matches!(stage, Stage::Writing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "finishing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_aborted_attempt_forgets_its_uploads": {
+      "defect": "An aborted attempt is finished whatever it recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "if live > 0 { Next::Unfinished } else { Next::Finished }",
+          "replace": "Next::Finished"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "aborting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attempt_expires_at_its_deadline": {
+      "defect": "The collection closes an attempt at the last instant that its writer has.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "if witnessed > deadline =>",
+          "replace": "if witnessed >= deadline =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "expiring",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_allocation_is_forgotten": {
+      "defect": "A closed attempt drops an upload that the provider has.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "        Custody::Unarmed => false,\n        Custody::Allocated | Custody::Attached => true,",
+          "replace": "        Custody::Unarmed | Custody::Allocated => false,\n        Custody::Attached => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "owes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_upload_always_has_the_turn": {
+      "defect": "An upload that cannot be ended takes every turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "Some(last) => ids[turn] <= last,",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "next_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_attempt_is_visited": {
+      "defect": "The collection ends the uploads of a writer that is still at work.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "        Stage::Preparing | Stage::Writing => Ruling::Refuse(()),\n        Stage::Draining | Stage::Owing => Ruling::Write(if",
+          "replace": "        Stage::Preparing => Ruling::Refuse(()),\n        Stage::Writing | Stage::Draining | Stage::Owing => Ruling::Write(if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "visiting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_released_allocation_pays_an_attachment": {
+      "defect": "An answer about an allocation removes an upload that may have sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "(Custody::Allocated, Evidence::Allocation { released: true }) | (Custody::Attached,",
+          "replace": "(Custody::Allocated | Custody::Attached, Evidence::Allocation { released: true }) | (Custody::Attached,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "paying",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_the_deadline": {
+      "defect": "The contract lets an attempt be closed at any time.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "    out is Write <==> stage is Writing && (deadline matches Some(deadline) && deadline < witnessed),",
+          "replace": "    out is Write ==> stage is Writing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_staging/laws.rs",
+          "function": "an_open_attempt_keeps_its_uploads",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fork_staging/laws.rs",
+          "function": "a_left_attempt_has_somebody_who_ends_it",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_does_not_say_whose_turn_it_is": {
+      "defect": "The contract lets a visit take any upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "Ruling::Write(Some(turn)) => is_next_turn(ids@, after, turn as int),",
+          "replace": "Ruling::Write(Some(turn)) => turn < ids@.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_staging/laws.rs",
+          "function": "every_debt_gets_its_turn",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_lets_debt_be_dropped": {
+      "defect": "The contract lets a visit finish an attempt that owes an upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "Ruling::Write(None) => ids@.len() == 0,",
+          "replace": "Ruling::Write(None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_staging/laws.rs",
+          "function": "an_attempt_ends_without_debt",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fork_staging/laws.rs",
+          "function": "every_debt_gets_its_turn",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fork_staging/laws.rs",
+          "function": "a_left_attempt_has_somebody_who_ends_it",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

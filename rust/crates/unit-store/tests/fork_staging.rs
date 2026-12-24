@@ -1227,3 +1227,129 @@ async fn a_valid_transfer_cannot_resolve_an_empty_sibling_attempt() {
     assert!(a.finish().await.is_err());
     b.finish().await.unwrap();
 }
+
+/// A provider that waits before each write lands and before it answers, and knows the uploads that nobody ended.
+struct SlowUploads {
+    inner: Arc<dyn BlobStore>,
+    open: Arc<Mutex<std::collections::BTreeSet<ForkUploadId>>>,
+}
+
+async fn slow<T>(write: impl Future<Output = T>) -> T {
+    tokio::task::yield_now().await;
+    let answer = write.await;
+    tokio::task::yield_now().await;
+    answer
+}
+
+#[async_trait::async_trait]
+impl BlobStore for SlowUploads {
+    fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> { slow(self.inner.create(key, bytes)).await }
+    async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        slow(self.inner.replace(key, tag, bytes)).await
+    }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {
+        slow(self.inner.delete_tagged(key, tag)).await
+    }
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
+        self.inner.read(key, range, ctx).await
+    }
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+        self.inner.get_tagged(key, ctx).await
+    }
+    async fn list_page(
+        &self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext,
+    ) -> Result<ListPage> {
+        self.inner.list_page(prefix, continuation, limit, ctx).await
+    }
+    async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
+    async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
+    async fn abort(&self, token: &UploadToken) -> Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+    async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+        slow(async {
+            let token = self.inner.allocate_fork(key, id, size).await?;
+            self.open.lock().unwrap().insert(id);
+            Ok(token)
+        }).await
+    }
+    async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
+        slow(async {
+            let reply = self.inner.transfer_fork(token, payload, expected).await?;
+            self.open.lock().unwrap().remove(&token.id());
+            Ok(reply)
+        }).await
+    }
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
+        slow(async {
+            let reply = self.inner.cancel_fork(token).await?;
+            self.open.lock().unwrap().remove(&token.id());
+            Ok(reply)
+        }).await
+    }
+    async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
+        self.inner.completed_fork(token, expected).await
+    }
+    fn certifies_tagged_absence(&self) -> bool { true }
+}
+
+#[tokio::test]
+async fn an_upload_dropped_at_any_await_is_ended_by_the_collection_and_a_finished_one_stays() {
+    use rtdb_effects::cancel::{Cut, at_every_await};
+
+    struct World {
+        blob: MemoryBlobStore,
+        open: Arc<Mutex<std::collections::BTreeSet<ForkUploadId>>>,
+        units: UnitStore,
+        staging: ForkStaging,
+        writer: rtdb_store::fork_upload::staging::WritingForkStaging,
+    }
+
+    let child = Uuid::from_u128(0x7777);
+    let attempt = Uuid::from_u128(0x8888);
+    let birth = rtdb_unit_store::passthrough::Passthrough::root_object(
+        child, "00000000000000000000/00000000000000000000",
+    ).unwrap();
+    let stored = ObjectKey::new(format!("data/test-domain/immutable/{}", birth.key())).unwrap();
+    let mut unrecorded = 0;
+    let awaits = at_every_await(
+        async || {
+            let blob = MemoryBlobStore::new("ns-fork-dropped");
+            let open = Arc::new(Mutex::new(std::collections::BTreeSet::new()));
+            let (opened, _) = blob.open_decorated(&StorageRoot::parse("data/test-domain").unwrap(), |inner| {
+                Arc::new(SlowUploads { inner, open: open.clone() })
+            }).unwrap();
+            let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+            let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+            let staging = ForkStaging::new(&RegisterStore::new(spaces.registers), "test-domain", Db(child)).unwrap();
+            let writer = staging.start(staging.prepare(attempt, 50).await.unwrap()).await.unwrap();
+            World { blob, open, units, staging, writer }
+        },
+        async |world| {
+            birth.write(&world.units.with_fork_staging(world.writer.clone()), Bytes::from_static(b"root")).await?;
+            world.writer.clone().finish().await.map_err(Error::from)
+        },
+        async |world, cut| {
+            // The provider alone knows an upload whose allocation the row never heard of.
+            let row = world.staging.observe(attempt).await.unwrap().unwrap().value;
+            let unheard = matches!(&row, ForkStagingPhase::Writing { uploads, .. }
+                if uploads.values().any(|upload| upload.fence == ForkUploadFence::Unarmed))
+                && !world.open.lock().unwrap().is_empty();
+            if let Cut::Ended(answer) = &cut {
+                assert!(answer.is_ok());
+                assert_eq!(row, ForkStagingPhase::Finished);
+            }
+            world.staging.close_expired(attempt, 51).await.unwrap();
+            world.staging.drain(attempt, &world.units).await.unwrap();
+            assert_eq!(world.staging.observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
+            assert_eq!(world.open.lock().unwrap().is_empty(), !unheard);
+            unrecorded += usize::from(unheard);
+            if let Cut::Ended(_) = cut {
+                world.blob.head(&stored, &ReadContext::foreground()).await.unwrap();
+            }
+        },
+    ).await;
+    assert!(awaits >= 12);
+    assert_eq!(unrecorded, 2, "the allocation answered late, or its record had not landed");
+}
