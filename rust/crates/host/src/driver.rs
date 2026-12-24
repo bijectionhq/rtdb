@@ -176,6 +176,14 @@ impl HostDriver {
         Ok(())
     }
 
+    /// The totals of `listener`, which the process registry of `server` publishes for the process's life.
+    pub(crate) fn count_accepts(&mut self, server: &crate::ServerHandle, listener: &str) -> Result<std::sync::Arc<rtdb_net::listen::AcceptMetrics>> {
+        let accepts = std::sync::Arc::default();
+        let registration = server.metric_registry().register_accept(listener, std::sync::Arc::clone(&accepts))?;
+        self.hold(registration);
+        Ok(accepts)
+    }
+
     /// Stops the process when `exit` is cancelled: the process's own request to exit.
     pub(crate) fn exit_on(&mut self, exit: CancellationToken) {
         self.exit = exit;

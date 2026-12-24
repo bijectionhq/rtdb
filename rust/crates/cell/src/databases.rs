@@ -238,7 +238,7 @@ mod tests {
                 }
             }
         });
-        let serving = tokio::spawn(network::serve_member_routes(listener, vec![route], net.monotonic().clone(), cancel.clone()));
+        let serving = tokio::spawn(network::serve_member_routes(listener, Arc::default(), vec![route], net.monotonic().clone(), cancel.clone()));
 
         let pool = Pool::new("pool");
         let now = wall.now().as_millis();

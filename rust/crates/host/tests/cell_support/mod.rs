@@ -813,7 +813,7 @@ impl Cell {
                 self.registers.control_records(), agent.seats().cell().clone(), Arc::clone(effects.wall()), Arc::clone(effects.monotonic()),
             ),
         });
-        tasks.spawn(peer::serve(listener, effects.monotonic().clone(), identity.clone(), Arc::clone(effects.wall()), handler, cancellation.clone()));
+        tasks.spawn(peer::serve(listener, Arc::default(), effects.monotonic().clone(), identity.clone(), Arc::clone(effects.wall()), handler, cancellation.clone()));
         let agent_task = {
             let agent = Arc::clone(&agent);
             let cancellation = cancellation.clone();

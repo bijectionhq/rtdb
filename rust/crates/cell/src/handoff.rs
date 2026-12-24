@@ -629,7 +629,7 @@ mod tests {
         let addr = listener.local_addr().to_string();
         let recorded = Arc::new(Recorded::default());
         let cancellation = CancellationToken::new();
-        let server = tokio::spawn(crate::peer::serve(listener, network.monotonic().clone(), successor.clone(), Arc::clone(&wall), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
+        let server = tokio::spawn(crate::peer::serve(listener, Arc::default(), network.monotonic().clone(), successor.clone(), Arc::clone(&wall), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
         let database = DatabaseId::from_log_number(0x77);
         let membership = Arc::new(Membership::default());
@@ -679,7 +679,7 @@ mod tests {
         let addr = listener.local_addr().to_string();
         let recorded = Arc::new(Recorded::default());
         let cancellation = CancellationToken::new();
-        let server = tokio::spawn(crate::peer::serve(listener, network.monotonic().clone(), target.clone(), wall.clone(), recorded.clone(), cancellation.clone()));
+        let server = tokio::spawn(crate::peer::serve(listener, Arc::default(), network.monotonic().clone(), target.clone(), wall.clone(), recorded.clone(), cancellation.clone()));
 
         let cell = Cell::new("cell");
         let pool = Pool::new("pool");

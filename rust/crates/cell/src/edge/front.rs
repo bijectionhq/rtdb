@@ -56,9 +56,10 @@ pub struct Front {
     pub grpc: Option<Arc<dyn GrpcIngress>>,
 }
 
-/// Serves client connections on `listener` until cancelled.
+/// Serves client connections on `listener` until cancelled, and counts them in `accepts`.
 pub async fn serve(
     listener: Box<dyn BoundListener>,
+    accepts: Arc<AcceptMetrics>,
     front: Arc<Front>,
     monotonic: Arc<dyn Monotonic>,
     cancellation: CancellationToken,
@@ -70,7 +71,7 @@ pub async fn serve(
             alpn_protocols: vec![PGWIRE_ALPN.to_vec(), GRPC_ALPN.to_vec()],
         },
         AcceptConfig { handshake_timeout: HELLO_WITHIN, ..Default::default() },
-        Arc::new(AcceptMetrics::default()),
+        accepts,
         monotonic,
         cancellation,
     );
