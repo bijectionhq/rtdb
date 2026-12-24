@@ -255,6 +255,10 @@ groups:
         expr: increase(rtdb_recovery_ship_stalled_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A sealed log segment of a database keeps failing to ship to recovery history. Reads and writes go on. The log line names the database, the segment and the error
+      - alert: RtdbRecoveryImageNotCovered
+        expr: increase(rtdb_recovery_image_not_covered_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: No import accepts the recovery image of a database, because an erase of whole rows has no receipt yet. If the region is lost now, the database does not come back. The log line names the database and its newest such erase
       - alert: RtdbCommitTimeAhead
         # Counted with each root, about once a minute while the database takes writes. A database that takes none is told of once.
         expr: increase(rtdb_commit_time_ahead_total{job="rtdb"}[1h]) > 0

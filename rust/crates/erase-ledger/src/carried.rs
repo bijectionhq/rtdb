@@ -105,13 +105,20 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<ImagedErase>> {
 
 fn encode(erases: &[ImagedErase]) -> Result<Vec<u8>> { encode_value(FORMAT, &erases) }
 
+/// The list of an image, with what its source has to be told about it.
+pub struct OpenErases {
+    pub encoded: Vec<u8>,
+    /// The positions of the erases of whole rows. No family head holds one, so no import accepts the image.
+    pub whole_rows: Vec<u64>,
+}
+
 /// The erases that `issuer` committed at or below `through` and that have no receipt, encoded for its image. An image that
 /// cannot name them all is not made: a ledger that lost an entry is an error, and so is a list of more than `room` bytes.
 /// An erase above the mark was not acknowledged yet, and the next image carries it. If the region is lost before that image,
 /// nothing names it.
 pub async fn open_erases(
     store: &UnitStore, domain: &str, marks: Option<&MaskingMarks>, issuer: Uuid, through: Version, room: u64,
-) -> Result<Vec<u8>> {
+) -> Result<OpenErases> {
     // Read before the listing, so the listing holds each entry that the mark counts.
     let acknowledged = match marks {
         Some(marks) => marks.read(issuer).await?.erase,
@@ -119,7 +126,7 @@ pub async fn open_erases(
     };
     let ActiveErases { listed, short, .. } = active_erases(store, domain, marks, issuer).await?;
     if let Some(short) = short { return Err(short); }
-    let mut open = Vec::new();
+    let (mut open, mut whole_rows) = (Vec::new(), Vec::new());
     for position in listed.to_vec().into_iter().filter(|position| *position <= through.0 && Some(*position) <= acknowledged) {
         let archive = marks.ok_or_else(|| unmarked_domain(issuer))?.purge_archive(store);
         if archive.read(issuer, position).await?.is_some() { continue; }
@@ -132,6 +139,7 @@ pub async fn open_erases(
         };
         // An entry for another member's erase has no receipt of its own.
         if entry.erase_ordinals.is_empty() || !entry.resolves.is_empty() || entry.part_of.is_some() { continue; }
+        if entry.units.is_empty() { whole_rows.push(position); }
         open.push(ImagedErase::of(issuer, position, entry));
     }
     let encoded = encode(&open)?;
@@ -140,7 +148,7 @@ pub async fn open_erases(
             "The open erases of {issuer} take {} bytes in its recovery image and {room} are allowed. Raise domainStorage.eraseLedgerBytes", encoded.len(),
         )));
     }
-    Ok(encoded)
+    Ok(OpenErases { encoded, whole_rows })
 }
 
 /// Passive access to what the images brought here, by the issuer that was lost. Each record is written once, and it outlives

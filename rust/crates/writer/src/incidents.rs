@@ -93,6 +93,10 @@ pub const ROOT_OBJECT_DAMAGED_TOTAL: &str = "rtdb_root_object_damaged_total";
 /// Failed shipments of a sealed log segment to recovery history, once the pause between them no longer grows.
 pub const RECOVERY_SHIP_STALLED_TOTAL: &str = "rtdb_recovery_ship_stalled_total";
 
+/// Recovery images that no import accepts, because an erase of whole rows has no receipt yet: one for each such image. If the
+/// region is lost meanwhile, the database does not come back.
+pub const RECOVERY_IMAGE_NOT_COVERED_TOTAL: &str = "rtdb_recovery_image_not_covered_total";
+
 /// Records of a fork that left rows which an ancestor erased out of the totals that keep erased rows, because the evidence of
 /// their counts was gone or too large. Those totals stay too low.
 pub const KEPT_COUNT_LOST_TOTAL: &str = "rtdb_kept_count_lost_total";
@@ -114,7 +118,7 @@ pub const ROW_EXPIRY_STUCK_TOTAL: &str = "rtdb_row_expiry_stuck_total";
 pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 31] = [
+pub const METRICS: [(&str, Code); 32] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
@@ -140,6 +144,7 @@ pub const METRICS: [(&str, Code); 31] = [
     (ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED),
     (ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED),
     (RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED),
+    (RECOVERY_IMAGE_NOT_COVERED_TOTAL, crate::errors::RECOVERY_ERASE_UNSEALED),
     (KEPT_COUNT_LOST_TOTAL, crate::errors::KEPT_COUNT_LOST),
     (TEXT_COUNTS_OUTGROWN_TOTAL, crate::errors::TEXT_COUNTS_OUTGROWN),
     (COMMIT_TIME_AHEAD_TOTAL, crate::errors::COMMIT_TIME_AHEAD),

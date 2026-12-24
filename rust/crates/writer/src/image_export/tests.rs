@@ -223,3 +223,13 @@ async fn park_exports_the_final_cut_under_its_tenure_and_wake_then_write_changes
     assert_ne!(old.1, new.1);
     assert!(old.2 < new.2);
 }
+
+/// Unrun.
+#[test]
+fn an_image_with_an_open_erase_of_whole_rows_is_told_with_its_newest_one() {
+    assert!(not_covered(DATABASE, Version(9), &[]).is_none());
+    let told = not_covered(DATABASE, Version(9), &[3, 7]).unwrap();
+    assert_eq!(told.kind, crate::incidents::RECOVERY_IMAGE_NOT_COVERED_TOTAL);
+    assert_eq!(told.database, Some(DATABASE.to_string()));
+    assert!(told.detail.contains("version 9") && told.detail.contains("2 erases") && told.detail.contains("version 7"), "{}", told.detail);
+}

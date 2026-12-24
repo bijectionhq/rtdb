@@ -164,11 +164,14 @@ impl DatabaseOpener {
     }
 
     /// The database's open erases through `at`. No list is longer than the memory that the database's own ledger may take, and
-    /// an image that cannot name them all is refused here, while the source still has them.
+    /// an image that cannot name them all is refused here, while the source still has them. An image that no import will accept
+    /// is made all the same, since the one before it lacks the erase and would show its rows. An operator is told of it.
     async fn export_open_erases(&self, database: Uuid, at: Version) -> Result<Zeroizing<Vec<u8>>> {
-        rtdb_erase_ledger::carried::open_erases(
+        let open = rtdb_erase_ledger::carried::open_erases(
             self.store(), self.domain_name(), self.masking_marks(), database, at, self.settings().erase_ledger_bytes,
-        ).await.map(Zeroizing::new)
+        ).await?;
+        if let Some(incident) = not_covered(database, at, &open.whole_rows) { self.incidents().record(incident); }
+        Ok(Zeroizing::new(open.encoded))
     }
 
     /// What `log`'s slots at the observed `head` hold for a replacement born at `at`. The head was observed at or after
@@ -317,6 +320,19 @@ fn collect_publications(
         }
     }
     Ok(())
+}
+
+/// What an operator is told of an image at `at` that names the open erases of whole rows at `whole_rows`.
+fn not_covered(database: Uuid, at: Version, whole_rows: &[u64]) -> Option<rtdb_observe::Incident> {
+    let newest = whole_rows.last()?;
+    tracing::error!(metric = crate::incidents::RECOVERY_IMAGE_NOT_COVERED_TOTAL, %database, at = at.0, open = whole_rows.len(), newest,
+        "No import accepts the recovery image of this database, because an erase of whole rows is open");
+    Some(rtdb_observe::Incident::new(
+        crate::incidents::RECOVERY_IMAGE_NOT_COVERED_TOTAL, crate::errors::RECOVERY_ERASE_UNSEALED.name,
+        format!("The recovery image at version {} is not covered: {} erases of whole rows have no receipt yet, the newest at version \
+            {newest}. If the region is lost now, this database does not come back. The next image after their receipts covers it again",
+            at.0, whole_rows.len()),
+    ).with_database(database.to_string()))
 }
 
 fn split(database: Uuid, records: Vec<ImageRecord>) -> Vec<ImageSuffix> {

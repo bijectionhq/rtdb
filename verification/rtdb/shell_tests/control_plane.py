@@ -4321,6 +4321,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_an_erase_waits_for_every_lost_region(self):
         shell = "lost-regions"
         for law, original, mutants in (
+            ("an image that no import accepts is told to an operator when it is made",
+             "if let Some(incident) = not_covered(database, at, &open.whole_rows) { self.incidents().record(incident); }", ("",)),
             ("an image names the open erases of its source at its own cut, or is not made",
              "self.export_open_erases(database, publish.frontier).await?", ("Zeroizing::new(Vec::new())",)),
             ("the open erases of an image are all of them, up to the room of the ledger",

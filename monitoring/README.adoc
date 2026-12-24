@@ -438,6 +438,11 @@ RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposa
 |A sealed log segment keeps failing to ship to recovery history. Counted from the ninth failure in a row on, about nine minutes after the first, then once every five minutes. The writer goes on trying, and it serves reads and writes meanwhile. The log line names the database, the segment and the error: check the recovery bucket, its key and the keepers.
 |`RtdbRecoveryShipStalled`
 
+|`rtdb_recovery_image_not_covered_total`
+|The recovery image of a database names an erase of whole rows that has no receipt yet, and no import accepts such an image. If the region is lost now, the database does not come back, although `rtdb_region_uncovered_commits` counts its commits as covered. Counted once for each such image, so about once in each shipping period.
+What to do: look at the status of the erases that the log line counts, and end what they wait for. The first image after the last of their receipts covers the database again. An erase by unit does not cause this.
+|`RtdbRecoveryImageNotCovered`
+
 |`rtdb_kept_count_lost_total`
 |A fork recorded an erase of an ancestor, and the evidence of some erased rows was gone or too large. Counted once for each such record. Its totals declared with `keeps_erased`, and those that fold expired rows, stay too low by up to the number of rows in the log line, and no answer to a client says so.
 What to do: tell the owner of the database that those totals are lower bounds. The parent's own totals are not affected. A fork that is opened soon after its parent's erase keeps the counts.
