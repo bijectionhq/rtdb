@@ -3,6 +3,7 @@
 use std::convert::Infallible;
 
 use super::lose_run::{self, Act, Told, Unfinished};
+use super::point_run::{self, Below, Found, Point};
 use super::*;
 use rtdb_effects::plan::drive;
 
@@ -194,7 +195,7 @@ impl Seats {
     }
 
     /// What a declared loss of `db` over the `observed` head continues: `db`'s durable point ([`Self::durable`]),
-    /// judged by [`decide::loss_cover`] against the hot segment before any successor root or seal. When the point ends
+    /// judged by [`point_run`] against the hot segment before any successor root or seal. When the point ends
     /// below that segment's frontier and the segment continues one a quorum sealed, its writer died before it
     /// published its boundary root. The point is then recovered from sealed evidence alone
     /// ([`Self::recover_boundary`]) and read again, so the loss discards only the hot segment's records. When the
@@ -214,33 +215,57 @@ impl Seats {
             Head::Hot { genesis, .. } => Some(genesis),
             _ => None,
         };
-        let mut point = self.durable(db).await?.map(|(durable, _)| durable);
-        if let Some(genesis) = hot
-            && point.as_ref().is_some_and(|durable| !durable.covers(genesis.base))
-        {
-            match &genesis.predecessor {
-                Predecessor::Segment { .. } => if let Err(error) = self.recover_boundary(db, observed).await {
-                    let (Some(durable), Some(end), true) = (point, genesis.replaced_end(), decide::keepers_gave_nothing(&error))
-                        else { return Err(error) };
-                    // Only the members of the replaced segment are asked. An older segment that no root covers can still
-                    // be stored whole, so its records are not given up with it.
-                    decide::loss_cover(&db.to_string(), db, &durable, Some(end.genesis().base))?;
-                    return Ok(Some((durable, Some(end))));
-                },
-                Predecessor::Checkpoint(parked) => {
-                    let buffers = self.databases.opener().buffers();
-                    rtdb_fold_persisted::durable_roots::register_woken_root(
-                        buffers.object_store().as_ref(), db.0, observed.authority(), parked,
-                    ).await?;
-                }
-                Predecessor::Empty | Predecessor::Root { .. } => {}
+        let below = match hot.map(|genesis| (genesis, &genesis.predecessor)) {
+            Some((genesis, Predecessor::Segment { .. })) => Below::Sealed(genesis.replaced_end()),
+            Some((_, Predecessor::Checkpoint(_))) => Below::Parked,
+            Some((_, Predecessor::Empty | Predecessor::Root { .. })) | None => Below::Nothing,
+        };
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.point_act(db, observed, hot, act).await.unwrap_or_else(point_run::Told::Failed))
+        };
+        let Ok(end) = drive(point_run::begin(below), port).await;
+        match end {
+            Ok(None) => Ok(None),
+            Ok(Some(Found::Whole(durable))) => Ok(Some((durable, None))),
+            Ok(Some(Found::GivenUp { durable, end })) => Ok(Some((durable, Some(end)))),
+            Err(point_run::Unfinished::Short { durable, older }) => {
+                let base = older.map(|end| end.genesis().base).or(hot.map(|genesis| genesis.base)).unwrap_or(Lsn(0));
+                Err(decide::loss_uncovered(&db.to_string(), db, durable.through(), base))
             }
-            point = self.durable(db).await?.map(|(durable, _)| durable);
+            Err(point_run::Unfinished::Unsettled) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
+            Err(point_run::Unfinished::Failed(error)) => Err(error),
         }
-        if let Some(durable) = &point {
-            decide::loss_cover(&db.to_string(), db, durable, hot.map(|genesis| genesis.base))?;
-        }
-        Ok(point.map(|durable| (durable, None)))
+    }
+
+    /// Carries out one act of the search for the point below the `hot` segment.
+    async fn point_act(
+        &self, db: Db, observed: &HeadObservation, hot: Option<&logkeeper_contract::SegmentGenesis>, act: point_run::Act,
+    ) -> Result<point_run::Told<DurablePoint, Anomaly>> {
+        Ok(match act {
+            point_run::Act::Read => {
+                let older = hot.and_then(|genesis| genesis.replaced_end()).map(|end| end.genesis().base);
+                point_run::Told::Point(self.durable(db).await?.map(|(durable, _)| Point {
+                    reaches: decide::loss_covers(&durable, hot.map(|genesis| genesis.base)),
+                    reaches_older: decide::loss_covers(&durable, older),
+                    durable,
+                }))
+            }
+            point_run::Act::Recover => match self.recover_boundary(db, observed).await {
+                Ok(()) => point_run::Told::Recovered,
+                Err(error) if decide::keepers_gave_nothing(&error) => point_run::Told::GaveNothing(error),
+                Err(error) => return Err(error),
+            },
+            point_run::Act::Register => {
+                let Some(Predecessor::Checkpoint(parked)) = hot.map(|genesis| &genesis.predecessor) else {
+                    return Err(head_moved(db, "the hot segment continues no parked root"));
+                };
+                let buffers = self.databases.opener().buffers();
+                rtdb_fold_persisted::durable_roots::register_woken_root(
+                    buffers.object_store().as_ref(), db.0, observed.authority(), parked,
+                ).await?;
+                point_run::Told::Registered
+            }
+        })
     }
 
     /// Proves that nothing holds the records of the segment before the lost one above `surviving`, or refuses. The head, the

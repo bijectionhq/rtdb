@@ -58,6 +58,7 @@ mod lose_run;
 mod loss;
 mod movement;
 mod parking;
+mod point_run;
 pub mod refused_open;
 mod restore;
 mod retire_run;

@@ -1,0 +1,183 @@
+{
+  "summary": "The point that survives a declared loss. It reaches the hot segment, whose records alone are given up. Or it reaches the segment before that one, after the keepers of that segment gave a recovery nothing, and the hot segment records its end. No older segment is ever given up, and an answer that is no such silence ends the search with nothing given up.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/loss.rs"
+  ],
+  "required_functions": {
+    "proof::point_run::begin": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+    "proof::point_run::PointRun::on": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+    "proof::point_run::PointRun::step": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+    "proof::laws::point": "verification/verus/point_run/laws.rs",
+    "proof::laws::a_loss_gives_up_no_older_segment": "verification/verus/point_run/laws.rs",
+    "proof::laws::a_failed_recovery_gives_nothing_up": "verification/verus/point_run/laws.rs",
+    "proof::laws::a_segment_without_an_end_is_not_given_up": "verification/verus/point_run/laws.rs"
+  },
+  "controls": {
+    "a_search_begins_at_the_recovery": {
+      "defect": "The keepers are asked before the store is read, so the run waits for an answer about a point that nobody read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "find": "    Next::Ask(Act::Read, PointRun { below, stage: Stage::Reading })\n",
+          "replace": "    Next::Ask(Act::Recover, PointRun { below, stage: Stage::Reading })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_point_that_ends_early_is_taken_as_whole": {
+      "defect": "The point ends below the hot segment, and the loss gives up a sealed segment that nobody asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "find": "                if reaches { return Next::Done(Ok(Some(Found::Whole(durable)))); }\n",
+          "replace": "                if reaches || reaches_older { return Next::Done(Ok(Some(Found::Whole(durable)))); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_segment_is_given_up_with_the_replaced_one": {
+      "defect": "The contract and the step give the replaced segment up although the point ends below it, so a third segment goes that can be stored whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "find": "                    Below::Sealed(Some(end)) => if reaches_older {\n                        ends::",
+          "replace": "                    Below::Sealed(Some(end)) => if true {\n                        ends::"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "find": "                Below::Sealed(Some(end)) => if reaches_older {\n                    Next::Done(Ok(",
+          "replace": "                Below::Sealed(Some(end)) => if true {\n                    Next::Done(Ok("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/point_run/laws.rs",
+          "function": "a_loss_gives_up_no_older_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_recovery_counts_as_silence": {
+      "defect": "The contract and the step take any failure of the recovery for keepers that have nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "find": "                (_, Told::Failed(why)) => out == ends::<P, E, F>(Err(Unfinished::Failed(why))),\n                (Stage::Reading |",
+          "replace": "                (Stage::Recovering { durable, .. }, Told::Failed(why)) => out == match self.below {\n                    Below::Sealed(Some(end)) => ends::<P, E, F>(Ok(Some(Found::GivenUp { durable, end }))),\n                    _ => ends::<P, E, F>(Err(Unfinished::Failed(why))),\n                },\n                (_, Told::Failed(why)) => out == ends::<P, E, F>(Err(Unfinished::Failed(why))),\n                (Stage::Reading |"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),\n            (Stage::Reading |",
+          "replace": "            (Stage::Recovering { durable, .. }, Told::Failed(why)) => match below {\n                Below::Sealed(Some(end)) => Next::Done(Ok(Some(Found::GivenUp { durable, end }))),\n                _ => Next::Done(Err(Unfinished::Failed(why))),\n            },\n            (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),\n            (Stage::Reading |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/point_run/laws.rs",
+          "function": "a_loss_gives_up_no_older_segment",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/point_run/laws.rs",
+          "function": "a_failed_recovery_gives_nothing_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_without_an_end_is_taken_as_whole": {
+      "defect": "The contract and the step continue at the point although the hot segment records no end of the segment before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "find": "                    _ => ends::<P, E, F>(Err(Unfinished::Failed(why))),\n                },\n                (Stage::ReadingAgain",
+          "replace": "                    _ => ends::<P, E, F>(Ok(Some(Found::Whole(durable)))),\n                },\n                (Stage::ReadingAgain"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "find": "                _ => Next::Done(Err(Unfinished::Failed(why))),\n            },\n            (Stage::ReadingAgain",
+          "replace": "                _ => Next::Done(Ok(Some(Found::Whole(durable)))),\n            },\n            (Stage::ReadingAgain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/point_run/laws.rs",
+          "function": "a_segment_without_an_end_is_not_given_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_read_is_not_judged": {
+      "defect": "The recovery was answered, and the point is taken without a look at whether it reaches the hot segment now.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "find": "                let Point { durable, reaches, .. } = point;\n                if reaches {\n",
+          "replace": "                let Point { durable, .. } = point;\n                if true {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_model_covers_one_position_too_many": {
+      "defect": "A point that ends two before a segment counts as covering everything below it, so one record between them is given up unseen.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_run/laws.rs",
+          "find": "covered(end: u64, base: u64) -> bool { base <= end + 1 }",
+          "replace": "covered(end: u64, base: u64) -> bool { base <= end + 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_run/laws.rs",
+          "function": "point",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/point_run/laws.rs",
+          "function": "a_loss_gives_up_no_older_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

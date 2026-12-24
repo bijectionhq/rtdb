@@ -525,14 +525,10 @@ pub fn loss_decided(db: Db) -> Anomaly {
     ))
 }
 
-/// Whether a declared loss of `name`'s database `db` may continue `durable`: while the head is `Hot` on a segment based
-/// at `hot_base`, the point must reach `hot_base - 1`, the end of every segment a quorum sealed (Logkeeper
-/// `DurablePoint::covers`, Lean `Ideal.Step.declareLoss` `hcov`). Over an `End` (`None`) the seal already fixed it.
-pub fn loss_cover(name: &str, db: Db, durable: &DurablePoint, hot_base: Option<Lsn>) -> Result<()> {
-    match hot_base {
-        Some(base) if !durable.covers(base) => Err(loss_uncovered(name, db, durable.through(), base)),
-        _ => Ok(()),
-    }
+/// Whether `durable` reaches `base - 1`, the end of everything below the segment based there (Logkeeper `DurablePoint::covers`,
+/// Lean `Ideal.Step.declareLoss` `hcov`). Over an `End` (`None`) the seal already fixed the point.
+pub fn loss_covers(durable: &DurablePoint, base: Option<Lsn>) -> bool {
+    base.is_none_or(|base| durable.covers(base))
 }
 
 /// A declared loss of `name`'s database `db` whose durable point, ending at `through`, is below the frontier of its

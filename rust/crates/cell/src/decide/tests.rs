@@ -308,13 +308,13 @@ fn a_declared_loss_is_admitted_only_under_its_own_certificate() {
 
 #[test]
 fn a_loss_continues_only_a_durable_point_at_its_hot_frontier() {
-    let code = |result: Result<()>| result.unwrap_err().code.name;
     // On the first segment nothing was sealed above the birth basis.
-    assert!(loss_cover("a", db(1), &DurablePoint::Empty, Some(Lsn(1))).is_ok());
+    assert!(loss_covers(&DurablePoint::Empty, Some(Lsn(1))));
     // A segment based at 11 continues one a quorum sealed through 10: the empty birth basis would discard 1..10.
-    assert_eq!(code(loss_cover("a", db(1), &DurablePoint::Empty, Some(Lsn(11)))), "rtdb.multi/loss-uncovered");
+    assert!(!loss_covers(&DurablePoint::Empty, Some(Lsn(11))));
+    assert_eq!(loss_uncovered("a", db(1), Lsn(0), Lsn(11)).code.name, "rtdb.multi/loss-uncovered");
     // Over an End the seal already fixed the point.
-    assert!(loss_cover("a", db(1), &DurablePoint::Empty, None).is_ok());
+    assert!(loss_covers(&DurablePoint::Empty, None));
 }
 
 #[test]
