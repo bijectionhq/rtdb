@@ -165,11 +165,15 @@ impl Collector {
             // Destroying anything takes a second look at everything, with the incident read back from the store.
             (verdict, finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
         }
+        let destroys = matches!(verdict, DisposalVerdict::Gone(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep);
+        // A certified log comes here without any decision about legal holds, so the holds that the database left are asked for.
+        // Each pass asks, because a delayed writer can add one after the retirement, and the decision can come later still.
+        if destroys && inquiry.mark.is_some() && !self.release_holds(&inquiry).await? {
+            return reclamation.disposal_progress(database).await;
+        }
         // From these verdicts on nothing reads the database again. Its deadline copies name its rows, so they go before a
         // settled disposal can discharge an erase.
-        if matches!(verdict, DisposalVerdict::Gone(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep)
-            && self.clear_unread_deadlines(Some(log), UnreadHead::of_ended(&ended)).await? != EndedCopies::Cleared
-        {
+        if destroys && self.clear_unread_deadlines(Some(log), UnreadHead::of_ended(&ended)).await? != EndedCopies::Cleared {
             return reclamation.disposal_progress(database).await;
         }
         match verdict {
@@ -198,13 +202,13 @@ impl Collector {
             DisposalVerdict::Await(AwaitReason::HoldInstanceStands) => {
                 // Without a closed mark nothing ever settles the instance. With one, a delayed writer added it after the settlement,
                 // and the next pass takes it. Or the record of the database's legal holds failed, and then only the custodian's
-                // decision writes that anew. This verdict says nothing about that decision.
+                // decision writes that anew. This verdict says nothing about that decision, so it is asked here, also for a
+                // hold that was handed over just now.
                 let store = self.storage.store().as_ref();
                 match &inquiry.mark {
                     Some(mark) => match mark.settle_instances(store, lineage_secrets::lineage_of(store, database).await?).await {
-                        Ok(_) => {}
-                        Err(error) if error.fate().turn() == Turn::Stop => { self.release_holds(&inquiry).await?; }
-                        Err(error) => return Err(error),
+                        Err(error) if error.fate().turn() != Turn::Stop => return Err(error),
+                        Ok(_) | Err(_) => { self.release_holds(&inquiry).await?; }
                     },
                     None => super::erasure::ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(self.storage.incidents()),
                 }
@@ -219,10 +223,6 @@ impl Collector {
                     EndKind::Dropped => DisposalEnd::Dropped { end: ended.end().0 },
                     EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
                 };
-                // A certified log admits this without any decision about legal holds, so the holds that the database left are asked for.
-                if inquiry.mark.is_some() && !self.release_holds(&inquiry).await? {
-                    return reclamation.disposal_progress(database).await;
-                }
                 reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;
                 if let Some(parent) = plan.parent_for_tombstone {
                     records.write_tombstone(plan.database, parent, log_end).await?;

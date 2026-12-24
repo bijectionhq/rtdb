@@ -72,7 +72,8 @@
       "require": {
         "a drop states whether somebody may have been told of a hold before its mark closes": "let told = OwedErase::of\\(store, ended\\.db\\(\\)\\)\\.await\\?\\.is_some_and\\(\\|record\\| !record\\.unreadable\\.is_empty\\(\\)\\);\\s*LostHolds::open\\(store, ended\\.db\\(\\), told\\)\\.await\\?;\\s*marks\\.close\\(store, ended\\)\\.await",
         "a pass over a drop releases its holds only on the ruling of its order, read after the record": "let seen = LostHolds::seen\\(store, database\\)\\.await\\?;\\s*if seen\\.is_final\\(\\) \\{ return Ok\\(true\\); \\}\\s*let ruling = disposal_evidence::hold_ruling\\(store, inquiry\\)\\.await\\?;[\\s\\S]*?HoldRelease::decide\\(seen, ruling\\)",
-        "a drop retires only once its holds are released": "if inquiry\\.mark\\.is_some\\(\\) && !self\\.release_holds\\(&inquiry\\)\\.await\\? \\{\\s*return reclamation\\.disposal_progress\\(database\\)\\.await;\\s*\\}\\s*reclamation\\.record_disposal\\("
+        "a drop destroys nothing before its holds are released": "let destroys = matches!\\(verdict, DisposalVerdict::Gone\\(_\\) \\| DisposalVerdict::Retire\\(_\\) \\| DisposalVerdict::Sweep\\);\\s*(?://[^\\n]*\\s*)*if destroys && inquiry\\.mark\\.is_some\\(\\) && !self\\.release_holds\\(&inquiry\\)\\.await\\? \\{\\s*return reclamation\\.disposal_progress\\(database\\)\\.await;\\s*\\}[\\s\\S]*?reclamation\\.record_disposal\\(",
+        "a hold that was handed over late asks for the decision too": "Err\\(error\\) if error\\.fate\\(\\)\\.turn\\(\\) != Turn::Stop => return Err\\(error\\),\\s*Ok\\(_\\) \\| Err\\(_\\) => \\{ self\\.release_holds\\(&inquiry\\)\\.await\\?; \\}"
       }
     },
     {
