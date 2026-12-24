@@ -16,6 +16,8 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> An
     Anomaly::from_code(code, message.to_string())
 }
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod frames;
 mod slice;
 
 const COLUMN_KEY: &str = "rtdb.fragment.column";
@@ -23,12 +25,7 @@ const NAME_KEY: &str = "rtdb.fragment.name";
 const LOGICAL_KEY: &str = "rtdb.fragment.logical";
 const IPC_ALIGNMENT: usize = 64;
 const COMPACT_IPC_ALIGNMENT: usize = 8;
-const COMPACT_MAGIC: [u8; 4] = *b"RTCS";
-const COMPACT_VERSION: u8 = 1;
-const COMPACT_KIND_REF: u8 = 1;
-const COMPACT_KIND_DEF: u8 = 2;
-const COMPACT_HEADER_LEN: usize = 24;
-const COMPACT_DEF_PREFIX_LEN: usize = 8;
+const _: () = assert!(u32::from_le_bytes(*b"RTCS") == frames::MAGIC);
 const COMPACT_SCHEMA_DOMAIN: &[u8] = b"rtdb/batch-ipc-schema/v1\0";
 use rtdb_columnar::ipc::framing::END_OF_STREAM as IPC_END;
 
@@ -136,8 +133,8 @@ fn parse_wire_column_layouts(
 pub trait SchemaResolver: Send + Sync {
     fn resolve(&self, id: SchemaId) -> Option<Arc<RegisteredSchema>>;
 
-    /// Records a schema learned from an inline `COMPACT_KIND_DEF` frame so subsequent
-    /// WAL frames decoded separately against the same resolver can resolve `COMPACT_KIND_REF`.
+    /// Records a schema learned from an inline `DEF` frame so subsequent
+    /// WAL frames decoded separately against the same resolver can resolve a `REF`.
     fn register(&self, _schema: Arc<RegisteredSchema>) {}
 }
 
@@ -466,7 +463,7 @@ pub fn encode_batch(batch: &ColumnBatch, memory: &Arc<MemoryBudget>, out: &mut F
 
 /// Appends compact Schema-ID framed batches without repeating the Arrow IPC Flatbuffers `Schema` message.
 /// Registers each frame's wire schema in `registry` (cache hit skips `encode_schema_message` completely)
-/// and emits `(COMPACT_MAGIC, version, REF, schema_id, ipc_record_batch_messages, IPC_END)`.
+/// and emits `("RTCS", version, REF, schema_id, ipc_record_batch_messages, IPC_END)`.
 pub fn encode_batch_compact(
     batch: &ColumnBatch,
     registry: &SchemaRegistry,
@@ -543,18 +540,12 @@ fn encode_batch_with_registered_schema_inner(
 
 /// Returns whether a length-prefixed batch IPC buffer begins with a compact `DEF` frame.
 pub fn is_compact_def_frame(bytes: &[u8]) -> bool {
-    starts_compact(bytes, COMPACT_KIND_DEF)
-}
-
-fn starts_compact(bytes: &[u8], kind: u8) -> bool {
-    bytes.get(8..).is_some_and(|frame| {
-        frame.len() >= COMPACT_HEADER_LEN && is_compact_frame(frame) && frame.get(4..6) == Some(&[COMPACT_VERSION, kind][..])
-    })
+    frames::begins_with(bytes, frames::DEFINITION)
 }
 
 /// Returns whether a length-prefixed batch IPC buffer begins with a compact `REF` frame.
 pub fn is_compact_ref_frame(bytes: &[u8]) -> bool {
-    starts_compact(bytes, COMPACT_KIND_REF)
+    frames::begins_with(bytes, frames::REFERENCE)
 }
 
 /// Appends self-contained compact Schema-ID framed batches: the first time a `SchemaId` appears in `emitted`,
@@ -757,38 +748,14 @@ fn append_compact_frame(
     result
 }
 
-fn compact_header_size(inline_schema: Option<&[u8]>) -> Result<usize> {
-    let overflow = || invalid(crate::errors::FRAGMENT_ENCODE, "Compact fragment header length overflow");
-    match inline_schema {
-        None => Ok(COMPACT_HEADER_LEN),
-        Some(schema_bytes) => {
-            u32::try_from(schema_bytes.len()).map_err(|_| overflow())?;
-            let padded = schema_bytes.len().checked_next_multiple_of(8).ok_or_else(overflow)?;
-            COMPACT_HEADER_LEN.checked_add(COMPACT_DEF_PREFIX_LEN)
-                .and_then(|len| len.checked_add(padded))
-                .ok_or_else(overflow)
-        }
-    }
-}
-
 fn write_compact_header(out: &mut FragmentBytes, id: SchemaId, inline_schema: Option<&[u8]>) -> io::Result<()> {
-    let kind = if inline_schema.is_some() { COMPACT_KIND_DEF } else { COMPACT_KIND_REF };
-    let mut header = [0u8; COMPACT_HEADER_LEN];
-    header[..4].copy_from_slice(&COMPACT_MAGIC);
-    header[4] = COMPACT_VERSION;
-    header[5] = kind;
-    header[8..24].copy_from_slice(id.as_bytes());
-    out.write_all(&header)?;
-    if let Some(schema_bytes) = inline_schema {
-        let len = u32::try_from(schema_bytes.len()).map_err(|_| io::Error::other("Schema message exceeds u32"))?;
-        let mut def_prefix = [0u8; COMPACT_DEF_PREFIX_LEN];
-        def_prefix[..4].copy_from_slice(&len.to_be_bytes());
-        out.write_all(&def_prefix)?;
-        out.write_all(schema_bytes)?;
-        let pad = schema_bytes.len().next_multiple_of(8) - schema_bytes.len();
-        if pad != 0 {
-            out.write_all(zeros(pad))?;
-        }
+    let length = inline_schema.map(|schema| u32::try_from(schema.len())).transpose()
+        .map_err(|_| io::Error::other("Schema message exceeds u32"))?;
+    out.write_all(&frames::write_head(id.as_bytes(), length))?;
+    if let Some(schema) = inline_schema {
+        out.write_all(schema)?;
+        let gap = frames::gap(schema.len());
+        if gap != 0 { out.write_all(zeros(gap))?; }
     }
     Ok(())
 }
@@ -860,7 +827,8 @@ fn try_write_compact_spanned_frame(
 ) -> Result<bool> {
     let Some(spans) = RecordSpans::exact(record, COMPACT_IPC_ALIGNMENT, memory)? else { return Ok(false); };
     let (metadata, body) = spans.framed_metadata().map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
-    let header_len = compact_header_size(inline_schema)?;
+    let header_len = frames::head_length(inline_schema.map(<[u8]>::len))
+        .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "Compact fragment header length overflow"))?;
     let overflow = || invalid(crate::errors::FRAGMENT_ENCODE, "Fragment byte length overflow");
     let length = header_len.checked_add(metadata.len())
         .and_then(|length| length.checked_add(body))
@@ -940,13 +908,10 @@ fn decode_fragment_frames(
     let mut batches = Vec::new();
     let mut stream_schemas: BTreeMap<SchemaId, Arc<RegisteredSchema>> = BTreeMap::new();
     while !rest.is_empty() {
-        let (length, tail) = rest.as_slice().split_first_chunk::<8>()
-            .ok_or_else(|| malformed("A fragment frame is truncated"))?;
-        let length = usize::try_from(u64::from_be_bytes(*length)).map_err(|error| invalid(crate::errors::FRAGMENT_DECODE, error))?;
-        if tail.len() < length { return Err(malformed("A fragment frame is truncated")); }
+        let length = frames::frame_length(rest.as_slice()).ok_or_else(|| malformed("A fragment frame is truncated"))?;
         let frame = rest.slice_with_length(8, length);
         rest.advance(8 + length);
-        if is_compact_frame(frame.as_slice()) {
+        if frames::is_compact(frame.as_slice()) {
             decode_compact_fragment(frame, resolver, &mut stream_schemas, memory, retain, &mut batches, &mut observe)?;
         } else if retain {
             decode_retained_fragment(frame, memory, &mut batches, &mut observe)?;
@@ -955,10 +920,6 @@ fn decode_fragment_frames(
         }
     }
     Ok(batches)
-}
-
-fn is_compact_frame(frame: &[u8]) -> bool {
-    frame.starts_with(&COMPACT_MAGIC)
 }
 
 fn decode_compact_fragment(
@@ -972,45 +933,14 @@ fn decode_compact_fragment(
 ) -> Result<()> {
     let malformed = |message: &str| invalid(crate::errors::FRAGMENT_DECODE, message);
     let bytes = frame.as_slice();
-    let Some((&[_, _, _, _, version, kind, first, second, id @ ..], body)) = bytes.split_first_chunk::<COMPACT_HEADER_LEN>() else {
-        return Err(malformed("A compact fragment frame header is truncated"));
-    };
-    if version != COMPACT_VERSION {
-        return Err(malformed("Unsupported compact fragment frame version"));
-    }
-    if [first, second] != [0, 0] {
-        return Err(malformed("Compact fragment frame has nonzero reserved header bytes"));
-    }
-    let schema_id = SchemaId(id);
-    let (registered, body_offset) = match kind {
-        COMPACT_KIND_REF => {
-            let registered = stream_schemas.get(&schema_id).cloned()
-                .or_else(|| resolver.resolve(schema_id))
-                .ok_or_else(|| malformed("Unknown compact fragment schema id"))?;
-            (registered, COMPACT_HEADER_LEN)
-        }
-        COMPACT_KIND_DEF => {
-            let def_end = COMPACT_HEADER_LEN + COMPACT_DEF_PREFIX_LEN;
-            let truncated = || malformed("A compact fragment schema definition is truncated");
-            let Some((&[a, b, c, d, reserved @ ..], _)) = body.split_first_chunk::<COMPACT_DEF_PREFIX_LEN>() else {
-                return Err(truncated());
-            };
-            let schema_len = u32::from_be_bytes([a, b, c, d]) as usize;
-            if reserved != [0, 0, 0, 0] {
-                return Err(malformed("Compact fragment schema definition has nonzero reserved bytes"));
-            }
-            let padded_len = schema_len.checked_next_multiple_of(8)
-                .ok_or_else(|| malformed("Compact fragment schema length overflow"))?;
-            let schema_end = def_end.checked_add(schema_len)
-                .ok_or_else(|| malformed("Compact fragment schema length overflow"))?;
-            let body_offset = def_end.checked_add(padded_len)
-                .ok_or_else(|| malformed("Compact fragment schema length overflow"))?;
-            let padding = bytes.get(schema_end..body_offset).ok_or_else(truncated)?;
-            let schema = bytes.get(def_end..schema_end).ok_or_else(truncated)?;
-            if padding.iter().any(|&b| b != 0) {
-                return Err(malformed("Compact fragment schema padding is nonzero"));
-            }
-            let scratch_bound = schema_len.checked_mul(16)
+    let head = frames::read_compact(bytes).map_err(|why| malformed(why.reason()))?;
+    let schema_id = SchemaId(head.schema_id);
+    let registered = match head.schema {
+        None => stream_schemas.get(&schema_id).cloned()
+            .or_else(|| resolver.resolve(schema_id))
+            .ok_or_else(|| malformed("Unknown compact fragment schema id"))?,
+        Some(schema) => {
+            let scratch_bound = schema.len().checked_mul(16)
                 .and_then(|bytes| bytes.checked_add(8192))
                 .ok_or_else(|| malformed("Compact fragment schema exceeds addressable memory"))?;
             let _schema_scratch = memory.reserve(scratch_bound)?;
@@ -1020,15 +950,14 @@ fn decode_compact_fragment(
             }
             stream_schemas.insert(schema_id, Arc::clone(&registered));
             resolver.register(Arc::clone(&registered));
-            (registered, body_offset)
+            registered
         }
-        _ => return Err(malformed("Unknown compact fragment frame kind")),
     };
     let stream = if retain {
-        OwnedStream::read_buffer_with_schema(frame.slice(body_offset), Arc::clone(&registered.decoded_schema), memory)
+        OwnedStream::read_buffer_with_schema(frame.slice(head.body), Arc::clone(&registered.decoded_schema), memory)
             .map_err(fragment_decode_error)?
     } else {
-        OwnedStream::read_with_schema(bytes.get(body_offset..).unwrap_or_default(), Arc::clone(&registered.decoded_schema), memory)
+        OwnedStream::read_with_schema(bytes.get(head.body..).unwrap_or_default(), Arc::clone(&registered.decoded_schema), memory)
             .map_err(fragment_decode_error)?
     };
     if stream.pages().is_empty() {
@@ -1901,7 +1830,7 @@ mod tests {
         let mut truncated_body = ref_bytes[..ref_bytes.len() - 4].to_vec();
         let new_len = (truncated_body.len() - 8) as u64;
         truncated_body[..8].copy_from_slice(&new_len.to_be_bytes());
-        let mut empty_ipc_body = ref_bytes[..8 + COMPACT_HEADER_LEN].to_vec();
+        let mut empty_ipc_body = ref_bytes[..8 + frames::HEADER].to_vec();
         empty_ipc_body.extend_from_slice(&IPC_END);
         let empty_len = (empty_ipc_body.len() - 8) as u64;
         empty_ipc_body[..8].copy_from_slice(&empty_len.to_be_bytes());
@@ -1909,7 +1838,7 @@ mod tests {
         // Smuggled legacy Arrow IPC Schema message inside compact REF frame body.
         let mut legacy = FragmentBytes::new(&source_memory).unwrap();
         encode_batch(&batch, &source_memory, &mut legacy).unwrap();
-        let mut smuggled_schema = ref_bytes[..8 + COMPACT_HEADER_LEN].to_vec();
+        let mut smuggled_schema = ref_bytes[..8 + frames::HEADER].to_vec();
         smuggled_schema.extend_from_slice(&legacy.as_slice()[8..]);
         let smuggled_len = (smuggled_schema.len() - 8) as u64;
         smuggled_schema[..8].copy_from_slice(&smuggled_len.to_be_bytes());

@@ -8525,3 +8525,11 @@ verification/verus/run_header/laws.rs	-	verus	keep	r-w1-core	The prefix of a run
 verification/verus/run_header/laws.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
 verification/verus/run_header/proof.rs	-	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
 verification/verus/run_header/proof.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+rust/crates/format/src/batch_ipc/frames.rs	batch_frames	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active
+rust/crates/format/src/field.rs	batch_frames	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active
+verification/verus/batch_frames/area.json	-	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active
+verification/verus/batch_frames/area.json	batch_frames	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active
+verification/verus/batch_frames/laws.rs	-	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active
+verification/verus/batch_frames/laws.rs	batch_frames	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active
+verification/verus/batch_frames/proof.rs	-	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active
+verification/verus/batch_frames/proof.rs	batch_frames	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active

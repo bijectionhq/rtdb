@@ -1,0 +1,110 @@
+{
+  "summary": "The frames of a stored batch and the head of a compact one. A frame is taken exactly where the bytes hold all that its length states. A compact frame is read exactly where its magic, its version, its kind and its reserved zeros are known, and where it carries its schema, all of the schema and its zero padding are there. The head that the writer lays down is read back, with the Arrow messages where the writer counted them. How a schema is found by its id, and the Arrow messages themselves, are read off the caller.",
+  "caller_sources": [
+    "rust/crates/format/src/batch_ipc.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::frames::number": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::is_zero": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::frame_length": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::is_compact": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::begins_with": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::gap": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::head_length": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::write_head": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::read_definition": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::read_compact": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::laws::a_carried_schema_reads_back": "verification/verus/batch_frames/laws.rs",
+    "proof::laws::a_named_schema_reads_back": "verification/verus/batch_frames/laws.rs"
+  },
+  "controls": {
+    "the_high_half_of_a_length_is_dropped": {
+      "defect": "A length past four gigabytes is taken for its low half.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "let length = high as u64 * 0x1_0000_0000 + low as u64;",
+          "replace": "let length = low as u64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "frame_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_padding_with_other_bytes_is_taken": {
+      "defect": "A schema is taken whose padding is not zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "    if !is_zero(padding) { return Err(Misread::Padding); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "read_definition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_reserved_byte_is_not_looked_at": {
+      "defect": "A compact frame is read although its last reserved byte is set.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "if marks[2] != 0 || marks[3] != 0 {",
+          "replace": "if marks[2] != 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "read_compact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_aligned_schema_gets_a_padding": {
+      "defect": "A schema that ends at a multiple of eight is padded with eight zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "-> usize { (8 - length % 8) % 8 }",
+          "replace": "-> usize { 8 - length % 8 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_carried_schema_is_not_counted": {
+      "defect": "The writer counts a head without the padding of its schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "match schema.checked_add(gap(schema)) {",
+          "replace": "match schema.checked_add(0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "function": "head_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

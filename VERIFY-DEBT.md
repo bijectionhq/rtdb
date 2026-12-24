@@ -8019,3 +8019,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes `python3 -m unittest test_glue` in `verification/rtdb` (`Rejected`).
 - **The prefix of a run index is cut into its parts under contract (format, 2026-12-24, by reading).** `run_index/header.rs` reads the form, the length, the directory and the topology, and `PointDirectory::decode`, `has_magic` and `prefix_length` call it. Bytes, codes and messages are the same. A prefix with two faults may tell the other one.
   Owes the Verus area `run_header` with its three controls, the build of `rtdb-format` and `cargo test --locked -p rtdb-format`.
+- **The frames of a stored batch are read and written under contract (format, 2026-12-24, by reading).** `batch_ipc/frames.rs` holds the length in front of a frame, the head of a compact frame, its reader and its writer. `batch_ipc.rs` keeps the lookup of the schema, the memory and the Arrow messages. Bytes and codes are the same, and so are the messages where `usize` has 64 bits.
+  Owes the Verus area `batch_frames` with its five controls, the build of `rtdb-format` and `cargo test --locked -p rtdb-format batch_ipc`.
