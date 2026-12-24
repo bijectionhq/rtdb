@@ -4431,7 +4431,7 @@ class TransactionShellTests(ShellCase):
             ("if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }", ("",)),
             ("|key| *key < range.start()", ("|key| *key <= range.start()",)),
             ("|key| u64::from(*key) >= range.end()", ("|key| u64::from(*key) > range.end()",)),
-            ("decision.observe(address);", ("",)),
+            (".ok_or_else(invalid_key)?;\n                decision.observe(address);", (".ok_or_else(invalid_key)?;",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
