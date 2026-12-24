@@ -10,6 +10,7 @@ use rtdb_value::error::{ConflictKind, HeldSuspension, Kind, MovedHead};
 use super::*;
 use super::pending_resume::{Left, Withdrawal, left, withdrawal};
 use super::resume_run::{self, Act, Found, Told, Unfinished};
+use super::suspend_run;
 use super::verbs::{over, require_live};
 use crate::seat::SeatKind;
 
@@ -55,31 +56,52 @@ impl LifecycleActs {
         }
         current.require_not_resuming()?;
         self.retain_completed_resume(db, &current).await?;
-        let signed = self.sign_birth(db, &tenancy, version).await?;
-        let suspended = self.seal_suspension(db, &tenancy, signed, identity).await;
-        if suspended.is_err() && signed != version { self.give_up_signer(db, &tenancy).await; }
-        suspended
+        let (tenancy, order) = (&tenancy, &identity);
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.suspend_act(db, tenancy, order, act).await.unwrap_or_else(suspend_run::Told::Failed))
+        };
+        let Ok(end) = drive(suspend_run::begin(version), port).await;
+        match end {
+            Ok((cut, sealed)) => Ok(LifecycleOutcome::Suspended { identity, cut, sealed }),
+            Err(suspend_run::Unfinished::Unconfirmed) =>
+                Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The original suspension seal cannot be confirmed")),
+            Err(suspend_run::Unfinished::Unsettled) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
+            Err(suspend_run::Unfinished::Failed(error)) => Err(error),
+        }
     }
 
-    async fn seal_suspension(&self, db: Db, tenancy: &Tenancy, version: u64, identity: SuspensionId) -> Result<LifecycleOutcome> {
-        let successor = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
-        let plan = SealPlan::for_park(
-            self.heads.derive(db, Disposition::Parked).await?,
-            SealOp::Suspend { expected_version: version, identity: identity.clone() },
-            successor,
-        );
-        match self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
-            SealOutcome::Sealed { .. } => {
-                let (_, _, standing) = self.heads.read_standing(db).await?;
-                if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed: sealed, .. }, .. } = standing
-                    && held == identity
-                {
-                    return Ok(LifecycleOutcome::Suspended { identity, cut, sealed });
+    /// Carries out one act of the Suspend of `identity`. An error says nothing of whether a write landed.
+    async fn suspend_act(
+        &self, db: Db, tenancy: &Tenancy, identity: &SuspensionId, act: suspend_run::Act,
+    ) -> Result<suspend_run::Told<(SuspensionCut, Option<KeptSeal>), Anomaly>> {
+        use suspend_run::{Act, Told};
+        Ok(match act {
+            Act::Sign { at } => Told::Signed { version: self.sign_birth(db, tenancy, at).await? },
+            Act::Park { over } => {
+                let successor = next_u64(over, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+                let plan = SealPlan::for_park(
+                    self.heads.derive(db, Disposition::Parked).await?,
+                    SealOp::Suspend { expected_version: over, identity: identity.clone() },
+                    successor,
+                );
+                match self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
+                    SealOutcome::Sealed { .. } => Told::Parked,
+                    SealOutcome::Equivocated(_) => return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "Writer equivocated during suspend; database quarantined")),
                 }
-                Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The original suspension seal cannot be confirmed"))
             }
-            SealOutcome::Equivocated(_) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "Writer equivocated during suspend; database quarantined")),
-        }
+            Act::Read => {
+                let (_, _, standing) = self.heads.read_standing(db).await?;
+                Told::Seen(match standing {
+                    Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed: sealed, .. }, .. }
+                        if held == *identity => Some((cut, sealed)),
+                    _ => None,
+                })
+            }
+            Act::GiveUp => {
+                self.give_up_signer(db, tenancy).await;
+                Told::GivenUp
+            }
+        })
     }
 
     /// Seats `db` once if no writer has opened it yet, so that its first writer signs the birth record: until then no batch of

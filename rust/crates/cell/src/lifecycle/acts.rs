@@ -604,6 +604,7 @@ mod pending_resume;
 mod restoration;
 mod resume_run;
 mod on_writer;
+mod suspend_run;
 mod suspension;
 mod terminal;
 mod reads;
