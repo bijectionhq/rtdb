@@ -2301,7 +2301,8 @@ impl KeyedTrie {
         if self.pages.iter().all(|page| page.times.may_show_at(cut)) { return Ok(()); }
         let bytes = self.pages.iter().filter(|page| page.times.may_show_at(cut)).map(KeyedPage::memory_bytes).sum();
         self._shown = Some(memory.reserve(bytes)?);
-        self.pages = self.pages.iter().filter(|page| page.times.may_show_at(cut)).cloned().collect();
+        self.pages = rtdb_value::rows::gather(self.pages.len(),
+            |at| self.pages.get(at).filter(|page| page.times.may_show_at(cut)).cloned()).into();
         Ok(())
     }
 

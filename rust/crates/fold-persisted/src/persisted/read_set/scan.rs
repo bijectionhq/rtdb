@@ -275,7 +275,7 @@ async fn rows_at_cut_of(
             if weighed(&event, cut).after_cut { return Ok(()); }
             held = held.saturating_add(event_bytes(&event)?);
             grow(&mut scratch, held)?;
-            histories.entry(event.iid).or_default().push(event);
+            rtdb_value::rows::push_under(&mut histories, event.iid, event);
             Ok(())
         }).await;
         if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && part.len() > 1 {
@@ -704,7 +704,7 @@ async fn row_histories(
         reader.visit_selected(table, selection, None, &mut |event| {
             held = held.saturating_add(event_bytes(&event)?);
             grow(&mut charge, held)?;
-            histories.entry(event.iid).or_default().push(event);
+            rtdb_value::rows::push_under(&mut histories, event.iid, event);
             Ok(())
         }).await?;
     }

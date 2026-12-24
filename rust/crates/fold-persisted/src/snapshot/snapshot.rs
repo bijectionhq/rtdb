@@ -577,7 +577,8 @@ impl Snapshot {
     /// The files of `table` that may hold rows of a position in `(after, upper]`, the one starting lowest first, so a
     /// change feed from an old position reads no file that ends before it.
     pub fn trie_entries_covering(&self, table: &TableRef, after: Version, upper: Version) -> Result<Vec<&CatalogTrie>> {
-        let mut tries = self.trie_entries(table)?.into_iter().filter(|trie| trie.covers(after, upper)).collect::<Vec<_>>();
+        let mut tries = self.trie_entries(table)?;
+        rtdb_value::rows::keep(&mut tries, |trie| trie.covers(after, upper));
         tries.sort_by_key(|trie| (trie.first.unwrap_or(Version(0)), trie.key.through()));
         Ok(tries)
     }

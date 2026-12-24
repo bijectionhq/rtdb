@@ -98,7 +98,8 @@ async fn read_history(
                 charge_history(&mut charge, count, retained_keys)?;
                 if !same_identity(&mut identities, header.iid, key.map(<[u8]>::to_vec)) { return Ok(None); }
                 let origin = batch.origin(source.row)?;
-                histories.entry(iid).or_default().push(LocatedHistoryEvent { header, origin, witness: None, location: PointRowLocation::Live(source) });
+                let event = LocatedHistoryEvent { header, origin, witness: None, location: PointRowLocation::Live(source) };
+                rtdb_value::rows::push_under(&mut histories, iid, event);
             }
         }
     }
@@ -179,7 +180,7 @@ async fn read_history(
         for (row, key) in rows {
             if !settling.keeps(row.header) { continue; }
             if !same_identity(&mut identities, row.header.iid, key) { return Ok(None); }
-            histories.entry(row.header.iid).or_default().push(row);
+            rtdb_value::rows::push_under(&mut histories, row.header.iid, row);
         }
         for events in histories.values_mut() { events.retain(|event| settling.keeps(event.header)); }
         count = histories.values().map(Vec::len).sum();

@@ -109,7 +109,8 @@ pub fn order_groups(
     let mut groups = sort_complete_groups(groups, width, order)?;
     let start = match after {
         None => 0,
-        Some(after) => 1 + groups.iter().position(|group| compare_key(&group.key, after).is_eq())
+        Some(after) => 1 + rtdb_value::rows::first(groups.len(),
+            |at| groups.get(at).is_some_and(|group| compare_key(&group.key, after).is_eq()))
             .ok_or_else(|| invalid("Stale group continuation"))?,
     };
     let end = groups.len().min(start.saturating_add(size));

@@ -180,6 +180,8 @@ pub mod record_field;
 pub mod record_reader;
 pub mod retry_identity;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod rows;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod scalar_order;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;

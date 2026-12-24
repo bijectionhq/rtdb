@@ -53,7 +53,6 @@ use tokio_util::sync::CancellationToken;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod advance;
 pub use advance::{IncompleteHistory, SealStep};
-mod first_open;
 mod following;
 mod head_read;
 pub use head_read::{Claim, FeedPoint, HeadReads, HeadSweeps, OwnerWord};
@@ -819,8 +818,8 @@ impl PoolFeed {
         let mut advanced = false;
         while remaining > 0 {
             // A moving More keeps its turn, and a range that a drain activated is read too, wherever it sorts.
-            let ended = |at: usize| pos.cursors.get(at).is_none_or(|held| sampled.contains_key(&held.range_id));
-            let Some(index) = first_open::first_open(pos.cursors.len(), ended) else { break };
+            let open = |at: usize| pos.cursors.get(at).is_some_and(|held| !sampled.contains_key(&held.range_id));
+            let Some(index) = rtdb_value::rows::first(pos.cursors.len(), open) else { break };
             let Some(cursor) = pos.cursors.get(index) else {
                 return Err(FeedPollError::MalformedFrame { detail: "The range to read is gone from its position".into() });
             };

@@ -57,7 +57,7 @@ use rows::Groups;
 use verdict::{Netted, earliest, gathered, netted};
 
 use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
-use rtdb_value::{coord::{HOME_OWNER, Version}, labels::BoundAuthority, tighter_limit::tighter_limit};
+use rtdb_value::{coord::{HOME_OWNER, Version}, labels::BoundAuthority, rows::gather, tighter_limit::tighter_limit};
 
 use super::{AtCommit, Overlay, own_write::{Ended, OwnTable}};
 use crate::{
@@ -702,10 +702,11 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         let valid = match write {
             Write::Put { row, .. } => row.valid,
             Write::Delete { valid, .. } => valid.at(self.overlay.view.time),
-            Write::Erase { units, .. } => return Ok(slices.iter().filter(|row| !row.units.is_disjoint(units)).cloned().collect()),
+            Write::Erase { units, .. } => return Ok(gather(slices.len(),
+                |at| slices.get(at).filter(|row| !row.units.is_disjoint(units)).cloned())),
             _ => return Ok(Vec::new()),
         };
-        Ok(slices.iter().filter_map(|row| row.valid.intersection(valid).map(|valid| Row { valid, ..row.clone() })).collect())
+        Ok(gather(slices.len(), |at| slices.get(at).and_then(|row| row.valid.intersection(valid).map(|valid| Row { valid, ..row.clone() }))))
     }
 
     /// Takes the stages and generations a definition leaves `table`, and ends the seeds it neither keeps staged nor declares.

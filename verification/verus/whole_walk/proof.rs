@@ -12,8 +12,6 @@ mod span_walk;
 mod listing;
 #[path = "../../../rust/crates/blob/src/object/listing_walk.rs"]
 mod listing_walk;
-#[path = "../../../rust/crates/pool-feed/src/first_open.rs"]
-mod first_open;
 
 mod laws;
 

@@ -1,0 +1,313 @@
+{
+  "summary": "What a list of rows gives once a rule chose from it. The chosen rows are all there, each once and in order, whether they are copied out or the others are dropped in place. The rows that match a probe in an ordered list are one run, found by halves or place by place, so a join tells every pair of equal keys once and no other pair. A row that is put under its key joins the rows there and changes no other key. The first place that a rule holds at is found, and none only where it holds nowhere.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/histories.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
+    "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
+    "rust/crates/maintenance/src/compact/cold_tier.rs",
+    "rust/crates/maintenance/src/merge.rs",
+    "rust/crates/pool-feed/src/lib.rs",
+    "rust/crates/query/src/point_read/entity_history.rs",
+    "rust/crates/typed/src/judge/bounds.rs",
+    "rust/crates/typed/src/planning.rs",
+    "rust/crates/typed/src/query/group_page.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::rows::first": "rust/crates/value/src/rows.rs",
+    "proof::rows::gather": "rust/crates/value/src/rows.rs",
+    "proof::rows::keep": "rust/crates/value/src/rows.rs",
+    "proof::rows::matching": "rust/crates/value/src/rows.rs",
+    "proof::rows::push_under": "rust/crates/value/src/rows.rs",
+    "proof::laws::a_choice_tells_each_place_once": "verification/verus/chosen_rows/laws.rs",
+    "proof::laws::a_list_gathered_is_the_list_kept": "verification/verus/chosen_rows/laws.rs",
+    "proof::laws::a_copy_and_a_cut_agree": "verification/verus/chosen_rows/laws.rs",
+    "proof::laws::a_join_tells_every_pair_once": "verification/verus/chosen_rows/laws.rs",
+    "proof::laws::a_group_holds_every_row_of_its_key": "verification/verus/chosen_rows/laws.rs",
+    "proof::laws::a_page_goes_on_behind_its_cursor": "verification/verus/chosen_rows/laws.rs",
+    "proof::laws::a_page_is_at_its_end_only_when_every_range_is": "verification/verus/chosen_rows/laws.rs"
+  },
+  "controls": {
+    "the_first_place_is_passed_over": {
+      "defect": "The search goes past a place that the rule holds at.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "        if holds(at) { return Some(at); }\n",
+          "replace": "        let _ = holds(at);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "first",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_found_place_is_no_answer": {
+      "defect": "A place is found and the search says that there is none, so a reader takes its list for finished.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "        if holds(at) { return Some(at); }\n",
+          "replace": "        if holds(at) { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chosen_row_is_left_out": {
+      "defect": "A row that the rule chose is not in the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "        if let Some(row) = choose(at) { out.push(row); }\n",
+          "replace": "        let _ = choose(at);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "gather",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_row_not_chosen_ends_the_list": {
+      "defect": "The rows behind the first one that the rule did not choose are not in the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "        if let Some(row) = choose(at) { out.push(row); }\n",
+          "replace": "        let Some(row) = choose(at) else { return out; };\n        out.push(row);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "gather",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_row_keeps_its_place": {
+      "defect": "A row that stays does not move to the front, so a dropped one stands in its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "            if kept != at { rows.swap(kept, at); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "keep",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_dropped_rows_stay": {
+      "defect": "The rows that the rule dropped stay at the end of the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "    rows.truncate(kept);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_other_rows_stay": {
+      "defect": "The rows that the rule drops stay, and those that it keeps go.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "        if keeps(&rows[at]) {\n",
+          "replace": "        if !keeps(&rows[at]) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "keep",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_match_runs_to_the_end": {
+      "defect": "Every row behind the first match counts as a match, so a join pairs unequal keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "    start..end\n",
+          "replace": "    start..count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "matching",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_match_is_the_beginning": {
+      "defect": "A walk that finds no match takes the first row for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "None => count };\n",
+          "replace": "None => from };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "matching",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_second_row_replaces_the_first": {
+      "defect": "A row that comes under a known key drops the rows that stand there.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "        Some(rows) => rows.push(row),\n",
+          "replace": "        Some(rows) => {\n            *rows = Vec::new();\n            rows.push(row);\n        },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "push_under",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_new_key_loses_its_row": {
+      "defect": "The first row of a key is not kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "            map.insert(key, rows);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "push_under",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_cut_list_is_empty": {
+      "defect": "A list that is cut in place gives nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "find": "    (copied, rows)\n",
+          "replace": "    (copied, Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "function": "a_copy_and_a_cut_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_begins_at_the_first_row": {
+      "defect": "The partners of a row begin at the first row of the other list and not at the first match.",
+      "mutate": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "find": "        let mut j = run.start;\n",
+          "replace": "        let mut j = 0;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "function": "a_join_tells_every_pair_once",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_row_goes_under_a_wrong_key": {
+      "defect": "A row is put under another part of it than its key.",
+      "mutate": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "find": "push_under(&mut out, row.0, row);",
+          "replace": "push_under(&mut out, row.1, row);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "function": "a_group_holds_every_row_of_its_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_begins_at_its_cursor": {
+      "defect": "The page begins at the row that the page before it ended with, so that row is told twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "find": "        Some(at) => Some(at + 1),\n",
+          "replace": "        Some(at) => Some(at),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "function": "a_page_goes_on_behind_its_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_range_is_an_end": {
+      "defect": "A range that has more to give is taken for the end, so its changes are never told.",
+      "mutate": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "find": "            proof { assert(!ended@[at as int]); }\n            false\n",
+          "replace": "            proof { assert(!ended@[at as int]); }\n            true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "function": "a_page_is_at_its_end_only_when_every_range_is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

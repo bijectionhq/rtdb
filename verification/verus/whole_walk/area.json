@@ -1,5 +1,5 @@
 {
-  "summary": "A walk over all pages of a listing, and one over all positions of a span of the log, as values. A walk is over only where the provider named no further place, or where the last position was taken. A place or position that comes again is refused, and so is one that is left out. So a reader that follows a walk to its end holds the whole listing: nothing skipped, nothing twice, however long the pages are and whether one of them is empty. A page of the pool feed has caught up only where every live range reported its end.",
+  "summary": "A walk over all pages of a listing, and one over all positions of a span of the log, as values. A walk is over only where the provider named no further place, or where the last position was taken. A place or position that comes again is refused, and so is one that is left out. So a reader that follows a walk to its end holds the whole listing: nothing skipped, nothing twice, however long the pages are and whether one of them is empty.",
   "caller_sources": [
     "rust/crates/azure/src/blob_store.rs",
     "rust/crates/blob/src/object.rs",
@@ -17,7 +17,6 @@
     "rust/crates/gcs/src/blob_store.rs",
     "rust/crates/lineage/src/lineage.rs",
     "rust/crates/lineage/src/lineage/hold_fence.rs",
-    "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/reclaim-ledger/src/collection/late_writes.rs",
     "rust/crates/reclaim-ledger/src/collection/loss_holds.rs",
@@ -52,9 +51,7 @@
     "proof::span_walk::SpanWalk::asks": "rust/crates/value/src/span_walk.rs",
     "proof::span_walk::SpanWalk::take": "rust/crates/value/src/span_walk.rs",
     "proof::laws::a_walk_to_its_end_tells_the_whole_listing": "verification/verus/whole_walk/laws.rs",
-    "proof::laws::a_walk_over_a_span_leaves_no_position_out": "verification/verus/whole_walk/laws.rs",
-    "proof::first_open::first_open": "rust/crates/pool-feed/src/first_open.rs",
-    "proof::laws::a_page_is_at_its_end_only_when_every_range_is": "verification/verus/whole_walk/laws.rs"
+    "proof::laws::a_walk_over_a_span_leaves_no_position_out": "verification/verus/whole_walk/laws.rs"
   },
   "controls": {
     "a_place_is_read_again": {
@@ -292,40 +289,6 @@
           "file": "rust/crates/value/src/span_walk.rs",
           "function": "over",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_open_range_ends_the_page": {
-      "defect": "A range that has more to give is taken for the end, so its changes are never told.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/first_open.rs",
-          "find": "        if !ended(at) { return Some(at); }\n",
-          "replace": "        if !ended(at) { return None; }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/first_open.rs",
-          "function": "first_open",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_open_range_is_passed_over": {
-      "defect": "The search goes past a range that has more to give.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/first_open.rs",
-          "find": "        if !ended(at) { return Some(at); }\n",
-          "replace": "        let _ = ended(at);\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/first_open.rs",
-          "function": "first_open",
-          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

@@ -1,6 +1,6 @@
 //! What a reader holds who followed a walk to its end.
 
-use crate::{first_open::first_open, listing::ListContinuation, listing_walk::*, span_walk::*};
+use crate::{listing::ListContinuation, listing_walk::*, span_walk::*};
 use vstd::prelude::*;
 
 verus! {
@@ -105,32 +105,6 @@ fn a_walk_over_a_span_leaves_no_position_out(first: u64, last: u64, found: &Vec<
         i += 1;
     }
     if walk.asks().is_some() { None } else { Some(done) }
-}
-
-/// The loop of a feed page stops for its end only where every live range ended, the last one too.
-fn a_page_is_at_its_end_only_when_every_range_is(ended: &Vec<bool>) -> (out: bool)
-    ensures out <==> forall|at: int| 0 <= at < ended@.len() ==> #[trigger] ended@[at],
-{
-    let reported = |at: usize| -> (is: bool)
-        requires at < ended@.len(),
-        ensures is == ended@[at as int],
-    { ended[at] };
-    let ghost told = reported;
-    match first_open(ended.len(), reported) {
-        Some(open) => {
-            proof { assert(!ended@[open as int]); }
-            false
-        }
-        None => {
-            proof {
-                assert forall|at: int| 0 <= at < ended@.len() implies #[trigger] ended@[at] by {
-                    let slot = at as usize;
-                    assert(told.ensures((slot,), true));
-                }
-            }
-            true
-        }
-    }
 }
 
 }

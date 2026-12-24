@@ -363,7 +363,7 @@ pub fn cluster_cold_rows<T>(
     let min_rows = config.min_compartment_rows.max(1);
     let mut by_iid = BTreeMap::<Iid, Vec<ClusteredRow<T>>>::new();
     for row in rows {
-        by_iid.entry(row.iid).or_default().push(row);
+        rtdb_value::rows::push_under(&mut by_iid, row.iid, row);
     }
 
     let mut per_compartment = BTreeMap::<CompartmentId, Vec<ClusteredRow<T>>>::new();

@@ -2519,8 +2519,8 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutant in (
             (
                 "only a drained keeper range supplies a page horizon",
-                "is_none_or(|held| sampled.contains_key(&held.range_id))",
-                "is_some()",
+                "is_some_and(|held| !sampled.contains_key(&held.range_id))",
+                "is_none()",
             ),
             (
                 "the horizon vector includes live and waiting successor ranges without inventing timestamps",

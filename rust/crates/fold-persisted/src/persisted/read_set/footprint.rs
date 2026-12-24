@@ -273,7 +273,7 @@ impl ForwardEvents {
     fn of(&self, iid: Iid) -> Vec<StoredEvent> {
         match self {
             Self::Points(points) => points.get(&iid).cloned().unwrap_or_default(),
-            Self::Shared(all) => all.iter().filter(|event| event.iid == iid).cloned().collect(),
+            Self::Shared(all) => rtdb_value::rows::gather(all.len(), |at| all.get(at).filter(|event| event.iid == iid).cloned()),
         }
     }
 }
@@ -470,7 +470,7 @@ impl ReadSet {
                     if !selection.contains(header.iid) { continue; }
                     if let Some(event) = masked_stored_event(erasures, &table, batch.view().read_event_with_put_columns(row, None)?) {
                         match kept {
-                            ForwardEvents::Points(points) => points.entry(event.iid).or_default().push(event),
+                            ForwardEvents::Points(points) => rtdb_value::rows::push_under(points, event.iid, event),
                             ForwardEvents::Shared(all) => all.push(event),
                         }
                     }

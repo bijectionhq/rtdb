@@ -12,6 +12,7 @@ use std::{cell::Cell, ops::Range};
 use rtdb_value::{
     error::{Anomaly, Result},
     labels::{ReaderScope, RowAccess},
+    rows::{gather, matching},
 };
 
 use crate::{
@@ -2909,37 +2910,25 @@ impl<'a, K: Ord> JoinMatches<'a, K> {
 
     /// Matches of one left slot. `Merge` expects ascending left ordinals
     /// across calls and stays correct, only slower, when they restart.
-    #[allow(clippy::indexing_slicing, reason = "Every slot, partition point and cursor is at most the length of the slice it came from, which never changes.")]
+    #[allow(clippy::indexing_slicing, reason = "Every slot, run and cursor is within the length of the slice it came from, which never changes.")]
     pub fn run(&self, left_ordinal: usize) -> Run<'_> {
         let Some(key) = self.left.get(left_ordinal).and_then(Option::as_ref) else {
             return Run::Slots(0..0);
         };
         let probe = Some(key);
+        let against = |slot: usize| self.right[slot].as_ref().cmp(&probe);
+        let slots = self.right.len();
         match self.strategy {
-            JoinStrategy::Nested => Run::Listed((0..self.right.len())
-                .filter(|&slot| self.right[slot].as_ref() == probe).collect()),
-            JoinStrategy::Seek => {
-                let start = self.right.partition_point(|slot| slot.as_ref() < probe);
-                let end = start + self.right[start..].partition_point(|slot| slot.as_ref() <= probe);
-                Run::Slots(start..end)
-            },
+            JoinStrategy::Nested => Run::Listed(gather(slots, |slot| (self.right[slot].as_ref() == probe).then_some(slot))),
+            JoinStrategy::Seek => Run::Slots(matching(0, slots, false, against)),
             JoinStrategy::Merge => {
-                let mut start = self.cursor.get();
-                if start > 0 && self.right[start - 1].as_ref() >= probe {
-                    start = self.right.partition_point(|slot| slot.as_ref() < probe);
-                }
-                while start < self.right.len() && self.right[start].as_ref() < probe {
-                    start += 1;
-                }
-                self.cursor.set(start);
-                let end = start + self.right[start..].partition_point(|slot| slot.as_ref() <= probe);
-                Run::Slots(start..end)
+                let reached = self.cursor.get();
+                let ascends = reached == 0 || against(reached - 1).is_lt();
+                let run = matching(if ascends { reached } else { 0 }, slots, ascends, against);
+                self.cursor.set(run.start);
+                Run::Slots(run)
             },
-            JoinStrategy::Sorted => {
-                let start = self.order.partition_point(|&slot| self.right[slot].as_ref() < probe);
-                let end = start + self.order[start..].partition_point(|&slot| self.right[slot].as_ref() <= probe);
-                Run::Ordinals(&self.order[start..end])
-            },
+            JoinStrategy::Sorted => Run::Ordinals(&self.order[matching(0, self.order.len(), false, |nth| against(self.order[nth]))]),
         }
     }
 

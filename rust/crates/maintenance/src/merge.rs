@@ -694,7 +694,7 @@ impl SegmentCompactor {
             let stored = (0..events.len()).map(|row| page.read_event(row)).collect::<Result<Vec<_>>>()?;
             if projections.retained.is_none() {
                 for event in &stored {
-                    histories.entry(event.iid).or_default().push(event.clone());
+                    rtdb_value::rows::push_under(&mut histories, event.iid, event.clone());
                 }
             }
             output_events.push((index, stored));

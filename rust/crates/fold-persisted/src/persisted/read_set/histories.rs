@@ -73,7 +73,7 @@ pub async fn retained_table_history<T: Send>(
         } else {
             return Ok(());
         }
-        rows.entry(header.iid).or_default().push(event);
+        rtdb_value::rows::push_under(&mut rows, header.iid, event);
         Ok(())
     };
     for segment in reader.snapshot.iter_segments(table) {

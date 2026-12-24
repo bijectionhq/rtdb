@@ -42,10 +42,10 @@ struct Rows<'i> {
 impl Rows<'_> {
     /// The rows that a file in `part` whose last position is `last` may still add to.
     fn open_to(&self, part: &[u8], last: Option<u64>) -> Vec<Iid> {
-        self.iids.iter().zip(&self.histories)
-            .filter(|(iid, history)| path_contains(part, **iid) && history.takes_file(last))
-            .map(|(iid, _)| *iid)
-            .collect()
+        rtdb_value::rows::gather(self.iids.len(), |at| {
+            let (iid, history) = (self.iids.get(at)?, self.histories.get(at)?);
+            (path_contains(part, *iid) && history.takes_file(last)).then_some(*iid)
+        })
     }
 
     /// Whether a page of rows within `bounds` whose newest version has the system time `newest` may still add to one.
