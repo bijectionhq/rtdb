@@ -110,7 +110,7 @@
         "rust/crates/adapter-server/src/admin/cell_operator.rs"
       ],
       "require": {
-        "a destroyed region is stated only with a decision about legal holds": "holds: decode_holds\\(body\\.holds\\)\\?,[\\s\\S]*?fn decode_holds\\([\\s\\S]*?None => return Err\\("
+        "a destroyed region is stated only with a decision about legal holds": "holds: decode_holds\\(body\\.holds\\)\\?,[\\s\\S]*?fn decode_holds\\([\\s\\S]*?match region_of\\(form\\)\\.map_err\\(field_refused\\)\\? \\{"
       }
     }
   ]

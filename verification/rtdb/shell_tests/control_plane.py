@@ -4317,8 +4317,8 @@ class ControlPlaneShellTests(ShellCase):
             ("a statement taken here is refused where the holds were read at or before the certified cut",
              "    if named.carried_from.is_none() { named.holds.read_after(lost)?; }\n", ("",)),
             ("a destroyed region is stated only with a decision about legal holds",
-             'None => return Err(invalid_request_status("The owner of the legal holds has to decide before a lost region is stated destroyed")),',
-             ("None => RegionHoldDecision::NoInstallation,",)),
+             "match region_of(form).map_err(field_refused)? {",
+             ("match region_of(form).unwrap_or(RegionRuling::NoInstallation) {",)),
             ("the issuer's follow-up stays armed while a lost region is outstanding",
              "match regions { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },", ("",)),
         ):

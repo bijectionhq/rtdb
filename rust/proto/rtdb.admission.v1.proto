@@ -90,7 +90,8 @@ message HoldDecision {
     reserved 3;
     reserved "fence_position";
     bytes database_id = 1;
-    uint64 position = 2;
+    // Required, also when it is zero. RTDB refuses a decision that does not say at which version the holds were read.
+    optional uint64 position = 2;
     // The `position` of the fence cut that Suspend answered, before the holds were read: a version. RTDB refuses the order
     // if the database's suspension has another fence, also if this is missing. Absent only for a database that nothing can suspend, a quarantined one.
     // This stops a decision from an earlier suspension. It does not stop an issuer that read the holds first.
@@ -119,7 +120,8 @@ message HoldDecision {
     // The parent, which records the holds and the end of the branch. The branch is `dropped_database_id`, or was
     // continued by it after a declared loss.
     bytes database_id = 1;
-    uint64 position = 2;
+    // Required, as in NoneStands.
+    optional uint64 position = 2;
   }
   oneof decision {
     NoneStands none_stands = 1;

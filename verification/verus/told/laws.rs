@@ -1,0 +1,121 @@
+// What a message says after it has crossed the wire, where a slip destroys something. The code that holds the generated
+// structs carries the fields by name, and the tables of rtdb-wire alone say what they mean.
+use crate::cut::{named_form, named_of, one_cut, Named, NamedForm};
+use crate::holds::{
+    one_region_ruling, one_statement, placed, region_form, region_of, statement_form, statement_of, Placement, RegionForm, RegionRuling,
+    Ruling, RulingForm, Statement, StatementForm,
+};
+use crate::unit::{one_unit, unit_form, unit_of, Unit, UnitForm};
+use vstd::prelude::*;
+
+verus! {
+
+/// The decision over a drop that was written is the one that is read.
+fn a_hold_decision_crosses(statement: &Statement) {
+    let form = statement_form(statement);
+    let read = statement_of(form);
+    assert(form.says(*statement));
+    assert(read is Ok);
+    proof { one_statement(form, read->Ok_0, *statement); }
+    assert(read->Ok_0 == *statement);
+}
+
+/// A decision that does not say at which version the holds were read is no decision, whichever way it was taken.
+fn a_decision_without_its_reading_drops_nothing(form: StatementForm<'_>)
+    requires
+        form.ruling matches Some(ruling) && match ruling {
+            RulingForm::NoneStands { position, .. } => position is None,
+            RulingForm::BranchRetired { position, .. } => position is None,
+            _ => false,
+        },
+{
+    let read = statement_of(form);
+    assert(read is Err);
+}
+
+/// Silence is no decision.
+fn silence_drops_nothing(form: StatementForm<'_>)
+    requires form.ruling is None,
+{
+    let read = statement_of(form);
+    assert(read is Err);
+}
+
+/// The decision over a lost region that was written is the one that is read.
+fn a_region_decision_crosses(ruling: &RegionRuling) {
+    let form = region_form(ruling);
+    let read = region_of(Some(form));
+    assert(form.says(*ruling));
+    assert(read is Ok);
+    proof { one_region_ruling(form, read->Ok_0, *ruling); }
+    assert(read->Ok_0 == *ruling);
+}
+
+/// A reading without its time is never taken for one at the start of all time, and never for one after the cut.
+fn a_reading_without_its_time_is_refused(readings: &[u8]) {
+    let read = region_of(Some(RegionForm::NoneStands { readings, read_micros: None }));
+    assert(read is Err);
+}
+
+/// The cut that was written is the cut that is read, also at zero, by a reader that asks for its database.
+fn a_named_cut_crosses(cut: &Named) {
+    let form = named_form(cut);
+    let read = named_of(form, cut.database);
+    assert(form.says(*cut));
+    assert(read is Ok);
+    proof { one_cut(form, read->Ok_0, *cut); }
+    assert(read->Ok_0 == *cut);
+}
+
+/// An order over one database never takes the cut of another one.
+fn a_cut_of_another_database_is_refused(cut: &Named, database: [u8; 16])
+    requires cut.database@ != database@,
+{
+    let form = named_form(cut);
+    let read = named_of(form, database);
+    assert(form.says(*cut));
+    assert(read matches Ok(other) ==> form.database@ == other.database@);
+    assert(read is Err);
+}
+
+/// A cut without its position is never the empty database.
+fn a_cut_without_its_position_is_refused(form: NamedForm<'_>, database: [u8; 16])
+    requires form.position is None,
+{
+    let read = named_of(form, database);
+    assert(read is Err);
+}
+
+/// The generation that was written is the one that is read, also the first one.
+fn a_generation_crosses(unit: &Unit) {
+    let form = unit_form(unit);
+    let read = unit_of(form);
+    assert(form.says(*unit));
+    assert(read is Ok);
+    proof { one_unit(form, read->Ok_0, *unit); }
+    assert(read->Ok_0 == *unit);
+}
+
+/// A unit without its generation closes nothing.
+fn a_unit_without_its_generation_is_refused(form: UnitForm<'_>)
+    requires form.generation is None,
+{
+    let read = unit_of(form);
+    assert(read is Err);
+}
+
+/// What a sender may say of a place is what the reader takes, and nothing else passes either of them.
+fn a_placement_crosses(placement: Placement<'_>) {
+    if let Ok(sent) = placed(Some(placement)) {
+        let read = placed(Some(sent));
+        assert(read == Ok::<Placement<'_>, crate::field::Refused>(placement));
+    }
+}
+
+/// A hold that does not say where its copies go is refused.
+fn a_hold_without_a_place_is_refused() {
+    let read = placed(None);
+    assert(read is Err);
+}
+
+}

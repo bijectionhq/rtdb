@@ -1,4 +1,4 @@
-use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode, binding_refs};
 use rtdb_adapter_api::typed::rows::SubmitBatch;
@@ -7,6 +7,7 @@ use rtdb_tx::publication::{Part, PartError};
 use rtdb_tx::transact::FencePremises;
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
+use rtdb_wire::told::{field::present, holds::{Placement, placed}, unit::{Unit, UnitForm, unit_of}};
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
@@ -576,9 +577,8 @@ fn permit(digest: &[u8]) -> Result<[u8; 32], Status> {
 }
 
 fn generation_unit(unit: &proto::GenerationUnit) -> Result<Vec<u8>, Status> {
-    let protection = unit.protection.as_ref().try_into()
-        .map_err(|_| invalid_request_status("a generation unit's protection identity must be 32 bytes"))?;
-    Ok(rtdb_value::unit_digest::GenerationUnit { protection, generation: unit.generation }.to_unit())
+    let Unit { protection, generation } = unit_of(UnitForm { protection: &unit.protection, generation: unit.generation }).map_err(field_refused)?;
+    Ok(rtdb_value::unit_digest::GenerationUnit { protection, generation }.to_unit())
 }
 
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
@@ -649,13 +649,19 @@ fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEd
 }
 
 fn lower_hold(hold: &proto::Hold) -> Result<tx::Hold, Status> {
-    let at = match (&hold.source_place, hold.place.is_empty()) {
-        (None, _) => tx::HoldAt::Place(hold.place.to_vec()),
-        (Some(_), true) => tx::HoldAt::Source,
-        (Some(_), false) => return Err(invalid_request_status("a hold cannot name both a place and its source")),
+    use proto::hold::At;
+    let told = hold.at.as_ref().map(|at| match at {
+        At::Place(place) => Placement::At(place),
+        At::SourcePlace(_) => Placement::Source,
+    });
+    let at = match placed(told).map_err(field_refused)? {
+        Placement::At(place) => tx::HoldAt::Place(place.to_vec()),
+        Placement::Source => tx::HoldAt::Source,
     };
-    let on: std::collections::BTreeMap<_, _> = hold.on.iter()
-        .map(|on| (on.unit.to_vec(), if on.stands { tx::HeldUnit::Stands } else { tx::HeldUnit::MayBeGone })).collect();
+    let on = hold.on.iter().map(|on| {
+        let stands = present("hold.on.stands", on.stands).map_err(field_refused)?;
+        Ok((on.unit.to_vec(), if stands { tx::HeldUnit::Stands } else { tx::HeldUnit::MayBeGone }))
+    }).collect::<Result<std::collections::BTreeMap<_, _>, Status>>()?;
     if on.len() != hold.on.len() { return Err(invalid_request_status("a hold repeats a unit that it is on")); }
     Ok(tx::Hold { id: hold.id.to_vec(), at, on })
 }
@@ -1243,21 +1249,42 @@ mod tests {
     }
 
     #[test]
-    fn source_place_hold_is_distinct_from_a_hold_at_the_empty_place() {
-        let fixed = proto::Hold { id: Bytes::from_static(b"hold"), place: Bytes::new(), source_place: None, on: vec![
-            proto::hold::On { unit: Bytes::from_static(b"unit/row"), stands: true }, proto::hold::On { unit: Bytes::from_static(b"unit/file"), stands: false },
-        ] };
-        assert_eq!(lower_hold(&fixed).unwrap().on,
-            [(b"unit/row".to_vec(), tx::HeldUnit::Stands), (b"unit/file".to_vec(), tx::HeldUnit::MayBeGone)].into());
-        let mut twice = fixed.clone();
-        twice.on.push(proto::hold::On { unit: Bytes::from_static(b"unit/row"), stands: false });
-        assert!(lower_hold(&twice).is_err());
-        assert_eq!(lower_hold(&fixed).unwrap().at, tx::HoldAt::Place(Vec::new()));
-        let mut source = proto::Hold { source_place: Some(proto::Empty {}), ..fixed };
-        assert_eq!(lower_hold(&source).unwrap().at, tx::HoldAt::Source);
-        source.place = Bytes::from_static(b"explicit");
-        assert!(lower_hold(&source).is_err());
+    fn a_hold_says_where_its_copies_go() {
+        use proto::hold::At;
+        let hold = |at| lower_hold(&proto::Hold { id: Bytes::from_static(b"hold"), at, on: Vec::new() });
+        assert_eq!(hold(Some(At::Place(Bytes::from_static(b"custody")))).unwrap().at, tx::HoldAt::Place(b"custody".to_vec()));
+        assert_eq!(hold(Some(At::SourcePlace(proto::Empty {}))).unwrap().at, tx::HoldAt::Source);
+        assert_eq!(hold(None).unwrap_err().message(), "hold.at is missing");
+        assert_eq!(hold(Some(At::Place(Bytes::new()))).unwrap_err().message(), "hold.place is missing");
     }
+
+    #[test]
+    fn a_hold_says_of_each_unit_whether_it_stands() {
+        let on = |unit: &'static [u8], stands| proto::hold::On { unit: Bytes::from_static(unit), stands };
+        let mut hold = proto::Hold {
+            id: Bytes::from_static(b"hold"), at: Some(proto::hold::At::SourcePlace(proto::Empty {})),
+            on: vec![on(b"unit/row", Some(true)), on(b"unit/file", Some(false))],
+        };
+        assert_eq!(lower_hold(&hold).unwrap().on,
+            [(b"unit/row".to_vec(), tx::HeldUnit::Stands), (b"unit/file".to_vec(), tx::HeldUnit::MayBeGone)].into());
+        hold.on.push(on(b"unit/row", Some(false)));
+        assert!(lower_hold(&hold).is_err(), "a unit is named once");
+        hold.on = vec![on(b"unit/row", None)];
+        assert_eq!(lower_hold(&hold).unwrap_err().message(), "hold.on.stands is missing", "a hold does not guess that its unit can be gone");
+    }
+
+    #[test]
+    fn a_generation_that_was_left_out_is_not_the_first_one() {
+        let unit = |generation| generation_unit(&proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation });
+        assert_eq!(unit(Some(0)).unwrap(), rtdb_value::unit_digest::GenerationUnit { protection: [7; 32], generation: 0 }.to_unit());
+        assert_eq!(unit(None).unwrap_err().message(), "generation is missing");
+        let expectation = proto::ExpectGlobal {
+            record: Some(proto::GlobalRef { record: Some(proto::global_ref::Record::Named(proto::global_ref::Named { key: Bytes::from_static(b"key") })) }),
+            generation: None,
+        };
+        assert_eq!(typed_wire::expect_global_from_wire(&expectation).unwrap_err().message(), "expect_global.generation is missing");
+    }
+
     #[test]
     fn expect_global_lowers_definition_and_named_records_and_refuses_with_conflict() {
         use proto::global_ref::{Definition, Named, Record};
@@ -1268,7 +1295,7 @@ mod tests {
             Record::Named(Named { key: bytes::Bytes::from_static(b"installed-program") }),
         ];
         let expectations = wanted.into_iter().map(|record| proto::ExpectGlobal {
-            record: Some(proto::GlobalRef { record: Some(record) }), generation: 7,
+            record: Some(proto::GlobalRef { record: Some(record) }), generation: Some(7),
         }).collect();
         let request = proto::SubmitRequest { expect_global: expectations, ..Default::default() };
         let lowered = decode_transaction(&request, None, 0).unwrap();

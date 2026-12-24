@@ -303,7 +303,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
 async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read_its_birth() {
     use rtdb_adapter_api::{
         cell::v1 as proto,
-        data::v1::{Cut, read_reply::Outcome as ReadOutcome, refusal::{Effect, Reason}},
+        data::v1::{NamedCut, read_reply::Outcome as ReadOutcome, refusal::{Effect, Reason}},
     };
     use rtdb_cell_records::{grant_roots::GrantRoots, records::ControlRecords};
     use rtdb_crypto::signed::Signed;
@@ -463,7 +463,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let successor = proto::SealTerminalRequest {
         database_id: create.database_id.clone(),
         retry_key: create.retry_key.clone(),
-        expected_head: Some(Cut { database_id: create.database_id.clone(), position: 1, time_micros: None }),
+        expected_head: Some(NamedCut { database_id: create.database_id.clone(), position: Some(1), time_micros: None }),
         capture_digest: vec![0; 32].into(),
         retain_for: Some(60),
         cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(uuid::Uuid::from_u128(14).as_bytes().to_vec().into())),

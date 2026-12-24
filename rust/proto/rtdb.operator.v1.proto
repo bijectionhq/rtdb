@@ -275,8 +275,8 @@ message RegionHoldDecision {
     // The 32-byte digest of the owner's list of the databases with the version
     // at which it read each. RTDB cannot give the list back.
     bytes readings_digest = 1;
-    // The commit time of the earliest reading.
-    sint64 read_micros = 2;
+    // The commit time of the earliest reading. Required: a decision without it is refused.
+    optional sint64 read_micros = 2;
   }
   // The holds that stand were released for this loss by a signed statement,
   // named by its 32-byte digest. RTDB checks no signature.

@@ -70,7 +70,7 @@
         "rust/crates/adapter-server/src/verbs/lifecycle.rs"
       ],
       "require": {
-        "a split receipt preserves the asked cause and verifies its parent Exact seal": "fn terminal_sealed\\([\\s\\S]*?sealed\\.cause != asked\\.cause\\.as_ref\\(\\)\\.map\\(proto::terminal_sealed::Cause::from\\)\\s*\\|\\| sealed\\.capture_digest != asked\\.capture_digest \\|\\| sealed\\.r#final != asked\\.expected_head[\\s\\S]*?\\{\\s*return Err\\([\\s\\S]*?\\);\\s*\\}\\s*sealed_version\\(sealed\\.r#final\\.as_ref\\(\\), sealed\\.sealed\\.as_ref\\(\\), sealed\\.frame\\.as_ref\\(\\), &sealed\\.database_id, facts\\)\\.map\\(drop\\)\\s*\\}"
+        "a split receipt preserves the asked cause and verifies its parent Exact seal": "fn terminal_sealed\\([\\s\\S]*?sealed\\.cause != asked\\.cause\\.as_ref\\(\\)\\.map\\(proto::terminal_sealed::Cause::from\\)\\s*\\|\\| sealed\\.capture_digest != asked\\.capture_digest \\|\\| !names_cut\\(asked\\.expected_head\\.as_ref\\(\\), sealed\\.r#final\\.as_ref\\(\\)\\)[\\s\\S]*?\\{\\s*return Err\\([\\s\\S]*?\\);\\s*\\}\\s*sealed_version\\(sealed\\.r#final\\.as_ref\\(\\), sealed\\.sealed\\.as_ref\\(\\), sealed\\.frame\\.as_ref\\(\\), &sealed\\.database_id, facts\\)\\.map\\(drop\\)\\s*\\}"
       }
     },
     {

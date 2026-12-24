@@ -538,7 +538,7 @@ mod tests {
             record: Some(proto::GlobalRef { record: Some(proto::global_ref::Record::Named(proto::global_ref::Named {
                 key: Bytes::from_static(b"selector"),
             })) }),
-            generation: 7,
+            generation: Some(7),
         };
         let guard = Guard::Global { record: GlobalRef::Named(b"selector".to_vec()), generation: Version(7) };
         let partial = proto::PublicationPart {

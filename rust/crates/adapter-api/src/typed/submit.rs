@@ -10,8 +10,10 @@ use rtdb_typed::{
 use rtdb_typed::submit::reaction::{OwedWork, ReactionInterest, ReactionMutation, reaction_id};
 use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::GenerationUnit};
 use rtdb_domain::{cell::KeyHashRange};
+use rtdb_wire::told::{field::present, holds::{Placement, placed}, unit::{Unit, UnitForm, unit_form}};
 use tonic::Status;
 
+use crate::status::field_refused;
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, prepare_index_to_wire, table_to_wire};
 
 /// Encodes a typed [`RetryIdentity`] into its protobuf wire form.
@@ -166,7 +168,10 @@ pub fn global_key(bytes: &[u8]) -> Result<Vec<u8>, Status> {
 
 pub fn expect_global_from_wire(wire: &proto::ExpectGlobal) -> Result<Guard, Status> {
     let record = wire.record.as_ref().ok_or_else(|| invalid("a global expectation names a record"))?;
-    Ok(Guard::Global { record: global_ref_from_wire(record)?, generation: Version(wire.generation) })
+    Ok(Guard::Global {
+        record: global_ref_from_wire(record)?,
+        generation: Version(present("expect_global.generation", wire.generation).map_err(field_refused)?),
+    })
 }
 
 pub fn global_ref_from_wire(wire: &proto::GlobalRef) -> Result<GlobalRef, Status> {
@@ -188,7 +193,7 @@ pub fn global_ref_to_wire(record: &GlobalRef) -> Result<proto::GlobalRef, Status
 }
 
 fn expect_to_wire(record: &GlobalRef, generation: Version) -> Result<proto::ExpectGlobal, Status> {
-    Ok(proto::ExpectGlobal { record: Some(global_ref_to_wire(record)?), generation: generation.0 })
+    Ok(proto::ExpectGlobal { record: Some(global_ref_to_wire(record)?), generation: Some(generation.0) })
 }
 
 /// Encode a typed submission as one complete Data Submit request.
@@ -303,7 +308,24 @@ pub fn submit_to_wire(
 }
 
 fn generation_unit_to_wire(unit: GenerationUnit) -> proto::GenerationUnit {
-    proto::GenerationUnit { protection: Bytes::copy_from_slice(&unit.protection), generation: unit.generation }
+    let unit = Unit { protection: unit.protection, generation: unit.generation };
+    let UnitForm { protection, generation } = unit_form(&unit);
+    proto::GenerationUnit { protection: Bytes::copy_from_slice(protection), generation }
+}
+
+fn hold_to_wire(hold: &rtdb_typed::submit::Hold) -> Result<proto::Hold, Status> {
+    let at = match &hold.at {
+        HoldAt::Place(place) => Placement::At(place),
+        HoldAt::Source => Placement::Source,
+    };
+    let at = match placed(Some(at)).map_err(field_refused)? {
+        Placement::At(place) => proto::hold::At::Place(Bytes::copy_from_slice(place)),
+        Placement::Source => proto::hold::At::SourcePlace(proto::Empty {}),
+    };
+    let on = hold.on.iter().map(|(unit, held)| proto::hold::On {
+        unit: Bytes::copy_from_slice(unit), stands: Some(*held == HeldUnit::Stands),
+    }).collect();
+    Ok(proto::Hold { id: Bytes::copy_from_slice(&hold.id), at: Some(at), on })
 }
 
 fn mutations_to_wire<'a>(
@@ -356,18 +378,7 @@ fn mutations_to_wire<'a>(
                 generation_units: erase.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
                     .map(generation_unit_to_wire).collect(),
                 permit_digest: Bytes::copy_from_slice(&erase.permit),
-                hold: erase.hold.as_ref().map(|hold| {
-                    let (place, source_place) = match &hold.at {
-                        HoldAt::Place(place) => (Bytes::copy_from_slice(place), None),
-                        HoldAt::Source => (Bytes::new(), Some(proto::Empty {})),
-                    };
-                    proto::Hold {
-                        id: Bytes::copy_from_slice(&hold.id), place, source_place,
-                        on: hold.on.iter().map(|(unit, held)| proto::hold::On {
-                            unit: Bytes::copy_from_slice(unit), stands: *held == HeldUnit::Stands,
-                        }).collect(),
-                    }
-                }),
+                hold: erase.hold.as_ref().map(hold_to_wire).transpose()?,
                 requested_micros: erase.requested_at.map(|at| at.0),
             }),
             Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),

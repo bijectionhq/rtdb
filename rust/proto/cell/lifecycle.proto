@@ -506,7 +506,7 @@ message RestoreRequest {
   reserved "database_id", "to_micros";
   rtdb.data.v1.ScopeRef scope = 5;
   bytes retry_key = 2;
-  rtdb.data.v1.Cut to = 6;
+  rtdb.data.v1.NamedCut to = 6;
   // Keeps the undone head as a fork under a name. Absent discards it.
   KeepUndone keep_undone = 4;
   reserved 7;
@@ -515,7 +515,7 @@ message RestoreRequest {
   optional uint64 custody_edep = 8;
   // Required: the retry key and the fence of the suspension of scope, as its receipt answers them.
   bytes suspension_retry_key = 9;
-  rtdb.data.v1.Cut fence_cut = 13;
+  rtdb.data.v1.NamedCut fence_cut = 13;
   // Required. RTDB cannot check it, and refuses an order without one.
   RestoreHolds holds = 11;
   // LIFECYCLE_MODE_REPLAY_ONLY answers what became of this order and starts no restore. NoDecision means that the order did
@@ -626,7 +626,7 @@ message SealTerminalRequest {
   // At a restore marker the expected time is the restore cap, omitted if absent.
   // With a successor it is the head: an order receives HeadMoved unless the parked head has this version and time.
   // With a split it is the version that the children fork, and the head can be past it if nothing was decided there.
-  rtdb.data.v1.Cut expected_head = 9;
+  rtdb.data.v1.NamedCut expected_head = 9;
   // A 32-byte caller digest echoed in the receipt.
   bytes capture_digest = 4;
   bytes retry_key = 5;
@@ -876,7 +876,7 @@ message ResumeRequest {
   rtdb.data.v1.ScopeRef scope = 1;
   bytes retry_key = 2;
   // The version of the head with its recorded time, as the receipt of the suspension answers it, or HeadMoved after an erase.
-  rtdb.data.v1.Cut expected_head = 5;
+  rtdb.data.v1.NamedCut expected_head = 5;
   // The retry_key of the suspension, as Suspend sent it and ReadSuspension
   // answers it.
   bytes suspension_retry_key = 4;

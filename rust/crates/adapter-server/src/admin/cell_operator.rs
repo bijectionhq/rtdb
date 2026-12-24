@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_adapter_api::{operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::invalid_request_status};
+use rtdb_adapter_api::{operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::{field_refused, invalid_request_status}};
 use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read};
 use rtdb_cell::control::ControlPlane;
 use rtdb_keys::family_head::recovery::replaced::RegionHoldDecision;
@@ -10,6 +10,7 @@ use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, ImportReques
 use rtdb_keys::family_head::recovery::{CertificateReadRefusal, cell::AdmittedLoss};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
 use rtdb_value::{error::Anomaly, outcome::Fate, timestamp::Timestamp};
+use rtdb_wire::told::holds::{RegionForm, RegionRuling, region_of};
 use tonic::Status;
 
 use super::account_state_step::{Ordered, ordered};
@@ -97,25 +98,25 @@ impl CellOperatorService {
 
 fn decode_holds(holds: Option<proto::RegionHoldDecision>) -> Result<RegionHoldDecision, Status> {
     use proto::region_hold_decision::Decision;
-    let digest = |bytes: Vec<u8>| <[u8; 32]>::try_from(bytes).map_err(|_| invalid_request_status("A decision about legal holds names a digest of 32 bytes"));
-    Ok(match holds.and_then(|holds| holds.decision) {
-        Some(Decision::NoneStands(none)) => RegionHoldDecision::NoneStands {
-            readings: digest(none.readings_digest)?, read_at: rtdb_value::timestamp::Timestamp(none.read_micros),
-        },
-        Some(Decision::Released(released)) => RegionHoldDecision::Released { statement: digest(released.statement_digest)? },
-        Some(Decision::NoInstallation(_)) => RegionHoldDecision::NoInstallation,
-        None => return Err(invalid_request_status("The owner of the legal holds has to decide before a lost region is stated destroyed")),
+    let told = holds.and_then(|holds| holds.decision);
+    let form = told.as_ref().map(|told| match told {
+        Decision::NoneStands(none) => RegionForm::NoneStands { readings: &none.readings_digest, read_micros: none.read_micros },
+        Decision::Released(released) => RegionForm::Released { statement: &released.statement_digest },
+        Decision::NoInstallation(_) => RegionForm::NoInstallation,
+    });
+    Ok(match region_of(form).map_err(field_refused)? {
+        RegionRuling::NoneStands { readings, read_micros } => RegionHoldDecision::NoneStands { readings, read_at: Timestamp(read_micros) },
+        RegionRuling::Released { statement } => RegionHoldDecision::Released { statement },
+        RegionRuling::NoInstallation => RegionHoldDecision::NoInstallation,
     })
 }
 
 fn encode_holds(holds: RegionHoldDecision) -> proto::RegionHoldDecision {
-    use proto::region_hold_decision::{Decision, NoInstallation, NoneStands, Released};
-    proto::RegionHoldDecision { decision: Some(match holds {
-        RegionHoldDecision::NoneStands { readings, read_at } =>
-            Decision::NoneStands(NoneStands { readings_digest: readings.to_vec(), read_micros: read_at.0 }),
-        RegionHoldDecision::Released { statement } => Decision::Released(Released { statement_digest: statement.to_vec() }),
-        RegionHoldDecision::NoInstallation => Decision::NoInstallation(NoInstallation {}),
-    }) }
+    proto::RegionHoldDecision::of(&match holds {
+        RegionHoldDecision::NoneStands { readings, read_at } => RegionRuling::NoneStands { readings, read_micros: read_at.0 },
+        RegionHoldDecision::Released { statement } => RegionRuling::Released { statement },
+        RegionHoldDecision::NoInstallation => RegionRuling::NoInstallation,
+    })
 }
 
 impl OperatorReads<'_> {

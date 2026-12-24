@@ -10276,3 +10276,19 @@ verification/verus/moved_entry/laws.rs	-	verus	keep	r-w2-fold	MOVED-ENTRY-1/2/3:
 verification/verus/moved_entry/laws.rs	moved_entry	verus	keep	r-w2-fold	MOVED-ENTRY-1/2/3: an index entry of a moved record is the entry that the derivation gives at the new position	design	active
 verification/verus/moved_entry/proof.rs	-	verus	keep	r-w2-fold	MOVED-ENTRY-1/2/3: an index entry of a moved record is the entry that the derivation gives at the new position	design	active
 verification/verus/moved_entry/proof.rs	moved_entry	verus	keep	r-w2-fold	MOVED-ENTRY-1/2/3: an index entry of a moved record is the entry that the derivation gives at the new position	design	active
+rust/crates/value/src/record_field.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/wire/src/told/field.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/wire/src/told/cut.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/wire/src/told/holds.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/wire/src/told/unit.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/adapter-api/src/lib.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/adapter-api/src/typed/submit.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/adapter-server/src/admin/cell_operator.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/adapter-server/src/protocol/decode/cell.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/adapter-server/src/protocol/native.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+verification/verus/told/area.json	-	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+verification/verus/told/area.json	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+verification/verus/told/laws.rs	-	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+verification/verus/told/laws.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+verification/verus/told/proof.rs	-	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+verification/verus/told/proof.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active

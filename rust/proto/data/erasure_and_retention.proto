@@ -20,17 +20,20 @@ import "data/types.proto";
 // Scoped readers of a copy must have the hold ID in their admitted read labels.
 message Hold {
   bytes id = 1;
-  bytes place = 2;
-  // Copy each version at its own source place, including during an erase reapplied to a restored cut.
-  // Leave place empty when using this placement.
-  Empty source_place = 3;
+  // Required. A hold that does not say where its copies go is refused, and so is one with an empty place.
+  oneof at {
+    bytes place = 2;
+    // Copy each version at its own source place, including during an erase reapplied to a restored cut.
+    Empty source_place = 3;
+  }
   // A unit that the hold is on.
   message On {
     bytes unit = 1;
     // A version that the erase closes must carry the unit. If none does when the erase is decided, nothing is written or closed,
     // and the refusal is hold_unfound. Set it for the own unit of a held row whose live version was read to carry an erased
-    // unit. Leave it out for a unit that can be gone, or that stands on rows the erase does not reach.
-    bool stands = 2;
+    // unit. Say false for a unit that can be gone, or that stands on rows the erase does not reach.
+    // Required: a hold that leaves it out is refused.
+    optional bool stands = 2;
   }
   // What the hold keeps: of the versions that the erase closes, those that carry one of these units are copied, and every
   // other one goes without a copy in the same commit. Never empty, each unit once, and ordinary units alone. For two holds

@@ -62,6 +62,9 @@ pub fn invalid_request_status(message: impl Into<String>) -> Status {
     Status::with_details(Code::InvalidArgument, message, refusal.encode_to_vec().into())
 }
 
+/// Refuses a request for a field that it leaves out or that cannot be read, and names the field.
+pub fn field_refused(refused: rtdb_wire::told::field::Refused) -> Status { invalid_request_status(refused.to_string()) }
+
 /// Refuses a capability chain of more than `limit` bytes, before anything reads it. The bytes are those of the header.
 pub fn chain_too_long_status(limit: usize) -> Status {
     let refusal = Refusal::new(Reason::LimitExceeded(refusal::LimitExceeded {

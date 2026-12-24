@@ -259,7 +259,8 @@ message GlobalRef {
 
 message ExpectGlobal {
   GlobalRef record = 1;
-  uint64 generation = 2;
+  // Required, also when it is zero. An expectation without it is refused.
+  optional uint64 generation = 2;
 }
 
 message ReadGlobalGenerationsRequest {

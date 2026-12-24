@@ -47,12 +47,21 @@ pub(crate) fn created(
     Ok(())
 }
 
+/// Whether `told` is the cut that the order named, with its time. An order that names none is answered by none.
+fn names_cut(asked: Option<&proto::NamedCut>, told: Option<&proto::Cut>) -> bool {
+    match (asked, told) {
+        (Some(asked), Some(told)) =>
+            asked.database_id == told.database_id && asked.position == Some(told.position) && asked.time_micros == told.time_micros,
+        _ => false,
+    }
+}
+
 /// A seal answers the decision asked for. Above version zero the exact seal and the frame that it opens prove the final cut.
 pub(crate) fn terminal_sealed(
     sealed: &proto::TerminalSealed, asked: &proto::SealTerminalRequest, facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     if sealed.database_id != asked.database_id || sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)
-        || sealed.capture_digest != asked.capture_digest || sealed.r#final != asked.expected_head
+        || sealed.capture_digest != asked.capture_digest || !names_cut(asked.expected_head.as_ref(), sealed.r#final.as_ref())
         || sealed.retain_for.is_none() || sealed.retain_for != asked.retain_for
     {
         return Err(internal("adapter seal_terminal answered another decision"));
@@ -153,7 +162,7 @@ pub(crate) fn resumption_receipt(
     let successor = serving_scope_reply(receipt.successor.as_ref(), &scope.database_id)?;
     let expected = asked.expected_head.as_ref().ok_or_else(|| internal("adapter resume names no expected head"))?;
     if receipt.retry_key != asked.retry_key || successor.writer_epoch <= scope.writer_epoch
-        || receipt.resumed_cut.as_ref().is_none_or(|cut| Version(cut.position) < fence || cut != expected)
+        || receipt.resumed_cut.as_ref().is_none_or(|cut| Version(cut.position) < fence) || !names_cut(Some(expected), receipt.resumed_cut.as_ref())
     {
         return Err(internal("adapter resume answered another scope, key or cut"));
     }
@@ -351,11 +360,11 @@ mod restore_tests {
         let asked = DecodedRestore::try_from(proto::RestoreRequest {
             custody_edep: None,
             scope: Some(reference.clone()),
-            to: Some(to.clone()),
+            to: Some(proto::NamedCut { database_id: to.database_id.clone(), position: Some(0), time_micros: None }),
             retry_key: vec![8; 16].into(),
             keep_undone: None,
             suspension_retry_key: vec![9; 16].into(),
-            fence_cut: Some(proto::Cut { position: 12, ..to.clone() }),
+            fence_cut: Some(proto::NamedCut { database_id: to.database_id.clone(), position: Some(12), time_micros: None }),
             holds: Some(proto::RestoreHolds {
                 restored_database_id: to.database_id.clone(),
                 decision: Some(proto::restore_holds::Decision::NoneStands(proto::restore_holds::NoneStands {})),
@@ -488,12 +497,16 @@ mod seal_terminal_tests {
         super::terminal_sealed(sealed, asked, &AlignedFacts)
     }
 
+    fn told(asked: &proto::NamedCut) -> proto::Cut {
+        proto::Cut { database_id: asked.database_id.clone(), position: asked.position.unwrap(), time_micros: asked.time_micros }
+    }
+
     fn answered(asked: &proto::SealTerminalRequest, proof: Option<(proto::SealEvidence, proto::FrameEvidence)>) -> proto::TerminalSealed {
         let (sealed, frame) = proof.unzip();
         proto::TerminalSealed {
             database_id: asked.database_id.clone(),
             cause: asked.cause.as_ref().map(proto::terminal_sealed::Cause::from),
-            r#final: asked.expected_head.clone(),
+            r#final: asked.expected_head.as_ref().map(told),
             capture_digest: asked.capture_digest.clone(),
             sealed,
             frame,
@@ -505,7 +518,7 @@ mod seal_terminal_tests {
         proto::SealTerminalRequest {
             database_id: vec![1; 16].into(),
             cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(vec![2; 16].into())),
-            expected_head: Some(proto::Cut { database_id: vec![1; 16].into(), position: 4, time_micros: Some(40) }),
+            expected_head: Some(proto::NamedCut { database_id: vec![1; 16].into(), position: Some(4), time_micros: Some(40) }),
             capture_digest: vec![7; 32].into(),
             retry_key: vec![9; 16].into(),
             mode: proto::LifecycleMode::Order as i32,
@@ -580,13 +593,13 @@ mod seal_terminal_tests {
     #[test]
     fn a_seal_answers_only_the_decision_asked_for() {
         let mut asked = request();
-        asked.expected_head.as_mut().unwrap().position = 0;
+        asked.expected_head.as_mut().unwrap().position = Some(0);
         let sealed = answered(&asked, None);
         assert!(terminal_sealed(&sealed, &asked).is_ok());
         assert!(terminal_sealed(&proto::TerminalSealed { retain_for: None, ..sealed.clone() }, &asked).is_err());
         assert!(terminal_sealed(&proto::TerminalSealed { retain_for: Some(1), ..sealed.clone() }, &asked).is_err());
         assert!(terminal_sealed(&proto::TerminalSealed { cause: Some(proto::terminal_sealed::Cause::SuccessorDatabaseId(vec![3; 16].into())), ..sealed.clone() }, &asked).is_err());
-        let moved = Some(proto::Cut { position: 5, ..asked.expected_head.clone().unwrap() });
+        let moved = Some(proto::Cut { position: 5, ..told(&asked.expected_head.clone().unwrap()) });
         assert!(terminal_sealed(&proto::TerminalSealed { r#final: moved, ..sealed }, &asked).is_err());
     }
 
@@ -606,7 +619,7 @@ mod seal_terminal_tests {
             for distance in [0, 100] {
                 let asked = |database: &[u8], version| proto::SealTerminalRequest {
                     database_id: database.to_vec().into(), cause: Some(cause.clone()),
-                    expected_head: Some(proto::Cut { database_id: database.to_vec().into(), position: version, time_micros: Some(40) }),
+                    expected_head: Some(proto::NamedCut { database_id: database.to_vec().into(), position: Some(version), time_micros: Some(40) }),
                     ..request()
                 };
                 let proof = |previous, last, at| sealed_frame(&writer, &segment, previous, last, at, distance as i64);
@@ -707,6 +720,11 @@ mod suspension_tests {
         proto::Cut { database_id: DATABASE.to_vec().into(), position, time_micros: (position > 0).then_some(position as i64 * 100) }
     }
 
+    fn named(position: u64) -> proto::NamedCut {
+        let proto::Cut { database_id, position, time_micros } = cut(position);
+        proto::NamedCut { database_id, position: Some(position), time_micros }
+    }
+
     /// The versions of the database lie this far above its log positions, as after an import.
     const DISTANCE: u64 = 100;
 
@@ -782,7 +800,7 @@ mod suspension_tests {
     fn a_resumption_names_a_later_epoch_at_or_past_the_fence_with_its_own_exact_seal() {
         let writer = Signer::generate().unwrap();
         let asked_at = |at: u64| proto::ResumeRequest {
-            scope: Some(scope(4)), retry_key: vec![8; 16].into(), expected_head: Some(cut(at)),
+            scope: Some(scope(4)), retry_key: vec![8; 16].into(), expected_head: Some(named(at)),
             suspension_retry_key: vec![9; 16].into(),
         };
         let asked = asked_at(107);
@@ -841,7 +859,7 @@ mod suspension_tests {
         assert!(DecodedReadSuspension::try_from(&proto::ReadSuspensionRequest { scope: Some(proto::ScopeRef { database_id: vec![1; 3].into(), writer_epoch: 4 }) }).is_err());
         assert!(DecodedReadSuspension::try_from(&proto::ReadSuspensionRequest { scope: Some(scope(0)) }).is_err());
         let asked = proto::ResumeRequest {
-            scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: Some(cut(7)), suspension_retry_key: vec![7; 16].into(),
+            scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: Some(named(7)), suspension_retry_key: vec![7; 16].into(),
         };
         let resume = DecodedResume::try_from(&asked).unwrap();
         assert_eq!(resume.suspension_retry_key.as_ref(), [7; 16]);
@@ -850,8 +868,11 @@ mod suspension_tests {
         assert_eq!(resume.scope.writer_epoch, 4);
         assert_eq!(resume.scope.database_id.0.as_bytes().as_slice(), scope(4).database_id.as_ref());
         assert!(DecodedResume::try_from(&proto::ResumeRequest { expected_head: None, ..asked.clone() }).is_err());
+        assert_eq!(DecodedResume::try_from(&proto::ResumeRequest {
+            expected_head: Some(proto::NamedCut { position: None, ..named(7) }), ..asked.clone()
+        }).unwrap_err().message(), "expected_head: position is missing", "a head that was not named is not the empty database");
         assert!(DecodedResume::try_from(&proto::ResumeRequest {
-            expected_head: Some(proto::Cut { database_id: vec![9; 16].into(), position: 7, time_micros: Some(700) }),
+            expected_head: Some(proto::NamedCut { database_id: vec![9; 16].into(), position: Some(7), time_micros: Some(700) }),
             ..asked
         }).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
     }

@@ -60,6 +60,7 @@ pub mod birth {
 }
 
 pub mod error_codec;
+pub mod told;
 
 #[cfg(feature = "grpc")]
 pub mod grpc;

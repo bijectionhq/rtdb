@@ -7,7 +7,7 @@ use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision, HoldStatement, RestoreBasis, RestoreStatement}};
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, DatabaseClass, ForkPurpose};
-use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_cell_records::{
     records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
     seal_history::HistoryStart,
@@ -15,6 +15,7 @@ use rtdb_cell_records::{
 use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
 use rtdb_pool_feed::FeedPosition;
 use rtdb_value::{coord::{DatabaseId, TerminalCut, Version}, error::Anomaly, id::TableRef};
+use rtdb_wire::told::{cut::{Named, NamedForm, named_of}, field::{Refused, present}};
 use tonic::Status;
 
 use crate::protocol::proto;
@@ -938,28 +939,40 @@ pub struct DecodedDrop {
 /// Whether it names the database that the order drops is decided where the order is accepted (`DropHolds::ordered`).
 pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Result<HoldStatement, Status> {
     use rtdb_wire::admission::v1::hold_decision::Decision;
+    use rtdb_wire::told::holds::{Ruling, RulingForm, Statement, StatementForm, statement_of};
 
-    let missing = || invalid_request_status("A Drop names what the owner of the legal holds decided");
-    let wire = wire.ok_or_else(missing)?;
-    let dropped = Db(uuid::Uuid::from_bytes(decode_database_id(&wire.dropped_database_id)?.0));
-    let listed = Db(uuid::Uuid::from_bytes(decode_database_id(&wire.listed_database_id)?.0));
-    let decision = match wire.decision {
-        Some(Decision::NoneStands(none)) => HoldDecision::NoneStands {
-            database: Db(uuid::Uuid::from_bytes(decode_database_id(&none.database_id)?.0)), position: none.position,
-            fence_version: none.fence_version.map(Version),
+    let wire = wire.ok_or_else(|| invalid_request_status("A Drop names what the owner of the legal holds decided"))?;
+    let ruling = wire.decision.as_ref().map(|decision| match decision {
+        Decision::NoneStands(none) => RulingForm::NoneStands {
+            database: &none.database_id, position: none.position, fence_version: none.fence_version,
         },
-        Some(Decision::Released(released)) => HoldDecision::Released {
-            statement: released.statement_digest.as_slice().try_into()
-                .map_err(|_| invalid_request_status("A hold release names its statement by a 32-byte digest"))?,
-            fence_version: released.fence_version.map(Version),
+        Decision::Released(released) => RulingForm::Released {
+            statement: &released.statement_digest, fence_version: released.fence_version,
         },
-        Some(Decision::NoInstallation(_)) => HoldDecision::NoInstallation,
-        Some(Decision::BranchRetired(retired)) => HoldDecision::BranchRetired {
-            database: Db(uuid::Uuid::from_bytes(decode_database_id(&retired.database_id)?.0)), position: retired.position,
+        Decision::NoInstallation(_) => RulingForm::NoInstallation,
+        Decision::BranchRetired(retired) => RulingForm::BranchRetired { database: &retired.database_id, position: retired.position },
+    });
+    let form = StatementForm { dropped: &wire.dropped_database_id, listed: &wire.listed_database_id, ruling };
+    let Statement { dropped, listed, ruling } = statement_of(form).map_err(field_refused)?;
+    let id = |bytes| Db(uuid::Uuid::from_bytes(bytes));
+    let decision = match ruling {
+        Ruling::NoneStands { database, position, fence_version } => HoldDecision::NoneStands {
+            database: id(database), position, fence_version: fence_version.map(Version),
         },
-        None => return Err(missing()),
+        Ruling::Released { statement, fence_version } => HoldDecision::Released { statement, fence_version: fence_version.map(Version) },
+        Ruling::NoInstallation => HoldDecision::NoInstallation,
+        Ruling::BranchRetired { database, position } => HoldDecision::BranchRetired { database: id(database), position },
     };
-    Ok(HoldStatement { dropped, listed, decision })
+    Ok(HoldStatement { dropped: id(dropped), listed: id(listed), decision })
+}
+
+/// The cut that an order names in `field`, which is one of `database`. An order that leaves out the position is refused.
+fn named_cut(field: &'static str, wire: Option<&proto::NamedCut>, database: Db) -> Result<TerminalCut, Status> {
+    let refused = |refused: Refused| invalid_request_status(format!("{field}: {refused}"));
+    let wire = present(field, wire).map_err(field_refused)?;
+    let form = NamedForm { database: &wire.database_id, position: wire.position, time_micros: wire.time_micros };
+    let Named { position, time_micros, .. } = named_of(form, *database.0.as_bytes()).map_err(refused)?;
+    Ok(TerminalCut { position, time_micros })
 }
 
 impl TryFrom<proto::DropRequest> for DecodedDrop {
@@ -992,13 +1005,10 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
     fn try_from(request: proto::RestoreRequest) -> Result<Self, Self::Error> {
         use LifecycleDecodeError::{Invalid, Malformed};
         let scope = decode_scope(request.scope.as_ref()).map_err(Malformed)?;
-        let to = request.to.ok_or_else(|| Malformed(invalid_request_status("adapter restore requires an exact cut")))?;
-        require(to.database_id.as_ref() == scope.database_id.0.as_bytes(), "adapter restore's cut must name the scoped database")
-            .map_err(Malformed)?;
+        let target = named_cut("to", request.to.as_ref(), scope.database_id).map_err(Malformed)?;
         retry_key(&request.retry_key).map_err(Malformed)?;
         retry_key(&request.suspension_retry_key).map_err(Malformed)?;
-        let fence = request.fence_cut.filter(|cut| cut.database_id.as_ref() == scope.database_id.0.as_bytes())
-            .ok_or_else(|| Malformed(invalid_request_status("adapter restore requires the fence of the scoped database's suspension")))?;
+        let fence = named_cut("fence_cut", request.fence_cut.as_ref(), scope.database_id).map_err(Malformed)?;
         let undecided = || Malformed(invalid_request_status("A Restore names what the owner of the legal holds decided"));
         let holds = request.holds.ok_or_else(undecided)?;
         let restored = Db(uuid::Uuid::from_bytes(decode_database_id(&holds.restored_database_id).map_err(Malformed)?.0));
@@ -1006,7 +1016,7 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
             proto::restore_holds::Decision::NoneStands(_) => RestoreBasis::NoneStands {
                 writer_epoch: scope.writer_epoch,
                 retry_key: request.suspension_retry_key.to_vec(),
-                fence: TerminalCut { position: fence.position, time_micros: fence.time_micros },
+                fence,
             },
         };
         let mode = proto::LifecycleMode::try_from(request.mode).ok();
@@ -1019,7 +1029,7 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
         };
         Ok(Self {
             scope,
-            target: TerminalCut { position: to.position, time_micros: to.time_micros },
+            target,
             custody_edep: request.custody_edep,
             keep_name,
             retry_key: request.retry_key,
@@ -1057,8 +1067,7 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
             .map_err(|_| Malformed(invalid_request_status("adapter seal_terminal requires a 32-byte capture digest")))?;
         let retain_for = request.retain_for
             .ok_or_else(|| Malformed(invalid_request_status("adapter seal_terminal requires a retention duration in seconds")))?;
-        let cut = request.expected_head.as_ref().filter(|cut| cut.database_id == request.database_id)
-            .ok_or_else(|| Malformed(invalid_request_status("adapter seal_terminal requires the expected head of the same database")))?;
+        let cut = named_cut("expected_head", request.expected_head.as_ref(), database).map_err(Malformed)?;
         let mode = proto::LifecycleMode::try_from(request.mode).ok();
         let (successor, split_children, split_source) = match &request.cause {
             Some(Cause::SuccessorDatabaseId(successor)) => {
@@ -1174,14 +1183,12 @@ impl TryFrom<&proto::ResumeRequest> for DecodedResume {
         let scope = decode_scope(request.scope.as_ref())?;
         crate::protocol::fields::retry_key(&request.retry_key)?;
         crate::protocol::fields::retry_key(&request.suspension_retry_key)?;
-        let expected = request.expected_head.as_ref()
-            .filter(|cut| cut.database_id.as_ref() == scope.database_id.0.as_bytes())
-            .ok_or_else(|| invalid_request_status("adapter resume requires the expected head of the same database"))?;
+        let expected = named_cut("expected_head", request.expected_head.as_ref(), scope.database_id)?;
         Ok(Self {
             scope,
             retry_key: request.retry_key.clone(),
             suspension_retry_key: request.suspension_retry_key.clone(),
-            expected: TerminalCut { position: expected.position, time_micros: expected.time_micros },
+            expected,
         })
     }
 }
@@ -1448,7 +1455,7 @@ mod tests {
         };
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
             "an order without a hold decision drops nothing");
-        let none = Decision::NoneStands(NoneStands { database_id: vec![4; 16], position: 11, fence_version: Some(40) });
+        let none = Decision::NoneStands(NoneStands { database_id: vec![4; 16], position: Some(11), fence_version: Some(40) });
         let decision = |dropped, decision| Some(rtdb_wire::admission::v1::HoldDecision {
             dropped_database_id: dropped, listed_database_id: vec![2; 16], decision: Some(decision),
         });
@@ -1459,6 +1466,10 @@ mod tests {
         request.holds.as_mut().unwrap().listed_database_id.clear();
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
             "a decision that names no database of the owner's records drops nothing");
+        let unread = Decision::NoneStands(NoneStands { database_id: vec![4; 16], position: None, fence_version: Some(40) });
+        request.holds = decision(vec![3; 16], unread);
+        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().message(), "holds.none_stands.position is missing",
+            "a decision that does not say when the holds were read drops nothing");
         request.holds = decision(vec![3; 16], none);
         let decoded = DecodedDrop::try_from(request.clone()).unwrap();
         assert_eq!(decoded.holds, HoldStatement {
@@ -1468,7 +1479,7 @@ mod tests {
         assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes([3; 16])), writer_epoch: 7 });
         assert_eq!(decoded.retry_key, request.retry_key);
         assert_eq!(decoded.caller_label, label);
-        let retired = |database_id| Decision::BranchRetired(BranchRetired { database_id, position: 11 });
+        let retired = |database_id| Decision::BranchRetired(BranchRetired { database_id, position: Some(11) });
         request.holds = decision(vec![3; 16], retired(vec![4; 16]));
         let id = |byte| Db(uuid::Uuid::from_bytes([byte; 16]));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().holds,
@@ -1486,11 +1497,11 @@ mod tests {
         let mut request = proto::RestoreRequest {
             custody_edep: None,
             scope: Some(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 }),
-            to: Some(proto::Cut { database_id: database_id.clone(), position: 11, time_micros: Some(50) }),
+            to: Some(proto::NamedCut { database_id: database_id.clone(), position: Some(11), time_micros: Some(50) }),
             retry_key: Bytes::from_static(&[6; 24]),
             keep_undone: Some(proto::KeepUndone { keep_as: "orders-before-rewind".into() }),
             suspension_retry_key: Bytes::from_static(&[7; 24]),
-            fence_cut: Some(proto::Cut { database_id: database_id.clone(), position: 20, time_micros: Some(90) }),
+            fence_cut: Some(proto::NamedCut { database_id: database_id.clone(), position: Some(20), time_micros: Some(90) }),
             holds: Some(proto::RestoreHolds {
                 restored_database_id: database_id.clone(),
                 decision: Some(proto::restore_holds::Decision::NoneStands(proto::restore_holds::NoneStands {})),
@@ -1509,7 +1520,9 @@ mod tests {
         } });
 
         // The suspension and the decision about the holds are required, and the fence is one of this database.
-        let incomplete: [fn(&mut proto::RestoreRequest); 5] = [
+        let incomplete: [fn(&mut proto::RestoreRequest); 7] = [
+            |request| request.to.as_mut().unwrap().position = None,
+            |request| request.fence_cut.as_mut().unwrap().position = None,
             |request| request.suspension_retry_key = Bytes::new(),
             |request| request.fence_cut = None,
             |request| request.fence_cut.as_mut().unwrap().database_id = Bytes::from_static(&[4; 16]),

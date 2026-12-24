@@ -1050,7 +1050,7 @@ The two are never compared with each other, and a version is never searched for 
 | Field | Number |
 | --- | --- |
 | `SuspensionReceipt.fence_cut`, `ResumptionReceipt.resumed_cut`, `ResumeRequest.expected_head`, `RestoreRequest.fence_cut`, `Suspended.fence_cut`, `fence_version` in `HoldDecision` and in `FrozenFenceMember` | version |
-| `HoldDecision.NoneStands.position` | version of the database that it names, so it is compared with the fence only if that is the dropped one |
+| `HoldDecision.NoneStands.position` | version of the database that it names, so it is compared with the fence only if that is the dropped one. A decision without it is refused, as is an order whose `NamedCut` has no position |
 | `RestoreRequest.to`, `RestoreDone`, `Undone`, every `cap`, `RestorableFloor`, `RaisedFloor`, `RetainedFloor`, the parent's cut of a fork, the source of a split, a subscription, row changes, reads, fences, erases, pins, `LogRegressed`, `CursorExpired`, `Rescope.surviving_prefix`, `RecoveryCertifiedHead.cut` | version |
 | `LogicalCensus.cut`, `HeadChanged` | version, with `log_cut` beside it for a parked head |
 | `HeadMoved.head`, `SealTerminal.expected_head`, `TerminalSealed.final` | version |

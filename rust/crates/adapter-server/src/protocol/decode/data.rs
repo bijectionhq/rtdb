@@ -1115,7 +1115,7 @@ mod tests {
     }
 
     fn assert_retired_generation_attachment_is_refused<M: Name + Default>(tags: &[u32]) {
-        let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: 9 };
+        let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: Some(9) };
         let old_field = nested_fields(&[4], &unit.encode_to_vec());
         let frame = nested_fields(tags, &old_field);
         assert!(M::decode(frame.clone()).is_ok());
@@ -1230,7 +1230,7 @@ mod tests {
 
     #[test]
     fn repeated_generation_attachment_survives_write_frame_admission() {
-        let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: 9 };
+        let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: Some(9) };
         let put = proto::Put { generation_units: vec![unit], ..Default::default() };
         let mut frame = nested_fields(&[5, 3], &put.encode_to_vec()).to_vec();
         let old_field = nested_fields(&[4], &put.generation_units[0].encode_to_vec());

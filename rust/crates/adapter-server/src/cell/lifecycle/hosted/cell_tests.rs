@@ -371,9 +371,9 @@ async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
     let req = proto::SealTerminalRequest {
         database_id: Bytes::copy_from_slice(parent.as_bytes()),
         retry_key: issued_key(5),
-        expected_head: Some(proto::Cut {
+        expected_head: Some(proto::NamedCut {
             database_id: Bytes::copy_from_slice(parent.as_bytes()),
-            position: 4,
+            position: Some(4),
             time_micros: Some(400),
         }),
         capture_digest: Bytes::from(vec![3; 32]),
@@ -1245,7 +1245,7 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     }
     let split_from = |db: Db, source: Option<Db>, mode: proto::LifecycleMode| DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), retry_key: issued_key(5),
-        expected_head: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 4, time_micros: Some(400) }),
+        expected_head: Some(proto::NamedCut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: Some(4), time_micros: Some(400) }),
         capture_digest: Bytes::from(vec![3; 32]), retain_for: Some(3_600), mode: mode.into(),
         cause: Some(proto::seal_terminal_request::Cause::Split(proto::TerminalSplit {
             source: source.map(|source| proto::Cut {
@@ -1676,7 +1676,7 @@ async fn a_repeated_terminal_seal_refused_for_its_caller_may_have_applied() {
         let own = Bytes::copy_from_slice(lapsed.own.0.as_bytes());
         DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
             database_id: own.clone(), retry_key: issued_key(5),
-            expected_head: Some(proto::Cut { database_id: own, position: 4, time_micros: Some(400) }),
+            expected_head: Some(proto::NamedCut { database_id: own, position: Some(4), time_micros: Some(400) }),
             capture_digest: Bytes::from(vec![3; 32]), retain_for: Some(3_600), mode: proto::LifecycleMode::Order.into(),
             cause: Some(proto::seal_terminal_request::Cause::Split(proto::TerminalSplit {
                 source: None,

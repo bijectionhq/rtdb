@@ -1,0 +1,475 @@
+{
+  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the decision about legal holds over a drop and over a lost region, the place of a held copy, the cut that a restore, a seal or a resume names, and the generation that an erase closes. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/lib.rs",
+    "rust/crates/adapter-api/src/typed/submit.rs",
+    "rust/crates/adapter-server/src/admin/cell_operator.rs",
+    "rust/crates/adapter-server/src/protocol/decode/cell.rs",
+    "rust/crates/adapter-server/src/protocol/native.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "field",
+    "--verify-module",
+    "cut",
+    "--verify-module",
+    "holds",
+    "--verify-module",
+    "unit",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::field::present": "rust/crates/wire/src/told/field.rs",
+    "proof::field::exact": "rust/crates/wire/src/told/field.rs",
+    "proof::cut::one_cut": "rust/crates/wire/src/told/cut.rs",
+    "proof::cut::named_form": "rust/crates/wire/src/told/cut.rs",
+    "proof::cut::named_of": "rust/crates/wire/src/told/cut.rs",
+    "proof::holds::one_ruling": "rust/crates/wire/src/told/holds.rs",
+    "proof::holds::one_statement": "rust/crates/wire/src/told/holds.rs",
+    "proof::holds::one_region_ruling": "rust/crates/wire/src/told/holds.rs",
+    "proof::holds::statement_form": "rust/crates/wire/src/told/holds.rs",
+    "proof::holds::statement_of": "rust/crates/wire/src/told/holds.rs",
+    "proof::holds::region_form": "rust/crates/wire/src/told/holds.rs",
+    "proof::holds::region_of": "rust/crates/wire/src/told/holds.rs",
+    "proof::holds::placed": "rust/crates/wire/src/told/holds.rs",
+    "proof::unit::one_unit": "rust/crates/wire/src/told/unit.rs",
+    "proof::unit::unit_form": "rust/crates/wire/src/told/unit.rs",
+    "proof::unit::unit_of": "rust/crates/wire/src/told/unit.rs",
+    "proof::laws::a_hold_decision_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_decision_without_its_reading_drops_nothing": "verification/verus/told/laws.rs",
+    "proof::laws::silence_drops_nothing": "verification/verus/told/laws.rs",
+    "proof::laws::a_region_decision_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_reading_without_its_time_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_named_cut_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_cut_of_another_database_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_cut_without_its_position_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_generation_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_unit_without_its_generation_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_placement_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_hold_without_a_place_is_refused": "verification/verus/told/laws.rs"
+  },
+  "controls": {
+    "a_missing_field_has_a_wrong_length": {
+      "defect": "A field that was left out is refused as one of a wrong length.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/field.rs",
+          "find": "if bytes.is_empty() { Lack::Missing } else { Lack::Length }",
+          "replace": "if bytes.is_empty() { Lack::Length } else { Lack::Length }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/field.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_value_is_one_of_another": {
+      "defect": "A value that was left out is told as one that names something else.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/field.rs",
+          "find": "        None => Err(Refused { field, lack: Lack::Missing }),\n    }\n}\n\n/// Exactly",
+          "replace": "        None => Err(Refused { field, lack: Lack::Another }),\n    }\n}\n\n/// Exactly"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/field.rs",
+          "function": "present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_position_is_zero": {
+      "defect": "An order whose cut has no position goes back to the empty database.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "    let position = present(\"position\", form.position)?;\n",
+          "replace": "    let position = match form.position { Some(position) => position, None => 0 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "function": "named_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_of_another_database_passes": {
+      "defect": "A restore of one database takes the cut of another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "    if !same {",
+          "replace": "    if !same && told[0] == database[0] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "function": "named_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_leaves_out_the_time": {
+      "defect": "The writer of a cut leaves out its time, so the head is told as moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "time_micros: cut.time_micros }\n}",
+          "replace": "time_micros: None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "function": "named_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_generation_is_the_first": {
+      "defect": "A unit without its generation closes the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/unit.rs",
+          "find": "    let generation = present(\"generation\", form.generation)?;\n",
+          "replace": "    let generation = match form.generation { Some(generation) => generation, None => 0 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/unit.rs",
+          "function": "unit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_leaves_out_the_generation": {
+      "defect": "The writer of a unit leaves out its generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/unit.rs",
+          "find": "generation: Some(unit.generation) }",
+          "replace": "generation: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/unit.rs",
+          "function": "unit_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_dropped_and_the_listed_are_swapped": {
+      "defect": "The database that a drop takes is read from the field of the one that the owner lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "exact::<16>(\"holds.dropped_database_id\", form.dropped)?",
+          "replace": "exact::<16>(\"holds.dropped_database_id\", form.listed)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "function": "statement_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_reading_is_zero": {
+      "defect": "A decision that does not say when the holds were read is taken for one at the first version.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "            position: present(\"holds.none_stands.position\", position)?,\n",
+          "replace": "            position: match position { Some(position) => position, None => 0 },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "function": "statement_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_a_branch_loses_its_reading": {
+      "defect": "The end of a branch without the version of its reading is taken for one at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "            position: present(\"holds.branch_retired.position\", position)?,\n",
+          "replace": "            position: match position { Some(position) => position, None => 0 },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "function": "statement_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_leaves_out_the_fence": {
+      "defect": "The writer of a decision leaves out the fence under which the holds were read.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "position: Some(*position), fence_version: *fence_version },",
+          "replace": "position: Some(*position), fence_version: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "function": "statement_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_region_reading_without_its_time_is_zero": {
+      "defect": "A reading of the holds without its time is taken for one at the start of 1970.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "            read_micros: present(\"holds.none_stands.read_micros\", read_micros)?,\n",
+          "replace": "            read_micros: match read_micros { Some(at) => at, None => 0 },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "function": "region_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_released_region_is_one_without_holds": {
+      "defect": "The writer tells a release of the holds of a lost cell as one that had no installation.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "RegionRuling::Released { statement } => RegionForm::Released { statement: statement.as_slice() },",
+          "replace": "RegionRuling::Released { .. } => RegionForm::NoInstallation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "function": "region_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_place_is_a_place": {
+      "defect": "A hold with an empty place puts its copies where nobody looks for them.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "            if place.is_empty() {\n                return Err(Refused { field: \"hold.place\", lack: Lack::Missing });\n            }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_decision_promises_nothing": {
+      "defect": "The reader of a decision does not say when it refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "    out is Err ==> forall|statement: Statement| !#[trigger] form.says(statement),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_hold_decision_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_decision_may_invent": {
+      "defect": "The reader of a decision does not say that it reads what was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "    out matches Ok(statement) ==> form.says(statement),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_decision_without_its_reading_drops_nothing",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "silence_drops_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_region_promises_nothing": {
+      "defect": "The reader of a decision over a lost region does not say when it refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "    out is Err ==> (form matches Some(told) ==> forall|ruling: RegionRuling| !#[trigger] told.says(ruling)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_region_decision_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_region_may_invent": {
+      "defect": "The reader of a decision over a lost region does not say that it reads what was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "    out matches Ok(ruling) ==> (form matches Some(told) && told.says(ruling)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_reading_without_its_time_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_cut_promises_nothing": {
+      "defect": "The reader of a cut does not say when it refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "    out is Err ==> forall|cut: Named| #[trigger] form.says(cut) ==> cut.database@ != database@,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_named_cut_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_cut_may_invent": {
+      "defect": "The reader of a cut does not say of which database it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "    out matches Ok(cut) ==> form.says(cut) && cut.database@ == database@,\n",
+          "replace": "    out matches Ok(cut) ==> form.says(cut),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_cut_of_another_database_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_cut_is_silent_on_the_position": {
+      "defect": "The reader of a cut does not say that it needs the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "    out matches Ok(cut) ==> form.says(cut) && cut.database@ == database@,\n    out is Err ==> forall|cut: Named| #[trigger] form.says(cut) ==> cut.database@ != database@,\n    form.position is None ==> out is Err,\n",
+          "replace": "    out is Err ==> forall|cut: Named| #[trigger] form.says(cut) ==> cut.database@ != database@,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_cut_without_its_position_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_unit_promises_nothing": {
+      "defect": "The reader of a unit does not say when it refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/unit.rs",
+          "find": "    out is Err ==> forall|unit: Unit| !#[trigger] form.says(unit),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_generation_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_unit_may_invent": {
+      "defect": "The reader of a unit does not say that it reads what was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/unit.rs",
+          "find": "    out matches Ok(unit) ==> form.says(unit),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_unit_without_its_generation_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_place_promises_nothing": {
+      "defect": "The reader of a place does not say when it refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "    out matches Ok(placement) ==> told == Some(placement),\n    out is Err <==> (told is None || (told matches Some(Placement::At(place)) && place@.len() == 0)),\n",
+          "replace": "    out matches Ok(placement) ==> !(placement matches Placement::At(place) && place@.len() == 0),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_placement_crosses",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_hold_without_a_place_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

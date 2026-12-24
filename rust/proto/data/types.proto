@@ -92,6 +92,14 @@ message Cut {
   optional sint64 time_micros = 3;
 }
 
+// The cut that an order names for a step that cannot be undone. Its fields say the same as those of Cut.
+// The position is required, also when it is zero. An order without it is refused, and never read as one for the empty database.
+message NamedCut {
+  bytes database_id = 1;
+  optional uint64 position = 2;
+  optional sint64 time_micros = 3;
+}
+
 // A place in the log of a database. On a database that was imported from another region it differs from the version there.
 message LogCut {
   bytes database_id = 1;
@@ -527,7 +535,8 @@ message UnitBindingRef {
 // RTDB carries this unit unchanged through copies and inherited history.
 message GenerationUnit {
   bytes protection = 1; // 32 bytes.
-  uint64 generation = 2;
+  // Required, also when it is zero: the generation decides which rows an erase takes. A unit without it is refused.
+  optional uint64 generation = 2;
 }
 
 enum Overflow {

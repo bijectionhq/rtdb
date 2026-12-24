@@ -128,6 +128,17 @@ A host that expects a place in every wake can refuse the whole page of the feed 
 A restore of a fork to or below the version at which it took over an erase of its parent is now refused with `rtdb.erasure/erase-retired`, once the entry of that erase is retired. Until now it passed, and an erased row that nothing names any more was lost without a word.
 The refusal has the cause `CAUSE_CUT_BEFORE_FLOOR`, and `least_position` is the earliest version to which a restore still goes. It is absent where no such version is left. The same holds for the refusals below an erase of the database itself.
 
+=== A field that decides what is destroyed has to be said
+
+A field that was left out used to read as zero, and zero is a valid version, generation and time. These fields say now whether they are there, and a request without one is refused as `InvalidRequest` with the name of the field. Zero is still valid where it was.
+
+* `HoldDecision.NoneStands.position`, `HoldDecision.BranchRetired.position` and `RegionHoldDecision.NoneStands.read_micros`: when the legal holds were read.
+* `GenerationUnit.generation` and `ExpectGlobal.generation`.
+* The position in `RestoreRequest.to`, `RestoreRequest.fence_cut`, `SealTerminalRequest.expected_head` and `ResumeRequest.expected_head`. Their type is `NamedCut` now, with the fields and the numbers of `Cut`. Leave `time_micros` out only where the cut has no time.
+* `Hold` has one choice `at` with `place` and `source_place`. A hold with neither, or with an empty place, is refused. Until now its copies went to the empty place. `Hold.On.stands` is required, true or false.
+
+An error (`rtdb.error.v1.Error`) that does not say its effect, or says one that the reader does not know, counts as `MAY_HAVE_APPLIED`. Resolve such a write under its key, and do not send it again under another one.
+
 === A watch ends when the account behind it is withdrawn
 
 A watch session, a head read, a reply to a write and a page of a publication now ask for the OIDC account behind the caller again once the answer is ready, as data reads did before.
