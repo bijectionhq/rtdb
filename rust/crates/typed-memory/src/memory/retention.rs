@@ -262,7 +262,7 @@ impl MemoryDatabase {
         if self.is_feed_expired(after) { return expired(self.retention.floor); }
         let through = match feed_window(after, through, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
             FeedWindow::Restored(&restore) => {
-                let Some(past) = self.past_restore(after, restore, after == 0, None, scope) else { return expired(self.head); };
+                let Some(past) = self.past_restore(after, restore, after == 0, None, None, scope) else { return expired(self.head); };
                 let cap_time = self.history.get(&past.cap()).and_then(|entry| entry.state.time);
                 return Ok(IndexedSealedChanges::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time });
             }
