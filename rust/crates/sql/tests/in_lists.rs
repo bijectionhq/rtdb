@@ -106,27 +106,14 @@ async fn uncorrelated_build_precedes_needle_and_correlated_build_follows_it() {
     assert_eq!(query("SELECT 1 IN (1,2,3,4,5,6,7,8,CASE WHEN 1/0=0 THEN 9 ELSE 10 END)", vec![]).await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
 }
 
-/// A local time that no calendar date holds. No door admits it (`rtdb_value::coercion`), so these tests put it below the
-/// doors. Two values that a door admits are equal or not and never refused, so no such value tells whether a comparison
-/// ran. Every comparison that reads this one is refused, so an answer says that none did.
-fn outside_the_calendar() -> V { V::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: None } }
-
 #[tokio::test]
-async fn uncorrelated_marks_stop_comparison_but_correlated_values_project_the_whole_batch() {
-    let needle = V::list(vec![V::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: None }]);
-    let later = V::list(vec![outside_the_calendar()]);
-    assert_eq!(query("SELECT $1 IN ($1,$2,NULL,NULL,NULL,NULL,NULL,NULL,NULL)", vec![needle.clone(),later.clone()]).await.unwrap(), [vec![V::Bool(true)]]);
-    assert_eq!(query("SELECT x IN (x,$2,NULL,NULL,NULL,NULL,NULL,NULL,NULL) FROM (VALUES ($1)) t(x)", vec![needle,later]).await.unwrap_err().code.name, "rtdb.value/invalid-date");
-}
-
-#[tokio::test]
-async fn scalar_shared_marks_select_hash_candidates_before_temporal_comparison() {
-    let needle = V::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: None };
-    let candidate = outside_the_calendar();
+async fn scalar_shared_marks_answer_a_time_of_another_unit() {
+    let needle = V::timestamp(0, TimeUnit::Millisecond, None).unwrap();
+    let candidate = V::timestamp(1, TimeUnit::Second, None).unwrap();
     assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,$2)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Bool(false)]]);
     assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,NULL)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Null]]);
     assert_eq!(query("SELECT NULL IN ($1,$1,$1,$1,$1,$1,$1,$1,$1)", vec![candidate.clone()]).await.unwrap(), [vec![V::Null]]);
-    assert_eq!(query("SELECT x IN ($2,$2,$2,$2,$2,$2,$2,$2,x) FROM (VALUES ($1)) t(x)", vec![needle,candidate]).await.unwrap_err().code.name, "rtdb.value/invalid-date");
+    assert_eq!(query("SELECT x IN ($2,$2,$2,$2,$2,$2,$2,$2,x) FROM (VALUES ($1)) t(x)", vec![needle,candidate]).await.unwrap(), [vec![V::Bool(true)]]);
 }
 
 #[tokio::test]
@@ -140,7 +127,7 @@ async fn the_spellings_of_one_uri_are_in_a_list_of_any_length() {
 }
 
 #[tokio::test]
-async fn spilled_scalar_shared_marks_select_hash_candidates_before_comparing() {
+async fn spilled_scalar_shared_marks_answer_as_those_in_memory() {
     let cancellation = CancellationToken::new();
     let base = context(&cancellation, 1 << 27);
     let spilled = QueryContext::new(
@@ -148,8 +135,8 @@ async fn spilled_scalar_shared_marks_select_hash_candidates_before_comparing() {
         rtdb_value::labels::ReaderScope::Unrestricted,
         QueryOptions { join_build_rows: 0, ..base.options.clone() }, &cancellation,
     ).unwrap();
-    let needle = V::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: None };
-    let candidate = outside_the_calendar();
+    let needle = V::timestamp(0, TimeUnit::Millisecond, None).unwrap();
+    let candidate = V::timestamp(1, TimeUnit::Second, None).unwrap();
     assert_eq!(query_at(Arc::clone(&spilled), "SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,$2)", vec![needle,candidate]).await.unwrap(), [vec![V::Bool(false)]]);
     let needle = V::Uri("HTTP://EXAMPLE.com/%ab".into());
     let candidate = V::Uri("http://example.com/%AB".into());

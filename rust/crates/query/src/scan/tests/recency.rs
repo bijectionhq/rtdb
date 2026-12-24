@@ -14,11 +14,7 @@ use rtdb_unit_store::memory;
 use rtdb_value::{time::Interval, error::Result, ordered::StructFields, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 
 fn at(micros: i64) -> Expr {
-    Expr::Literal(Value::Timestamp {
-        value: micros,
-        unit: TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
-    })
+    Expr::Literal(Value::instant(micros, TimeUnit::Microsecond, "UTC"))
 }
 
 #[tokio::test]

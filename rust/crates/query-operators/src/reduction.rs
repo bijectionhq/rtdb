@@ -560,7 +560,7 @@ impl ScalarAccumulator {
                 ScalarState::TemporalExtremum(value) => match without_nullability(ty) {
                     LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => {
                         if let Some(zone) = timezone { output.reserve(zone.len())?; }
-                        Value::Timestamp { value: *value, unit: *unit, timezone: timezone.clone() }
+                        Value::timestamp(*value, *unit, timezone.clone())?
                     }
                     LogicalType::Scalar(ScalarType::Time { unit, bit_width }) => Value::Time { value: *value, unit: *unit, bit_width: *bit_width },
                     LogicalType::Scalar(ScalarType::Duration(unit)) => Value::Duration { value: *value, unit: *unit },

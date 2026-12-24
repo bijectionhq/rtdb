@@ -475,7 +475,7 @@ mod tests {
     #[test]
     fn a_page_holding_a_row_the_engine_accepts_is_never_excluded() {
         use rtdb_value::logical::TimeUnit::{Microsecond, Nanosecond, Second};
-        let at = |value, unit, zoned: bool| Value::Timestamp { value, unit, timezone: zoned.then(|| "UTC".into()) };
+        let at = |value, unit, zoned: bool| Value::timestamp(value, unit, zoned.then(|| "UTC".into())).unwrap();
         let instant = 1_835_899_331_714_642;
         let midnight = 1_767_193_200; // 2025-12-31T15:00:00Z, the start of 2026 in Tokyo.
         let values = [
@@ -597,8 +597,8 @@ mod tests {
         use rtdb_value::logical::TimeUnit::{Microsecond, Nanosecond, Second};
         let utc = ZoneId::utc();
         let tokyo = ZoneId::parse("Asia/Tokyo").unwrap();
-        let zoned = |value, unit| Value::Timestamp { value, unit, timezone: Some("UTC".into()) };
-        let local = |value| Value::Timestamp { value, unit: Second, timezone: None };
+        let zoned = |value, unit| Value::instant(value, unit, "UTC");
+        let local = |value| Value::timestamp(value, Second, None).unwrap();
         let infinite = Value::F64(f64::INFINITY);
         for (op, cell, value, zone) in [
             // The page's least value is infinite, not missing.
@@ -973,9 +973,7 @@ mod tests {
 
         for column in [SystemColumn::ValidFrom, SystemColumn::ValidTo, SystemColumn::SystemTo] {
             let field = Field { name: column.name().into(), data_type: column.logical_type().unwrap(), ..place_col.clone() };
-            let edge = Expr::Literal(Value::Timestamp {
-                value: 42, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
-            });
+            let edge = Expr::Literal(Value::instant(42, rtdb_value::logical::TimeUnit::Microsecond, "UTC"));
             let mut scan = make_scan(vec![Expr::binary(BinaryOp::Eq, field.expression(), edge)]);
             scan.columns = vec![field];
             let test = PageTest::for_scan(&scan, seed, ZoneId::utc(), eval_const).await.unwrap();

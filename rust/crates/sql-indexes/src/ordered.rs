@@ -505,9 +505,7 @@ mod tests {
         assert_eq!(bound(Family::Integer, Value::I64(5)), [(Comparison::Eq, Atom::Integer(5))]);
         // SQL finds 5 equal to 5.0, whose key is a float's.
         assert!(bound(Family::Integer, Value::F64(5.0)).is_empty());
-        assert!(bound(Family::Day, Value::Timestamp {
-            value: 0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
-        }).is_empty());
+        assert!(bound(Family::Day, Value::instant(0, rtdb_value::logical::TimeUnit::Microsecond, "UTC")).is_empty());
         assert!(bound(Family::Float, Value::F64(0.0)).is_empty());
         assert!(bound(Family::Integer, Value::Null).is_empty());
         let empty = BoundParameters::empty();

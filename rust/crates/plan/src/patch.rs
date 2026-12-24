@@ -53,7 +53,7 @@ impl PatchDateTime {
                 let date = CivilDate::from_epoch_day(day)?;
                 Ok(Self::from_date(date))
             }
-            Value::Timestamp { value, unit, timezone } => {
+            Value::Timestamp { value, unit, timezone, .. } => {
                 let sp = unit.units_per_second();
                 let secs = value.div_euclid(sp);
                 let nanos = (value.rem_euclid(sp) * (1_000_000_000 / sp)) as u32;
@@ -90,11 +90,7 @@ impl PatchDateTime {
     pub fn to_expr(self) -> Result<Expr> {
         Ok(match self {
             Self::Instant(instant) => {
-                Expr::Literal(Value::Timestamp {
-                    value: instant.as_micros()?.0,
-                    unit: TimeUnit::Microsecond,
-                    timezone: Some("UTC".into()),
-                })
+                Expr::Literal(Value::instant(instant.as_micros()?.0, TimeUnit::Microsecond, "UTC"))
             }
             Self::Date { epoch_day } => {
                 if let Ok(days) = i32::try_from(epoch_day) {
@@ -105,11 +101,7 @@ impl PatchDateTime {
             }
             Self::LocalDateTime { epoch_day, nano_of_day } => {
                 let local = CivilDateTime::new(CivilDate::from_epoch_day(epoch_day)?, nano_of_day)?;
-                Expr::Literal(Value::Timestamp {
-                    value: Instant::new(local.epoch_second(), local.nano())?.as_micros()?.0,
-                    unit: TimeUnit::Microsecond,
-                    timezone: None,
-                })
+                Expr::Literal(Value::timestamp(Instant::new(local.epoch_second(), local.nano())?.as_micros()?.0, TimeUnit::Microsecond, None)?)
             }
         })
     }
@@ -144,11 +136,7 @@ impl PatchEndpoint {
             timezone: Some("UTC".into()),
         });
         Ok(match self {
-            Self::Default if !lower => Expr::Literal(Value::Timestamp {
-                value: i64::MAX,
-                unit: TimeUnit::Microsecond,
-                timezone: Some("UTC".into()),
-            }),
+            Self::Default if !lower => Expr::Literal(Value::instant(i64::MAX, TimeUnit::Microsecond, "UTC")),
             Self::Default | Self::CurrentTime => Expr::call(crate::ScalarId::CurrentTimestamp, vec![])?,
             Self::At(dt) => dt.to_expr()?,
             Self::Parameter(idx) => Expr::Parameter {

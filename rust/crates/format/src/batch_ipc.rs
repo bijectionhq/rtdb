@@ -1519,7 +1519,7 @@ mod tests {
         let nested = vec![
             Value::Struct(rtdb_value::ordered::StructFields::from([("a".to_owned(), Value::I64(1)), ("b".to_owned(), Value::Utf8("x".into()))])),
             Value::list(vec![Value::F64(f64::NAN), Value::Null]),
-            Value::Timestamp { value: 7, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) },
+            Value::instant(7, rtdb_value::logical::TimeUnit::Microsecond, "UTC"),
         ];
         let (nested_col, nested_charge) = rtdb_columnar::pack_evaluated_column(&nested, &memory).unwrap();
         let (nulls_col, nulls_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Null, Value::Null, Value::Null], &memory).unwrap();
@@ -1552,7 +1552,7 @@ mod tests {
             ("email", Value::Utf8("alice@acme.example".into())),
             ("amount_cents", Value::I64(42_500)),
             ("active", Value::Bool(true)),
-            ("created_at", Value::Timestamp { value: 1_700_000_000_000_000, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+            ("created_at", Value::instant(1_700_000_000_000_000, TimeUnit::Microsecond, "UTC")),
             ("balance", Value::Decimal(DecimalValue::new(123_456i128.to_be_bytes().to_vec(), 38, 2, 128).unwrap())),
         ];
         let mut columns = Vec::with_capacity(columns_spec.len());
@@ -1632,7 +1632,7 @@ mod tests {
             ("date_day", LogicalType::Scalar(ScalarType::DateDay).maybe(), vec![Value::DateDay(19_000), Value::Null]),
             ("date_milli", LogicalType::Scalar(ScalarType::DateMilli).maybe(), vec![Value::DateMilli(1_700_000_000_000), Value::Null]),
             ("ts_utc", LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).maybe(),
-                vec![Value::Timestamp { value: 123_456, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }, Value::Null]),
+                vec![Value::instant(123_456, TimeUnit::Microsecond, "UTC"), Value::Null]),
             ("uuid", LogicalType::Scalar(ScalarType::Uuid).maybe(), vec![Value::Uuid([0xAB; 16]), Value::Null]),
             ("uri", LogicalType::Scalar(ScalarType::Uri).maybe(), vec![Value::Uri("https://rtdb.example/item".into()), Value::Null]),
             ("kw", LogicalType::Scalar(ScalarType::Keyword).maybe(), vec![Value::Keyword("status/open".to_owned().into()), Value::Null]),

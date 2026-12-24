@@ -30,8 +30,8 @@ async fn xtql_temporal_functions_share_scalar_units_and_lazy_bin_readers() {
     assert_eq!(project("(cardinality (range-bins #xt/interval \"PT15M\" #xt/zoned-date-time \"2020-01-01T00:13Z\" #xt/zoned-date-time \"2020-01-01T00:38Z\"))","UTC").await.1,V::I32(3));
     assert_eq!(project("(date-bin 15 -10 0)","UTC").await.1,V::I64(0));
     assert_eq!(project("(current-timezone)","Europe/Paris").await.1,V::Utf8("Europe/Paris".into()));
-    assert_eq!(project("(current-timestamp 0)","Europe/Paris").await,(L::Scalar(S::Timestamp { unit: U::Second,timezone: Some("Europe/Paris".into()) }),V::Timestamp { value: 0,unit: U::Second,timezone: Some("Europe/Paris".into()) }));
-    assert_eq!(project("(localtimestamp 0)","Europe/Paris").await.1,V::Timestamp { value: 3600,unit: U::Second,timezone: None });
+    assert_eq!(project("(current-timestamp 0)","Europe/Paris").await,(L::Scalar(S::Timestamp { unit: U::Second,timezone: Some("Europe/Paris".into()) }),V::instant(0, U::Second, "Europe/Paris")));
+    assert_eq!(project("(localtimestamp 0)","Europe/Paris").await.1,V::timestamp(3600, U::Second, None).unwrap());
 }
 
 #[test]
@@ -46,7 +46,7 @@ async fn xtql_clock_uses_the_exact_execution_instant() {
     let Statement::Query(relation) = compile("(-> (rel [{}] []) (return {:v (current-timestamp 9)}))",&Empty,&CompileOptions::default()).unwrap().statement else { panic!() };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
     let env = common::TestEnv::utc().with_instant(rtdb_value::instant_text::Instant::new(0,999).unwrap());
-    assert_eq!(evaluate_async(&expressions[0].expr,input.schema(),&[],&env.eval()).await.unwrap(),V::Timestamp { value: 999,unit: U::Nanosecond,timezone: Some("UTC".into()) });
+    assert_eq!(evaluate_async(&expressions[0].expr,input.schema(),&[],&env.eval()).await.unwrap(),V::instant(999, U::Nanosecond, "UTC"));
 }
 
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

@@ -41,7 +41,7 @@ fn document(id: i64, value: Value) -> StructFields<Value> { StructFields::from([
 fn tx(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64, system: i64) -> TransactionBuffer<Snapshot> {
     TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(id), system_time: Timestamp(system) }, Arc::clone(budget)).unwrap()
 }
-fn timestamp(value: i64) -> Value { Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
+fn timestamp(value: i64) -> Value { Value::instant(value, TimeUnit::Microsecond, "UTC") }
 
 fn record_fixture_batch(write: &mut TransactionBuffer<Snapshot>, at: u64, micros: i64) {
     use rtdb_fold_core::temporal::time_map::{BATCH_T, batch_iid, batches_table};

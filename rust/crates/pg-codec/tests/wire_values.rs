@@ -121,18 +121,18 @@ fn decimal_text_and_tagged_values_keep_full_scale_without_zero_expansion() {
 #[test]
 fn binary_timestamps_send_the_microsecond_their_text_form_shows() {
     let epoch = 946_684_800_000_000i64;
-    let local = Value::Timestamp { value: -1, unit: TimeUnit::Nanosecond, timezone: None };
-    let zoned = Value::Timestamp { value: -1, unit: TimeUnit::Nanosecond, timezone: Some("UTC".into()) };
+    let local = Value::timestamp(-1, TimeUnit::Nanosecond, None).unwrap();
+    let zoned = Value::instant(-1, TimeUnit::Nanosecond, "UTC");
     assert_eq!(output(PgType::Timestamp, Format::Binary, &local), (-epoch - 1).to_be_bytes());
     assert_eq!(output(PgType::Timestamp, Format::Text, &local), b"1969-12-31 23:59:59.999999");
     assert_eq!(output(PgType::TimestampTz, Format::Binary, &zoned), (-epoch - 1).to_be_bytes());
     assert_eq!(output(PgType::TimestampTz, Format::Text, &zoned), b"1969-12-31 23:59:59.999999+00:00");
 
-    let pre_1970 = Value::Timestamp { value: -2_147_483_647_111_157_001, unit: TimeUnit::Nanosecond, timezone: None };
+    let pre_1970 = Value::timestamp(-2_147_483_647_111_157_001, TimeUnit::Nanosecond, None).unwrap();
     assert_eq!(output(PgType::Timestamp, Format::Text, &pre_1970), b"1901-12-13 20:45:52.888842");
     assert_eq!(output(PgType::Timestamp, Format::Binary, &pre_1970), (-2_147_483_647_111_158i64 - epoch).to_be_bytes());
     for (value, unit) in [(-1i64, TimeUnit::Second), (-1, TimeUnit::Millisecond)] {
-        let local = Value::Timestamp { value, unit, timezone: None };
+        let local = Value::timestamp(value, unit, None).unwrap();
         let micros = if unit == TimeUnit::Second { -1_000_000 } else { -1_000 };
         assert_eq!(output(PgType::Timestamp, Format::Binary, &local), (micros - epoch).to_be_bytes());
     }
@@ -168,10 +168,10 @@ fn binary_dates_use_checked_postgres_days_for_both_vector_units() {
 #[test]
 fn local_time_date_only_timestamps_and_region_offsets_follow_sql_timestamp_parser() {
     assert_eq!(read_text(1083, "12:34").unwrap(), Value::Time { value: 45_240_000_000_000, unit: TimeUnit::Nanosecond, bit_width: 64 });
-    assert_eq!(read_text(1114, "1970-01-01").unwrap(), Value::Timestamp { value: 0, unit: TimeUnit::Microsecond, timezone: None });
-    assert_eq!(read_text(1184, "1970-01-01[UTC]").unwrap(), Value::Timestamp { value: 0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
-    assert_eq!(read_text(1184, "1970-01-01T00:00+01").unwrap(), Value::Timestamp { value: -3_600_000_000, unit: TimeUnit::Microsecond, timezone: Some("+01:00".into()) });
-    assert_eq!(read_text(1184, "1970-01-01T00:00-00:01:15").unwrap(), Value::Timestamp { value: 75_000_000, unit: TimeUnit::Microsecond, timezone: Some("-00:01:15".into()) });
+    assert_eq!(read_text(1114, "1970-01-01").unwrap(), Value::timestamp(0, TimeUnit::Microsecond, None).unwrap());
+    assert_eq!(read_text(1184, "1970-01-01[UTC]").unwrap(), Value::instant(0, TimeUnit::Microsecond, "UTC"));
+    assert_eq!(read_text(1184, "1970-01-01T00:00+01").unwrap(), Value::instant(-3_600_000_000, TimeUnit::Microsecond, "+01:00"));
+    assert_eq!(read_text(1184, "1970-01-01T00:00-00:01:15").unwrap(), Value::instant(75_000_000, TimeUnit::Microsecond, "-00:01:15"));
     let zone = read_text(1184, "1970-01-01T00:00+01:00[Europe/Paris]").unwrap();
     assert_eq!(output(PgType::TimestampTz, Format::Text, &zone), b"1970-01-01 00:00:00+01:00");
     assert!(read_text(1083, "23:59:60").is_err());
@@ -183,7 +183,7 @@ fn local_time_date_only_timestamps_and_region_offsets_follow_sql_timestamp_parse
 fn protocol_calendar_values_cover_wide_dates_and_future_region_rules() {
     let day = rtdb_value::calendar::CivilDate::from_ymd(280_000,7,1).unwrap().epoch_day();
     let value = read_text(1184,"280000-07-01T00:00[Europe/Paris]").unwrap();
-    assert_eq!(value,Value::Timestamp { value: day * 86_400_000_000 - 7_200_000_000,unit: TimeUnit::Microsecond,timezone: Some("Europe/Paris".into()) });
+    assert_eq!(value,Value::instant(day * 86_400_000_000 - 7_200_000_000, TimeUnit::Microsecond, "Europe/Paris"));
     assert_eq!(output(PgType::TimestampTz,Format::Text,&value),b"+280000-07-01 00:00:00+02:00");
     for days in [i32::MIN,i32::MAX] {
         let text = rtdb_value::calendar::CivilDate::from_epoch_day(i64::from(days)).unwrap().to_string();

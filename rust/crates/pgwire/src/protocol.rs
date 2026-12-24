@@ -1625,9 +1625,7 @@ mod tests {
 
         let environment = SessionEnvironment::default();
         let memory = MemoryBudget::new(1 << 20);
-        let instant = Value::Timestamp {
-            value: -1001, unit: TimeUnit::Nanosecond, timezone: Some("UTC".into()),
-        };
+        let instant = Value::instant(-1001, TimeUnit::Nanosecond, "UTC");
         let cases = [
             (PgType::Date, Value::DateDay(-7)),
             (PgType::Date, Value::DateMilli(-1)),
@@ -1820,7 +1818,7 @@ mod tests {
                 Value::F64(5e-9),
                 Value::Keyword(rtdb_value::id::Keyword::from_name("x/y")),
                 Value::Time { value: 123, unit: rtdb_value::logical::TimeUnit::Nanosecond, bit_width: 64 },
-                Value::Timestamp { value: -1001, unit: rtdb_value::logical::TimeUnit::Nanosecond, timezone: Some("Europe/London".into()) },
+                Value::instant(-1001, rtdb_value::logical::TimeUnit::Nanosecond, "Europe/London"),
                 Value::Uuid([3; 16]),
                 Value::Null,
             ])),

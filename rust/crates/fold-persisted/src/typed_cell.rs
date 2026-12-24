@@ -11,7 +11,7 @@ pub const LONGITUDE: &str = "lon";
 pub const LATITUDE: &str = "lat";
 const UTC: &str = "UTC";
 
-pub fn timestamp(micros: i64) -> Stored { Stored::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some(UTC.into()) } }
+pub fn timestamp(micros: i64) -> Stored { Stored::instant(micros, TimeUnit::Microsecond, UTC) }
 
 /// The stored cell of a non-null value.
 pub fn stored(value: &Value) -> Result<Stored> {

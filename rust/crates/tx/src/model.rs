@@ -592,9 +592,7 @@ impl Cell {
     pub(crate) fn resolve(&self, cut: Cut) -> Value {
         match self {
             Self::Value(value) => value.clone(),
-            Self::TxTime => Value::Timestamp {
-                value: cut.system_time.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
-            },
+            Self::TxTime => Value::instant(cut.system_time.0, TimeUnit::Microsecond, "UTC"),
             Self::TxBasis => Value::Binary(cut.basis.to_bytes().to_vec()),
         }
     }

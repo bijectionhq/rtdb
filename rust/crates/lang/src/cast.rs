@@ -678,7 +678,7 @@ pub(crate) fn text_form(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<S
             let days = value.date_days().ok_or_else(|| cast_err("Date has no epoch day"))?;
             temporal_text::date(days)?
         }
-        Value::Timestamp { value, unit, timezone } => {
+        Value::Timestamp { value, unit, timezone, .. } => {
             let zone_str = timezone.as_ref().map(|_| ctx.timezone.to_string());
             temporal_text::timestamp(temporal_text::nanos(*value, *unit), zone_str.as_deref())?
         }
@@ -692,7 +692,7 @@ fn cast_to_date(value: &Value, millis: bool, ctx: &EvalContext<'_>) -> Result<Va
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
             value.date_days().ok_or_else(|| cast_err("Invalid date value"))?
         }
-        Value::Timestamp { value, unit, timezone } => {
+        Value::Timestamp { value, unit, timezone, .. } => {
             let per_sec = unit.units_per_second();
             let secs = value.div_euclid(per_sec);
             let nanos = (value.rem_euclid(per_sec) * (1_000_000_000 / per_sec)) as u32;
@@ -771,7 +771,7 @@ fn cast_to_timestamp(
     let per_sec = unit.units_per_second();
     let zone = target_tz.map(|_| &ctx.timezone);
     let ticks = match value {
-        Value::Timestamp { value: v, unit: src_unit, timezone: src_tz } => {
+        Value::Timestamp { value: v, unit: src_unit, timezone: src_tz, .. } => {
             let sp = src_unit.units_per_second();
             let secs = v.div_euclid(sp);
             let nanos = (v.rem_euclid(sp) * (1_000_000_000 / sp)) as u32;
@@ -813,7 +813,7 @@ fn tick(unit: TimeUnit, digits: i64) -> Result<i64> {
 fn cut_fraction(value: Value, digits: u32) -> Result<Value> {
     let precision = Some(i64::from(digits));
     Ok(match value {
-        Value::Timestamp { value, unit, timezone } => Value::Timestamp { value: truncate_fraction(value, unit, precision)?, unit, timezone },
+        Value::Timestamp { value, unit, timezone, .. } => Value::timestamp(truncate_fraction(value, unit, precision)?, unit, timezone)?,
         Value::Time { value, unit, bit_width } => Value::Time { value: truncate_fraction(value, unit, precision)?, unit, bit_width },
         Value::Duration { value, unit } =>
             Value::Duration { value: cut_tick(value, tick(unit, i64::from(digits))?, Cut::TowardZero).ok_or_else(overflow)?, unit },
@@ -825,7 +825,7 @@ fn cast_to_time(value: &Value, unit: TimeUnit, precision: Option<i64>, ctx: &Eva
     let bit_width = if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 };
     let ticks = match value {
         Value::Time { value: v, unit: src_unit, .. } => src_unit.rescale_ticks(*v, unit)?,
-        Value::Timestamp { value: v, unit: src_unit, timezone } => {
+        Value::Timestamp { value: v, unit: src_unit, timezone, .. } => {
             let sp = src_unit.units_per_second();
             let secs = v.div_euclid(sp);
             let nanos = (v.rem_euclid(sp) * (1_000_000_000 / sp)) as u32;
@@ -916,9 +916,9 @@ mod tests {
         ] {
             for zone in [None, Some("UTC")] {
                 let zone = zone.map(str::to_owned);
-                let value = Value::Timestamp { value: ticks, unit: from, timezone: zone.clone() };
+                let value = Value::timestamp(ticks, from, zone.clone()).unwrap();
                 let target = LogicalType::Scalar(ScalarType::Timestamp { unit: to, timezone: zone.clone() });
-                assert_eq!(crate::cast(&value, &target, "UTC").unwrap(), Value::Timestamp { value: expected, unit: to, timezone: zone });
+                assert_eq!(crate::cast(&value, &target, "UTC").unwrap(), Value::timestamp(expected, to, zone).unwrap());
             }
         }
         assert!(timestamp_ticks(i64::MAX, Second, Millisecond).is_err());

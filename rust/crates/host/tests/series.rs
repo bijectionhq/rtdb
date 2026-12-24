@@ -312,7 +312,7 @@ async fn a_limit_over_hashed_ids_in_id_order_sorts_them() {
 const WEEK: i64 = 7 * 86_400_000_000;
 /// 2020-01-06T00:00:00Z, a Monday, so that week `n` after it is one recency partition.
 const EPOCH: i64 = 1_578_268_800_000_000;
-fn instant(micros: i64) -> Value { Value::Timestamp { value: micros, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
+fn instant(micros: i64) -> Value { Value::instant(micros, rtdb_value::logical::TimeUnit::Microsecond, "UTC") }
 fn timestamp_literal(micros: i64) -> String {
     let (seconds, fraction) = (micros.div_euclid(1_000_000), micros.rem_euclid(1_000_000));
     let (days, second) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));

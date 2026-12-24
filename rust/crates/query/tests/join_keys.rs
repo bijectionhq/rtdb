@@ -19,7 +19,7 @@ fn zoned_context(timezone: &str, join_build_rows: i64) -> Arc<QueryContext> {
 
 #[tokio::test]
 async fn an_equijoin_matches_keys_the_session_zone_places_at_one_instant() {
-    let timestamp = |value, unit, zone: Option<&str>| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
+    let timestamp = |value, unit, zone: Option<&str>| Value::timestamp(value, unit, zone.map(str::to_owned)).unwrap();
     for (zone, left, right, equal) in [
         ("Asia/Tokyo", Value::DateDay(20_454), timestamp(1_767_193_200, TimeUnit::Second, Some("UTC")), true),
         ("Asia/Tokyo", timestamp(1_767_225_600, TimeUnit::Second, None), timestamp(1_767_193_200, TimeUnit::Second, Some("UTC")), true),
@@ -48,7 +48,7 @@ async fn an_equijoin_matches_keys_the_session_zone_places_at_one_instant() {
 
 #[tokio::test]
 async fn an_equijoin_and_its_residual_compare_two_local_times_as_stored() {
-    let local = |value| Value::Timestamp { value, unit: TimeUnit::Second, timezone: None };
+    let local = |value| Value::timestamp(value, TimeUnit::Second, None).unwrap();
     // New York skipped 02:30 and 02:45 on 2026-03-08. Samoa skipped the first of the two dates.
     for (zone, earlier, later) in [
         ("America/New_York", local(1_772_937_000), local(1_772_940_600)),
@@ -724,7 +724,7 @@ fn residual_input(id: u32, ty: ScalarType, payloads: Vec<Value>) -> Arc<Relation
 #[tokio::test]
 async fn typed_join_residuals_keep_true_pairs_in_candidate_order() {
     let text = |value: &str| Value::Utf8(value.into());
-    let timestamp = |value| Value::Timestamp { value, unit: TimeUnit::Second, timezone: Some("UTC".into()) };
+    let timestamp = |value| Value::instant(value, TimeUnit::Second, "UTC");
     let time = |value| Value::Time { value, unit: TimeUnit::Millisecond, bit_width: 32 };
     let duration = |value| Value::Duration { value, unit: TimeUnit::Nanosecond };
     for (low, high, equal_to_high) in [
@@ -760,8 +760,8 @@ async fn typed_join_residuals_keep_true_pairs_in_candidate_order() {
 }
 
 #[tokio::test]
-async fn mixed_temporal_residuals_rescale_only_for_reached_candidates() {
-    let timestamp = |value, unit| Value::Timestamp { value, unit, timezone: None };
+async fn a_residual_compares_local_times_of_two_units() {
+    let timestamp = |value, unit| Value::timestamp(value, unit, None).unwrap();
     let ty = |unit| ScalarType::Timestamp { unit, timezone: None };
     let left = residual_input(0, ty(TimeUnit::Second), vec![timestamp(1, TimeUnit::Second)]);
     let right = residual_input(3, ty(TimeUnit::Microsecond), vec![timestamp(1_000_000, TimeUnit::Microsecond)]);
@@ -773,21 +773,6 @@ async fn mixed_temporal_residuals_rescale_only_for_reached_candidates() {
     let context = context(&CancellationToken::new());
     let predicate = condition(&left, &right, differs);
     assert!(collect(&join(left, right.clone(), JoinKind::Inner, predicate), &context).await.unwrap().is_empty());
-
-    let left = residual_input(0, ty(TimeUnit::Second), vec![timestamp(i64::MAX, TimeUnit::Second)]);
-    for (guard, reached) in [(Value::Bool(false), false), (Value::Null, true)] {
-        let text = Expr::binary(BinaryOp::Gt, Expr::Literal(Value::Utf8("é".into())), Expr::Literal(Value::Utf8("z".into())));
-        let guard = Expr::binary(BinaryOp::Eq, text, Expr::Literal(guard));
-        let later = Expr::binary(BinaryOp::Gt, left.schema().fields()[1].expression(), right.schema().fields()[1].expression());
-        let predicate = condition(&left, &right, Expr::binary(BinaryOp::And, guard, later));
-        let rows = collect(&join(left.clone(), right.clone(), JoinKind::Inner, predicate), &context).await;
-        if reached {
-            assert_eq!(rows.unwrap_err().code.name, "rtdb.value/invalid-date");
-        } else {
-            assert!(rows.unwrap().is_empty());
-        }
-        assert_eq!(context.memory.used_bytes(), 0);
-    }
 }
 
 #[tokio::test]
@@ -828,9 +813,7 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
         }).unwrap())
     };
     let current = scan(0, TemporalFilter::Default);
-    let past = scan(2, TemporalFilter::At(Expr::Literal(Value::Timestamp {
-        value: 10, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
-    })));
+    let past = scan(2, TemporalFilter::At(Expr::Literal(Value::instant(10, TimeUnit::Microsecond, "UTC"))));
     let key = Expr::binary(BinaryOp::Eq, current.schema().fields()[0].expression(), past.schema().fields()[0].expression());
     let changed = Expr::binary(BinaryOp::NotEq, current.schema().fields()[1].expression(), past.schema().fields()[1].expression());
     let input = Arc::new(Relation::join(current, past, JoinKind::Inner, Some(Expr::binary(BinaryOp::And, key, changed))).unwrap());

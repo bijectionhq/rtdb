@@ -24,11 +24,7 @@ pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
         PgType::Float4 => Value::F32(f32::from_bits(input.i32()? as u32)), PgType::Float8 => Value::F64(f64::from_bits(input.i64()? as u64)),
         PgType::Bool => Value::Bool(boolean(&mut input)?),
         PgType::Numeric => numeric_read(&mut input)?.into_value()?,
-        PgType::Timestamp | PgType::TimestampTz => Value::Timestamp {
-            value: input.timestamp_micros()?,
-            unit: TimeUnit::Microsecond,
-            timezone: (ty == PgType::TimestampTz).then(|| "Z".into()),
-        },
+        PgType::Timestamp | PgType::TimestampTz => Value::timestamp(input.timestamp_micros()?, TimeUnit::Microsecond, (ty == PgType::TimestampTz).then(|| "Z".into()))?,
         PgType::Date => Value::DateDay(input.date_days()?),
         PgType::Time => Value::Time { value: input.time_nanos()?, unit: TimeUnit::Nanosecond, bit_width: 64 },
         PgType::Interval => { let (months, days, nanoseconds) = input.interval_parts()?; if nanoseconds == 0 && days == 0 { Value::IntervalYearMonth(months) } else { Value::IntervalMonthDayMicro { months, days, nanoseconds } } },

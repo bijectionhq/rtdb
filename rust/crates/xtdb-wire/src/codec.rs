@@ -206,7 +206,7 @@ fn cell(value: &Value, depth: usize) -> Result<T, TransitRefusal> {
         Value::DateDay(value) => tagged_text("time/date", date_text(i64::from(*value))?),
         Value::DateMilli(value) => tagged_text("time/date", date_text(value.div_euclid(MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => tagged_text("time/time", time_text(nanos(*value, *unit), false)?),
-        Value::Timestamp { value, unit, timezone } => tagged_text(
+        Value::Timestamp { value, unit, timezone, .. } => tagged_text(
             if timezone.is_some() { "time/zoned-date-time" } else { "time/date-time" },
             timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?,
         ),
@@ -431,15 +431,15 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
                 _ => return Err(malformed("Transit date requires epoch milliseconds")),
             };
             let micros = millis.checked_mul(1000).ok_or_else(|| malformed("Transit date overflow"))?;
-            Value::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }
+            Value::instant(micros, TimeUnit::Microsecond, "UTC")
         }
         "time/instant" => {
             let (value, _) = parse_zoned_timestamp(string()?)?;
-            Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }
+            Value::instant(value, TimeUnit::Microsecond, "UTC")
         }
         "time/zoned-date-time" | "time/offset-date-time" => {
             let (value, zone) = parse_zoned_timestamp(string()?)?;
-            Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some(zone) }
+            Value::instant(value, TimeUnit::Microsecond, zone)
         }
         "time/date-time" => rtdb_pg_codec::read_text(1114, string()?)?,
         "time/date" => rtdb_pg_codec::read_text(1082, string()?)?,

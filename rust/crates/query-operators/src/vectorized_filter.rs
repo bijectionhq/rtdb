@@ -464,7 +464,7 @@ impl<'a> FlatScalar<'a> {
             (Value::Bool(v), FlatKind::Bool) => Some(Self::Bool(*v)),
             (Value::Utf8(v), FlatKind::Utf8) => Some(Self::Text(v)),
             (Value::Binary(v), FlatKind::Binary) => Some(Self::Bytes(v)),
-            (Value::Timestamp { value: v, unit, timezone: Some(_) }, FlatKind::Timestamp(exp))
+            (Value::Timestamp { value: v, unit, timezone: Some(_), .. }, FlatKind::Timestamp(exp))
                 if *unit == exp =>
             {
                 Some(Self::Ticks(*v))

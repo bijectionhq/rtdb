@@ -108,7 +108,7 @@ impl ThetaKind {
             (Self::Number, value) => ThetaValue::Number(ThetaNumber::from_value(value)?),
             (Self::Bool, Value::Bool(value)) => ThetaValue::Bool(*value),
             (Self::DateDay | Self::DateMilli, value) => ThetaValue::integer(value.date_days()?),
-            (Self::Timestamp(expected, zoned), Value::Timestamp { value, unit, timezone })
+            (Self::Timestamp(expected, zoned), Value::Timestamp { value, unit, timezone, .. })
                 if expected == *unit && zoned == timezone.is_some() => ThetaValue::integer(*value),
             (Self::Time(expected), Value::Time { value, unit, .. })
             | (Self::Duration(expected), Value::Duration { value, unit })

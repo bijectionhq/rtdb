@@ -8,7 +8,7 @@ use rtdb_value::{calendar::CivilDate, instant_text::Instant};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
-fn timestamp(value: i64) -> V { V::Timestamp { value,unit: U::Microsecond,timezone: Some("UTC".into()) } }
+fn timestamp(value: i64) -> V { V::instant(value, U::Microsecond, "UTC") }
 fn endpoint(value: i64) -> PatchEndpoint { PatchEndpoint::at_timestamp(Timestamp(value)) }
 fn relation(from: PatchEndpoint,to: PatchEndpoint,empty: bool) -> Arc<Relation> {
     let mut fields = [L::Scalar(S::FixedSizeBinary(16)),timestamp(0).logical_type(),timestamp(0).logical_type().maybe(),L::Scalar(S::I64)].into_iter().enumerate().map(|(index,data_type)|Field { id: ColumnId(index as u32),name: format!("c{index}"),qualifier: None,qualified_only: false,unnamed: false,data_type }).collect::<Vec<_>>();
@@ -47,7 +47,7 @@ async fn omitted_and_now_patch_endpoints_use_captured_nanoseconds_before_micro_n
 
 #[tokio::test]
 async fn patch_parameters_use_object_time_conversion_and_do_not_default_null_values() {
-    let rows = run(parameter(0),parameter(1),vec![V::Utf8("1970-01-01T12:00:00".into()),V::Timestamp { value: 1_999,unit: U::Nanosecond,timezone: Some("UTC".into()) }],Instant::default(),"UTC",false).await.unwrap();
+    let rows = run(parameter(0),parameter(1),vec![V::Utf8("1970-01-01T12:00:00".into()),V::instant(1_999, U::Nanosecond, "UTC")],Instant::default(),"UTC",false).await.unwrap();
     assert_eq!(rows[0][1],timestamp(0));assert_eq!(rows[0][2],timestamp(1));
     for value in [V::Null,V::Bool(false),V::I64(0),V::Time { value: 0,unit: U::Microsecond,bit_width: 64 }] {
         assert!(run(parameter(0),PatchEndpoint::Default,vec![value.clone()],Instant::default(),"UTC",true).await.is_err());

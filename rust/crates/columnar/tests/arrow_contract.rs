@@ -206,7 +206,7 @@ fn timestamps_and_durations_preserve_unit_and_zone() {
     for unit in [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Microsecond, TimeUnit::Nanosecond] {
         for timezone in [None, Some("UTC".to_owned()), Some("Europe/London".to_owned())] {
             let ty = scalar(ScalarType::Timestamp { unit, timezone: timezone.clone() });
-            round_trip(ty, vec![Value::Timestamp { value: -123, unit, timezone }]);
+            round_trip(ty, vec![Value::timestamp(-123, unit, timezone).unwrap()]);
         }
         round_trip(scalar(ScalarType::Duration(unit)), vec![Value::Duration { value: -123, unit }]);
         let bit_width = if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 };

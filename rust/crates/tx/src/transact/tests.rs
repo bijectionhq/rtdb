@@ -1125,7 +1125,7 @@ async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases
     let mut tx = TransactionBuffer::new(head.snapshot().clone(), db_writer::tx_key(at)?, Arc::clone(&budget))?;
     let mut row = StructFields::from([("_id".into(), Value::I64(1))]);
     if let Some(value) = expires {
-        row.insert("_expires".into(), Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+        row.insert("_expires".into(), Value::instant(value, TimeUnit::Microsecond, "UTC"));
     }
     tx.put(table.clone(), row, valid)?;
     let live = head.live().apply(&tx.stage()?)?;

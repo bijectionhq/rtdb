@@ -25,7 +25,7 @@ fn numeric_widths_hash_through_double_bits_in_big_endian_order() {
 fn times_use_physical_bytes_while_timestamps_use_seconds() {
     let time = Value::Time { value: 1234, unit: TimeUnit::Microsecond, bit_width: 64 };
     assert_eq!(hash_value(&time, 0).unwrap(), xxhash32(&1234i64.to_le_bytes(), 0) as i32);
-    let stamp = Value::Timestamp { value: 1234, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let stamp = Value::instant(1234, TimeUnit::Microsecond, "UTC");
     assert_eq!(hash_value(&stamp, 0).unwrap(), hash_value(&Value::F64(0.001234), 0).unwrap());
 }
 
@@ -41,7 +41,7 @@ fn physical_scalar_hashes_match_the_value_hash() {
         Value::Uuid([42; 16]),
         Value::DateMilli(-86_400_001),
         Value::Time { value: 123_456, unit: TimeUnit::Millisecond, bit_width: 32 },
-        Value::Timestamp { value: -12_345, unit: TimeUnit::Nanosecond, timezone: Some("UTC".into()) },
+        Value::instant(-12_345, TimeUnit::Nanosecond, "UTC"),
         Value::Duration { value: 4321, unit: TimeUnit::Microsecond },
         Value::IntervalDayTime { days: -19, milliseconds: 42 },
         Value::IntervalMonthDayNano { months: 2, days: -3, nanoseconds: 72 },

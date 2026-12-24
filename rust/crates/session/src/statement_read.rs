@@ -472,7 +472,7 @@ impl StatementRead {
         let ty = LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: timezone.clone() });
         let field = Binder::default().field("clock_time", None, ty)?;
         let schema = Schema::new(vec![field])?;
-        let value = Value::Timestamp { value: context.current_time.as_micros()?.0, unit, timezone };
+        let value = Value::timestamp(context.current_time.as_micros()?.0, unit, timezone)?;
         QueryCursor::from_rows(schema, vec![vec![value]], context, reservation).map(ResultCursor)
     }
 

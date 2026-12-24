@@ -549,7 +549,7 @@ impl<'a> OutputColumn<'a> {
 }
 
 fn timestamp(value: &Value, fallback: Timestamp) -> Result<Timestamp> {
-    match value { Value::Null | Value::Undefined => Ok(fallback), Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some(_) } => Ok(Timestamp(*value)), _ => Err(Anomaly::from_code(crate::errors::INVALID_TIMESTAMP_COL_TYPE, "Invalid timestamp col type")) }
+    match value { Value::Null | Value::Undefined => Ok(fallback), Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some(_), .. } => Ok(Timestamp(*value)), _ => Err(Anomaly::from_code(crate::errors::INVALID_TIMESTAMP_COL_TYPE, "Invalid timestamp col type")) }
 }
 
 #[cfg(test)]

@@ -160,7 +160,7 @@ async fn an_erase_reaches_a_row_whose_lifetime_ended() {
     let order = |id| StructFields::from([("_id".to_owned(), Value::I64(id)), ("customer".to_owned(), Value::Utf8("a".into()))]);
     placed.clock.set(10_000_000);
     let mut expiring = order(1);
-    expiring.insert("_expires".into(), Value::Timestamp { value: 30_000_000, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    expiring.insert("_expires".into(), Value::instant(30_000_000, TimeUnit::Microsecond, "UTC"));
     placed.put("rtdb", "orders", vec![expiring, order(2)]).await;
     placed.clock.set(40_000_000);
     placed.put("rtdb", "orders", vec![order(3)]).await;

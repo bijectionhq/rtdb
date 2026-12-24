@@ -526,7 +526,7 @@ impl Session {
             "clock_time" if checked => {
                 let zone = Some(self.state.effective_timezone().to_owned());
                 (vec![(name, LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: zone.clone() }))],
-                 vec![vec![Value::Timestamp { value: context.current_time.as_micros()?.0, unit: TimeUnit::Microsecond, timezone: zone }]])
+                 vec![vec![Value::timestamp(context.current_time.as_micros()?.0, TimeUnit::Microsecond, zone)?]])
             }
             "timezone" => (vec![(name, if checked { text.clone() } else { text.clone().maybe() })], vec![vec![Value::Utf8(self.state.effective_timezone().into())]]),
             "application_name" => (vec![(name, text.clone().maybe())], vec![vec![Value::Utf8(self.state.application_name().into())]]),
@@ -1004,7 +1004,7 @@ fn wrap_execute_list(item: &arrow_schema::FieldRef, width: Option<i32>, child: a
 }
 
 fn command(tag: &str, allocation: Arc<EvaluationScope>) -> ControlResult { ControlResult::Command { tag: tag.into(), transaction: None, parameter_status: None, allocation } }
-fn timestamp(value: Timestamp) -> Value { Value::Timestamp { value: value.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
+fn timestamp(value: Timestamp) -> Value { Value::instant(value.0, TimeUnit::Microsecond, "UTC") }
 fn size(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized) }
 fn oversized() -> Anomaly { invalid("Control allocation size overflow") }
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION, message) }
@@ -1153,7 +1153,7 @@ mod tests {
         let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
         let expressions = [0, 1].map(|index| Expr::Parameter { index, data_type: LogicalType::Nothing });
         for (row, expected) in [
-            (0, [Value::Timestamp { value: -1999, unit: TimeUnit::Nanosecond, timezone: Some("Europe/Paris".into()) }, Value::DateMilli(-86_400_001)]),
+            (0, [Value::instant(-1999, TimeUnit::Nanosecond, "Europe/Paris"), Value::DateMilli(-86_400_001)]),
             (1, [Value::Null, Value::DateMilli(0)]),
         ] {
             let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, types.clone(), &memory).unwrap());

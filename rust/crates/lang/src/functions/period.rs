@@ -30,8 +30,8 @@ fn instant_micros(value: &Value, ctx: &EvalContext<'_>) -> Result<i64> {
         return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone));
     }
     match value {
-        Value::Timestamp { value, unit, timezone: Some(_) } => unit.timestamp_micros(*value).map(|time| time.0),
-        Value::Timestamp { value, unit, timezone: None } => crate::cast::local_timestamp_ticks(*value, *unit, TimeUnit::Microsecond, &ctx.timezone),
+        Value::Timestamp { value, unit, timezone: Some(_), .. } => unit.timestamp_micros(*value).map(|time| time.0),
+        Value::Timestamp { value, unit, timezone: None, .. } => crate::cast::local_timestamp_ticks(*value, *unit, TimeUnit::Microsecond, &ctx.timezone),
         _ => Err(period_err("PERIOD endpoints must be dates, timestamps or NULL")),
     }
 }
@@ -53,7 +53,7 @@ pub(super) fn eval_period_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Resul
     if *lower == i64::MIN {
         Ok(Value::Null)
     } else {
-        Ok(Value::Timestamp { value: *lower, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+        Ok(Value::instant(*lower, TimeUnit::Microsecond, "UTC"))
     }
 }
 
@@ -64,7 +64,7 @@ pub(super) fn eval_period_upper(args: &[Value], _ctx: &EvalContext<'_>) -> Resul
     if *upper == i64::MAX {
         Ok(Value::Null)
     } else {
-        Ok(Value::Timestamp { value: *upper, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+        Ok(Value::instant(*upper, TimeUnit::Microsecond, "UTC"))
     }
 }
 

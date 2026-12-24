@@ -21,7 +21,7 @@ impl TemporalLiteralKind {
                 .map(|date| Value::calendar_date(date, rtdb_value::calendar::DateUnit::Day))
                 .map_err(|error| error.message),
             Self::Timestamp => rtdb_value::sql_time::parse_sql_timestamp_micros(input)
-                .map(|(value, timezone)| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone })
+                .and_then(|(value, timezone)| Value::timestamp(value, TimeUnit::Microsecond, timezone))
                 .map_err(|error| error.message),
             Self::Time => rtdb_value::sql_time::validate_sql_time_literal(input)
                 .map(|_| Value::Utf8(input.to_owned()))

@@ -420,7 +420,7 @@ fn read_scalar(scalar: &ScalarType, array: &dyn Array, row: usize) -> Result<Val
                 TimeUnit::Microsecond => downcast::<TimestampMicrosecondArray>(array)?.value(row),
                 TimeUnit::Nanosecond => downcast::<TimestampNanosecondArray>(array)?.value(row),
             };
-            Ok(Value::Timestamp { value, unit: *unit, timezone: timezone.clone() })
+            Value::timestamp(value, *unit, timezone.clone())
         }
         Duration(unit) => {
             let value = match unit {
@@ -638,7 +638,7 @@ pub fn repack_scalar_list(
     }
     let copied = crate::copy_nullable_cells(&inputs, &cells)?;
     let output = to_field("value", &LogicalType::Scalar(ScalarList::supported_type(representative).ok_or_else(layout_error)?))?;
-    Ok(ListValue::from_scalar_arrow(Arc::new(output.with_nullable(copied.null_count() != 0)), copied))
+    ListValue::from_scalar_arrow(Arc::new(output.with_nullable(copied.null_count() != 0)), copied)
 }
 
 struct ScalarListLeg<'a> {
@@ -701,7 +701,7 @@ fn repack_mixed_scalar_list(
         return Ok(if ListValue::supports_numeric_arrow(&output) {
             ListValue::from_numeric_arrow(output, array)
         } else {
-            ListValue::from_scalar_arrow(output, array)
+            ListValue::from_scalar_arrow(output, array)?
         });
     };
     let tags = rows.iter().map(|(tag, _)| i8::try_from(*tag).map_err(|_| layout_error())).collect::<Result<Vec<_>>>()?;
@@ -712,7 +712,7 @@ fn repack_mixed_scalar_list(
         crate::copy_selected_cells(&inputs, &leg.picks)
     }).collect::<Result<Vec<_>>>()?;
     let array = UnionArray::try_new(fields.clone(), tags.into(), Some(offsets.into()), children).map_err(super::arrow_error)?;
-    Ok(ListValue::from_scalar_arrow(output, Arc::new(array)))
+    ListValue::from_scalar_arrow(output, Arc::new(array))
 }
 
 #[allow(clippy::indexing_slicing, reason = "A null buffer is as long as its values, and its runs of valid slots ascend.")]

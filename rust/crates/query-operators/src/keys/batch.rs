@@ -271,7 +271,7 @@ impl TimestampKey {
     }
 
     fn from_value(value: &Value) -> Option<Self> {
-        let Value::Timestamp { value, unit, timezone } = value else { return None; };
+        let Value::Timestamp { value, unit, timezone, .. } = value else { return None; };
         Some(Self { value: *value, unit: *unit, zoned: timezone.is_some() })
     }
 }
@@ -1422,7 +1422,7 @@ mod tests {
         let mut context = context();
         context.timezone = "America/New_York";
         let hashing = KeyHash::join(context.timezone);
-        let timestamp = |value, unit, zone: Option<&str>| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
+        let timestamp = |value, unit, zone: Option<&str>| Value::timestamp(value, unit, zone.map(str::to_owned)).unwrap();
         for value in [
             Value::Null, Value::F32(-0.0), Value::I64((1 << 53) + 1), Value::Uri("HTTP://EXAMPLE.test/%ab".into()),
             Value::list(vec![Value::F64(-0.0), Value::Null]), Value::list(vec![Value::I64(1), Value::I64(2)]),
@@ -1441,8 +1441,8 @@ mod tests {
     fn a_membership_index_finds_every_key_sql_equality_finds() {
         let mut context = context();
         context.timezone = "America/New_York";
-        let local = |value| Value::Timestamp { value, unit: TimeUnit::Second, timezone: None };
-        let zoned = |value| Value::Timestamp { value, unit: TimeUnit::Second, timezone: Some("UTC".into()) };
+        let local = |value| Value::timestamp(value, TimeUnit::Second, None).unwrap();
+        let zoned = |value| Value::instant(value, TimeUnit::Second, "UTC");
         let page = |value: &Value| {
             let (column, lease) = rtdb_columnar::pack_evaluated_column(std::slice::from_ref(value), &context.memory).unwrap();
             ColumnBatch::settled(vec![column], 1, lease).unwrap()
@@ -1505,7 +1505,7 @@ mod tests {
     fn a_mixed_local_and_zoned_key_groups_alike_in_every_order() {
         let mut context = context();
         context.timezone = "America/New_York";
-        let at = |value, unit, zoned: bool| Value::Timestamp { value, unit, timezone: zoned.then(|| "UTC".into()) };
+        let at = |value, unit, zoned: bool| Value::timestamp(value, unit, zoned.then(|| "UTC".into())).unwrap();
         let (midnight, instant) = (20_520 * 86_400, 20_520 * 86_400 + 5 * 3_600);
         let rows = [Value::DateDay(20_520), at(midnight, TimeUnit::Second, false), at(instant, TimeUnit::Second, true),
             at(instant * 1_000_000, TimeUnit::Microsecond, true)];
@@ -1677,7 +1677,7 @@ mod tests {
             Value::F32(1.5), Value::F64(-2.25), Value::Utf8("text".into()), Value::Binary(vec![1, 2, 3]),
             Value::FixedSizeBinary(vec![4; 8]), Value::Uuid([7; 16]), Value::Oid(5), Value::Uri("http://example.com/a".into()),
             Value::list(vec![Value::F64(1.0), Value::Null, Value::F64(2.5)]), Value::list(vec![Value::I64(1), Value::I64(2)]),
-            Value::DateDay(19_000), Value::Timestamp { value: 1_700_000_000_000_000, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) },
+            Value::DateDay(19_000), Value::instant(1_700_000_000_000_000, rtdb_value::logical::TimeUnit::Microsecond, "UTC"),
         ];
         for value in values {
             let logical = value.logical_type();
@@ -1840,7 +1840,7 @@ mod tests {
         assert!(index.matches(&probe, 0, BatchShape::Native, true, &context).unwrap());
         assert!(index.matches(&probe, 1, BatchShape::Native, true, &context).unwrap());
         drop(index);
-        let timestamp = page(&[Value::Timestamp { value: -86_400, unit: TimeUnit::Second, timezone: Some("UTC".into()) }]);
+        let timestamp = page(&[Value::instant(-86_400, TimeUnit::Second, "UTC")]);
         assert_eq!(direct_key_equal(&probe.columns[0], 0, &timestamp.columns[0], 0, NullEquality::Unknown), None);
         let mut index = BatchKeyIndex::new(&context).unwrap();
         index.build(probe, BatchShape::Native, &context).unwrap();
@@ -1886,7 +1886,7 @@ mod tests {
         let context = context();
         let values = [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Microsecond, TimeUnit::Nanosecond]
             .into_iter().flat_map(|unit| [None, Some("America/New_York".into())].into_iter().map(move |timezone|
-                Value::Timestamp { value: -7 * unit.units_per_second() - 1, unit, timezone }));
+                Value::timestamp(-7 * unit.units_per_second() - 1, unit, timezone).unwrap()));
         for value in values {
             let logical = value.logical_type().maybe();
             let field = rtdb_columnar::to_field("t", &logical).unwrap();
@@ -1911,7 +1911,7 @@ mod tests {
     #[test]
     fn timestamp_keys_with_different_units_keep_the_checked_comparator() {
         let context = context();
-        let timestamp = |value, unit, timezone: Option<&str>| Value::Timestamp { value, unit, timezone: timezone.map(str::to_owned) };
+        let timestamp = |value, unit, timezone: Option<&str>| Value::timestamp(value, unit, timezone.map(str::to_owned)).unwrap();
         let (c0, l0) = rtdb_columnar::pack_evaluated_column(&[
             timestamp(1, TimeUnit::Second, Some("UTC")),
             timestamp(i64::MAX, TimeUnit::Second, None),
@@ -1944,7 +1944,7 @@ mod tests {
     #[test]
     fn timestamp_comparison_cache_admits_sparse_positions_and_falls_back_under_pressure() {
         let context = context();
-        let value = |value| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+        let value = |value| Value::instant(value, TimeUnit::Microsecond, "UTC");
         let n = 1_i64 << 55;
         let (column, lease) = rtdb_columnar::pack_evaluated_column(&[value(n), value(n + 1)], &context.memory).unwrap();
         let values = ColumnBatch::settled(vec![column], 2, lease).unwrap();

@@ -64,9 +64,7 @@ impl TimeBins {
         let to = self.boundary(index + 1);
         let overlap = i128::from(to.min(self.upper)) - i128::from(from.max(self.lower));
         let duration = i128::from(self.upper) - i128::from(self.lower);
-        let time = |value| Value::Timestamp {
-            value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
-        };
+        let time = |value| Value::instant(value, TimeUnit::Microsecond, "UTC");
         Value::Struct(crate::ordered::StructFields::from([
             ("_from".into(), time(from)),
             ("_to".into(), time(to)),
@@ -298,7 +296,7 @@ impl ListValue {
         if Self::supports_numeric_arrow(&field) {
             Self::from_numeric_arrow(field, values)
         } else {
-            Self::from_scalar_arrow(field, values)
+            Self::from_scalar_arrow(field, values).ok().flatten()
         }
     }
 
@@ -345,8 +343,9 @@ impl ListValue {
         NumericList::new(field, values).map(|values| Self(Storage::Numeric(values)))
     }
 
-    pub fn from_scalar_arrow(field: Arc<Field>, values: ArrayRef) -> Option<Self> {
-        ScalarList::new(field, values).map(|values| Self(Storage::Scalars(values)))
+    /// The list, or nothing where another storage has to hold it. A local time outside the calendar is refused.
+    pub fn from_scalar_arrow(field: Arc<Field>, values: ArrayRef) -> Result<Option<Self>> {
+        Ok(ScalarList::new(field, values)?.map(|values| Self(Storage::Scalars(values))))
     }
 
     pub fn from_float_union(values: UnionArray) -> Option<Self> {

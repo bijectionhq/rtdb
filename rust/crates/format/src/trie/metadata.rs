@@ -569,7 +569,7 @@ fn scalar_compare(left: &Value, right: &Value) -> Option<Ordering> {
         (Value::DateDay(a), Value::DateDay(b)) => Some(a.cmp(b)),
         (Value::DateMilli(a), Value::DateMilli(b)) => Some(a.cmp(b)),
         (Value::Time { value: a, unit: au, bit_width: aw }, Value::Time { value: b, unit: bu, bit_width: bw }) if au == bu && aw == bw => Some(a.cmp(b)),
-        (Value::Timestamp { value: a, unit: au, timezone: az }, Value::Timestamp { value: b, unit: bu, timezone: bz }) if au == bu && az == bz => Some(a.cmp(b)),
+        (Value::Timestamp { value: a, unit: au, timezone: az, .. }, Value::Timestamp { value: b, unit: bu, timezone: bz, .. }) if au == bu && az == bz => Some(a.cmp(b)),
         (Value::Duration { value: a, unit: au }, Value::Duration { value: b, unit: bu }) if au == bu => Some(a.cmp(b)),
         _ => None,
     }

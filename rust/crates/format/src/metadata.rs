@@ -1402,7 +1402,7 @@ fn node_value(node: &MetadataNode) -> Result<(&'static str, Value)> {
         MetadataNode::Nil => ("nil", Value::Null),
         MetadataNode::IidBranch(children) => ("branch-iid", Value::list(children.iter().map(|child| child.map(|child| i32::try_from(child).map(Value::I32).map_err(invalid)).unwrap_or(Ok(Value::Null))).collect::<Result<_>>()?)),
         MetadataNode::RecencyBranch(children) => ("branch-recency", Value::list(children.iter().map(|(upper, child)| Ok(Value::Struct(StructFields::from([
-            ("max-recency".into(), Value::Timestamp { value: upper.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+            ("max-recency".into(), Value::instant(upper.0, TimeUnit::Microsecond, "UTC")),
             ("idx".into(), Value::I32(i32::try_from(*child).map_err(invalid)?)),
         ])))).collect::<Result<_>>()?)),
         MetadataNode::Leaf { data_page_index, columns } => ("leaf", Value::Struct(StructFields::from([

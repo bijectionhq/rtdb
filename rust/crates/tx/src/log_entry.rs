@@ -1569,7 +1569,7 @@ mod wal_batch_codec_tests {
             ("label", Value::Utf8(label.into())),
             ("amount", Value::Decimal(DecimalValue::new(99_500i128.to_be_bytes().to_vec(), 38, 2, 128).unwrap())),
             ("active", Value::Bool(true)),
-            ("ts", Value::Timestamp { value: 1_700_000_000_000_000, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+            ("ts", Value::instant(1_700_000_000_000_000, TimeUnit::Microsecond, "UTC")),
         ];
         let mut columns = Vec::with_capacity(cols.len());
         for (name, val) in cols {

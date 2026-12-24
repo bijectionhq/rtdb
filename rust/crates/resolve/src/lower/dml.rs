@@ -53,7 +53,7 @@ pub fn statement(statement: Statement) -> Result<Lowered> {
 }
 
 fn instant_type() -> LogicalType { LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
-fn timestamp_literal(value: i64) -> Expr { Expr::Literal(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
+fn timestamp_literal(value: i64) -> Expr { Expr::Literal(Value::instant(value, TimeUnit::Microsecond, "UTC")) }
 
 fn lower_dml(dml: Dml) -> Result<Lowered> {
     let rows = |table, input, kind, returning| Lowered::Rows(RowWrite { table, input, kind, returning });

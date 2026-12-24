@@ -164,7 +164,7 @@ impl<'a> AtomRef<'a> {
             Value::Timestamp {
                 value,
                 unit: TimeUnit::Microsecond,
-                timezone: Some(_),
+                timezone: Some(_), ..
             } => Self::InstantMicros(*value),
             _ => return None,
         })

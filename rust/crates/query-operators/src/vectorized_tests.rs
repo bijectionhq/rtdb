@@ -319,11 +319,7 @@ fn vectorized_filter_matches_reference_across_types_nulls_floats_and_3vl() {
         assert_filter_equiv(&Expr::binary(op, fields[6].expression(), fields[7].expression()), &schema, &batch, &exec, true, "utf8 col op col");
         assert_filter_equiv(&Expr::binary(op, fields[8].expression(), Expr::Literal(Value::Binary(b"\x00\xff".to_vec()))), &schema, &batch, &exec, true, "bin col op lit");
         assert_filter_equiv(
-            &Expr::binary(op, fields[9].expression(), Expr::Literal(Value::Timestamp {
-                value: 1_700_000_000_020_000,
-                unit: TimeUnit::Microsecond,
-                timezone: Some("UTC".into()),
-            })),
+            &Expr::binary(op, fields[9].expression(), Expr::Literal(Value::instant(1_700_000_000_020_000, TimeUnit::Microsecond, "UTC"))),
             &schema, &batch, &exec, true, "ts col op lit",
         );
     }
@@ -721,11 +717,7 @@ async fn vectorized_grouped_multi_key_and_filter_matches_reference_row_evaluator
                     0 => k1_all[r].map_or(Value::Null, Value::I64),
                     1 => k2_all[r].clone().map_or(Value::Null, Value::Utf8),
                     2 => k3_all[r].map_or(Value::Null, Value::Bool),
-                    3 => k4_all[r].map_or(Value::Null, |v| Value::Timestamp {
-                        value: v,
-                        unit: TimeUnit::Microsecond,
-                        timezone: Some("UTC".into()),
-                    }),
+                    3 => k4_all[r].map_or(Value::Null, |v| Value::instant(v, TimeUnit::Microsecond, "UTC")),
                     _ => unreachable!(),
                 })
                 .collect();
@@ -1006,7 +998,7 @@ async fn vectorized_top_k_matches_full_stable_sort_across_types_ties_nulls_and_o
                 ki[r].map_or(Value::Null, Value::I64),
                 kf[r].map_or(Value::Null, Value::F64),
                 ks[r].clone().map_or(Value::Null, Value::Utf8),
-                kt[r].map_or(Value::Null, |v| Value::Timestamp { value: v, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+                kt[r].map_or(Value::Null, |v| Value::instant(v, TimeUnit::Microsecond, "UTC")),
                 Value::I64(seq[r]),
             ]
         })
@@ -1465,11 +1457,11 @@ async fn vectorized_primitive_hash_join_matches_reference_across_types_and_kinds
     let bk_t = vec![Some(1000i64), None, Some(2000), Some(1000)];
     let pk_t = vec![Some(1000i64), Some(3000), None];
     let b_ref_t: Vec<Vec<Value>> = bk_t.iter().enumerate().map(|(i, k)| vec![
-        k.map_or(Value::Null, |v| Value::Timestamp { value: v, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+        k.map_or(Value::Null, |v| Value::instant(v, TimeUnit::Microsecond, "UTC")),
         Value::I64(i as i64),
     ]).collect();
     let p_ref_t: Vec<Vec<Value>> = pk_t.iter().enumerate().map(|(i, k)| vec![
-        k.map_or(Value::Null, |v| Value::Timestamp { value: v, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+        k.map_or(Value::Null, |v| Value::instant(v, TimeUnit::Microsecond, "UTC")),
         Value::I64(10 + i as i64),
     ]).collect();
     for kind in [JoinKind::Inner, JoinKind::Left, JoinKind::Semi, JoinKind::Anti] {

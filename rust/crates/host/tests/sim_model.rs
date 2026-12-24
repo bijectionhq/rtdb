@@ -505,11 +505,7 @@ impl World {
             *snapshot = Some(AuditSnapshot { session, context });
         }
         let AuditSnapshot { session, context } = snapshot.as_ref().unwrap();
-        let arguments: Vec<_> = at.iter().map(|&value| Value::Timestamp {
-            value,
-            unit: rtdb_value::logical::TimeUnit::Microsecond,
-            timezone: Some("UTC".into()),
-        }).collect();
+        let arguments: Vec<_> = at.iter().map(|&value| Value::instant(value, rtdb_value::logical::TimeUnit::Microsecond, "UTC")).collect();
         let statement = {
             let mut reads = self.reads.lock().unwrap();
             if let Some(statement) = reads.get(sql) {

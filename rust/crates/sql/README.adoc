@@ -481,6 +481,7 @@ A value above the signed range therefore has two answers: a query that selects t
 SQL does not refuse such a cell, because that would take a test of every cell and would leave a table with one of them unreadable.
 An unsigned value of that size in a parameter, a bulk ingest or an Arrow `COPY` is refused with `rtdb/unsigned-range`.
 A local timestamp outside the calendar, such as the largest count of seconds without a zone, is refused with `rtdb.value/invalid-date` in the same places, in a native write and where an expression computes it, so no comparison meets one.
+The value type itself holds no such time, and a stored or received record that names one is refused when it is read.
 Store a number that can be larger than the signed range of its width as `DECIMAL`.
 
 == Inline XTQL

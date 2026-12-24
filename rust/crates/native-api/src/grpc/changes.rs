@@ -303,11 +303,7 @@ fn schema() -> Schema {
 }
 
 fn time_value(time: Timestamp) -> Value {
-    Value::Timestamp {
-        value: time.0,
-        unit: TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
-    }
+    Value::instant(time.0, TimeUnit::Microsecond, "UTC")
 }
 
 fn batch_error(error: ArrowError) -> Status {

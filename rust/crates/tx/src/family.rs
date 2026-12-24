@@ -237,7 +237,7 @@ pub(crate) fn value_of(value: &Value) -> proto::Value {
         Value::Time { value, unit, bit_width } => Kind::Time(proto::TimeValue {
             value: Some(*value), unit: Some(time_unit(*unit)), bit_width: Some(u32::from(*bit_width)),
         }),
-        Value::Timestamp { value, unit, timezone } => Kind::Timestamp(proto::TimestampValue {
+        Value::Timestamp { value, unit, timezone, .. } => Kind::Timestamp(proto::TimestampValue {
             value: Some(*value), unit: Some(time_unit(*unit)), timezone: timezone.clone(),
         }),
         Value::Duration { value, unit } => Kind::Duration(proto::DurationValue { value: Some(*value), unit: Some(time_unit(*unit)) }),
@@ -333,9 +333,8 @@ pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
             value: required(time.value, "a time's value")?, unit: time_unit_of(time.unit)?,
             bit_width: narrow(required(time.bit_width, "a time's bit width")?, "time bit width")?,
         },
-        Kind::Timestamp(timestamp) => Value::Timestamp {
-            value: required(timestamp.value, "a timestamp's value")?, unit: time_unit_of(timestamp.unit)?, timezone: timestamp.timezone,
-        },
+        Kind::Timestamp(timestamp) => Value::timestamp(required(timestamp.value, "a timestamp's value")?, time_unit_of(timestamp.unit)?, timestamp.timezone)
+            .map_err(|error| invalid(error.message.unwrap_or_default()))?,
         Kind::Duration(duration) => Value::Duration {
             value: required(duration.value, "a duration's value")?, unit: time_unit_of(duration.unit)?,
         },
@@ -432,10 +431,10 @@ mod tests {
                 Value::Time { value: i64::MIN, unit: TimeUnit::Second, bit_width: u8::MAX },
             ],
             Value::Timestamp { .. } => [
-                Value::Timestamp { value: 7, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) },
-                Value::Timestamp { value: i64::MIN, unit: TimeUnit::Second, timezone: None },
-                Value::Timestamp { value: i64::MAX, unit: TimeUnit::Nanosecond, timezone: Some(String::new()) },
-                Value::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: Some("no such zone".into()) },
+                Value::instant(7, TimeUnit::Microsecond, "UTC"),
+                Value::timestamp(rtdb_value::coercion::LEAST_LOCAL_SECOND, TimeUnit::Second, None).unwrap(),
+                Value::instant(i64::MAX, TimeUnit::Nanosecond, String::new()),
+                Value::instant(0, TimeUnit::Millisecond, "no such zone"),
             ],
             Value::Duration { .. } => [Value::Duration { value: i64::MIN, unit: TimeUnit::Millisecond }],
             Value::IntervalYearMonth(_) => [Value::IntervalYearMonth(i32::MIN)],

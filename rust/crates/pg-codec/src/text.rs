@@ -31,7 +31,7 @@ pub fn text_value_reader(oid: u32) -> Option<fn(&str) -> Result<Value>> {
         2950 => |text| parse_uuid(text).map(Value::Uuid),
         1082 => |text| Ok(Value::calendar_date(rtdb_value::calendar::CivilDate::parse_iso(text)?, rtdb_value::calendar::DateUnit::Day)),
         1083 => |text| Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 }),
-        1114 => |text| Ok(Value::Timestamp { value: local_timestamp_micros(text)?, unit: TimeUnit::Microsecond, timezone: None }),
+        1114 => |text| Value::timestamp(local_timestamp_micros(text)?, TimeUnit::Microsecond, None),
         1184 => timestamp,
         1186 => |text| {
             let (months, days, nanoseconds) = interval(text)?;
@@ -146,7 +146,7 @@ pub(super) fn zoned_timestamp_micros(text: &str) -> Result<(i64, String)> {
 
 fn timestamp(text: &str) -> Result<Value> {
     let (value, zone) = zoned_timestamp_micros(text)?;
-    Ok(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some(zone) })
+    Ok(Value::instant(value, TimeUnit::Microsecond, zone))
 }
 
 pub(super) fn interval_type(days: i32, nanoseconds: i64) -> ScalarType {
@@ -269,7 +269,7 @@ fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> 
         "xt:long" => Value::I64(if let Ok(integer) = raw.parse::<i64>() { integer } else { string()?.parse().map_err(invalid)? }),
         "xt:double" => Value::F64(if let Ok(text) = string() { float(&text)? } else { float(raw)? }),
         "xt:decimal" => decimal(&string()?)?,
-        "xt:instant" => { let mut timestamp = timestamp(&string()?)?; if let Value::Timestamp { timezone, .. } = &mut timestamp { *timezone = Some("UTC".into()); } timestamp },
+        "xt:instant" => match timestamp(&string()?)? { Value::Timestamp { value, unit, .. } => Value::instant(value, unit, "UTC"), other => other },
         "xt:timestamptz" => zoned_timestamp(&string()?)?,
         "xt:timestamp" => read_text(1114, &string()?)?, "xt:date" => read_text(1082, &string()?)?, "xt:time" => read_text(1083, &string()?)?,
         "xt:duration" => read_text(11112, &string()?)?, "xt:interval" => read_text(1186, &string()?)?,

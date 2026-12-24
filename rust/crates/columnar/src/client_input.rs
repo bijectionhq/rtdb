@@ -1,4 +1,5 @@
-//! What is refused in a parameter, a cell or an Arrow batch of a client. Neither Arrow nor the value checks it.
+//! What is refused in a parameter or an Arrow batch of a client. A value checks its own local times, and Arrow checks
+//! nothing.
 //! `rtdb_value::coercion` judges each value, so every door refuses the same ones with the same code.
 
 use arrow_array::{ArrayRef, cast::AsArray, types::{TimestampSecondType, UInt8Type, UInt16Type, UInt32Type, UInt64Type}};
@@ -21,21 +22,12 @@ pub fn validate_client_columns<'a>(fields: &Fields, columns: impl IntoIterator<I
 }
 
 /// Refuses a parameter of an SQL or XTQL statement that holds an unsigned integer above the largest signed integer of its
-/// width, or a local time outside the calendar.
+/// width.
 pub fn validate_client_parameters(parameters: &[Value]) -> Result<()> {
-    parameters.iter().enumerate().try_for_each(|(index, parameter)| match first_refused(parameter, &|_| true) {
+    parameters.iter().enumerate().try_for_each(|(index, parameter)| match first_refused(parameter) {
         Some(refused) => Err(refused.at(&format!("Parameter {}", index + 1))),
         None => Ok(()),
     })
-}
-
-/// Refuses a local time outside the calendar in a cell or literal of a native request. Such a request keeps an unsigned
-/// integer of any size, so only the times are judged.
-pub fn validate_local_times(value: &Value) -> Result<()> {
-    match first_refused(value, &|entering| matches!(entering, Entering::LocalTime { .. })) {
-        Some(refused) => Err(refused.at("The value")),
-        None => Ok(()),
-    }
 }
 
 struct Refused { entering: Entering, why: Refusal }
@@ -73,22 +65,21 @@ fn entering_cell(ArrowCell { array, row, .. }: ArrowCell<'_>) -> Option<Entering
     })
 }
 
-/// The first refused part of `value`, among the parts that `asked` names.
-fn first_refused(value: &Value, asked: &impl Fn(Entering) -> bool) -> Option<Refused> {
+/// The first refused part of `value`.
+fn first_refused(value: &Value) -> Option<Refused> {
     let entering = match value {
         Value::U8(value) => Entering::Unsigned { value: u64::from(*value), width: Width::W8 },
         Value::U16(value) => Entering::Unsigned { value: u64::from(*value), width: Width::W16 },
         Value::U32(value) => Entering::Unsigned { value: u64::from(*value), width: Width::W32 },
         Value::U64(value) => Entering::Unsigned { value: *value, width: Width::W64 },
-        Value::Timestamp { value, unit, timezone: None } => Entering::LocalTime { ticks: *value, unit: *unit },
-        Value::List(items) | Value::FixedSizeList(items) => return items.iter().find_map(|item| first_refused(&item, asked)),
-        Value::Set(items) => return items.iter().find_map(|item| first_refused(item, asked)),
-        Value::Struct(cells) => return cells.values().find_map(|cell| first_refused(cell, asked)),
+        Value::List(items) | Value::FixedSizeList(items) => return items.iter().find_map(|item| first_refused(&item)),
+        Value::Set(items) => return items.iter().find_map(first_refused),
+        Value::Struct(cells) => return cells.values().find_map(first_refused),
         Value::Map { entries, .. } => return entries.iter()
-            .find_map(|(key, value)| first_refused(key, asked).or_else(|| first_refused(value, asked))),
+            .find_map(|(key, value)| first_refused(key).or_else(|| first_refused(value))),
         _ => return None,
     };
-    if asked(entering) { judged(entering) } else { None }
+    judged(entering)
 }
 
 #[cfg(test)]
@@ -99,8 +90,6 @@ fn a_local_time_outside_the_calendar_is_refused_at_every_door() {
     use arrow_schema::Field;
     use rtdb_value::{coercion::{GREATEST_LOCAL_SECOND, LEAST_LOCAL_SECOND}, errors::INVALID_DATE};
 
-    let local = |value| Value::Timestamp { value, unit: TimeUnit::Second, timezone: None };
-    let zoned = Value::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("UTC".into()) };
     let columns = |ticks: i64, zone: Option<&str>| {
         let cells: ArrayRef = Arc::new(TimestampSecondArray::from(vec![None, Some(ticks)]).with_timezone_opt(zone));
         let leaf = Arc::new(Field::new("at", cells.data_type().clone(), true));
@@ -111,24 +100,23 @@ fn a_local_time_outside_the_calendar_is_refused_at_every_door() {
         })
     };
     for held in [LEAST_LOCAL_SECOND, 0, GREATEST_LOCAL_SECOND] {
-        validate_client_parameters(&[local(held)]).unwrap();
-        validate_local_times(&local(held)).unwrap();
         assert_eq!(columns(held, None), [Ok(()), Ok(())]);
         Value::timestamp(held, TimeUnit::Second, None).unwrap();
     }
     for outside in [i64::MIN, LEAST_LOCAL_SECOND - 1, GREATEST_LOCAL_SECOND + 1, i64::MAX] {
-        for value in [local(outside), Value::list(vec![Value::Null, local(outside)])] {
-            assert_eq!(validate_client_parameters(std::slice::from_ref(&value)).unwrap_err().code, INVALID_DATE);
-            assert_eq!(validate_local_times(&value).unwrap_err().code, INVALID_DATE);
-        }
+        // A cell and a list that are read from Arrow pass the judge of the value.
+        let cells: ArrayRef = Arc::new(TimestampSecondArray::from(vec![None, Some(outside)]));
+        let item = Arc::new(Field::new("item", cells.data_type().clone(), true));
+        assert_eq!(crate::read_value(&item, cells.as_ref(), 0).unwrap(), Value::Null);
+        assert_eq!(crate::read_value(&item, cells.as_ref(), 1).unwrap_err().code, INVALID_DATE);
+        let list = arrow_array::ListArray::new(Arc::clone(&item), arrow_buffer::OffsetBuffer::from_lengths([2]), Arc::clone(&cells), None);
+        let field = Field::new("list", list.data_type().clone(), true);
+        assert_eq!(crate::read_value(&field, &list, 0).unwrap_err().code, INVALID_DATE);
+        assert_eq!(rtdb_value::list_value::ListValue::from_scalar_arrow(item, cells).unwrap_err().code, INVALID_DATE);
         assert_eq!(columns(outside, None), [Err(INVALID_DATE), Err(INVALID_DATE)]);
         assert_eq!(Value::timestamp(outside, TimeUnit::Second, None).unwrap_err().code, INVALID_DATE);
     }
-    validate_client_parameters(std::slice::from_ref(&zoned)).unwrap();
-    validate_local_times(&zoned).unwrap();
     assert_eq!(columns(i64::MAX, Some("UTC")), [Ok(()), Ok(())]);
-    // A native request keeps an unsigned integer of any size.
-    validate_local_times(&Value::U64(u64::MAX)).unwrap();
 }
 
 #[cfg(test)]

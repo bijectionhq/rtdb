@@ -13,7 +13,7 @@ use rtdb_value::{id::{Iid, TableRef}, logical::TimeUnit, ordered::StructFields, 
 use super::{ScanCursor, descriptor_scan};
 
 fn instant(micros: i64) -> Value {
-    Value::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }
+    Value::instant(micros, TimeUnit::Microsecond, "UTC")
 }
 
 fn at(micros: i64) -> TemporalFilter { TemporalFilter::At(Expr::Literal(instant(micros))) }

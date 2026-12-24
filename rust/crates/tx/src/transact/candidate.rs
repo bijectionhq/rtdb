@@ -1255,7 +1255,6 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
         if name == "_id" { continue; }
         validate_column(name)?;
         definition.schema.admit_value(name, cell)?;
-        rtdb_columnar::validate_local_times(cell)?;
         if definition.indexes.values().any(|index| index.column == *name && index.uses_byte_keys(&definition.schema)) {
             validate_index_key(name, cell)?;
         }
@@ -1269,7 +1268,7 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
 #[test]
 fn a_put_refuses_a_lifetime_no_read_can_judge() {
     let expires = |value| StructFields::from([(rtdb_typed::model::EXPIRES.into(), value)]);
-    let timestamp = Value::Timestamp { value: 7, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let timestamp = Value::instant(7, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     validate_cells(&BranchTable::default(), &expires(timestamp)).unwrap();
     let error = validate_cells(&BranchTable::default(), &expires(Value::I64(7))).unwrap_err();
     assert_eq!(error.code, rtdb_fold_persisted::errors::RESERVED_FIELD);

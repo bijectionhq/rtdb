@@ -7,6 +7,7 @@ use crate::calendar::{CalendarDate, CivilDate, DateUnit};
 use crate::coercion::{Entering, refusal};
 use serde::{Deserialize, Serialize};
 
+/// A value of a cell, a parameter or an expression.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Value {
     Undefined, Null, Bool(bool),
@@ -16,6 +17,10 @@ pub enum Value {
     Utf8(String), Binary(Vec<u8>), FixedSizeBinary(Vec<u8>), Decimal(DecimalValue),
     Date(CalendarDate), DateDay(i32), DateMilli(i64),
     Time { value: i64, unit: TimeUnit, bit_width: u8 },
+    /// An instant, or a local time where it has no zone. A local one lies in the calendar, so that no comparison meets one
+    /// outside. Only [`Value::timestamp`] and [`Value::instant`] make it, and other crates can only read it.
+    #[non_exhaustive]
+    #[serde(deserialize_with = "timestamp_fields")]
     Timestamp { value: i64, unit: TimeUnit, timezone: Option<String> },
     Duration { value: i64, unit: TimeUnit },
     IntervalYearMonth(i32),
@@ -32,6 +37,20 @@ fn float_bound(len: usize, nulls: usize, present: &Value) -> Result<usize> {
     let absent = nulls.checked_mul(Value::Null.text_allocation_bound()?);
     let present = (len - nulls).checked_mul(present.text_allocation_bound()?);
     absent.zip(present).and_then(|(absent, present)| absent.checked_add(present)).ok_or_else(text_size_overflow)
+}
+
+/// A stored or received timestamp passes the same judge as a computed one.
+fn timestamp_fields<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<(i64, TimeUnit, Option<String>), D::Error> {
+    #[derive(Deserialize)]
+    struct Fields { value: i64, unit: TimeUnit, timezone: Option<String> }
+    let Fields { value, unit, timezone } = Fields::deserialize(deserializer)?;
+    judge_local(value, unit, timezone.as_deref()).map_err(serde::de::Error::custom)?;
+    Ok((value, unit, timezone))
+}
+
+fn judge_local(value: i64, unit: TimeUnit, timezone: Option<&str>) -> Result<()> {
+    if timezone.is_none() && let Some(refused) = refusal(Entering::LocalTime { ticks: value, unit }) { return Err(refused.into()); }
+    Ok(())
 }
 
 fn text_size_overflow() -> Anomaly {
@@ -59,11 +78,15 @@ mod float64_bits {
 }
 
 impl Value {
-    /// A timestamp. A local one outside the calendar is refused, so that no comparison meets it: every part that computes or
-    /// reads a timestamp for a query makes it here.
+    /// A timestamp. A local one outside the calendar is refused.
     pub fn timestamp(value: i64, unit: TimeUnit, timezone: Option<String>) -> Result<Self> {
-        if timezone.is_none() && let Some(refused) = refusal(Entering::LocalTime { ticks: value, unit }) { return Err(refused.into()); }
+        judge_local(value, unit, timezone.as_deref())?;
         Ok(Self::Timestamp { value, unit, timezone })
+    }
+
+    /// A timestamp in a zone. An instant is never refused here: the count alone names it.
+    pub fn instant(value: i64, unit: TimeUnit, zone: impl Into<String>) -> Self {
+        Self::Timestamp { value, unit, timezone: Some(zone.into()) }
     }
 
     /// Preserves calendar days and unit, using physical storage only when that representation is lossless.

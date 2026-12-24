@@ -49,7 +49,7 @@ async fn query(sql: &str) -> Result<(Schema, Vec<Vec<V>>)> {
     collect(relation, context).await
 }
 
-fn timestamp(value: i64) -> V { V::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
+fn timestamp(value: i64) -> V { V::instant(value, TimeUnit::Microsecond, "UTC") }
 fn period(lower: i64, upper: i64) -> V { V::TimestampTzRange { lower, upper } }
 
 #[tokio::test]

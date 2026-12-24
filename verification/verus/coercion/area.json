@@ -5,8 +5,8 @@
     "rust/crates/lang/src/cast.rs",
     "rust/crates/lang/src/functions/arithmetic.rs",
     "rust/crates/lang/src/series.rs",
-    "rust/crates/native-api/src/transact.rs",
-    "rust/crates/tx/src/transact/candidate.rs",
+    "rust/crates/columnar/src/values.rs",
+    "rust/crates/value/src/scalar_list.rs",
     "rust/crates/value/src/numeric.rs",
     "rust/crates/value/src/value.rs"
   ],

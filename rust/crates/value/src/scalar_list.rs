@@ -4,6 +4,8 @@ use arrow_array::{Array, ArrayRef, cast::AsArray, types::{Date32Type, Date64Type
 use arrow_schema::{DataType, Field, TimeUnit as Unit, UnionMode};
 
 use crate::{
+    coercion::{Entering, refusal},
+    error::Result,
     extension::{EXTENSION_NAME_KEY, ExtensionType},
     id::Keyword,
     logical::{LogicalType, ScalarType, TimeUnit},
@@ -19,18 +21,20 @@ pub struct ScalarList {
 }
 
 impl ScalarList {
-    pub(crate) fn new(field: Arc<Field>, array: ArrayRef) -> Option<Self> {
+    /// The list, or nothing where another storage has to hold it. A local time outside the calendar is refused.
+    pub(crate) fn new(field: Arc<Field>, array: ArrayRef) -> Result<Option<Self>> {
         if field.data_type() != array.data_type() {
-            return None;
+            return Ok(None);
         }
         let scalar = Self::supported_type(&field);
         if scalar.is_none() && !matches!(field.data_type(), DataType::Union(fields, UnionMode::Dense)
             if !field.metadata().contains_key(EXTENSION_NAME_KEY)
                 && fields.iter().all(|(_, leg)| Self::leaf_type(leg).is_some()))
         {
-            return None;
+            return Ok(None);
         }
-        Some(Self { field, array, scalar })
+        judge_local_times(array.as_ref())?;
+        Ok(Some(Self { field, array, scalar }))
     }
 
     pub fn supported_type(field: &Field) -> Option<ScalarType> {
@@ -152,7 +156,7 @@ impl ScalarList {
         }
     }
 
-    #[allow(clippy::expect_used, clippy::unreachable, reason = "`supported_type` made the scalar type from the type of the array.")]
+    #[allow(clippy::expect_used, clippy::unreachable, reason = "`supported_type` made the scalar type from the type of the array, and `new` judged its local times.")]
     fn scalar_value(scalar: &ScalarType, array: &dyn Array, index: usize) -> Value {
         if array.is_null(index) { return Value::Null; }
         let temporal = || Self::temporal_raw(array, index).expect("validated temporal storage");
@@ -169,7 +173,7 @@ impl ScalarList {
             ScalarType::DateMilli => Value::DateMilli(temporal()),
             ScalarType::Time { unit, bit_width } => Value::Time { value: temporal(), unit: *unit, bit_width: *bit_width },
             ScalarType::Timestamp { unit, timezone } => {
-                Value::Timestamp { value: temporal(), unit: *unit, timezone: timezone.clone() }
+                Value::timestamp(temporal(), *unit, timezone.clone()).expect("judged local time")
             }
             ScalarType::Duration(unit) => Value::Duration { value: temporal(), unit: *unit },
             _ => unreachable!("validated scalar storage"),
@@ -198,6 +202,26 @@ impl ScalarList {
             DataType::Duration(Unit::Nanosecond) => raw!(DurationNanosecondType),
             _ => return None,
         })
+    }
+}
+
+/// Refuses a local time outside the calendar in an array of a list. Only a count of seconds can leave the calendar.
+fn judge_local_times(array: &dyn Array) -> Result<()> {
+    let judge = |array: &dyn Array, index: usize| match array.data_type() {
+        DataType::Timestamp(Unit::Second, None) if array.is_valid(index) => {
+            let ticks = array.as_primitive::<TimestampSecondType>().value(index);
+            refusal(Entering::LocalTime { ticks, unit: TimeUnit::Second }).map_or(Ok(()), |refused| Err(refused.into()))
+        }
+        _ => Ok(()),
+    };
+    match array.data_type() {
+        DataType::Timestamp(Unit::Second, None) => (0..array.len()).try_for_each(|index| judge(array, index)),
+        DataType::Union(fields, UnionMode::Dense)
+            if fields.iter().any(|(_, leg)| matches!(leg.data_type(), DataType::Timestamp(Unit::Second, None))) => {
+            let union = array.as_union();
+            (0..union.len()).try_for_each(|index| judge(union.child(union.type_id(index)).as_ref(), union.value_offset(index)))
+        }
+        _ => Ok(()),
     }
 }
 

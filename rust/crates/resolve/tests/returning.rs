@@ -78,7 +78,7 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
 async fn a_statement_acts_on_no_expired_row_before_its_sweep() {
     let memory = MemoryBudget::new(1 << 28);
     let text = |value: &str| Value::Utf8(value.into());
-    let expires = Value::Timestamp { value: 150, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let expires = Value::instant(150, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     let table = rtdb_value::id::TableRef::new("public", "docs");
     let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let key = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(100) };

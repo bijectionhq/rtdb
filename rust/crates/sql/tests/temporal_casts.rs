@@ -27,10 +27,10 @@ async fn temporal_precision_survives_sql_binding_and_arrow_execution() {
     for (source, expected) in [
         ("SELECT CAST('05:34:56.123456789' AS TIME(7))",V::Time { value: 20_096_123_456_700, unit: U::Nanosecond, bit_width: 64 }),
         ("SELECT CAST('PT13M56.123456789S' AS DURATION(7))",V::Duration { value: 836_123_456_700, unit: U::Nanosecond }),
-        ("SELECT CAST('1970-01-01T00:00:00.123456789+01:30' AS TIMESTAMP(8))",V::Timestamp { value: 123_456_780, unit: U::Nanosecond, timezone: None }),
-        ("SELECT CAST('1970-01-01T00:00:00.123456789+01:30' AS TIMESTAMP(8) WITH TIME ZONE)",V::Timestamp { value: -5_399_876_543_220, unit: U::Nanosecond, timezone: Some("America/New_York".into()) }),
-        ("SELECT CAST('1970-01-01T00:00:00Z' AS TIME WITH TIME ZONE)",V::Timestamp { value: 0, unit: U::Microsecond, timezone: Some("America/New_York".into()) }),
-        ("XTQL $$(-> (rel [{}] []) (return {:v (cast-tstz \"1970-01-01Z\")}))$$",V::Timestamp { value: 0,unit: U::Microsecond,timezone: Some("America/New_York".into()) }),
+        ("SELECT CAST('1970-01-01T00:00:00.123456789+01:30' AS TIMESTAMP(8))",V::timestamp(123_456_780, U::Nanosecond, None).unwrap()),
+        ("SELECT CAST('1970-01-01T00:00:00.123456789+01:30' AS TIMESTAMP(8) WITH TIME ZONE)",V::instant(-5_399_876_543_220, U::Nanosecond, "America/New_York")),
+        ("SELECT CAST('1970-01-01T00:00:00Z' AS TIME WITH TIME ZONE)",V::instant(0, U::Microsecond, "America/New_York")),
+        ("XTQL $$(-> (rel [{}] []) (return {:v (cast-tstz \"1970-01-01Z\")}))$$",V::instant(0, U::Microsecond, "America/New_York")),
     ] { assert_eq!(query(source,"America/New_York").await.unwrap(),(expected.logical_type(),expected)); }
     assert_eq!(query("SELECT CAST('01:02:03' AS TIME(10))","UTC").await.unwrap_err().code.name,"rtdb.lang/invalid-fractional-precision");
     for refused in ["CAST(NULL AS TIME(10))", "CAST(TIME '01:02:03' AS TIME(10))", "CAST(TIMESTAMP '2020-01-01 00:00:00' AS TIMESTAMP(10))", "CAST(DURATION 'PT1S' AS DURATION(10))"] {
@@ -228,7 +228,7 @@ async fn unqualified_interval_literals_keep_their_prepared_and_vector_types() {
 #[tokio::test]
 async fn range_accepts_the_original_unqualified_interval_stride() {
     let timestamps = [1_577_836_800_000_000,1_577_923_200_000_000,1_578_009_600_000_000].into_iter()
-        .map(|value| V::Timestamp { value,unit: U::Microsecond,timezone: None }).collect();
+        .map(|value| V::timestamp(value, U::Microsecond, None).unwrap()).collect();
     let expected = V::list(timestamps);
     assert_eq!(query("SELECT RANGE(DATE '2020-01-01',DATE '2020-01-04',INTERVAL 'P1D')","UTC").await.unwrap(),(expected.logical_type(),expected));
 }

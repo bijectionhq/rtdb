@@ -221,7 +221,7 @@ fn interval(from: Timestamp, to: Timestamp) -> Result<Interval> {
     Interval::new(from, to)
 }
 
-fn time_value(time: Timestamp) -> Value { Value::Timestamp { value: time.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
+fn time_value(time: Timestamp) -> Value { Value::instant(time.0, TimeUnit::Microsecond, "UTC") }
 
 /// A batch's transaction id is the log position reserved for it.
 pub(super) fn next_provisional_id(predecessor: Option<TransactionKey>) -> Result<i64> {

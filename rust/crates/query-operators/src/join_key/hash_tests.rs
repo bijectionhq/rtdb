@@ -25,7 +25,7 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
     let context = &work;
     let memory = &context.0;
     let list = Value::list(vec![Value::Utf8("key".repeat(32 * 1024)), Value::Null]);
-    let timestamp = Value::Timestamp { value: -3400, unit: TimeUnit::Millisecond, timezone: Some("America/New_York".into()) };
+    let timestamp = Value::instant(-3400, TimeUnit::Millisecond, "America/New_York");
     let fallback = Value::IntervalYearMonth(3);
     let zero = Value::F64(-0.0);
     let columns = [&list, &zero, &timestamp, &fallback].map(|value| {

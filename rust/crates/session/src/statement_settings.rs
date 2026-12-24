@@ -145,11 +145,7 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     fn timestamp(value: i64) -> Value {
-        Value::Timestamp {
-            value,
-            unit: TimeUnit::Microsecond,
-            timezone: Some("UTC".into()),
-        }
+        Value::instant(value, TimeUnit::Microsecond, "UTC")
     }
 
     fn context() -> Arc<QueryContext> {
@@ -238,11 +234,7 @@ mod tests {
                 .code.name,
             "rtdb.session/invalid-setting-value"
         );
-        let nanos = |value| Value::Timestamp {
-            value,
-            unit: TimeUnit::Nanosecond,
-            timezone: Some("UTC".into()),
-        };
+        let nanos = |value| Value::instant(value, TimeUnit::Nanosecond, "UTC");
         let fallback = Instant::new(0, 123).unwrap();
         assert_eq!(
             run(context(), "SETTING CLOCK_TIME=? SELECT CURRENT_TIMESTAMP(9)", vec![Value::Null], fallback).await.unwrap(),

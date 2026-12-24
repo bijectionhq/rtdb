@@ -61,19 +61,15 @@ pub fn timestamp_micros(value: &Value, timezone: &str) -> Result<Timestamp> {
         Value::Timestamp {
             value,
             unit,
-            timezone: Some(_),
+            timezone: Some(_), ..
         } => unit.timestamp_micros(*value),
         Value::Timestamp {
             value,
             unit,
-            timezone: None,
+            timezone: None, ..
         } => {
             let instant = query_clock_instant(
-                &Value::Timestamp {
-                    value: *value,
-                    unit: *unit,
-                    timezone: None,
-                },
+                &Value::timestamp(*value, *unit, None)?,
                 timezone,
             )?;
             instant.as_micros()
@@ -93,7 +89,7 @@ pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
         Value::Timestamp {
             value,
             unit,
-            timezone: source_zone,
+            timezone: source_zone, ..
         } => {
             let hz = unit.units_per_second();
             let seconds = value.div_euclid(hz);
@@ -169,11 +165,7 @@ pub fn cast_bound_timestamp(
     if zone.is_some() == zoned {
         return crate::cast::timestamp_ticks(raw, source, unit).map(Some);
     }
-    let value = Value::Timestamp {
-        value: raw,
-        unit: source,
-        timezone: zone.as_ref().map(|z| z.to_string()),
-    };
+    let value = Value::timestamp(raw, source, zone.as_ref().map(|z| z.to_string()))?;
     let target = LogicalType::Scalar(ScalarType::Timestamp {
         unit,
         timezone: zoned.then(|| timezone.to_owned()),

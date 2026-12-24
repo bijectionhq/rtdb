@@ -286,11 +286,7 @@ use rtdb_value::value::Value;
     async fn mixed_timestamp_sort_preserves_checked_units_and_stable_peers_through_spill() {
         use rtdb_value::logical::TimeUnit;
 
-        let timestamp = |value, unit, zoned| Value::Timestamp {
-            value,
-            unit,
-            timezone: if zoned { Some("America/New_York".into()) } else { None },
-        };
+        let timestamp = |value, unit, zoned| Value::timestamp(value, unit, if zoned { Some("America/New_York".into()) } else { None }).unwrap();
         let values = [
             Value::Null,
             timestamp(-1, TimeUnit::Millisecond, true),

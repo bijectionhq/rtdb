@@ -914,7 +914,7 @@ async fn typed_percentile_ranks_keep_date_peers_and_reach_mixed_timestamp_overfl
     assert_eq!(result.columns[0].value(0).unwrap(), Value::DateMilli(999));
     drop((percentile, result));
 
-    let timestamp = |value, unit| Value::Timestamp { value, unit, timezone: Some("America/New_York".into()) };
+    let timestamp = |value, unit| Value::instant(value, unit, "America/New_York");
     let start = timestamp(i64::MAX, TimeUnit::Second);
     let end = timestamp(0, TimeUnit::Nanosecond);
     let mixed = start.logical_type().join(&end.logical_type());
@@ -1000,9 +1000,7 @@ async fn typed_percentile_ranks_copy_timestamp_results_with_independent_backing(
     let Column::Arrow { array, logical, .. } = &result.columns[1] else { panic!("Expected a timestamp array"); };
     assert_eq!(logical.as_ref(), Some(&ty));
     assert_ne!(array.as_primitive::<TimestampMicrosecondType>().values().as_ptr(), original);
-    assert_eq!(result.columns[1].value(0).unwrap(), Value::Timestamp {
-        value: i64::MAX, unit: TimeUnit::Microsecond, timezone: Some("America/New_York".into()),
-    });
+    assert_eq!(result.columns[1].value(0).unwrap(), Value::instant(i64::MAX, TimeUnit::Microsecond, "America/New_York"));
     assert_eq!(result.columns[1].value(1).unwrap(), Value::Null);
     drop(result);
     assert_eq!(memory.used_bytes(), baseline);
@@ -1089,8 +1087,8 @@ async fn an_aggregate_filter_that_does_not_bind_fails_the_build_even_over_absent
 #[tokio::test]
 async fn grouping_full_hash_avoids_unreachable_cross_unit_equality() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
-    let first = Value::Timestamp { value: i64::MAX,unit: TimeUnit::Second,timezone: Some("UTC".into()) };
-    let second = Value::Timestamp { value: 0,unit: TimeUnit::Millisecond,timezone: Some("UTC".into()) };
+    let first = Value::instant(i64::MAX, TimeUnit::Second, "UTC");
+    let second = Value::instant(0, TimeUnit::Millisecond, "UTC");
     let ty = first.logical_type().join(&second.logical_type());
     let schema = Schema::new(vec![field(0,ty.clone())]).unwrap();
     let groups = vec![NamedExpr { field: field(1,ty),expr: schema.fields()[0].expression() }];
@@ -1152,9 +1150,7 @@ async fn fixed_aggregate_results_keep_declared_layout_nulls_and_page_custody() {
     let integer = LogicalType::Scalar(ScalarType::I64);
     let duration = |value| Value::Duration { value, unit: TimeUnit::Millisecond };
     let decimal = |coefficient, precision, scale| Value::Decimal(decimal128_value(coefficient, precision, scale).unwrap());
-    let timestamp = |value, unit, timezone: &str| Value::Timestamp {
-        value, unit, timezone: Some(timezone.into()),
-    };
+    let timestamp = |value, unit, timezone: &str| Value::instant(value, unit, timezone);
     for (function, left, right, expected) in [
         (AggregateFunction::Sum, Value::I32(i32::MAX), Value::I32(-1), Value::I32(i32::MAX - 1)),
         (AggregateFunction::Sum, Value::I64(i64::MAX), Value::I64(-1), Value::I64(i64::MAX - 1)),
@@ -1339,7 +1335,7 @@ fn aggregate_input_inline_extrema_and_boolean_fit_in_reserved_group_state() {
     let mut inputs = Vec::new();
     for unit in [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Microsecond, TimeUnit::Nanosecond] {
         for timezone in [None, Some("America/New_York".to_owned())] {
-            let value = |value| Value::Timestamp { value, unit, timezone: timezone.clone() };
+            let value = |value| Value::timestamp(value, unit, timezone.clone()).unwrap();
             inputs.push((value(i64::MIN), value(i64::MAX)));
         }
         let bit_width = if unit < TimeUnit::Microsecond { 32 } else { 64 };
@@ -1791,7 +1787,7 @@ async fn aggregate_input_timestamp_extremum_keeps_units_and_casts_each_reached_v
     let execution = execution(8);
     let memory = &execution.context.memory;
     let baseline = memory.used_bytes();
-    let timestamp = |value, unit, zone: &str| Value::Timestamp { value, unit, timezone: Some(zone.to_owned()) };
+    let timestamp = |value, unit, zone: &str| Value::instant(value, unit, zone.to_owned());
     let initial = timestamp(10, TimeUnit::Microsecond, "Z");
     let coarse = timestamp(-2, TimeUnit::Second, "America/New_York");
     let overflow = timestamp(i64::MAX, TimeUnit::Second, "America/New_York");
@@ -1838,7 +1834,7 @@ async fn temporal_extrema_read_dense_union_ticks_like_the_scalar_path() {
     let execution = execution(8);
     let baseline = execution.context.memory.used_bytes();
     let zoned = |unit, zone: &str| LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: Some(zone.into()) });
-    let timestamp = |value, unit, zone: &str| Value::Timestamp { value, unit, timezone: Some(zone.into()) };
+    let timestamp = |value, unit, zone: &str| Value::instant(value, unit, zone);
     let timestamps = [zoned(TimeUnit::Microsecond, "Z"), zoned(TimeUnit::Second, "America/New_York"), LogicalType::Null];
     let timestamp_union = || dense_union_column("c0", &timestamps, vec![
         Arc::new(TimestampMicrosecondArray::from(vec![10]).with_timezone("Z")),
@@ -1893,8 +1889,8 @@ async fn temporal_union_extrema_raise_the_scalar_cast_overflow() {
         Arc::new(TimestampSecondArray::from(vec![i64::MAX]).with_timezone("America/New_York")),
     ], vec![0, 1], vec![0, 0]);
     let (values, _) = rtdb_columnar::pack_evaluated_column(&[
-        Value::Timestamp { value: 10, unit: TimeUnit::Microsecond, timezone: Some("Z".into()) },
-        Value::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("America/New_York".into()) },
+        Value::instant(10, TimeUnit::Microsecond, "Z"),
+        Value::instant(i64::MAX, TimeUnit::Second, "America/New_York"),
     ], &execution.context.memory).unwrap();
     for column in [union, values] {
         let error = page_extremum(&execution, AggregateFunction::Min, &ty, column, 2).await.err().unwrap();

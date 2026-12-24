@@ -340,7 +340,7 @@ async fn metered_cursor_records_lifetime_once_and_counts_pull_and_consumer_error
 #[tokio::test]
 async fn patch_operator_preserves_a_values_page_across_output_batches() {
     let instant = scalar(ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
-    let timestamp = |value| Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let timestamp = |value| Value::instant(value, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     let document = Value::Struct(StructFields::from([("v".into(), Value::I64(7))]));
     let fields = vec![field(0, "_iid", scalar(ScalarType::FixedSizeBinary(16))), field(1, "_valid_from", instant.clone()), field(2, "_valid_to", instant.clone().maybe()), field(3, "doc", document.logical_type())];
     let rows = [(1, 10, 20), (1, 30, 40), (2, 0, 50)].into_iter().map(|(iid, from, to)| vec![Value::FixedSizeBinary(vec![iid; 16]), timestamp(from), timestamp(to), document.clone()].into_iter().map(Expr::Literal).collect()).collect();
@@ -1201,13 +1201,13 @@ fn spill_payload_columns() -> Vec<(&'static str, Vec<Value>)> {
         ("decimal", vec![decimal_cell(12_345, 32, 2, 128), decimal_cell(-1, 32, 2, 128), Value::Null, decimal_cell(0, 32, 2, 128), decimal_cell(99_999_999, 32, 2, 128), decimal_cell(-99_999_999, 32, 2, 128), decimal_cell(1, 32, 2, 128), Value::Null]),
         ("temporal", vec![
             Value::DateDay(19_000),
-            Value::Timestamp { value: 1_700_000_000_123_456, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) },
-            Value::Timestamp { value: -1, unit: TimeUnit::Microsecond, timezone: None },
+            Value::instant(1_700_000_000_123_456, TimeUnit::Microsecond, "UTC"),
+            Value::timestamp(-1, TimeUnit::Microsecond, None).unwrap(),
             Value::Time { value: 86_399_999_999_999, unit: TimeUnit::Nanosecond, bit_width: 64 },
             Value::Duration { value: -42, unit: TimeUnit::Microsecond },
             Value::IntervalMonthDayNano { months: 1, days: -2, nanoseconds: 3 },
             Value::Null,
-            Value::Timestamp { value: 5, unit: TimeUnit::Microsecond, timezone: Some("Europe/London".into()) },
+            Value::instant(5, TimeUnit::Microsecond, "Europe/London"),
         ]),
         ("nested", vec![
             Value::list(vec![structure(vec![("a", Value::I64(1)), ("b", Value::list(vec![Value::Utf8("x".into())]))])]),

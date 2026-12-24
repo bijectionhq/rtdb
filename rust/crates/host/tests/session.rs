@@ -173,11 +173,7 @@ async fn a_statement_sent_to_a_database_that_its_user_only_writes_may_not_read_r
 #[tokio::test]
 async fn sql_execution_opens_under_its_bound_clock_without_changing_the_session_clock() {
     let (placed, mut session) = opened().await;
-    let value = Value::Timestamp {
-        value: 123_456,
-        unit: rtdb_value::logical::TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
-    };
+    let value = Value::instant(123_456, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     let mut cursor = session.query_sql("SETTING CLOCK_TIME = ? SELECT CURRENT_TIMESTAMP", vec![value]).await.unwrap();
     let batch = cursor.next_batch().await.unwrap().unwrap();
     let batch = batch.as_record_batch();

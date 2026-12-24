@@ -191,7 +191,7 @@ mod tests {
         let budget = MemoryBudget::new(1 << 20);
         let scope = AllocationScope::new(&budget).unwrap();
         let ctx = test_ctx(&effects, &budget, &scope, &[]);
-        let midnight = Value::Timestamp { value: 0, unit: rtdb_value::logical::TimeUnit::Second, timezone: Some("UTC".into()) };
+        let midnight = Value::instant(0, rtdb_value::logical::TimeUnit::Second, "UTC");
         for op in [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq,
             BinaryOp::IsDistinctFrom, BinaryOp::IsNotDistinctFrom] {
             let expr = Expr::binary(op, Expr::Literal(Value::DateDay(0)), Expr::Literal(midnight.clone()));

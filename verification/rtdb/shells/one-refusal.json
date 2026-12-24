@@ -7,7 +7,7 @@
       "require": {
         "a cell of a client's batch is refused by the one judge": "match\\ entering_cell\\(cell\\)\\.and_then\\(judged\\)\\ \\{",
         "an Arrow batch is asked about its local times too": "data_type\\.is_unsigned_integer\\(\\)\\ \\|\\|\\ matches!\\(data_type,\\ DataType::Timestamp\\(ArrowTimeUnit::Second,\\ None\\)\\)",
-        "a client's parameter is refused by the one judge": "match\\ first_refused\\(parameter,\\ \\&\\|_\\|\\ true\\)\\ \\{",
+        "a client's parameter is refused by the one judge": "match\\ first_refused\\(parameter\\)\\ \\{",
         "a door gives the code of the refusal": "Anomaly::from_code\\(self\\.why\\.code\\(\\),\\ match\\ self\\.entering\\ \\{"
       }
     },
@@ -16,23 +16,10 @@
         "rust/crates/value/src/value.rs"
       ],
       "require": {
-        "a computed local time is judged where it is made": "if\\ timezone\\.is_none\\(\\)\\ \\&\\&\\ let\\ Some\\(refused\\)\\ =\\ refusal\\(Entering::LocalTime\\ \\{\\ ticks:\\ value,\\ unit\\ \\}\\)\\ \\{\\ return\\ Err\\(refused\\.into\\(\\)\\);\\ \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/native-api/src/transact.rs"
-      ],
-      "require": {
-        "a cell of a native request is judged": "rtdb_columnar::validate_local_times\\(\\&value\\)\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/candidate.rs"
-      ],
-      "require": {
-        "a cell is judged before it is stored": "rtdb_columnar::validate_local_times\\(cell\\)\\?;"
+        "a computed local time is judged where it is made": "if\\ timezone\\.is_none\\(\\)\\ \\&\\&\\ let\\ Some\\(refused\\)\\ =\\ refusal\\(Entering::LocalTime\\ \\{\\ ticks:\\ value,\\ unit\\ \\}\\)\\ \\{\\ return\\ Err\\(refused\\.into\\(\\)\\);\\ \\}",
+        "a timestamp is made after its judge": "judge_local\\(value,\\ unit,\\ timezone\\.as_deref\\(\\)\\)\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ Ok\\(Self::Timestamp\\ \\{\\ value,\\ unit,\\ timezone\\ \\}\\)",
+        "a timestamp is received after its judge": "judge_local\\(value,\\ unit,\\ timezone\\.as_deref\\(\\)\\)\\.map_err\\(serde::de::Error::custom\\)\\?;",
+        "another crate cannot build a timestamp by hand": "\\#\\[non_exhaustive\\]\\\n\\ \\ \\ \\ \\#\\[serde\\(deserialize_with\\ =\\ \"timestamp_fields\"\\)\\]\\\n\\ \\ \\ \\ Timestamp\\ \\{"
       }
     },
     {
@@ -67,6 +54,22 @@
       "require": {
         "a cast of a value narrows by the one judge": "narrowed\\(value,\\ Width::W64\\)\\?",
         "an overflow of a number has one code": "fn\\ overflow\\(\\)\\ \\->\\ Anomaly\\ \\{\\ Anomaly::from_code\\(crate::errors::OVERFLOW_ERROR,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/scalar_list.rs"
+      ],
+      "require": {
+        "the local times of a list are judged": "judge_local_times\\(array\\.as_ref\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/columnar/src/values.rs"
+      ],
+      "require": {
+        "a cell is judged where it is read": "Value::timestamp\\(value,\\ \\*unit,\\ timezone\\.clone\\(\\)\\)"
       }
     }
   ]

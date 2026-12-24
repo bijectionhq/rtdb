@@ -11,7 +11,7 @@ use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, execu
 
 fn timestamp(value: Timestamp, upper: bool) -> Value {
     if upper && value == Timestamp::MAX { Value::Null }
-    else { Value::Timestamp { value: value.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
+    else { Value::instant(value.0, TimeUnit::Microsecond, "UTC") }
 }
 
 type InputRow = (u8,i64,i64);

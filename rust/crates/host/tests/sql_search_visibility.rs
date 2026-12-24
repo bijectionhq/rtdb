@@ -57,9 +57,7 @@ fn history_of(rows: Vec<(i64, u8, &str, i64, Option<Timestamp>)>) -> Result<Snap
             ("divisor".into(), Value::I64(divisor)),
         ]);
         if let Some(expires) = expires {
-            document.insert("_expires".into(), Value::Timestamp {
-                value: expires.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
-            });
+            document.insert("_expires".into(), Value::instant(expires.0, rtdb_value::logical::TimeUnit::Microsecond, "UTC"));
         }
         if id == 2 { document.insert("hidden_only".into(), Value::Bool(true)); }
         transaction.put(docs(), document, Interval::ALL)?;

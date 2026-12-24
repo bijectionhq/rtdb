@@ -17,11 +17,7 @@ use rtdb_value::{
 };
 
 fn at(micros: i64) -> Expr {
-    Expr::Literal(Value::Timestamp {
-        value: micros,
-        unit: TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
-    })
+    Expr::Literal(Value::instant(micros, TimeUnit::Microsecond, "UTC"))
 }
 
 #[tokio::test]

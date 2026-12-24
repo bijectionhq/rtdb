@@ -33,7 +33,7 @@ pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<Store
         valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([
             (BATCH_POS.into(), Value::U64(at)),
-            (BATCH_T.into(), Value::Timestamp { value: batch.t.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+            (BATCH_T.into(), Value::instant(batch.t.0, TimeUnit::Microsecond, "UTC")),
             (BATCH_LABELS.into(), Value::Set(batch.labels.iter().cloned().map(Value::Binary).collect())),
         ])),
         recency: None,

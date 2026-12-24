@@ -333,9 +333,7 @@ async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates()
             let mut cursor = query.try_open_parameter_projection(Arc::clone(&reached), &bound, std::slice::from_ref(&ty)).await.unwrap().unwrap();
             let page = cursor.next_batch().await.unwrap().unwrap();
             let batch = page.as_record_batch();
-            let expected = [date, Value::DateDay(today), Value::Timestamp {
-                value: clock, unit: TimeUnit::Microsecond, timezone: Some(timezone.into()),
-            }];
+            let expected = [date, Value::DateDay(today), Value::instant(clock, TimeUnit::Microsecond, timezone)];
             assert_eq!(batch.num_rows(), 1);
             assert_eq!(batch.column(0).is_null(0), value.is_none());
             for (index, value) in expected.into_iter().enumerate() {
@@ -379,7 +377,7 @@ async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
         assert_eq!((batch.num_rows(), batch.num_columns()), (1, 4));
         for (index, offset) in [86_400_000_001, 86_400_000_001, -86_400_000_001, 90_000_000_000].into_iter().enumerate() {
             assert_eq!(batch.column(index).data_type(), schema.field(0).data_type());
-            let expected = first.map_or(Value::Null, |value| Value::Timestamp { value: value + offset, unit, timezone: Some(timezone.into()) });
+            let expected = first.map_or(Value::Null, |value| Value::instant(value + offset, unit, timezone));
             assert_eq!(read_value(batch.schema_ref().field(index), batch.column(index).as_ref(), 0).unwrap(), expected);
         }
         assert!(cursor.next_batch().await.unwrap().is_none());
@@ -445,7 +443,7 @@ async fn prepared_temporal_cast_schema_rebinds_to_execution_timezone() {
     let mut cursor = statement.open_query(Arc::clone(&later),vec![]).await.unwrap();
     assert_eq!(cursor.runtime_schema().fields()[0].data_type,expected);
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.as_record_batch().schema().field(0),page.as_record_batch().column(0).as_ref(),0).unwrap(),Value::Timestamp { value: 0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
+    assert_eq!(read_value(page.as_record_batch().schema().field(0),page.as_record_batch().column(0).as_ref(),0).unwrap(),Value::instant(0, rtdb_value::logical::TimeUnit::Microsecond, "Europe/Paris"));
 }
 #[tokio::test]
 async fn an_xtql_query_of_a_table_absent_when_prepared_and_executed_returns_no_rows() {

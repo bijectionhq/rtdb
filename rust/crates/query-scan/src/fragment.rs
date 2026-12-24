@@ -248,7 +248,7 @@ mod tests {
         let nan = f64::from_bits(0xfff8_0000_0000_1234);
         let vector = Value::list(vec![Value::F32(-0.0), Value::Null, Value::F64(nan)]);
         let text = Expr::Literal(Value::Utf8("2026-01-01".into()));
-        let timestamp = Expr::Literal(Value::Timestamp { value: 1, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+        let timestamp = Expr::Literal(Value::instant(1, TimeUnit::Microsecond, "UTC"));
         let original = fragment(vec![
             Expr::binary(BinaryOp::Eq, timestamp, text.clone()),
             Expr::Literal(Value::Bool(false)),

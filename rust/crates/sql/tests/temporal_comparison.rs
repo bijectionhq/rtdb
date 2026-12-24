@@ -33,7 +33,7 @@ async fn sql_temporal_predicates_and_nullif_borrow_the_session_zone() {
 /// No tick count of the finer unit holds the first instant, and the two still differ.
 #[tokio::test]
 async fn instants_of_two_units_compare_exactly_in_every_place() {
-    let at = |value, unit| Value::Timestamp { value, unit, timezone: Some("UTC".into()) };
+    let at = |value, unit| Value::instant(value, unit, "UTC");
     let far = at(i64::MAX, TimeUnit::Second);
     let (second, same) = (at(1, TimeUnit::Second), at(1_000, TimeUnit::Millisecond));
     let list = |value: &Value| Value::list(vec![value.clone()]);

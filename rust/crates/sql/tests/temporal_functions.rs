@@ -59,7 +59,7 @@ async fn sql_date_bin_starts_at_or_before_the_source() {
         ("INTERVAL '1' HOUR,TIMESTAMP '1970-01-01T00:20:00Z',TIMESTAMP '1970-01-01T02:30:00Z'", -1_800, "Z"),
     ] {
         assert_eq!(query(&format!("SELECT DATE_BIN({arguments})"),"UTC").await.unwrap(),
-            [vec![V::Timestamp { value: seconds * 1_000_000,unit: U::Microsecond,timezone: Some(zone.into()) }]], "{arguments}");
+            [vec![V::instant(seconds * 1_000_000, U::Microsecond, zone)]], "{arguments}");
     }
     for (stride, code) in [
         ("INTERVAL '0' MINUTE", "rtdb.lang/division-by-zero"),
@@ -158,14 +158,14 @@ async fn timestamp_type_qualifiers_accept_both_time_zone_spellings() {
 #[tokio::test]
 async fn now_uses_the_query_clock_in_each_form() {
     let rows = query("SELECT NOW, now(), Now(3), CURRENT_TIMESTAMP(3), t.\"now\" FROM (VALUES (1)) t(\"now\")", "UTC").await.unwrap();
-    let timestamp = |unit| V::Timestamp { value: 0, unit, timezone: Some("UTC".into()) };
+    let timestamp = |unit| V::instant(0, unit, "UTC");
     assert_eq!(rows, [vec![timestamp(U::Microsecond), timestamp(U::Microsecond), timestamp(U::Millisecond), timestamp(U::Millisecond), V::I64(1)]]);
 }
 
 #[tokio::test]
 async fn sql_clock_aliases_capture_zone_metadata_at_command_preparation() {
     let rows = query("SELECT CURRENT_DATE,LOCAL_DATE,CURRENT_TIME(0),LOCALTIME(0),CURRENT_TIMESTAMP(0),LOCALTIMESTAMP(0),CURRENT_TIMEZONE","+05:45").await.unwrap();
-    assert_eq!(rows,[vec![V::DateDay(0),V::DateDay(0),V::Time { value: 0,unit: U::Second,bit_width: 32 },V::Time { value: 20700,unit: U::Second,bit_width: 32 },V::Timestamp { value: 0,unit: U::Second,timezone: Some("+05:45".into()) },V::Timestamp { value: 20700,unit: U::Second,timezone: None },V::Utf8("+05:45".into())]]);
+    assert_eq!(rows,[vec![V::DateDay(0),V::DateDay(0),V::Time { value: 0,unit: U::Second,bit_width: 32 },V::Time { value: 20700,unit: U::Second,bit_width: 32 },V::instant(0, U::Second, "+05:45"),V::timestamp(20700, U::Second, None).unwrap(),V::Utf8("+05:45".into())]]);
     let context = context("UTC");
     for zone in ["UTC","Europe/Paris"] {
         let Statement::Query(relation) = prepare("SELECT NOW() AS n",&context.catalog,&PrepareOptions { default_timezone: zone.into(),..Default::default() }).unwrap().statement else { panic!() };

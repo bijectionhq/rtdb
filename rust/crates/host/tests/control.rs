@@ -37,7 +37,7 @@ async fn retained_control_cast_uses_each_execution_timezone() {
             None,
         );
         let value = rtdb_eval::evaluate(expression, &Schema::default(), &[], &(&[] as &[Value]), &eval).unwrap();
-        assert_eq!(value,Value::Timestamp { value: 0,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some(zone.into()) });
+        assert_eq!(value,Value::instant(0, rtdb_value::logical::TimeUnit::Microsecond, zone));
     }
 }
 
@@ -123,7 +123,7 @@ async fn clock_literal_is_resolved_after_timezone_without_arrow_microsecond_admi
     let Some(AccessSettings::ReadOnly(settings)) = settings.access else { panic!() };
     assert!(matches!(settings.clock_time,OptionUpdate::Set(value) if value == rtdb_value::instant_text::Instant::new(0,999).unwrap()));
     let ControlStatement::Begin(options) = parse("BEGIN READ ONLY WITH (CLOCK_TIME ?)") else { panic!() };
-    let parameter = Value::Timestamp { value: -1,unit: rtdb_value::logical::TimeUnit::Nanosecond,timezone: Some("UTC".into()) };
+    let parameter = Value::instant(-1, rtdb_value::logical::TimeUnit::Nanosecond, "UTC");
     let settings = transaction_settings(&options,&[parameter],"UTC","UTC",Timestamp(0),&memory,&allocation,None).await.unwrap();
     let Some(AccessSettings::ReadOnly(settings)) = settings.access else { panic!() };
     assert!(matches!(settings.clock_time,OptionUpdate::Set(value) if value == rtdb_value::instant_text::Instant::new(-1,999_999_999).unwrap()));

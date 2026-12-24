@@ -636,7 +636,7 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
     let system_time = Timestamp(1_000_000);
     let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), TransactionKey { tx_id: TxId(0), system_time }, &options, &resolve).unwrap();
     let table = TableRef::new("public", "items");
-    let instant = |micros: i64| Value::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let instant = |micros: i64| Value::instant(micros, TimeUnit::Microsecond, "UTC");
     let cells: [(Value, Value, Value, Value, Value); 5] = [
         (Value::F64(f64::NAN), Value::Utf8("a".into()), Value::I64(1), instant(1_000), Value::DateDay(18_000)),
         (Value::F64(1.5), Value::Null, Value::Null, Value::Null, Value::Null),

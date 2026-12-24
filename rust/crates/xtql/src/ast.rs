@@ -124,7 +124,7 @@ fn parse_query(&self, form: &Edn) -> Result<Query> {
 
 fn parse_expr(&self, form: &Edn) -> Result<Expr> {
     Ok(match &form.kind {
-        EdnKind::Symbol(name) if name == "rtdb.xtql/end-of-time" => Expr::Literal(Value::Timestamp { value: i64::MAX, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+        EdnKind::Symbol(name) if name == "rtdb.xtql/end-of-time" => Expr::Literal(Value::instant(i64::MAX, rtdb_value::logical::TimeUnit::Microsecond, "UTC")),
         EdnKind::Symbol(name) => Expr::Variable(self.symbol_name(name)?),
         EdnKind::List(_) => {
             let (op, args) = form_list(form, crate::errors::MALFORMED_CALL)?;

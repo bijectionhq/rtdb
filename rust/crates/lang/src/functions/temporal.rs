@@ -60,7 +60,7 @@ fn clock_ticks(seconds: i64, nanos: u32, precision: u32) -> Result<(i64, TimeUni
 fn eval_current_timestamp(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let instant = ctx.statement_instant.as_instant();
     let (value, unit) = clock_ticks(instant.seconds(), instant.nanos(), clock_precision(args)?)?;
-    Ok(Value::Timestamp { value, unit, timezone: Some(ctx.timezone.to_string()) })
+    Ok(Value::instant(value, unit, ctx.timezone.to_string()))
 }
 
 fn eval_current_date(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -87,7 +87,7 @@ fn eval_local_time(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 fn eval_local_timestamp(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let local = ctx.timezone.local_datetime(ctx.statement_instant.as_instant())?;
     let (value, unit) = clock_ticks(local.epoch_second(), local.nano(), clock_precision(args)?)?;
-    Ok(Value::Timestamp { value, unit, timezone: None })
+    Value::timestamp(value, unit, None)
 }
 
 fn eval_current_timezone(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -100,7 +100,7 @@ fn to_civil_datetime(value: &Value, zone: ZoneId) -> Result<(CivilDateTime, Opti
             let days = value.date_days().ok_or_else(|| time_err("Invalid date value"))?;
             Ok((CivilDateTime::midnight(CivilDate::from_epoch_day(days)?), None))
         }
-        Value::Timestamp { value: ticks, unit, timezone } => {
+        Value::Timestamp { value: ticks, unit, timezone, .. } => {
             let per_sec = unit.units_per_second();
             let secs = ticks.div_euclid(per_sec);
             let nanos = (ticks.rem_euclid(per_sec) * (1_000_000_000 / per_sec)) as u32;
@@ -300,7 +300,7 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     };
     let precision = precision.to_ascii_lowercase();
     if let Some(result) = truncate_interval(source, &precision) { return result; }
-    if let Value::Timestamp { value, unit, timezone } = source {
+    if let Value::Timestamp { value, unit, timezone, .. } = source {
         let fraction = match precision.as_str() {
             "millisecond" | "milliseconds" => Some(1_000),
             "microsecond" | "microseconds" => Some(1_000_000),
@@ -309,7 +309,7 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         if let Some(fraction) = fraction {
             let quantum = (unit.units_per_second() / fraction).max(1);
             let value = cut_tick(*value, quantum, Cut::Before).ok_or_else(overflow)?;
-            return Ok(Value::Timestamp { value, unit: *unit, timezone: timezone.clone() });
+            return Value::timestamp(value, *unit, timezone.clone());
         }
     }
     let zone = match args.get(2) {
@@ -367,7 +367,7 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
             };
             Ok(Value::calendar_date(truncated.date(), unit))
         }
-        Value::Timestamp { value, unit, timezone } => {
+        Value::Timestamp { value, unit, timezone, .. } => {
             let per_sec = unit.units_per_second();
             let ticks = if timezone.is_some() {
                 let offset = zone.offset_at(value.div_euclid(per_sec))?;
@@ -383,11 +383,7 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
                     .and_then(|s| s.checked_add(i64::from(truncated.nano()) / (1_000_000_000 / per_sec)))
                     .ok_or_else(overflow)?
             };
-            Ok(Value::Timestamp {
-                value: ticks,
-                unit: *unit,
-                timezone: timezone.clone(),
-            })
+            Value::timestamp(ticks, *unit, timezone.clone())
         }
         _ => Err(time_err("DATE_TRUNC requires date or timestamp")),
     }
@@ -427,7 +423,7 @@ fn bin_ticks(value: &Value, target: TimeUnit, session_zone: Option<&ZoneId>) -> 
     if let Some(day) = value.date_days() {
         return target.midnight_ticks(day);
     }
-    let Value::Timestamp { value, unit, timezone } = value else {
+    let Value::Timestamp { value, unit, timezone, .. } = value else {
         return Err(time_err("DATE_BIN requires date or timestamp coordinates"));
     };
     let local = unit.local_ticks(*value, session_zone.filter(|_| timezone.is_some()))?;
@@ -474,7 +470,7 @@ fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let (Some(stride), Some(source)) = (args.first(), args.get(1)) else {
         return Err(time_err("DATE_BIN expects (stride, source[, origin])"));
     };
-    let default_origin = Value::Timestamp { value: 0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let default_origin = Value::instant(0, TimeUnit::Microsecond, "UTC");
     let origin = args.get(2).unwrap_or(&default_origin);
     let (source_unit, source_zone) = bin_coordinate(source)?;
     let (origin_unit, origin_zone) = bin_coordinate(origin)?;
@@ -511,7 +507,7 @@ fn eval_sql_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let (Some(stride), Some(source)) = (args.first(), args.get(1)) else {
         return Err(time_err("DATE_BIN expects (stride, source[, origin])"));
     };
-    let default_origin = Value::Timestamp { value: 0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let default_origin = Value::instant(0, TimeUnit::Microsecond, "UTC");
     let origin = args.get(2).unwrap_or(&default_origin);
     let (source_unit, source_zone) = bin_coordinate(source)?;
     let (origin_unit, origin_zone) = bin_coordinate(origin)?;
@@ -628,7 +624,7 @@ fn eval_range_bins(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         if let Some(day) = value.date_days() {
             return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone));
         }
-        let Value::Timestamp { value, unit, timezone } = value else {
+        let Value::Timestamp { value, unit, timezone, .. } = value else {
             return Err(time_err("RANGE_BINS bounds and origin must be dates or timestamps"));
         };
         if timezone.is_some() {

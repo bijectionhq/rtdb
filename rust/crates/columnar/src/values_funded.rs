@@ -659,16 +659,8 @@ fn build_list(
                 }
             }
             Value::TimestampTzRange { lower, upper } => {
-                try_push(&mut flat, Cow::Owned(Value::Timestamp {
-                    value: *lower,
-                    unit: TimeUnit::Microsecond,
-                    timezone: Some("UTC".to_owned()),
-                }))?;
-                try_push(&mut flat, Cow::Owned(Value::Timestamp {
-                    value: *upper,
-                    unit: TimeUnit::Microsecond,
-                    timezone: Some("UTC".to_owned()),
-                }))?;
+                try_push(&mut flat, Cow::Owned(Value::instant(*lower, TimeUnit::Microsecond, "UTC")))?;
+                try_push(&mut flat, Cow::Owned(Value::instant(*upper, TimeUnit::Microsecond, "UTC")))?;
             }
             Value::Map { entries, .. } => {
                 for (key, value) in entries {

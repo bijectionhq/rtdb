@@ -976,7 +976,7 @@ mod tests {
             valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 (BATCH_POS.into(), Value::U64(version)),
-                (BATCH_T.into(), Value::Timestamp { value: time, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+                (BATCH_T.into(), Value::instant(time, TimeUnit::Microsecond, "UTC")),
                 (BATCH_LABELS.into(), Value::Set(Vec::new())),
             ])),
         });

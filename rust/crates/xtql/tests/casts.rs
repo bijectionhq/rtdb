@@ -29,10 +29,10 @@ fn tagged_timestamp_readers_use_sql_fields_and_full_microsecond_calendar_range()
     use rtdb_value::logical::TimeUnit as U;
     let date = CivilDate::from_ymd(280_000,7,1).unwrap();
     let micros = date.epoch_day() * 86_400_000_000;
-    assert_eq!(project("#xt/ldt \"280000-07-01T00:00\"").1,V::Timestamp { value: micros,unit: U::Microsecond,timezone: None });
-    assert_eq!(project("#xt/zdt \"280000-07-01T00:00[Europe/Paris]\"").1,V::Timestamp { value: micros - 7_200_000_000,unit: U::Microsecond,timezone: Some("Europe/Paris".into()) });
-    assert_eq!(project("#xt/odt \"280000-07-01T00:00[Europe/Paris]\"").1,V::Timestamp { value: micros - 7_200_000_000,unit: U::Microsecond,timezone: Some("+02:00".into()) });
-    assert_eq!(project("#xt/instant \"280000-07-01T00:00[Europe/Paris]\"").1,V::Timestamp { value: micros - 7_200_000_000,unit: U::Microsecond,timezone: Some("UTC".into()) });
+    assert_eq!(project("#xt/ldt \"280000-07-01T00:00\"").1,V::timestamp(micros, U::Microsecond, None).unwrap());
+    assert_eq!(project("#xt/zdt \"280000-07-01T00:00[Europe/Paris]\"").1,V::instant(micros - 7_200_000_000, U::Microsecond, "Europe/Paris"));
+    assert_eq!(project("#xt/odt \"280000-07-01T00:00[Europe/Paris]\"").1,V::instant(micros - 7_200_000_000, U::Microsecond, "+02:00"));
+    assert_eq!(project("#xt/instant \"280000-07-01T00:00[Europe/Paris]\"").1,V::instant(micros - 7_200_000_000, U::Microsecond, "UTC"));
     assert_eq!(project("#xt/ldt \"2021-03-28T02:30[Europe/Paris]\"").1,project("#xt/ldt \"2021-03-28T02:30\"").1);
     assert_eq!(project("#xt/ldt \"2020-02-31T24:00\"").1,project("#xt/ldt \"2020-03-01T00:00\"").1);
     assert_eq!(project("#xt/time \"12:34\"").1,V::Time { value: 45_240_000_000_000,unit: U::Nanosecond,bit_width: 64 });
@@ -62,7 +62,7 @@ fn temporal_and_qualified_interval_options_survive_recursive_xtql_targets() {
     assert_eq!(project("(cast \"05:34:56.123456789\" #xt/type [:time-local :nano] {:precision false})").1,V::Time { value: 20_096_123_456_789,unit: U::Nanosecond,bit_width: 64 });
     assert_eq!(project("(cast-interval 10 {:start-field \"HOUR\"})").1,V::IntervalMonthDayMicro { months: 0,days: 0,nanoseconds: 36_000_000_000_000 });
     assert_eq!(project("(cast_interval 10 {:start-field \"HOUR\"})"),project("(cast-interval 10 {:start-field \"HOUR\"})"));
-    assert_eq!(project("(cast-tstz \"1970-01-01T00:00:00.123456789Z\" {:unit :nano :precision 7})").1,V::Timestamp { value: 123_456_700,unit: U::Nanosecond,timezone: Some("UTC".into()) });
+    assert_eq!(project("(cast-tstz \"1970-01-01T00:00:00.123456789Z\" {:unit :nano :precision 7})").1,V::instant(123_456_700, U::Nanosecond, "UTC"));
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn session_timestamp_alias_binds_xtql_schema_to_compile_options() {
     let options = CompileOptions { default_timezone: "Europe/Paris".into(),..Default::default() };
     let Statement::Query(relation) = compile("(-> (rel [{}] []) (return {:v (cast-tstz \"1970-01-01Z\")}))",&EmptyCatalog,&options).unwrap().statement else { panic!() };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
-    let expected = V::Timestamp { value: 0,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some("Europe/Paris".into()) };
+    let expected = V::instant(0, rtdb_value::logical::TimeUnit::Microsecond, "Europe/Paris");
     assert_eq!(expressions[0].expr.data_type(),expected.logical_type());
     assert_eq!(evaluate(&expressions[0].expr,input.schema(),&[],&common::TestEnv::in_timezone("Europe/Paris").eval()).unwrap(),expected);
 }
@@ -80,7 +80,7 @@ fn ignored_temporal_and_integer_interval_options_retain_malformed_values() {
     use rtdb_value::logical::TimeUnit as U;
     for option in ["\"unused\"", ":unused", "true", "[1 2]", "{:value false}", "9223372036854775808N", "1E9999M"] {
         assert_eq!(project(&format!("(cast (cast \"1970-01-01T00:00:00.123456789Z\" #xt/type [:timestamp-tz :nano \"UTC\"]) #xt/type [:timestamp-tz :nano \"UTC\"] {{:precision {option}}})")).1,
-            V::Timestamp { value: 123_456_789,unit: U::Nanosecond,timezone: Some("UTC".into()) });
+            V::instant(123_456_789, U::Nanosecond, "UTC"));
         assert_eq!(project(&format!("(cast 3 #xt/type [:interval :year-month] {{:start-field \"DAY\" :leading-precision {option} :fractional-precision {option}}})")).1,
             V::IntervalMonthDayMicro { months: 0,days: 3,nanoseconds: 0 });
         assert_eq!(project(&format!("(cast [nil] #xt/type [:list [:time-local :nano]] {{:precision {option}}})")).1,V::list(vec![V::Null]));

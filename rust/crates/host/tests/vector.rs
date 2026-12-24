@@ -182,7 +182,7 @@ async fn a_nearest_row_whose_lifetime_ended_takes_no_place_in_the_top_k() {
     let placed = Placed::start(local()).await;
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let nearest = "SELECT _id FROM vecs ORDER BY COSINE_DISTANCE(embedding, ARRAY[1.0, 0.25]), _id LIMIT 2";
-    let expires = Value::Timestamp { value: 30_000_000, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let expires = Value::instant(30_000_000, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2, method = 'ivf', recall = 0.95)").await;
     placed.clock.set(10_000_000);
     let document = StructFields::from([

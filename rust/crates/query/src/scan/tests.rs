@@ -249,7 +249,7 @@ async fn late_scan_reuses_all_passing_predicate_columns_and_their_charge() {
         scan.columns.push(Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false,
             unnamed: false, data_type: scan.table.scan_column_type(name) });
     }
-    let time = Value::Timestamp { value: 100, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let time = Value::instant(100, TimeUnit::Microsecond, "UTC");
     let predicate = Expr::binary(BinaryOp::And,
         Expr::binary(BinaryOp::Gt, scan.columns[0].expression(), Expr::Literal(Value::I64(0))),
         Expr::binary(BinaryOp::GtEq, scan.columns[2].expression(), Expr::Literal(time.clone())),
@@ -408,9 +408,7 @@ async fn a_range_predicate_selects_resolved_rows_before_copying_wide_payloads() 
 
     for (system_time, expected) in [
         (TemporalFilter::Default, vec![(2, 20)]),
-        (TemporalFilter::At(Expr::Literal(Value::Timestamp {
-            value: 100, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
-        })), vec![(1, 10), (2, 20)]),
+        (TemporalFilter::At(Expr::Literal(Value::instant(100, TimeUnit::Microsecond, "UTC"))), vec![(1, 10), (2, 20)]),
     ] {
         scan.system_time = system_time;
         let relation = Arc::new(Relation::scan(scan.clone()).unwrap());
@@ -451,7 +449,7 @@ async fn resolved_system_end_selects_a_persisted_put_closed_by_a_live_correction
     scan.columns.push(Field { id: ColumnId(1), name: end.name().into(), data_type: end.logical_type().unwrap(),
         ..scan.columns[0].clone() });
     scan.predicates.push(Expr::binary(BinaryOp::Eq, scan.columns[1].expression(),
-        Expr::Literal(Value::Timestamp { value: 101, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })));
+        Expr::Literal(Value::instant(101, TimeUnit::Microsecond, "UTC"))));
     let relation = Arc::new(rtdb_plan::Relation::scan(scan).unwrap());
     let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
     let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
@@ -487,9 +485,7 @@ async fn late_half_float_comparison_filters_the_visible_version() {
     let predicates = Predicates::new(Arc::clone(&schema), vec![predicate].into()).unwrap();
     let reject = Predicates::new(schema, vec![Expr::Literal(Value::Bool(false))].into()).unwrap();
     for (at, expected) in [(100, vec![1, 2]), (101, vec![2])] {
-        scan.system_time = TemporalFilter::At(Expr::Literal(Value::Timestamp {
-            value: at, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
-        }));
+        scan.system_time = TemporalFilter::At(Expr::Literal(Value::instant(at, TimeUnit::Microsecond, "UTC")));
         let open = || ScanCursor::open(scan.clone(), execution.clone(), None);
         let mut rejected = open().await.unwrap().filtered(&reject, execution.clone()).unwrap();
         assert!(rejected.next_batch().await.unwrap().is_none());
@@ -1245,7 +1241,7 @@ async fn a_point_read_resolves_a_trie_without_table_history_from_its_selected_pa
     let (mut scan, mut execution, memory) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic())));
     let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
     execution.analysis = Some(Arc::clone(&analysis));
-    let at = |micros| TemporalFilter::At(Expr::Literal(Value::Timestamp { value: micros, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
+    let at = |micros| TemporalFilter::At(Expr::Literal(Value::instant(micros, rtdb_value::logical::TimeUnit::Microsecond, "UTC")));
     (scan.valid_time, scan.system_time) = (at(150), at(150));
     scan.access.restrict([events[1].iid].into());
     let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
@@ -1491,7 +1487,7 @@ async fn a_point_read_of_128_rows_opens_one_page_of_the_row_with_ten_thousand_ve
     let values = |batch: &rtdb_columnar::ColumnBatch| (0..batch.len).map(|row| batch.columns[0].value(row).unwrap()).collect::<Vec<_>>();
     let mut points = values(&gatherer.gather_point_rows(&scan, &rows, &visibility, None).await.unwrap());
     let (mut whole, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
-    let at = Expr::Literal(Value::Timestamp { value: 100, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    let at = Expr::Literal(Value::instant(100, rtdb_value::logical::TimeUnit::Microsecond, "UTC"));
     (whole.valid_time, whole.system_time) = (TemporalFilter::At(at.clone()), TemporalFilter::At(at));
     let mut cursor = ScanCursor::open(whole, execution, None).await.unwrap();
     let mut scanned = Vec::new();
@@ -2987,7 +2983,7 @@ async fn live_scan_admits_resolved_history_before_projecting_fragments() {
     while let Some(page) = cursor.next_page().await.unwrap() {
         rows.extend(page.rows().iter().map(|row| row.values.clone()));
     }
-    let timestamp = |value| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let timestamp = |value| Value::instant(value, TimeUnit::Microsecond, "UTC");
     assert_eq!(rows, [
         vec![Value::I64(9), timestamp(0), timestamp(10), timestamp(100), Value::Null],
         vec![Value::I64(9), timestamp(10), timestamp(20), timestamp(100), timestamp(200)],

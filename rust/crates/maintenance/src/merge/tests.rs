@@ -1247,7 +1247,7 @@ fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
         ("day", Value::DateDay(-2)),
         ("millis", Value::DateMilli(-1)),
         ("time", Value::Time { value: 100, unit: TimeUnit::Nanosecond, bit_width: 64 }),
-        ("timestamp", Value::Timestamp { value: -1067, unit: TimeUnit::Nanosecond, timezone: Some("America/New_York".into()) }),
+        ("timestamp", Value::instant(-1067, TimeUnit::Nanosecond, "America/New_York")),
         ("duration", Value::Duration { value: -3, unit: TimeUnit::Microsecond }),
         ("uuid", Value::Uuid([0xab; 16])),
         ("fixed_binary", Value::FixedSizeBinary(vec![4, 5, 6])),

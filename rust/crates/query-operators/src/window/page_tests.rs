@@ -258,8 +258,8 @@ async fn partition_hash_precedes_cross_unit_timestamp_equality() {
     use rtdb_value::logical::TimeUnit;
 
     let execution = execution(1);
-    let first = Value::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("UTC".into()) };
-    let second = Value::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: Some("UTC".into()) };
+    let first = Value::instant(i64::MAX, TimeUnit::Second, "UTC");
+    let second = Value::instant(0, TimeUnit::Millisecond, "UTC");
     let mut key = schema().fields()[0].clone();
     key.data_type = first.logical_type().join(&second.logical_type());
     let schema = Schema::new(vec![key]).unwrap();
@@ -502,7 +502,7 @@ async fn later_selected_window_key_checks_each_backing_layout_before_any_output(
 
 #[tokio::test]
 async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
-    let time = |value| Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let time = |value| Value::instant(value, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     partition_order_is_reused([time(-1), time(-1), time(-1), time(0)]).await;
 }
 

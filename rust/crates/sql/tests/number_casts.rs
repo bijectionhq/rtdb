@@ -85,8 +85,8 @@ async fn a_cast_to_real_refuses_a_value_that_it_cannot_hold() {
 
 #[tokio::test]
 async fn the_digits_of_a_temporal_type_cut_every_source_off() {
-    let instant = |value| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
-    let local = |value| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: None };
+    let instant = |value| Value::instant(value, TimeUnit::Microsecond, "UTC");
+    let local = |value| Value::timestamp(value, TimeUnit::Microsecond, None).unwrap();
     let day = 86_400_000_000;
     for (expression, expected) in [
         ("CAST(TIMESTAMP '1970-01-02 00:00:01.234567' AS TIMESTAMP(3))", local(day + 1_234_000)),

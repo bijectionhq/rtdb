@@ -121,7 +121,7 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         "xt/date-time" | "xt/local-date-time" | "xt/ldt" => {
             let timestamp = rtdb_value::sql_time::parse_sql_local_datetime(string(form)?)?;
             let value = rtdb_value::instant_text::Instant::new(timestamp.epoch_second(), timestamp.nano())?.as_micros()?.0;
-            Ok(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: None })
+            Value::timestamp(value, TimeUnit::Microsecond, None)
         }
         "xt/time" => {
             Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(string(form)?)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
@@ -135,7 +135,7 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
                 _ => None,
             };
             let instant = rtdb_value::sql_time::parse_sql_timestamp_instant(full_date.as_deref().unwrap_or(text), "UTC")?;
-            Ok(Value::Timestamp { value: instant.as_micros()?.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+            Ok(Value::instant(instant.as_micros()?.0, TimeUnit::Microsecond, "UTC"))
         }
         "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => {
             let text = string(form)?;
@@ -147,7 +147,7 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
             } else {
                 zone.to_string()
             };
-            Ok(Value::Timestamp { value: instant.as_micros()?.0, unit: TimeUnit::Microsecond, timezone: Some(timezone) })
+            Ok(Value::instant(instant.as_micros()?.0, TimeUnit::Microsecond, timezone))
         }
         "xt/duration" => {
             let IsoParts { months, days, nanos, components } = iso_interval(string(form)?)?;

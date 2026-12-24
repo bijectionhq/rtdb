@@ -121,7 +121,7 @@ fn mixed_gather_packs_borrowed_records_timestamps_and_lists_in_pick_order() {
     let memory = MemoryBudget::new(1 << 20);
     let values = [
         Value::Struct(StructFields::from([("a".into(), Value::I64(42))])),
-        Value::Timestamp { value: -1001, unit: TimeUnit::Millisecond, timezone: Some("Europe/Paris".into()) },
+        Value::instant(-1001, TimeUnit::Millisecond, "Europe/Paris"),
         Value::List(ListValue::from_f32(arrow_array::Float32Array::from(vec![None, Some(-0.0)]))),
         Value::Struct(StructFields::from([("b".into(), Value::Null)])),
     ];

@@ -185,7 +185,7 @@ mod equality_allocation_tests {
         let ty = LogicalType::Scalar(rtdb_value::logical::ScalarType::DateDay);
         let field = std::sync::Arc::new(rtdb_columnar::to_field("item", &ty).unwrap());
         let array = std::sync::Arc::new(arrow_array::Date32Array::from(vec![1]));
-        let packed = Value::List(rtdb_value::list_value::ListValue::from_scalar_arrow(field, array).unwrap());
+        let packed = Value::List(rtdb_value::list_value::ListValue::from_scalar_arrow(field, array).unwrap().unwrap());
         let packed = [packed];
         let scalar = [Value::list(vec![Value::DateDay(1)])];
         assert!(matches!(packed[0].list_view(), Some(rtdb_value::list_value::ListView::Scalars(_))));
@@ -195,7 +195,7 @@ mod equality_allocation_tests {
     }
 
     fn timestamp(value: i64, unit: rtdb_value::logical::TimeUnit, timezone: Option<&str>) -> Value {
-        Value::Timestamp { value, unit, timezone: timezone.map(str::to_owned) }
+        Value::timestamp(value, unit, timezone.map(str::to_owned)).unwrap()
     }
 
     fn wrapped(value: Value) -> Value {
@@ -276,7 +276,7 @@ mod join_hash_tests {
 
     #[test]
     fn values_equality_puts_together_share_a_hash() {
-        let timestamp = |value, unit, zone: Option<&str>| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
+        let timestamp = |value, unit, zone: Option<&str>| Value::timestamp(value, unit, zone.map(str::to_owned)).unwrap();
         let fields = |reversed: bool| {
             let fields = [("a".to_owned(), Value::F64(0.0)), ("b".to_owned(), Value::I64(1))];
             Value::Struct(if reversed { let [a, b] = fields; StructFields::from([b, a]) } else { StructFields::from(fields) })

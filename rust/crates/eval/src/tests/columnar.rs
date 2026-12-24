@@ -709,11 +709,7 @@ fn arrow_comparisons_keep_sql_nan_zero_and_temporal_semantics() {
         timezone: ZoneId::parse("Europe/Paris").unwrap(),
         ..test_ctx(&effects, &budget, &scope, &[])
     };
-    let timestamp = |value| Value::Timestamp {
-        value,
-        unit: TimeUnit::Second,
-        timezone: None,
-    };
+    let timestamp = |value| Value::timestamp(value, TimeUnit::Second, None).unwrap();
     for (values, literal) in [
         (
             vec![

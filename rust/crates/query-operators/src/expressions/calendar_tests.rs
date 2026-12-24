@@ -20,7 +20,7 @@ fn execution(timezone: &str) -> ExpressionExecution {
 }
 
 fn timestamp(value: i64, unit: TimeUnit, zone: Option<&str>) -> Value {
-    Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) }
+    Value::timestamp(value, unit, zone.map(str::to_owned)).unwrap()
 }
 
 fn field(id: u32, unit: TimeUnit, zone: Option<&str>) -> Field {

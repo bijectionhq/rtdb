@@ -276,7 +276,7 @@ fn a_change_row_shows_no_image_of_a_row_expired_at_its_batch() {
     let id = EntityId::Integer(2);
     let put = |title: &str, expires: i64| StoredOperation::Put(StructFields::from([
         ("title".into(), Value::Utf8(title.into())),
-        ("_expires".into(), Value::Timestamp { value: expires, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+        ("_expires".into(), Value::instant(expires, rtdb_value::logical::TimeUnit::Microsecond, "UTC")),
     ]));
     let event = |system_from: i64, operation| StoredEvent {
         admission: None,

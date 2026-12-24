@@ -51,7 +51,7 @@ fn flat_columns_copied_from_several_pages_encode_to_the_bytes_their_decoded_even
         if id % 5 == 3 { return Value::Null; }
         match name {
             "name" => Value::Utf8(format!("name-{id}")), "amount" => Value::F64(id as f64 * 1.5),
-            "at" => Value::Timestamp { value: id * 1_000, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) },
+            "at" => Value::instant(id * 1_000, TimeUnit::Microsecond, "UTC"),
             "flag" => Value::Bool(id % 2 == 0), "day" => Value::DateDay(id as i32), "blob" => Value::Binary(vec![id as u8; (id % 3) as usize]),
             "code" => Value::FixedSizeBinary(vec![id as u8; 4]),
             "price" => Value::Decimal(DecimalValue::new(i128::from(id * 101).to_be_bytes().to_vec(), 10, 2, 128).unwrap()),

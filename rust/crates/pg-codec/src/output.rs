@@ -83,7 +83,7 @@ pub fn encode_value(mut ty: PgType, format: Format, value: &Value, environment: 
         PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword => match value { Value::Utf8(value) => value.as_bytes().to_vec(), Value::Keyword(value) => value.as_str().as_bytes().to_vec(), _ => return Err(incompatible(ty, value)) },
         PgType::Numeric => { let Value::Decimal(decimal) = value else { return Err(incompatible(ty, value)); }; if binary { crate::binary::numeric_write(&decimal.unscaled, decimal.scale)? } else { decimal_text(decimal).into_bytes() } }
         PgType::Timestamp | PgType::TimestampTz => {
-            let Value::Timestamp { value, unit, timezone } = value else { return Err(incompatible(ty, value)); };
+            let Value::Timestamp { value, unit, timezone, .. } = value else { return Err(incompatible(ty, value)); };
             encode_timestamp(format, *value, *unit, timezone.as_deref(), ty == PgType::TimestampTz, environment)?
         }
         PgType::Date => {
@@ -381,7 +381,7 @@ fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
         Value::Keyword(value) => ("xt:keyword", value.as_str().into()), Value::Uuid(value) => ("xt:uuid", uuid::Uuid::from_bytes(*value).to_string()),
         Value::DateDay(days) => ("xt:date", date_text(i64::from(*days))?), Value::DateMilli(value) => ("xt:date", date_text(value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => ("xt:time", time_text(nanos(*value, *unit), false)?),
-        Value::Timestamp { value, unit, timezone } => (if timezone.is_some() { "xt:timestamptz" } else { "xt:timestamp" }, timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?),
+        Value::Timestamp { value, unit, timezone, .. } => (if timezone.is_some() { "xt:timestamptz" } else { "xt:timestamp" }, timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?),
         Value::Duration { value, unit } => ("xt:duration", duration_text(nanos(*value, *unit))),
         value @ (Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. }) => { let (months, days, nanos) = interval_parts(value)?; ("xt:interval", interval_text(months, days, nanos)) },
         _ => return Err(Anomaly::from_code(JSON_ENCODE, "Value has no pinned JSON representation")),

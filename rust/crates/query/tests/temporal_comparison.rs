@@ -8,7 +8,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
-fn timestamp(value: i64, zoned: bool) -> Value { Value::Timestamp { value, unit: TimeUnit::Second, timezone: zoned.then(|| "UTC".into()) } }
+fn timestamp(value: i64, zoned: bool) -> Value { Value::timestamp(value, TimeUnit::Second, zoned.then(|| "UTC".into())).unwrap() }
 fn field(id: u32, name: &str, data_type: LogicalType) -> Field { Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type } }
 fn context() -> Arc<QueryContext> { zoned_context("+02:00") }
 fn zoned_context(timezone: &str) -> Arc<QueryContext> {
@@ -152,7 +152,7 @@ async fn a_mixed_local_and_zoned_column_groups_alike_in_every_row_order() {
     let context = zoned_context("America/New_York");
     let instant = 1_772_955_000;
     let zoned = timestamp(instant, true);
-    let micros = Value::Timestamp { value: instant * 1_000_000, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let micros = Value::instant(instant * 1_000_000, TimeUnit::Microsecond, "UTC");
     let (skipped, shown) = (timestamp(1_772_937_000, false), timestamp(1_772_940_600, false));
     let is_zoned = |value: &Value| matches!(value, Value::Timestamp { timezone: Some(_), .. });
     let integer = LogicalType::Scalar(ScalarType::I64);

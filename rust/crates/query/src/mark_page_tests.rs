@@ -391,9 +391,7 @@ async fn spilled_timestamp_membership_preserves_the_typed_multiset() {
     use rtdb_value::logical::TimeUnit;
     use Value::{Bool, Null};
 
-    let timestamp = |value, zone: &str| Value::Timestamp {
-        value, unit: TimeUnit::Microsecond, timezone: Some(zone.into()),
-    };
+    let timestamp = |value, zone: &str| Value::instant(value, TimeUnit::Microsecond, zone);
     let probe_key = timestamp(-1_000_001, "America/New_York");
     let miss = timestamp(1_000_001, "America/New_York");
     let build_key = timestamp(-1_000_001, "UTC");
@@ -624,7 +622,7 @@ mod facts_tests {
         let _full = context.memory.reserve(context.memory.available_bytes()).unwrap();
         for unit in [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Microsecond, TimeUnit::Nanosecond] {
             for zone in [None, Some("America/New_York")] {
-                let timestamp = |value| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
+                let timestamp = |value| Value::timestamp(value, unit, zone.map(str::to_owned)).unwrap();
                 let logical = timestamp(0).logical_type().maybe();
                 let values = [timestamp(i64::MIN), timestamp(0), Value::Null, timestamp(i64::MAX)];
                 let field = Arc::new(rtdb_columnar::to_field("t", &logical).unwrap());

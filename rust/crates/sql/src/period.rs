@@ -55,5 +55,5 @@ pub(crate) fn instant_type() -> rtdb_value::logical::LogicalType {
 }
 
 pub(crate) fn timestamp_literal(value: i64) -> Expr {
-    Expr::Literal(rtdb_value::value::Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) })
+    Expr::Literal(rtdb_value::value::Value::instant(value, rtdb_value::logical::TimeUnit::Microsecond, "UTC"))
 }

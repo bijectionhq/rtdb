@@ -207,12 +207,6 @@ async fn native_sql_and_xtql_admit_unsigned_external_parameters_before_binding()
     for refused in [Value::U8(u8::MAX), Value::list(vec![Value::U8(u8::MAX)])] {
         assert_eq!(session.query_xtql("#(rel [{:v %}] [v])", vec![refused]).await.err().unwrap().code, rtdb_columnar::errors::UNSIGNED_RANGE);
     }
-    // No calendar date holds this local time.
-    let outside = Value::Timestamp { value: i64::MAX, unit: rtdb_value::logical::TimeUnit::Second, timezone: None };
-    for refused in [outside.clone(), Value::list(vec![outside])] {
-        assert_eq!(session.query_sql("SELECT ? AS v", vec![refused.clone()]).await.err().unwrap().code, rtdb_value::errors::INVALID_DATE);
-        assert_eq!(session.query_xtql("#(rel [{:v %}] [v])", vec![refused]).await.err().unwrap().code, rtdb_value::errors::INVALID_DATE);
-    }
     placed.stop().await;
 }
 
@@ -388,7 +382,7 @@ async fn capping_a_sealed_snapshot_token_preserves_the_cap_across_redemption() {
     let before = rows(reader.query_sql("SELECT SNAPSHOT_TOKEN", vec![]).await.unwrap()).await;
     placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(20))])]).await;
     let latest = rows(reader.query_sql("SELECT SNAPSHOT_TOKEN", vec![]).await.unwrap()).await;
-    let at = Value::Timestamp { value: first.system_time.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let at = Value::instant(first.system_time.0, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     let capped = rows(reader.query_sql(
         "SETTING SNAPSHOT_TOKEN=?, SNAPSHOT_TIME=? SELECT value, SNAPSHOT_TOKEN FROM docs FOR ALL VALID_TIME",
         vec![latest[0][0].clone(), at],
@@ -452,11 +446,7 @@ async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_ti
         "SETTING SNAPSHOT_TOKEN=?, CLOCK_TIME=TIMESTAMP '2025-01-02T03:04:05Z' SELECT value, CURRENT_TIMESTAMP FROM docs FOR ALL VALID_TIME",
         vec![Value::Utf8(first_token.clone())],
     ).await.unwrap()).await;
-    assert_eq!(combined_clock, [vec![Value::I64(10), Value::Timestamp {
-        value: rtdb_value::sql_time::parse_sql_timestamp_instant("2025-01-02T03:04:05Z", "UTC").unwrap().as_micros().unwrap().0,
-        unit: rtdb_value::logical::TimeUnit::Microsecond,
-        timezone: Some("Z".into()),
-    }]]);
+    assert_eq!(combined_clock, [vec![Value::I64(10), Value::instant(rtdb_value::sql_time::parse_sql_timestamp_instant("2025-01-02T03:04:05Z", "UTC").unwrap().as_micros().unwrap().0, rtdb_value::logical::TimeUnit::Microsecond, "Z")]]);
 
     let begin = |snapshot_token, snapshot_time| TransactionSettings {
         access: Some(AccessSettings::ReadOnly(ReadOnlySettings {
@@ -1026,7 +1016,7 @@ async fn a_table_of_wide_heterogeneous_documents_stays_queryable_within_its_budg
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let leaf = |i: i64| match i % 6 {
         0 => Value::I64(i), 1 => Value::Utf8(format!("s{i}")), 2 => Value::F64(i as f64 / 3.0), 3 => Value::Bool(i % 4 == 0),
-        4 => Value::Timestamp { value: i * 1_000_000, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some(format!("+{:02}:00", i % 12)) },
+        4 => Value::instant(i * 1_000_000, rtdb_value::logical::TimeUnit::Microsecond, format!("+{:02}:00", i % 12)),
         _ => Value::Keyword(rtdb_value::id::Keyword::from_name(&format!("k{i}"))),
     };
     for i in 0..60 {
@@ -1122,7 +1112,7 @@ async fn wide_heterogeneous_documents_flush_and_delete_across_blocks() {
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let leaf = |i: i64| match i % 5 {
         0 => Value::I64(i), 1 => Value::Utf8(format!("s{i}")), 2 => Value::F64(i as f64 / 3.0), 3 => Value::Bool(i % 4 == 0),
-        _ => Value::Timestamp { value: i * 1_000_000, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some(format!("+{:02}:00", i % 12)) },
+        _ => Value::instant(i * 1_000_000, rtdb_value::logical::TimeUnit::Microsecond, format!("+{:02}:00", i % 12)),
     };
     let nested = |i: i64| (0..3).fold(leaf(i), |inner, depth| Value::Struct(StructFields::from([(format!("f{i}_{depth}"), inner), (format!("g{i}_{depth}"), Value::list(vec![leaf(i + depth), leaf(i + depth + 1)]))])));
     let documents = (0..80).map(|i| StructFields::from([
@@ -1380,7 +1370,7 @@ async fn a_set_based_update_rewrites_exactly_the_rows_whose_assigned_values_diff
         let placed = placed().await;
         let node = &placed.node;
         let mut session = node.session("rtdb", placed::principal().await).unwrap();
-        let instant = |micros: i64| Value::Timestamp { value: micros, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+        let instant = |micros: i64| Value::instant(micros, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
         let row = |id: i64, f: Value, t: Value, n: Value, ts: Value, d: Value| StructFields::from([("_id".into(), Value::I64(id)), ("f".into(), f), ("t".into(), t), ("n".into(), n), ("ts".into(), ts), ("d".into(), d)]);
         let documents = vec![
             row(1, Value::F64(1.5), Value::Utf8("a".into()), Value::I64(1), instant(1_000), Value::DateDay(18_000)),
@@ -1423,7 +1413,7 @@ async fn an_updated_row_is_valid_from_the_transaction_time_to_the_end_of_the_ver
         let placed = placed().await;
         let node = &placed.node;
         let mut session = node.session("rtdb", placed::principal().await).unwrap();
-        let instant = |time: Timestamp| Value::Timestamp { value: time.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+        let instant = |time: Timestamp| Value::instant(time.0, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
         let row = |id: i64, value: i64| StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), Value::I64(value))]);
         let (start, end) = (Timestamp(0), Timestamp(10_000_000_000));
         let bounded = session.state_mut().execute_tx(vec![put_rows(node, "spans", vec![row(1, 10)], Some(start), Some(end)).into()], AutonomousTxOptions::default()).await.unwrap();
@@ -1637,7 +1627,7 @@ async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_ba
     assert_eq!(rows(session.query_sql(reverse, vec![]).await.unwrap()).await, [vec![Value::I64(1)], vec![Value::I64(6)]]);
 
     let old = "SELECT _id FROM orders FOR SYSTEM_TIME AS OF ? WHERE customer = 'a' ORDER BY priority, _id LIMIT 2";
-    let at = Value::Timestamp { value: past.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let at = Value::instant(past.0, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     assert_eq!(rows(session.query_sql(old, vec![at]).await.unwrap()).await, [vec![Value::I64(1)], vec![Value::I64(2)]]);
 
     drop(session);
@@ -1655,11 +1645,7 @@ async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_tim
     )
     .await;
 
-    let instant = |value, zone: &str| Value::Timestamp {
-        value,
-        unit: rtdb_value::logical::TimeUnit::Microsecond,
-        timezone: Some(zone.into()),
-    };
+    let instant = |value, zone: &str| Value::instant(value, rtdb_value::logical::TimeUnit::Microsecond, zone);
     let row = |id, micros| {
         StructFields::from([
             ("_id".into(), Value::I64(id)),
@@ -1791,7 +1777,7 @@ async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
 
     let query = "SELECT payload, _id FROM orders FOR SYSTEM_TIME AS OF ? WHERE customer = 'a'
                  ORDER BY priority, _id LIMIT 3 OFFSET 1";
-    let at = Value::Timestamp { value: past.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let at = Value::instant(past.0, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     assert_eq!(rows(session.query_sql(query, vec![at]).await.unwrap()).await, [
         vec![Value::Utf8("second".into()), Value::I64(3)],
         vec![Value::Utf8("third".into()), Value::I64(1)],
@@ -1799,12 +1785,12 @@ async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
     ]);
     let query = "SELECT payload, _id FROM orders FOR SYSTEM_TIME AS OF ? WHERE customer = 'a'
                  AND payload <> 'second' ORDER BY priority, _id LIMIT 1 OFFSET 1";
-    let at = Value::Timestamp { value: past.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let at = Value::instant(past.0, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     assert_eq!(rows(session.query_sql(query, vec![at]).await.unwrap()).await,
         [vec![Value::Utf8("third".into()), Value::I64(1)]]);
     let query = "SELECT detail, _id FROM orders FOR SYSTEM_TIME AS OF ? WHERE customer = 'a'
                  ORDER BY priority, _id LIMIT 3 OFFSET 1";
-    let at = Value::Timestamp { value: past.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let at = Value::instant(past.0, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     let record = |a, b| Value::Struct(StructFields::from([("a".into(), a), ("b".into(), b)]));
     assert_eq!(rows(session.query_sql(query, vec![at]).await.unwrap()).await, [
         vec![record(Value::Null, Value::I64(2)), Value::I64(3)],
@@ -1927,7 +1913,7 @@ async fn ordered_index_retires_erased_keys_and_a_dropped_and_recreated_index_ser
     let retained = [vec![Value::I64(2)], vec![Value::I64(1)]];
     assert_eq!(rows(session.query_sql(query, vec![]).await.unwrap()).await, retained);
     let history = "SELECT _id FROM orders FOR SYSTEM_TIME AS OF ? WHERE customer >= 'a' ORDER BY customer, _id LIMIT 2";
-    let at = Value::Timestamp { value: original.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let at = Value::instant(original.0, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     assert_eq!(rows(session.query_sql(history, vec![at]).await.unwrap()).await, [vec![Value::I64(2)]]);
 
     index_sql(&mut session, "DROP INDEX orders_key").await;
