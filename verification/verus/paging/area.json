@@ -51,7 +51,7 @@
         {
           "file": "rust/crates/value/src/page_merge.rs",
           "find": "            let behind = is_behind(&stop, &row.0, &before);",
-          "replace": "            let behind = false;"
+          "replace": "            let behind = is_behind(&None, &row.0, &before);"
         }
       ],
       "expect": [
