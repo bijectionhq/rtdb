@@ -170,8 +170,8 @@ proof fn a_definition_is_in_front(whole: Seq<u8>, rest: Seq<u8>)
 
 /// The next four bytes as a big-endian number.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(n) ==> taken((*old(input))@, 4) matches Some((field, rest))
-        && n == be_number(field) && rest == (*final(input))@,
+    out matches Some(n) ==> (taken((*old(input))@, 4) matches Some((field, rest))
+        && n == be_number(field) && rest == (*final(input))@),
     out is None ==> taken((*old(input))@, 4) is None,
 ))]
 fn number(input: &mut &[u8]) -> Option<u32> {
@@ -256,7 +256,7 @@ pub(super) fn gap(length: usize) -> usize { (8 - length % 8) % 8 }
         Some(schema) => 32 + schema + gap_of(schema as int),
         None => 24,
     }),
-    out is None ==> schema matches Some(schema) && (schema > u32::MAX || 32 + schema + gap_of(schema as int) > usize::MAX),
+    out is None ==> (schema matches Some(schema) && (schema > u32::MAX || 32 + schema + gap_of(schema as int) > usize::MAX)),
 ))]
 pub(super) fn head_length(schema: Option<usize>) -> Option<usize> {
     match schema {
