@@ -1,0 +1,169 @@
+{
+  "summary": "A write names each row that it holds, with the key it was put under, for a write just decided and for one moved to a later position. A decision that read an older head compares its reads with these names, so a row that the write changed is never missed.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
+    "rust/crates/tx/src/transact/state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::touch::TableTouch::none": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::TableTouch::everywhere": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::TableTouch::row": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::TableTouch::forget_rows": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::TableTouch::names": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::TableTouch::names_key_in": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::TableTouch::iids": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::TableTouch::reach": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::TableTouch::reaches_row": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::TableTouch::reaches_table": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::TableTouch::of_the_table": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::touch::rows_walk": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+    "proof::iid::Iid::eq": "rust/crates/value/src/iid_order.rs",
+    "proof::iid::Iid::partial_cmp": "rust/crates/value/src/iid_order.rs",
+    "proof::iid::Iid::cmp": "rust/crates/value/src/iid_order.rs",
+    "proof::iid_order::iids_are_ordered": "rust/crates/value/src/iid_order.rs",
+    "proof::laws::no_written_row_is_left_out": "verification/verus/write_touch/laws.rs",
+    "proof::laws::a_row_that_is_not_reached_reads_the_same": "verification/verus/write_touch/laws.rs",
+    "proof::laws::a_moved_write_names_its_new_rows": "verification/verus/write_touch/laws.rs"
+  },
+  "controls": {
+    "a_deleted_row_is_left_out": {
+      "defect": "A row that the write deleted or erased is not in the touched set.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "            RowKey::Keyless => None,\n        };",
+          "replace": "            RowKey::Keyless => return,\n        };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_delete_hides_the_key": {
+      "defect": "A row that is put and then deleted in one write loses its key, so a range that would have held it does not see it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "            self.rows.insert(iid, Some(first));\n",
+          "replace": "            let _ = first;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_key_without_an_order_is_silent": {
+      "defect": "A put whose key has no byte order does not reach the ranges.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "                self.unordered = true;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_misses_the_key_it_holds": {
+      "defect": "A range that holds the key of a put is answered as unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "                    return true;\n",
+          "replace": "                    return false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "names_key_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_old_rows_stay": {
+      "defect": "A moved write keeps the rows it had at its old position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "pub(super) fn forget_rows(&mut self) { self.rows = BTreeMap::new(); }",
+          "replace": "pub(super) fn forget_rows(&mut self) {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "forget_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_write_reaches_no_row": {
+      "defect": "A write that may have changed every row does not reach the row that a decision read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "{ self.reach(self.names(iid)).row() }",
+          "replace": "{ self.names(iid) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "reaches_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_step_promises_no_row": {
+      "defect": "The step no longer says which rows it leaves, so the law about every row falls.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "old(self).stands() ==> final(self).stands() && final(self).at() == with_row(old(self).at(), iid, key),",
+          "replace": "old(self).stands() ==> final(self).stands(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/write_touch/laws.rs",
+          "function": "no_written_row_is_left_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ids_compare_backwards": {
+      "defect": "A map of rows is searched in another order than the one it was built in.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/iid_order.rs",
+          "find": "self.0.cmp(&other.0)",
+          "replace": "other.0.cmp(&self.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/iid_order.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

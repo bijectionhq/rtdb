@@ -1227,7 +1227,7 @@ impl RebindableAppend {
                 }
                 AdapterTableRebind::Changes { .. } => {
                     let table_iids = lineage_keys.table(&table_meta.table);
-                    let mut new_rows = BTreeMap::new();
+                    let mut new_rows = Vec::with_capacity(table_meta.rows.len());
                     for row in table_meta.rows {
                         let MeasuredCensusKind::ChangesPut { mut key, pos_offset, counter_value, size } = row.kind else {
                             return Ok(None);
@@ -1252,7 +1252,7 @@ impl RebindableAppend {
                                 valid_time: from_commit, ordinal: row.ordinal,
                             });
                         }
-                        new_rows.entry(iid).or_insert_with(|| Some(key));
+                        new_rows.push((iid, key));
                     }
                     footprint.rebind_table_rows(&table_meta.table, new_rows);
                 }

@@ -1,9 +1,12 @@
 #![allow(clippy::disallowed_types, reason = "Positions are looked up by key. Only pruning walks them, and it keeps each entry by its own position.")]
 
 mod reach;
+mod touch;
 
 use super::*;
-use reach::{Marks, Newest, Reach};
+use crate::live::IndexBatch;
+use reach::{Marks, Newest};
+pub(super) use touch::{RowKey, TableTouch};
 
 /// What one staged write at `position` changed, as a read set fetched below it sees: per table, the entities it wrote,
 /// each with the `_id` key bytes of its put. A table the write names without rows, or whose ids have no byte order, it
@@ -15,20 +18,42 @@ pub struct ReadFootprint {
     pub(super) tables: Option<BTreeMap<TableRef, TableTouch>>,
 }
 
-/// One table's part of a [`ReadFootprint`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct TableTouch {
-    /// The write may have changed any row of the table.
-    pub(super) whole: bool,
-    /// The write included a put whose `_id` has no byte order, so range/seek reads may be affected while `rows` remains exact for point reads.
-    pub(super) whole_ranges: bool,
-    /// Each entity written, with the `_id` key bytes its put carried.
-    pub(super) rows: BTreeMap<Iid, Option<Vec<u8>>>,
+/// The `_id` column of a batch whose puts all have binary ids, read without a cell map for each row.
+struct BinaryIds<'a> {
+    operations: &'a arrow_array::UnionArray,
+    put: i8,
+    ids: &'a arrow_array::BinaryArray,
 }
 
-impl TableTouch {
-    /// What the write did to the table for a read that asks for rows of which it names one iff `named`.
-    fn reach(&self, named: bool) -> Reach { Reach { whole: self.whole, unordered: self.whole_ranges, named } }
+impl<'a> BinaryIds<'a> {
+    fn of(batch: &'a IndexBatch) -> Option<Self> {
+        use arrow_array::Array as _;
+        let operations = batch.arrow().column_by_name("op")?.as_any().downcast_ref::<arrow_array::UnionArray>()?;
+        let arrow_schema::DataType::Union(fields, arrow_schema::UnionMode::Dense) = operations.data_type() else { return None };
+        let (put, _) = fields.iter().find(|(_, field)| field.name() == "put")?;
+        let puts = operations.child(put).as_any().downcast_ref::<arrow_array::StructArray>()?;
+        let slot = puts.fields().iter().position(|field| field.name() == "_id")?;
+        let ids = puts.column(slot).as_any().downcast_ref::<arrow_array::BinaryArray>()?;
+        Some(Self { operations, put, ids })
+    }
+
+    /// The key of the put at `row`.
+    fn key(&self, row: usize) -> RowKey {
+        use arrow_array::Array as _;
+        if self.operations.type_id(row) != self.put { return RowKey::Keyless; }
+        let offset = self.operations.value_offset(row);
+        if self.ids.is_null(offset) { RowKey::Unordered } else { RowKey::Ordered(self.ids.value(offset).to_vec()) }
+    }
+}
+
+/// The key of the put at `row`, whatever the type of its `_id`.
+fn stored_key(batch: &IndexBatch, row: usize, identity: &[String]) -> Result<RowKey> {
+    let event = batch.view().read_event_with_put_columns(row, Some(identity))?;
+    let StoredOperation::Put(cells) = &event.operation else { return Ok(RowKey::Keyless) };
+    Ok(match cells.get("_id") {
+        Some(id) => index_key(id).map_or(RowKey::Unordered, |key| RowKey::Ordered(key.to_vec())),
+        None => RowKey::Keyless,
+    })
 }
 
 impl ReadFootprint {
@@ -40,55 +65,21 @@ impl ReadFootprint {
         let identity = ["_id".to_owned()];
         let mut tables = BTreeMap::new();
         for (table, staged) in write.tables() {
-            let touch: &mut TableTouch = tables.entry(table.clone()).or_default();
-            let Some(batch) = staged.batch() else {
-                touch.whole = true;
-                continue;
-            };
-            // Fast path: read BinaryArray `_id` column directly without allocating a cell map per row.
-            use arrow_array::Array as _;
-            let fast = batch.arrow().column_by_name("op")
-                .and_then(|col| col.as_any().downcast_ref::<arrow_array::UnionArray>())
-                .and_then(|union| {
-                    let arrow_schema::DataType::Union(fields, arrow_schema::UnionMode::Dense) = union.data_type() else { return None };
-                    let (tag, _) = fields.iter().find(|(_, field)| field.name() == "put")?;
-                    let put = union.child(tag).as_any().downcast_ref::<arrow_array::StructArray>()?;
-                    let slot = put.fields().iter().position(|field| field.name() == "_id")?;
-                    let ids = put.column(slot).as_any().downcast_ref::<arrow_array::BinaryArray>()?;
-                    Some((union, tag, ids))
-                });
-            if let Some((union, put_tag, ids)) = fast {
-                let headers = batch.headers();
-                for (row, header) in headers.iter().enumerate() {
-                    let key = if header.op == EventOp::Put && union.type_id(row) == put_tag {
-                        let offset = union.value_offset(row);
-                        if ids.is_null(offset) { None } else { Some(ids.value(offset).to_vec()) }
-                    } else {
-                        None
+            let mut touch = TableTouch::none();
+            if let Some(batch) = staged.batch() {
+                let binary = BinaryIds::of(batch);
+                for (row, header) in batch.headers().iter().enumerate() {
+                    let key = match (header.op, &binary) {
+                        (EventOp::Put, Some(ids)) => ids.key(row),
+                        (EventOp::Put, None) => stored_key(batch, row, &identity)?,
+                        (EventOp::Delete | EventOp::Erase | EventOp::Redacted, _) => RowKey::Keyless,
                     };
-                    let kept = touch.rows.entry(header.iid).or_default();
-                    if kept.is_none() { *kept = key; }
+                    touch.row(header.iid, key);
                 }
-                continue;
+            } else {
+                touch.everywhere();
             }
-            for row in 0..batch.len() {
-                let event = batch.view().read_event_with_put_columns(row, Some(&identity))?;
-                let key = match &event.operation {
-                    StoredOperation::Put(cells) => match cells.get("_id") {
-                        Some(id) => match index_key(id) {
-                            Some(key) => Some(key.to_vec()),
-                            None => {
-                                touch.whole_ranges = true;
-                                None
-                            }
-                        },
-                        None => None,
-                    },
-                    StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
-                };
-                let kept = touch.rows.entry(event.iid).or_default();
-                if kept.is_none() { *kept = key; }
-            }
+            tables.insert(table.clone(), touch);
         }
         Ok(Self { position, tables: Some(tables) })
     }
@@ -102,12 +93,13 @@ impl ReadFootprint {
     /// Rebinds this footprint to `position` when order-rebinding a write whose row identities did not change.
     pub fn rebind_position(&mut self, position: u64) { self.position = position; }
 
-    /// Replaces the tracked row keys of `table` after an order rebind changed that table's `_id` / `iid` values.
-    pub fn rebind_table_rows(&mut self, table: &TableRef, rows: BTreeMap<Iid, Option<Vec<u8>>>) {
+    /// Names the rows of `table` again after an order rebind gave each of them a new `_id` and iid.
+    pub fn rebind_table_rows(&mut self, table: &TableRef, rows: impl IntoIterator<Item = (Iid, Vec<u8>)>) {
         if let Some(tables) = &mut self.tables
             && let Some(touch) = tables.get_mut(table)
         {
-            touch.rows = rows;
+            touch.forget_rows();
+            for (iid, key) in rows { touch.row(iid, RowKey::Ordered(key)); }
         }
     }
 
@@ -118,22 +110,21 @@ impl ReadFootprint {
 
     /// Whether the write may have changed the entity `iid` of `table`.
     pub(super) fn meets_row(&self, table: &TableRef, iid: Iid) -> bool {
-        self.meets(table, |touch| touch.reach(touch.rows.contains_key(&iid)).row())
+        self.meets(table, |touch| touch.reaches_row(&iid))
     }
 
     /// Whether the write may have changed which rows of `table` a key range `[lo, hi)` holds, or any of `held`.
     pub(super) fn meets_range(&self, table: &TableRef, lo: &[u8], hi: &[u8], held: &[(Vec<u8>, Vec<StoredEvent>)]) -> bool {
-        let within = |key: &[u8]| rtdb_value::index_key::KeySpan::new(lo, hi).holds(key);
         self.meets(table, |touch| {
-            let named = touch.rows.values().any(|key| key.as_deref().is_some_and(within))
-                || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)));
+            let named = touch.names_key_in(rtdb_value::index_key::KeySpan::new(lo, hi))
+                || held.iter().any(|(_, events)| events.iter().any(|event| touch.names(&event.iid)));
             touch.reach(named).keys()
         })
     }
 
     /// Whether the write wrote any row of `table`.
     pub(super) fn meets_table(&self, table: &TableRef) -> bool {
-        self.meets(table, |touch| touch.reach(!touch.rows.is_empty()).keys())
+        self.meets(table, TableTouch::reaches_table)
     }
 }
 
@@ -206,7 +197,7 @@ impl FootprintIndex {
             return;
         };
         for (table, touch) in tables {
-            let reach = touch.reach(!touch.rows.is_empty());
+            let reach = touch.of_the_table();
             if !reach.keys() { continue; }
             let held = if let Some(held) = self.tables.get_mut(table) {
                 held
@@ -215,7 +206,7 @@ impl FootprintIndex {
             };
             held.marks.record(reach, pos);
             if *table == receipts { continue; }
-            for &iid in touch.rows.keys() {
+            for &iid in touch.iids() {
                 held.rows.entry(iid).or_insert_with(|| {
                     self.row_entries += 1;
                     Newest::default()

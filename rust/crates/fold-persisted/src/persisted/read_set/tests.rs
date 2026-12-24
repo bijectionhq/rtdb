@@ -274,7 +274,10 @@ fn the_newest_version_covering_the_valid_time_is_visible() {
 }
 
 fn footprint(position: u64, table: &TableRef, rows: &[(u8, Option<&[u8]>)]) -> ReadFootprint {
-    let touch = TableTouch { whole: false, whole_ranges: false, rows: rows.iter().map(|(iid, key)| (Iid([*iid; 16]), key.map(<[u8]>::to_vec))).collect() };
+    let mut touch = TableTouch::none();
+    for (iid, key) in rows {
+        touch.row(Iid([*iid; 16]), key.map_or(RowKey::Keyless, |key| RowKey::Ordered(key.to_vec())));
+    }
     ReadFootprint { position, tables: Some(BTreeMap::from([(table.clone(), touch)])) }
 }
 
