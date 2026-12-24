@@ -10292,3 +10292,4 @@ verification/verus/told/laws.rs	-	verus	keep	r-w1-core	What was written is what 
 verification/verus/told/laws.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 verification/verus/told/proof.rs	-	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 verification/verus/told/proof.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/history/src/frame_header/opening.rs	header_image	verus	keep	r-w1-core	The opening of a frame gives its leaf and its header back (header_image)	design	active

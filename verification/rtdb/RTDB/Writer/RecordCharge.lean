@@ -12,7 +12,7 @@ transcribed here for a continuing frame that is neither an idle beacon, a genesi
 
 * the stored record (`charge::pack`, read by `charge::stored`): the 12-byte `RTDB-RECORD` mark, a 4-byte opening
   length, the opening and the sealed unit;
-* the opening (`FrameOpening::encode`, rust/crates/history/src/frame_header.rs): the 32-byte record leaf, then
+* the opening (`FrameOpening::encode`, rust/crates/history/src/frame_header/opening.rs): the 32-byte record leaf, then
   `FrameHeader::encode`: version, variant, segment (16), hiding digest (32) and tag byte, 51 bytes, then 8 for a
   committed time, 8 for a nonzero version offset, and 33 for a restore commitment (untimed only);
 * the sealed unit (`RecordPayload::seal`, rust/crates/unit-store/src/record_payload.rs; `unit::seal`,

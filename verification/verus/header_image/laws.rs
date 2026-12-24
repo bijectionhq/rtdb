@@ -2,7 +2,7 @@
 
 use crate::{
     SegmentId, birth::{Birth, DatabaseClass}, birth_image::{BirthRecord, imaged, said}, commitment::named,
-    coord::{DatabaseId, WriterEpoch}, coordinates::FrameCoordinates, header::*, layout::*, statement::*, wire::*,
+    coord::{DatabaseId, WriterEpoch}, coordinates::FrameCoordinates, header::*, layout::*, opening::*, statement::*, wire::*,
 };
 use vstd::prelude::*;
 
@@ -99,6 +99,27 @@ fn an_extension_keeps_its_bytes(encoded: &[u8]) {
     }
     if let Ok(bytes) = header.encode() {
         assert(bytes@ == encoded@);
+    }
+}
+
+// LAW: an opening gives its leaf and its header back, and no leaf passes for a part of the header.
+fn an_opening_gives_back_its_leaf(opening: FrameOpening) {
+    if opening.header.requires_extension() { return; }
+    let Ok(bytes) = opening.encode() else { return; };
+    let read = FrameOpening::decode(bytes.as_slice());
+    proof {
+        if let Ok(again) = read {
+            assert(again.record_leaf@ == opening.record_leaf@);
+            let (one, other, header) = (opening.header, again.header, bytes@.skip(32));
+            assert(other.readable()) by {
+                if !other.readable() {
+                    let sheet = choose|sheet: Sheet<'_>| #[trigger] says(one, sheet) && sheet.admitted() && sheet.image() == header;
+                    assert(sheet.image() != header);
+                }
+            }
+            no_two_headers_share_their_bytes(one, other, header);
+            assert(alike(one, other));
+        }
     }
 }
 

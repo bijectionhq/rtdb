@@ -166,9 +166,11 @@ mod idle;
 mod idle_bound;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
+mod opening;
 mod split_history;
 mod wire;
 pub use idle::{IdleRound, RoundJudge};
+pub use opening::FrameOpening;
 pub use split_history::{IdleRefusal, SplitHistory, split_history};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -312,41 +314,9 @@ impl FrameHeader {
     }
 }
 
-/// An opening that can be held after the record's salt and plaintext are erased.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FrameOpening {
-    pub header: FrameHeader,
-    pub record_leaf: [u8; 32],
-}
-
 impl FrameOpening {
     pub const MIN_CONTINUING_BYTES: usize = 32 + FrameHeader::MIN_CONTINUING_BYTES;
     pub const MIN_GENESIS_BYTES: usize = 32 + FrameHeader::MIN_GENESIS_BYTES;
-
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        let mut bytes = self.record_leaf.to_vec();
-        bytes.extend(self.header.encode()?);
-        Ok(bytes)
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        Self::decode_with(bytes, FrameHeader::decode)
-    }
-
-    pub fn decode_with(bytes: &[u8], decode: impl FnOnce(&[u8]) -> Result<FrameHeader>) -> Result<Self> {
-        let (record_leaf, header) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
-        Ok(Self { header: decode(header)?, record_leaf: *record_leaf })
-    }
-
-    pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {
-        let (record_leaf, header) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
-        Ok(Self { header: FrameHeader::decode_genesis(header)?, record_leaf: *record_leaf })
-    }
-
-    pub fn decode_continuing(bytes: &[u8]) -> Result<Self> {
-        let (record_leaf, header) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
-        Ok(Self { header: FrameHeader::decode_continuing(header)?, record_leaf: *record_leaf })
-    }
 
     pub fn commitment(&self) -> Result<[u8; 32]> {
         self.header.commitment(&self.record_leaf)

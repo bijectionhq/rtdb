@@ -120,6 +120,8 @@ mod header;
 mod layout;
 #[path = "../../../rust/crates/history/src/frame_header/wire.rs"]
 mod wire;
+#[path = "../../../rust/crates/history/src/frame_header/opening.rs"]
+mod opening;
 mod frame_header {
     pub use crate::coordinates::{FrameCoordinates, FrameStream};
     pub(crate) use crate::version_line::alignment;

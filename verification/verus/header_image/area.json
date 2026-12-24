@@ -39,7 +39,13 @@
     "proof::laws::no_two_headers_share_their_bytes": "verification/verus/header_image/laws.rs",
     "proof::laws::what_was_written_is_what_is_read": "verification/verus/header_image/laws.rs",
     "proof::laws::a_created_genesis_is_read": "verification/verus/header_image/laws.rs",
-    "proof::laws::an_extension_keeps_its_bytes": "verification/verus/header_image/laws.rs"
+    "proof::laws::an_extension_keeps_its_bytes": "verification/verus/header_image/laws.rs",
+    "proof::opening::parted": "rust/crates/history/src/frame_header/opening.rs",
+    "proof::opening::FrameOpening::encode": "rust/crates/history/src/frame_header/opening.rs",
+    "proof::opening::FrameOpening::decode": "rust/crates/history/src/frame_header/opening.rs",
+    "proof::opening::FrameOpening::decode_genesis": "rust/crates/history/src/frame_header/opening.rs",
+    "proof::opening::FrameOpening::decode_continuing": "rust/crates/history/src/frame_header/opening.rs",
+    "proof::laws::an_opening_gives_back_its_leaf": "verification/verus/header_image/laws.rs"
   },
   "controls": {
     "an_offset_of_zero_is_read": {
@@ -378,6 +384,108 @@
         {
           "file": "rust/crates/history/src/frame_header/wire.rs",
           "function": "idle_commitment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_leaf_is_written": {
+      "defect": "The opening names a leaf that the record does not have, so the seal commits to nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "find": "Framing::new(&self.record_leaf)",
+          "replace": "Framing::new(&[0u8; 32])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_leaf_is_parted": {
+      "defect": "An opening shorter than its leaf stops the reader instead of being refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "find": "if bytes.len() < 32 {",
+          "replace": "if bytes.len() < 31 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "function": "parted",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_continuing_opening_passes_for_a_genesis": {
+      "defect": "A pack that names a genesis accepts a frame without a birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "find": "match FrameHeader::decode_genesis(header) {",
+          "replace": "match FrameHeader::decode(header) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "function": "decode_genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_genesis_opening_passes_for_a_continuing_one": {
+      "defect": "A birth is replayed in the middle of a log.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "find": "match FrameHeader::decode_continuing(header) {",
+          "replace": "match FrameHeader::decode(header) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "function": "decode_continuing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_leaf_is_refused": {
+      "defect": "Bytes that hold the leaf are called cut, so a refusal no longer says what is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "find": "if bytes.len() < 32 {",
+          "replace": "if bytes.len() <= 32 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "function": "parted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_good_opening_is_refused": {
+      "defect": "The opening of a continuing frame that a writer sealed is refused, and the log cannot be replayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "find": "match FrameHeader::decode(header) {",
+          "replace": "match FrameHeader::decode_genesis(header) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "function": "decode",
           "category": "postcondition not satisfied"
         }
       ]
