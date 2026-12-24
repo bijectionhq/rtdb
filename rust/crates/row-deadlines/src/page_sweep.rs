@@ -21,7 +21,7 @@ use std::{collections::BTreeSet, convert::Infallible, sync::{Mutex, MutexGuard, 
 use logkeeper_contract::{Head, HeadVersion, Refusal, Versioned, WriteError, effects::{Monotonic, Tick}};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::plan::{drive, lent};
-use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots};
+use rtdb_log::{DatabaseLog, deadline::{HeadRoots, RowDeadlineRoots}};
 use rtdb_store::register::{self, ListContinuation, Tag};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -166,7 +166,7 @@ impl State {
             Act::Move(head) => {
                 let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
                 if annex.has_pending_row_deadline_append() { return Ok(Told::NotNow); }
-                match log.compare_row_deadline_roots(head, annex.row_deadlines).await {
+                match log.publish_head_roots(HeadRoots::of(head).map_err(rtdb_log::log_error)?).await {
                     Ok(moved) => {
                         let at = moved.version.0;
                         Told::Head(moved, at)

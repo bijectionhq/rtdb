@@ -13,7 +13,7 @@
         "rust/crates/log/src/restorable_floor.rs"
       ],
       "require": {
-        "a floor raise carries its physical bound into the same annex write": "self\\.install_restorable_floor\\(observed, floor, at, Some\\(at\\)\\)\\.await[\\s\\S]*?annex\\.floor = floor;\\s+annex\\.floor_lsn = archive_boundary;\\s+match self\\.resend_annex\\(sends,\\s*&head, annex\\)"
+        "a floor raise carries its physical bound into the same annex write": "self\\.install_restorable_floor\\(observed, floor, at, Some\\(at\\)\\)\\.await[\\s\\S]*?annex\\.floor = floor;\\s+annex\\.floor_lsn = archive_boundary;\\s+match self\\.resend_annex\\(sends,\\s*open\\)"
       }
     },
     {

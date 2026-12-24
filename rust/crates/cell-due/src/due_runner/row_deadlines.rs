@@ -5,7 +5,7 @@ use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_row_deadlines::{ErasedPlaces, ErasedRows, EventTimer, LaneHistory, RowDeadlineIndex, RowDeadlineTimer, TimerId};
 use rtdb_history::{row_deadline::RowRange, succession::{Succession, Timers, timers}};
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, KeptHistory, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
+use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, HeadRoots, KeptHistory, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneWork}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
@@ -287,7 +287,7 @@ async fn clear_unselected(registers: &DueStore, log: &DatabaseLog, pool: &Pool, 
         // A selected move freezes the head, so nothing can publish then. Otherwise the head moves first, as in a review.
         if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_none() {
             let before = observed.version;
-            match log.compare_row_deadline_roots(observed, annex.row_deadlines).await {
+            match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?).await {
                 Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => {}
                 Ok(_) | Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. })) => continue,
                 Err(error) => return Err(rtdb_log::write_error(error)),
@@ -439,7 +439,7 @@ async fn clear_copies(
             let trimmed = index.trim_reaction_cuts_below(roots, kept.oldest).await?;
             let scrubbed = index.scrub_reaction_cuts(trimmed, kept.oldest).await?;
             if scrubbed != roots {
-                match log.compare_row_deadline_roots(head, scrubbed).await {
+                match log.publish_head_roots(HeadRoots::of(head).map_err(rtdb_log::log_error)?.with(scrubbed)).await {
                     // A transaction can still be reading the checkpoints just replaced, so their pages go in the next review.
                     Ok(_) => return Ok(EndedCopies::Stored),
                     Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
@@ -467,7 +467,7 @@ async fn clear_copies(
             observed
         } else {
             let before = observed.version;
-            match log.compare_row_deadline_roots(observed, roots).await {
+            match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?).await {
                 Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => moved,
                 Ok(_) => return Ok(EndedCopies::Stored),
                 Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => { head = *current; continue; }
@@ -612,7 +612,7 @@ async fn fire_timer(
             if named.is_none() && due.role == rtdb_history::row_deadline::REACTION_PURPOSE {
                 // A conversion arms before its head CAS and holds no reservation. The move makes one still in flight
                 // lose that CAS and arm again, so this fire ends no wake that the head is about to name.
-                match log.compare_row_deadline_roots(observed, roots).await {
+                match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?).await {
                     Ok(_) => {}
                     Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => {
                         observed = *current;
@@ -627,7 +627,7 @@ async fn fire_timer(
         // The pool's fired-unclaimed index names the fire before the head CAS publishes it, so a published fire is
         // never missing from it. An entry whose CAS is lost is spurious: the next round, or the timer's next fire, forgets it.
         registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;
-        match log.publish_row_deadline_fire(observed, next).await {
+        match log.publish_fired_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.with(next)).await {
             Ok(_) => return Ok(true),
             Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) =>
                 observed = *current,
@@ -694,7 +694,7 @@ pub async fn convert_reaction_due(
         rtdb_cell_records::standing::Standing::read_live(log, &observed).await?.require_due_work(log)?;
         // The head CAS below ends the slot, so what was listed before it is all that this conversion may forget.
         let ended = registers.fired_dues().listed(pool, FiredDue { db, timer: due.clone() }).await?;
-        match log.compare_row_deadline_roots(observed, converted.roots).await {
+        match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.with(converted.roots)).await {
             Ok(_) => {
                 registers.fired_dues().forget_listed(&ended).await?;
                 return Ok(true);

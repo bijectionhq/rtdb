@@ -4175,8 +4175,13 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             "row-deadline-head",
             "the row due notice shares the fired roots' head CAS",
-            "self.compare_row_deadline_roots(observed, next).await",
+            "self.publish_head_roots(staged).await",
             ("Ok(observed)",),
+        )
+        self.check_rejected_replacements(
+            "row-deadline-head", "an annex is sent at the version of the head that it was opened from",
+            "self.heads.set_annex(&self.db, head.version, bytes).await",
+            ("self.heads.set_annex(&self.db, self.head().await?.version, bytes).await",),
         )
         self.check_rejected_replacements(
             "row-deadline-head",

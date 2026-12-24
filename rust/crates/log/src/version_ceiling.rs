@@ -64,12 +64,13 @@ impl DatabaseLog {
             if let Head::End { .. } = &head.value {
                 return Err(Refusal::Ended { current: Box::new(head) }.into());
             }
-            let mut annex = self.read_annex(&head).await?;
+            let mut open = self.open_annex(head).await?;
+            let annex = open.value_mut();
             if let Some(held) = annex.version_ceiling.filter(|held| *held >= ceiling) {
                 return Ok(held);
             }
             annex.version_ceiling = Some(ceiling);
-            if let Some(committed) = self.resend_annex(sends, &head, annex).await? {
+            if let Some(committed) = self.resend_annex(sends, open).await? {
                 return version_ceiling(&committed)?.filter(|held| *held >= ceiling).ok_or_else(|| Refusal::Corrupted.into());
             }
         }

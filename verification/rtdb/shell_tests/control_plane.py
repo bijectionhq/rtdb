@@ -5458,8 +5458,7 @@ class ControlPlaneShellTests(ShellCase):
         for original, mutant in (
             ("observed.writer_epoch != writer_epoch", "false"),
             (".lineage_stamps.insert(namespace)", ".lineage_stamps.contains(&namespace)"),
-            ("(&observed.head).await?;\n            if !annex.lineage_stamps.insert(namespace) {\n                return Ok(());\n            }\n            if let Some(kept) = self.resend_annex(sends, &observed.head, annex)",
-             "(&observed.head).await?;\n            if !annex.lineage_stamps.insert(namespace) {\n                return Ok(());\n            }\n            if let Some(kept) = self.resend_annex(sends, &a_previous_head, annex)"),
+            ("self.open_annex(observed.head).await?;\n            if !annex", "self.open_annex(a_previous_head).await?;\n            if !annex"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 

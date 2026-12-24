@@ -1,0 +1,60 @@
+{
+  "summary": "Content for a head, kept with the head that it was read from. A change of the content keeps the head, and the sender takes the version from it. So what lands replaces the head that it was staged over, and no publication of another writer in between is lost.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/database_scope.rs",
+    "rust/crates/log/src/deadline.rs",
+    "rust/crates/log/src/restorable_floor.rs",
+    "rust/crates/log/src/version_ceiling.rs"
+  ],
+  "required_functions": {
+    "proof::staged::Staged::read": "rust/crates/log/src/staged.rs",
+    "proof::staged::Staged::over": "rust/crates/log/src/staged.rs",
+    "proof::staged::Staged::value": "rust/crates/log/src/staged.rs",
+    "proof::staged::Staged::with": "rust/crates/log/src/staged.rs",
+    "proof::staged::Staged::into_parts": "rust/crates/log/src/staged.rs",
+    "proof::laws::what_lands_replaces_the_head_it_was_staged_over": "verification/verus/staged_over/laws.rs"
+  },
+  "controls": {
+    "the_version_is_read_again": {
+      "defect": "The sender reads the version again before it sends. The content then replaces a head that it was not staged over, with what another writer published there.",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_over/laws.rs",
+          "find": "register.compare(expected, next)",
+          "replace": "{ let again = register.read(); register.compare(again, next) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_over/laws.rs",
+          "function": "what_lands_replaces_the_head_it_was_staged_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_is_left_out": {
+      "defect": "The last change of the content is not sent.",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_over/laws.rs",
+          "find": ".with(first).with(second)",
+          "replace": ".with(first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_over/laws.rs",
+          "function": "what_lands_replaces_the_head_it_was_staged_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

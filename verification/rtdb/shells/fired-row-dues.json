@@ -5,7 +5,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "a fire records its fired index entry before the head CAS that publishes it": "registers\\.fired_dues\\(\\)\\.record\\(pool, &FiredDue \\{ db, timer: due\\.clone\\(\\) \\}\\)\\.await\\?;\\s+match log\\.publish_row_deadline_fire\\(observed, next\\)\\.await",
+        "a fire records its fired index entry before the head CAS that publishes it": "registers\\.fired_dues\\(\\)\\.record\\(pool, &FiredDue \\{ db, timer: due\\.clone\\(\\) \\}\\)\\.await\\?;\\s+match log\\.publish_fired_roots\\(HeadRoots::of\\(observed\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.with\\(next\\)\\)\\.await",
         "a pool move indexes the pending fires of the head that the destination adopted": "(?s)index\\.visit_fired\\(roots\\.fired, RowRange \\{ table: None, start: b\\\"\\\", end: None \\}, None, \\|fired\\| \\{\\s*pending\\.push\\(RowDeadlineTimer \\{.*?\\}\\)\\.await\\?;\\s*for \\(enrollment, generation\\) in index\\.reaction_conversions_due\\(roots\\)\\.await\\? \\{.*?timers\\.arm_at_move\\(&marker, armed_by, None, guard\\)\\.await\\?;\\s*\\}\\s*let pending = event_timers\\(registers, cell, db, &pending\\)\\.await\\?;\\s*registers\\.fired_dues\\(\\)\\.reconcile_move\\(guard, &pending\\)\\.await",
         "a parked restore re-indexes the restored pending fires": "let pending = event_timers\\(registers, log\\.db\\.cell\\.as_str\\(\\), db, &rtdb_row_deadlines::pending_timers\\(&slots\\)\\)\\.await\\?;\\s+registers\\.fired_dues\\(\\)\\.reconcile\\(pool, db, &stored\\.fired, &pending, &armed\\)\\.await"
       }

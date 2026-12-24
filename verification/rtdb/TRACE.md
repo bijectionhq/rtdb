@@ -1384,6 +1384,7 @@ The table says what is registered. A run record says what passed.
 | [`sql_resolution_candidate`](../verus/sql_resolution_candidate/area.json) | 14 | 8 | `rust/crates/typed/src/judge/bounded_add.rs` |
 | [`sql_scoping`](../verus/sql_scoping/area.json) | 1 | 2 | `rust/crates/sql/src/scoping.rs` |
 | [`stable_order`](../verus/stable_order/area.json) | 9 | 4 | `rust/crates/query-operators/src/sort/stable.rs` |
+| [`staged_over`](../verus/staged_over/area.json) | 6 | 2 | `rust/crates/log/src/staged.rs` |
 | [`staged_payload`](../verus/staged_payload/area.json) | 44 | 32 | `rust/crates/fold-persisted/src/history/staging/extensions.rs`, `rust/crates/fold-persisted/src/history/staging/pages.rs`, `rust/crates/format/src/cow_page/reference.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/varint.rs`, `rust/crates/writer/src/publication/balance.rs` |
 | [`stale_nomination`](../verus/stale_nomination/area.json) | 2 | 3 | `rust/crates/log/src/segment_log/nomination_step.rs` |
 | [`stamp_page`](../verus/stamp_page/area.json) | 3 | 3 | `rust/crates/format/src/dod/page.rs` |

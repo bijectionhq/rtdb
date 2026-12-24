@@ -10,7 +10,7 @@ use rtdb_keys::lineage::LineageKeys;
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{
-        DatabaseLog, append_capacity::AppendKind, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots},
+        DatabaseLog, append_capacity::AppendKind, deadline::{HeadRoots, RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots},
         segment_log::{AppendFailure, SealedGroup, SealedRows, SeatedLog, SettlementPrefix, append_group_ranges},
     },
     rtdb_history::row_deadline::{Armed, Slot, Slots, Refusal as SlotRefusal},
@@ -384,7 +384,7 @@ impl WriterCore {
             let roots = annex.row_deadlines;
             let next = index.trim_reaction_cuts_below(roots, floor).await?;
             if next == roots { return Ok(observed); }
-            let compared = log.compare_row_deadline_roots(observed, next).await;
+            let compared = log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.with(next)).await;
             match after_head_compare(&compared, false) {
                 AfterCompare::Done | AfterCompare::Fail => return compared.map_err(rtdb_log::write_error),
                 AfterCompare::Again => observed = log.observe_head().await.map_err(rtdb_log::log_error)?.head,
@@ -403,7 +403,7 @@ impl WriterCore {
                 else { return Ok(()); };
             let next = index.stage_reaction_debt_upgrade(roots).await?;
             if next == roots { return Ok(()); }
-            let compared = log.compare_row_deadline_roots(observed.head, next).await;
+            let compared = log.publish_head_roots(HeadRoots::of(observed.head).map_err(rtdb_log::log_error)?.with(next)).await;
             match after_head_compare(&compared, false) {
                 AfterCompare::Done | AfterCompare::Fail => return compared.map(drop).map_err(rtdb_log::write_error),
                 AfterCompare::Again => observed = log.observe_head().await.map_err(rtdb_log::log_error)?,

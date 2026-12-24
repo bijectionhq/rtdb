@@ -10548,3 +10548,14 @@ verification/verus/place_run/laws.rs	-	verus	keep	r-w1-core	A Drop ends a parked
 verification/verus/place_run/laws.rs	place_run	verus	keep	r-w1-core	A Drop ends a parked head where it records, and a Hot head only behind a fence at a place that the head admits, and tries no other place after silence (place_run)	design	active
 verification/verus/place_run/proof.rs	-	verus	keep	r-w1-core	A Drop ends a parked head where it records, and a Hot head only behind a fence at a place that the head admits, and tries no other place after silence (place_run)	design	active
 verification/verus/place_run/proof.rs	place_run	verus	keep	r-w1-core	A Drop ends a parked head where it records, and a Hot head only behind a fence at a place that the head admits, and tries no other place after silence (place_run)	design	active
+rust/crates/log/src/staged.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+rust/crates/log/src/database_scope.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+rust/crates/log/src/deadline.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+rust/crates/log/src/restorable_floor.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+rust/crates/log/src/version_ceiling.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+verification/verus/staged_over/area.json	-	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+verification/verus/staged_over/area.json	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+verification/verus/staged_over/laws.rs	-	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+verification/verus/staged_over/laws.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+verification/verus/staged_over/proof.rs	-	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+verification/verus/staged_over/proof.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active

@@ -1,10 +1,10 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 
-use logkeeper_contract::{Head, Refusal as LogRefusal, Versioned, WriteError};
+use logkeeper_contract::{Refusal as LogRefusal, WriteError};
 use rtdb_fold_persisted::HeadState;
 use rtdb_row_deadlines::{ExpiryDeadline, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
-use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, segment_log::SeatedLog};
+use rtdb_log::{deadline::{HeadRoots, RowDeadlineHead, RowDeadlineRoots}, segment_log::SeatedLog};
 use rtdb_store::register::Db;
 use rtdb_typed::{model::TableName, seek, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, WindowSide}};
 use rtdb_tx::request::RequestKind;
@@ -98,7 +98,8 @@ impl WriterCore {
         let index = self.automatic_expiry_index(seat)?;
         let mut next = None;
         for _ in 0..8 {
-            let (observed, roots) = open_roots(seat).await?;
+            let named = open_roots(seat).await?;
+            let roots = *named.value();
             let coverage = index.automatic_expiry_coverage(roots).await?;
             if coverage == Some(restore) {
                 next = Some(index.next_automatic_expiry(roots).await?);
@@ -109,7 +110,7 @@ impl WriterCore {
                 break;
             }
             let seeded = self.seed_automatic_expiry(&head, &index, roots, head.cut(), restore).await?;
-            if publish_roots(seat, observed, seeded).await? {
+            if publish_roots(seat, named.with(seeded)).await? {
                 next = Some(index.next_automatic_expiry(seeded).await?);
                 break;
             }
@@ -161,7 +162,7 @@ impl WriterCore {
         let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         let mut deadlines = {
             let index = self.automatic_expiry_index(&seat)?;
-            let (_, roots) = open_roots(&seat).await?;
+            let roots = *open_roots(&seat).await?.value();
             index.automatic_expiry_page(roots, through, PAGE, self.row_expiry.stuck.as_ref()).await?
         };
         if deadlines.is_empty() && self.row_expiry.stuck.take().is_some() {
@@ -200,7 +201,7 @@ impl WriterCore {
         };
         let next = {
             let index = self.automatic_expiry_index(&seat)?;
-            let (_, roots) = open_roots(&seat).await?;
+            let roots = *open_roots(&seat).await?.value();
             index.next_automatic_expiry(roots).await?
         };
         self.row_expiry.observed(next);
@@ -221,9 +222,10 @@ impl WriterCore {
         let index = self.automatic_expiry_index(seat)?;
         let entries = retire(deadlines);
         for _ in 0..8 {
-            let (observed, roots) = open_roots(seat).await?;
+            let named = open_roots(seat).await?;
+            let roots = *named.value();
             let next = index.stage_automatic_expiry(roots, &RowRemovals::default(), entries.clone()).await?;
-            if next == roots || publish_roots(seat, observed, next).await? { return Ok(()); }
+            if next == roots || publish_roots(seat, named.with(next)).await? { return Ok(()); }
         }
         Err(rtdb_log::log_error(LogRefusal::Busy))
     }
@@ -249,19 +251,19 @@ fn retire(deadlines: Vec<ExpiryDeadline>) -> BTreeMap<ExpiryDeadline, bool> {
     deadlines.into_iter().map(|deadline| (deadline, false)).collect()
 }
 
-async fn open_roots(seat: &SeatedLog) -> Result<(Versioned<Head>, RowDeadlineRoots)> {
+async fn open_roots(seat: &SeatedLog) -> Result<HeadRoots> {
     let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
     if observed.value.segment().is_none_or(|current| current.id != seat.segment().id) {
         return Err(rtdb_log::no_writer());
     }
-    let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&observed).map_err(rtdb_log::log_error)? else {
+    let RowDeadlineHead::Open(_) = RowDeadlineHead::from_head(&observed).map_err(rtdb_log::log_error)? else {
         return Err(rtdb_log::no_writer());
     };
-    Ok((observed, roots))
+    HeadRoots::of(observed).map_err(rtdb_log::log_error)
 }
 
-async fn publish_roots(seat: &SeatedLog, observed: Versioned<Head>, roots: RowDeadlineRoots) -> Result<bool> {
-    match seat.log.compare_row_deadline_roots(observed, roots).await {
+async fn publish_roots(seat: &SeatedLog, staged: HeadRoots) -> Result<bool> {
+    match seat.log.publish_head_roots(staged).await {
         Ok(_) => Ok(true),
         Err(WriteError::Definite(LogRefusal::HeadMoved { .. })) => Ok(false),
         Err(error) => Err(rtdb_log::write_error(error)),

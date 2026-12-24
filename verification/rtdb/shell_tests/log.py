@@ -850,8 +850,8 @@ class LogShellTests(ShellCase):
     def test_collection_applies_the_staged_edit_against_the_same_head(self):
         law = "the collection candidate and deadline cross one observed head comparison"
         for original, mutant in (
-            ("record_release(&mut annex, candidate, now)?", "record_release(&mut annex, 0, now)?"),
-            ("let committed = self.update_annex(head, annex).await?;", "let committed = head.clone();"),
+            ("record_release(annex.value_mut(), candidate, now)?", "record_release(annex.value_mut(), 0, now)?"),
+            ("let committed = self.update_annex(annex).await?;", "let committed = head.clone();"),
             ("|until| until.judge(now) == crate::DeadlineVerdict::Past", "|_| true"),
             ("crate::WitnessedDeadline::after_key_lease(now).map_err", "Ok(crate::WitnessedDeadline::at(now.lower())).map_err"),
         ):
@@ -1009,7 +1009,7 @@ class LogShellTests(ShellCase):
         for law, original, replacement in (
             (atomic, "pending.at().0), at.0)", "pending.at().0), floor.position)"),
             (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
-            (atomic, " || head.version != trim.over", ""),
+            (atomic, " || version != trim.over", ""),
             (projected, ".chain(self.pin)", ""),
             (projected, ".chain(head.meta.oldest_pin())", ""),
             (policy, "!prepared.snapshot.still_applies(self.database)", "false"),

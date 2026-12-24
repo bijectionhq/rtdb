@@ -58,8 +58,10 @@ impl DatabaseLog {
         self.check_head(&head.value)?;
         self.require_not_moving(&head).await?;
         if !matches!(&head.value, Head::Hot { .. }) { return Err(Refusal::NotWriter.into()); }
-        let mut annex = self.read_annex(&head).await?;
-        if annex.floor.position >= floor.position && trim.is_none() { return Ok(head); }
+        let mut open = self.open_annex(head).await?;
+        if open.value().floor.position >= floor.position && trim.is_none() { return Ok(open.into_parts().0); }
+        let version = open.over().version;
+        let annex = open.value_mut();
         if annex.floor.position < floor.position {
             if raise::held_by(annex.row_deadline_append.map(|pending| pending.at().0), at.0) {
                 return Err(Refusal::Busy.into());
@@ -68,12 +70,12 @@ impl DatabaseLog {
             annex.floor_lsn = Some(at);
         }
         if let Some(trim) = trim {
-            if annex.has_pending_row_deadline_append() || head.version != trim.over {
-                return Err(Refusal::HeadMoved { current: Box::new(head) }.into());
+            if annex.has_pending_row_deadline_append() || version != trim.over {
+                return Err(Refusal::HeadMoved { current: Box::new(open.into_parts().0) }.into());
             }
             annex.row_deadlines.slots = trim.to;
         }
-        let committed = self.update_annex(&head, annex).await?;
+        let committed = self.update_annex(open).await?;
         if RestorableFloor::from_head(&committed)?.position < floor.position {
             return Err(Refusal::Corrupted.into());
         }
@@ -87,10 +89,10 @@ impl DatabaseLog {
         if let Head::End { .. } = &head.value {
             return Err(Refusal::Ended { current: Box::new(head.clone()) }.into());
         }
-        let mut annex = self.read_annex(head).await?;
+        let mut annex = self.open_annex(head.clone()).await?;
         let now = crate::KeeperTime::new(self).witness().await.map_err(|_| Refusal::Unreachable)?;
-        if record_release(&mut annex, candidate, now)? {
-            let committed = self.update_annex(head, annex).await?;
+        if record_release(annex.value_mut(), candidate, now)? {
+            let committed = self.update_annex(annex).await?;
             return Ok(RetainedHistory::from_head(&committed)?);
         }
         Ok(RetainedHistory::from_head(head)?)
@@ -154,13 +156,14 @@ impl DatabaseLog {
                 raise::Raise::Uncovered => return Err(Refusal::InvalidBasis.into()),
                 raise::Raise::Open => {}
             }
-            let mut annex = self.read_annex(&head).await?;
+            let mut open = self.open_annex(head).await?;
+            let annex = open.value_mut();
             if raise::held_by(annex.row_deadline_append.map(|append| append.at().0), at.0) {
                 return Err(Refusal::Busy.into());
             }
             annex.floor = floor;
             annex.floor_lsn = archive_boundary;
-            match self.resend_annex(sends, &head, annex).await? {
+            match self.resend_annex(sends, open).await? {
                 Some(committed) if RestorableFloor::from_head(&committed)?.position >= floor.position => return Ok(committed),
                 Some(_) => return Err(Refusal::Corrupted.into()),
                 // A read-back of a committed raise is sufficient to retire its prefix.

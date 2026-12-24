@@ -16,7 +16,7 @@ use rtdb_value::stretch::Stretch;
 use rtdb_value::tighter_limit::tighter_limit;
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, given_up::GivenUp, parked_root::ParkedRoot, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, given_up::GivenUp, parked_root::ParkedRoot, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}, staged::Staged};
 use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
@@ -2337,13 +2337,19 @@ impl DatabaseLog {
         }
     }
 
-    /// The one path every annex change takes: `annex`, opened from `head` by [`Self::read_annex`] and changed, is
-    /// compare-and-set at `head`'s version. A moving head is refused first, and the scoped register externalizes the
-    /// neutral record and gates a resuming head, so no caller encodes an annex or chooses those checks itself.
-    pub(crate) async fn update_annex(
-        &self, head: &Versioned<Head>, mut annex: HeadAnnex,
-    ) -> WriteResult<Versioned<Head>> {
-        self.require_not_moving(head).await?;
+    /// The annex of `head`, to be changed and sent back over the same head.
+    pub(crate) async fn open_annex(&self, head: Versioned<Head>) -> ReadResult<Staged<Versioned<Head>, HeadAnnex>> {
+        let annex = self.read_annex(&head).await?;
+        Ok(Staged::read(head, annex))
+    }
+
+    /// The one path every annex change takes: `annex`, opened by [`Self::open_annex`] and changed, is compare-and-set at the
+    /// version of the head that it was opened from, so no caller chooses the version. A moving head is refused first, and the
+    /// scoped register externalizes the neutral record and gates a resuming head, so no caller encodes an annex or chooses
+    /// those checks itself.
+    pub(crate) async fn update_annex(&self, annex: Staged<Versioned<Head>, HeadAnnex>) -> WriteResult<Versioned<Head>> {
+        let (head, mut annex) = annex.into_parts();
+        self.require_not_moving(&head).await?;
         let bytes = match &self.scoped_heads {
             Some(registers) => registers.encode_annex(&self.db, &mut annex).await.map_err(crate::scoped_head::read_error)?,
             None => annex.encode()?,
@@ -2356,9 +2362,9 @@ impl DatabaseLog {
     /// `sends` remembers an unknown one: the sender answers its own end through [`SealSends::conclude`], because a
     /// refusal read after it does not prove that the change never landed (Logkeeper SPEC §9.4).
     pub(crate) async fn resend_annex(
-        &self, sends: &mut SealSends, head: &Versioned<Head>, annex: HeadAnnex,
+        &self, sends: &mut SealSends, annex: Staged<Versioned<Head>, HeadAnnex>,
     ) -> WriteResult<Option<Versioned<Head>>> {
-        match sends.send(self.update_annex(head, annex)).await {
+        match sends.send(self.update_annex(annex)).await {
             Ok(Ok(kept)) => Ok(Some(kept)),
             Ok(Err(Refusal::HeadMoved { .. }))
             | Err(WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_)) => Ok(None),
@@ -2417,11 +2423,11 @@ impl DatabaseLog {
             if observed.writer_epoch != writer_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
                 return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
             }
-            let mut annex = self.read_annex(&observed.head).await?;
-            if !annex.lineage_stamps.insert(namespace) {
+            let mut annex = self.open_annex(observed.head).await?;
+            if !annex.value_mut().lineage_stamps.insert(namespace) {
                 return Ok(());
             }
-            if let Some(kept) = self.resend_annex(sends, &observed.head, annex).await? {
+            if let Some(kept) = self.resend_annex(sends, annex).await? {
                 if !self.read_annex(&kept).await?.lineage_stamps.contains(&namespace) {
                     return Err(Refusal::Corrupted.into());
                 }
@@ -2437,7 +2443,8 @@ impl DatabaseLog {
         &self, observed: Versioned<Head>, control: Bytes,
     ) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
-        let mut annex = self.read_annex(&observed).await?;
+        let mut open = self.open_annex(observed).await?;
+        let annex = open.value_mut();
         if control.is_empty() {
             // The default standing has no record of its own, as on a head that never had another one.
             annex.control = control;
@@ -2453,7 +2460,7 @@ impl DatabaseLog {
         } else {
             return Err(Refusal::Corrupted.into());
         }
-        self.update_annex(&observed, annex).await
+        self.update_annex(open).await
     }
 
     async fn birth_feed_key(&self) -> WriteResult<FeedKey> {

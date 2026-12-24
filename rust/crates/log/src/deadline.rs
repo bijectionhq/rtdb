@@ -1,7 +1,7 @@
 use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Record, Refusal, SealSends, SegmentReads, Versioned, WriteResult, plain_root};
 use rtdb_history::writer_evidence::VerifiedSeal;
 
-use crate::{DatabaseLog, head_annex::HeadAnnex};
+use crate::{DatabaseLog, head_annex::HeadAnnex, staged::Staged};
 
 mod pending;
 
@@ -130,35 +130,62 @@ impl RowDeadlineHead {
     }
 }
 
+/// The deadline roots that a head names, or roots staged over them ([`Staged::with`]). They are published over that head only.
+pub type HeadRoots = Staged<Versioned<Head>, RowDeadlineRoots>;
+
+impl HeadRoots {
+    /// The roots in the annex of `head`. A pending append is not looked at: a publication over it is refused.
+    pub fn of(head: Versioned<Head>) -> Result<Self, Refusal> {
+        let roots = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?.row_deadlines;
+        Ok(Self::read(head, roots))
+    }
+}
+
 impl DatabaseLog {
-    /// Commits already durable index roots. The exact head version fences publication against terminal seals.
-    pub async fn compare_row_deadline_roots(
-        &self, observed: Versioned<Head>, next: RowDeadlineRoots,
-    ) -> WriteResult<Versioned<Head>> {
+    /// Commits already durable index roots over the head that they were staged over. Roots that nothing changed move the head
+    /// only. The exact head version fences publication against terminal seals.
+    pub async fn publish_head_roots(&self, staged: HeadRoots) -> WriteResult<Versioned<Head>> {
+        let (observed, next) = staged.into_parts();
         self.check_head(&observed.value)?;
         self.require_not_moving(&observed).await?;
         if matches!(observed.value, Head::End { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }
-        let mut annex = self.read_annex(&observed).await?;
+        let mut open = self.open_annex(observed).await?;
+        let annex = open.value_mut();
         if annex.row_deadline_append.is_some() { return Err(Refusal::Busy.into()); }
         annex.row_deadlines = next;
-        self.update_annex(&observed, annex).await
+        self.update_annex(open).await
     }
 
     /// Commits the row-deadline firing into the head annex via the same head CAS.
-    pub async fn publish_row_deadline_fire(
-        &self, observed: Versioned<Head>, next: RowDeadlineRoots,
-    ) -> WriteResult<Versioned<Head>> {
-        self.require_not_moving(&observed).await?;
+    pub async fn publish_fired_roots(&self, staged: HeadRoots) -> WriteResult<Versioned<Head>> {
+        let (observed, next) = (staged.over(), *staged.value());
+        self.require_not_moving(observed).await?;
         if matches!(observed.value, Head::End { .. }) {
-            return Err(Refusal::Ended { current: Box::new(observed) }.into());
+            return Err(Refusal::Ended { current: Box::new(observed.clone()) }.into());
         }
-        let current = self.read_annex(&observed).await?.row_deadlines;
+        let current = self.read_annex(observed).await?.row_deadlines;
         if next.fired.is_none() || next.fired == current.fired || next.slots == current.slots {
             return Err(Refusal::InvalidBasis.into());
         }
-        self.compare_row_deadline_roots(observed, next).await
+        self.publish_head_roots(staged).await
+    }
+
+    /// Publishes `next` over `observed`, for tests that prepare a head by hand.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn compare_row_deadline_roots(
+        &self, observed: Versioned<Head>, next: RowDeadlineRoots,
+    ) -> WriteResult<Versioned<Head>> {
+        self.publish_head_roots(Staged::read(observed, next)).await
+    }
+
+    /// Publishes the fire `next` over `observed`, for tests that prepare a head by hand.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn publish_row_deadline_fire(
+        &self, observed: Versioned<Head>, next: RowDeadlineRoots,
+    ) -> WriteResult<Versioned<Head>> {
+        self.publish_fired_roots(Staged::read(observed, next)).await
     }
 
     /// Reserves the exact atomic group that decides the row-deadline transitions before sending it to the keepers.
@@ -172,11 +199,11 @@ impl DatabaseLog {
             Head::Hot { genesis, .. } if append.at < genesis.base => return Err(Refusal::InvalidBasis.into()),
             Head::Hot { .. } => {}
         }
-        let mut annex = self.read_annex(&observed).await?;
-        if annex.row_deadline_append == Some(append) { return Ok(observed); }
-        if annex.row_deadline_append.is_some() { return Err(Refusal::Busy.into()); }
-        annex.row_deadline_append = Some(append);
-        self.update_annex(&observed, annex).await
+        let mut open = self.open_annex(observed).await?;
+        if open.value().row_deadline_append == Some(append) { return Ok(open.into_parts().0); }
+        if open.value().row_deadline_append.is_some() { return Err(Refusal::Busy.into()); }
+        open.value_mut().row_deadline_append = Some(append);
+        self.update_annex(open).await
     }
 
     /// Takes back the reservation of an append that no keeper holds. Another write of the head is retried over the head it
@@ -194,13 +221,13 @@ impl DatabaseLog {
         let mut head = observed;
         for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
             if !matches!(head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
-            let mut annex = self.read_annex(&head).await?;
-            match annex.row_deadline_append {
-                None => return Ok(head),
+            let mut open = self.open_annex(head).await?;
+            match open.value().row_deadline_append {
+                None => return Ok(open.into_parts().0),
                 Some(reserved) if reserved != append => return Err(Refusal::InvalidBasis.into()),
-                Some(_) => annex.row_deadline_append = None,
+                Some(_) => open.value_mut().row_deadline_append = None,
             }
-            if let Some(cancelled) = self.resend_annex(sends, &head, annex).await? { return Ok(cancelled); }
+            if let Some(cancelled) = self.resend_annex(sends, open).await? { return Ok(cancelled); }
             head = self.observe_head().await?.head;
         }
         Err(Refusal::Busy.into())
@@ -265,17 +292,19 @@ impl DatabaseLog {
         if matches!(observed.value, Head::End { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }
-        let mut annex = self.read_annex(&observed).await?;
-        let Some(reserved) = annex.row_deadline_append else { return Ok(observed) };
+        let mut open = self.open_annex(observed).await?;
+        let Some(reserved) = open.value().row_deadline_append else { return Ok(open.into_parts().0) };
         let mut backoff = crate::retry::Backoff::new();
-        annex.row_deadlines = loop {
-            match self.decided_row_deadline_roots(&observed.value, &annex).await {
+        let decided = loop {
+            match self.decided_row_deadline_roots(&open.over().value, open.value()).await {
                 Err(Refusal::NotFound) if acknowledged == Some(reserved) && backoff.pause(self.monotonic.as_ref()).await => {}
                 roots => break roots?,
             }
         };
+        let annex = open.value_mut();
+        annex.row_deadlines = decided;
         annex.row_deadline_append = None;
-        self.update_annex(&observed, annex).await
+        self.update_annex(open).await
     }
 
     async fn decided_row_deadline_roots(&self, head: &Head, annex: &HeadAnnex) -> ReadResult<RowDeadlineRoots> {

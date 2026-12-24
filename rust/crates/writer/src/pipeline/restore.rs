@@ -1280,7 +1280,9 @@ impl Forks<'_> {
         let sealed = if log.scoped_heads.is_none()
             && let Some(roots) = restored_deadlines
         {
-            ordinary_log.compare_row_deadline_roots(sealed, roots).await.map_err(write_anomaly)?
+            // They were staged over `base`. This restore alone wrote the head since.
+            let over = rtdb_log::deadline::HeadRoots::of(sealed).map_err(log_anomaly)?;
+            ordinary_log.publish_head_roots(over.with(roots)).await.map_err(write_anomaly)?
         } else {
             sealed
         };

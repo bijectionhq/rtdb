@@ -191,7 +191,7 @@
         "rust/crates/log/src/restorable_floor.rs"
       ],
       "require": {
-        "a prepared trim lands only on the head it was staged over": "if annex\\.has_pending_row_deadline_append\\(\\) \\|\\| head\\.version != trim\\.over \\{"
+        "a prepared trim lands only on the head it was staged over": "if annex\\.has_pending_row_deadline_append\\(\\) \\|\\| version != trim\\.over \\{"
       }
     },
     {
