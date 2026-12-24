@@ -9797,3 +9797,13 @@ rust/crates/typed/src/recorded_answer.rs	answer_footprint	verus	keep	r-w1-core	A
 rust/crates/typed/src/witness_expiry.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active
 rust/crates/value/src/id/table.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active
 rust/crates/value/src/timestamp.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active
+rust/crates/value/src/timestamp.rs	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
+rust/crates/fold-persisted/src/history/reservation/standing.rs	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
+rust/crates/fold-persisted/src/history/reservation.rs	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	inferred	active
+rust/crates/writer/src/pipeline/turns.rs	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	inferred	active
+verification/verus/standing_turn/area.json	-	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
+verification/verus/standing_turn/area.json	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
+verification/verus/standing_turn/laws.rs	-	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
+verification/verus/standing_turn/laws.rs	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
+verification/verus/standing_turn/proof.rs	-	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
+verification/verus/standing_turn/proof.rs	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active

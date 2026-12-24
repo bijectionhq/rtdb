@@ -11,6 +11,7 @@ use crate::proto;
 use grants::{Book, Edit};
 
 pub(crate) mod grants;
+mod standing;
 
 pub use grants::{LiveReservation, ReservationRedemption};
 
@@ -176,7 +177,7 @@ impl ReservationRegister {
         use rtdb_typed::reservation::LiveCharge;
 
         self.reservations().map(move |(_, turn)| LiveCharge {
-            lease_micros: turn.lease_micros.unwrap_or(turn.lapse.abs_diff(now.0)),
+            lease_micros: standing::charge(turn.lease_micros, turn.lapse, now),
         })
     }
 
@@ -184,7 +185,7 @@ impl ReservationRegister {
     /// with or without it, and its receipt answers a repeated redemption. Its footprint still names keys, so a writer records
     /// each `Lapsed` before it publishes a root.
     pub fn lapsed_turns(&self, now: Timestamp, incarnation: u64) -> impl Iterator<Item = u64> + '_ {
-        self.reservations().filter(move |(sequence, turn)| *sequence <= incarnation || turn.lapse <= now.0).map(|(sequence, _)| sequence)
+        self.reservations().filter(move |(sequence, turn)| !standing::stands(*sequence, turn.lapse, now, incarnation)).map(|(sequence, _)| sequence)
     }
 
     /// Whether a stored turn was issued at or before the position `through`. A turn's sequence is above the head it was issued
@@ -207,7 +208,7 @@ impl ReservationRegister {
 
         let mut book = self.reservation_book(0);
         for (sequence, live) in self.reservations() {
-            if sequence > incarnation && live.lapse > now.0 {
+            if standing::stands(sequence, live.lapse, now, incarnation) {
                 let footprint = Footprint::decode_all(&live.footprint).map_err(|_| {
                     Anomaly::from_code(crate::errors::RESERVATION_INVALID, "A live reservation has an invalid footprint")
                 })?;
