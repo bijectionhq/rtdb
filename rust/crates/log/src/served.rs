@@ -730,6 +730,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_loss_after_the_node_ended_is_told_by_the_node_that_ends_its_log() {
+        let world = world();
+        let (ended, _) = process(&world);
+        ended.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap();
+        drop(ended);
+
+        let (cell, pool) = (CellId::new("c").unwrap(), logkeeper_testkit::test_pool("p"));
+        let log = Arc::new(MemoryLog::handle(&world, [2; 32], NodeId(2), cell.clone(), pool.clone(), Arc::new(NoRoots)));
+        let heads = Arc::new(crate::node_heads::NodeHeads::ended(log.clone(), cell, pool, NodeId(1)));
+        let served = heads.served().clone();
+        let verifier = world.lock().unwrap().identities();
+        let settler = Revocations::over(heads.clone(), log.clone(), served.clone(), verifier);
+        assert_eq!(settler.open().await.unwrap(), vec![DB]);
+        assert!(settler.replayed_head().await.unwrap().1, "the claim is open, so the log can't end");
+
+        settler.settle(&database(DB), &lost_on_five());
+        assert!(settler.owes() && settler.raised().is_empty());
+        settler.settle_owed(log.as_ref()).await.unwrap();
+        assert_eq!(settler.raised().len(), 1, "the incident is told before the log ends");
+        let (head, open) = settler.replayed_head().await.unwrap();
+        assert!(!open);
+        let Head::Hot { genesis, .. } = &head.value else { panic!("the replay leaves a segment of this node") };
+        assert_eq!(genesis.writer_node, NodeId(2));
+        let end = logkeeper_contract::Ending::Terminal { expected_end: Lsn(genesis.base.0 - 1), memo: Bytes::new() };
+        heads.seal(logkeeper_contract::SealEnvelope::new(&served, head.version, logkeeper_contract::Next::End(end))).await.unwrap();
+        assert!(matches!(log.head(&served).await.unwrap().unwrap().value, Head::End { .. }));
+    }
+
+    #[tokio::test]
     async fn cancelling_the_first_genesis_keeps_both_walks_and_wakes_the_next_pass() {
         let world = world();
         let (revocations, _) = process(&world);
