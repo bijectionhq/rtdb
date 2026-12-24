@@ -10293,3 +10293,12 @@ verification/verus/told/laws.rs	told	verus	keep	r-w1-core	What was written is wh
 verification/verus/told/proof.rs	-	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 verification/verus/told/proof.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/history/src/frame_header/opening.rs	header_image	verus	keep	r-w1-core	The opening of a frame gives its leaf and its header back (header_image)	design	active
+rust/crates/fold-persisted/src/live/transaction/write_order.rs	write_order	verus	keep	r-w2-fold	WRITE-ORDER-1: the rows that an open transaction reads of itself in parts are the rows that its commit takes	design	active
+rust/crates/fold-persisted/src/live/transaction/pending.rs	write_order	verus	keep	r-w2-fold	WRITE-ORDER-1: the rows that an open transaction reads of itself in parts are the rows that its commit takes	inferred	active
+rust/crates/fold-persisted/src/live/transaction.rs	write_order	verus	keep	r-w2-fold	WRITE-ORDER-1: the rows that an open transaction reads of itself in parts are the rows that its commit takes	inferred	active
+verification/verus/write_order/area.json	-	verus	keep	r-w2-fold	WRITE-ORDER-1: the rows that an open transaction reads of itself in parts are the rows that its commit takes	design	active
+verification/verus/write_order/area.json	write_order	verus	keep	r-w2-fold	WRITE-ORDER-1: the rows that an open transaction reads of itself in parts are the rows that its commit takes	design	active
+verification/verus/write_order/laws.rs	-	verus	keep	r-w2-fold	WRITE-ORDER-1: the rows that an open transaction reads of itself in parts are the rows that its commit takes	design	active
+verification/verus/write_order/laws.rs	write_order	verus	keep	r-w2-fold	WRITE-ORDER-1: the rows that an open transaction reads of itself in parts are the rows that its commit takes	design	active
+verification/verus/write_order/proof.rs	-	verus	keep	r-w2-fold	WRITE-ORDER-1: the rows that an open transaction reads of itself in parts are the rows that its commit takes	design	active
+verification/verus/write_order/proof.rs	write_order	verus	keep	r-w2-fold	WRITE-ORDER-1: the rows that an open transaction reads of itself in parts are the rows that its commit takes	design	active

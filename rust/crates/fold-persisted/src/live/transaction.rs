@@ -28,12 +28,12 @@ mod pending;
 mod placement;
 #[cfg(test)]
 mod tests;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod write_order;
 
 pub use self::placement::*;
 use self::pending::*;
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct WritePosition { events: usize, batches: usize }
+use self::write_order::WritePosition;
 
 pub trait TransactionBase: Clone {
     fn tx_basis(&self) -> Option<TransactionKey>;

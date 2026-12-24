@@ -1463,6 +1463,7 @@ The table says what is registered. A run record says what passed.
 | [`write_discipline`](../verus/write_discipline/area.json) | 3 | 2 | `rust/crates/store/src/register/write_discipline.rs` |
 | [`write_gate`](../verus/write_gate/area.json) | 2 | 4 | `rust/crates/typed/src/judge/write_gate.rs` |
 | [`write_licence`](../verus/write_licence/area.json) | 17 | 14 | `rust/crates/tx/src/transact/adapter_resolve/licence.rs`, `rust/crates/typed/src/judge/own_write.rs` |
+| [`write_order`](../verus/write_order/area.json) | 5 | 4 | `rust/crates/fold-persisted/src/live/transaction/write_order.rs` |
 | [`write_rights`](../verus/write_rights/area.json) | 30 | 19 | `rust/crates/trust/src/rights/grant_step.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/trust/src/rights/write_step.rs`, `rust/crates/tx/src/model/effect_use.rs` |
 | [`write_touch`](../verus/write_touch/area.json) | 19 | 8 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs`, `rust/crates/value/src/iid_order.rs` |
 | [`writer_access`](../verus/writer_access/area.json) | 18 | 11 | `rust/crates/adapter-server/src/data/writer_step.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |

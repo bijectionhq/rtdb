@@ -1,4 +1,5 @@
 use super::*;
+use super::write_order::{self, Piece};
 
 #[derive(Default)]
 pub(super) struct PendingTable {
@@ -68,8 +69,6 @@ impl PendingTable {
             return Ok(Arc::clone(&only.batch));
         }
         let size_error = || invalid("Write batch size overflow");
-        let positions = || batches.iter().map(|page| (page.preceding_events, Some(&page.batch)))
-            .chain(std::iter::once((self.events.len(), None)));
         let event_count = batches.iter().try_fold(events.len(), |count, page| {
             count.checked_add(page.batch.len()).ok_or_else(size_error)
         })?;
@@ -86,36 +85,38 @@ impl PendingTable {
         }
         let _scratch = budget.reserve(scratch.get().ok_or_else(size_error)?)?;
         let mut document_types = Vec::new();
-        let mut next_event = written.events;
-        for (upto, batch) in positions() {
-            for event in self.events.get(next_event..upto).ok_or_else(unwritten)? {
-                if let StoredOperation::Put(document) = &event.operation {
-                    document_types.push(document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect());
+        let preceding: Vec<usize> = self.batches.iter().map(|page| page.preceding_events).collect();
+        let pieces = write_order::since(&preceding, self.events.len(), written).ok_or_else(unwritten)?;
+        for &piece in &pieces {
+            match piece {
+                Piece::Events { from, upto } => for event in self.events.get(from..upto).ok_or_else(unwritten)? {
+                    if let StoredOperation::Put(document) = &event.operation {
+                        document_types.push(document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect());
+                    }
+                },
+                Piece::Batch(at) => {
+                    let batch = &self.batches.get(at).ok_or_else(unwritten)?.batch;
+                    if batch.headers().iter().any(|header| header.op == EventOp::Put) {
+                        document_types.push(batch.put_types().clone());
+                    }
                 }
             }
-            if let Some(batch) = batch
-                && batch.headers().iter().any(|header| header.op == EventOp::Put) {
-                document_types.push(batch.put_types().clone());
-            }
-            next_event = upto;
         }
         let fields = IndexBatch::inferred_document_put_types(&document_types).map_or_else(|| self.declared.clone(), |types| {
             declare_column_types(&types, &self.declared)
         });
         let has_put = !document_types.is_empty() || !self.declared.is_empty();
 
-        let mut next_event = written.events;
         let mut ordered = Vec::with_capacity(event_count);
-        for (upto, batch) in positions() {
-            if next_event != upto {
-                let rows = self.events.get(next_event..upto).ok_or_else(unwritten)?;
-                let batch = owned_event_batch(rows, has_put.then(|| fields.clone()), true, budget)?;
-                EventBatch::new(batch.as_record_batch().clone())?.extend_page_events(&mut ordered)?;
+        for piece in pieces {
+            match piece {
+                Piece::Events { from, upto } => {
+                    let rows = self.events.get(from..upto).ok_or_else(unwritten)?;
+                    let batch = owned_event_batch(rows, has_put.then(|| fields.clone()), true, budget)?;
+                    EventBatch::new(batch.as_record_batch().clone())?.extend_page_events(&mut ordered)?;
+                }
+                Piece::Batch(at) => self.batches.get(at).ok_or_else(unwritten)?.batch.view().extend_page_events(&mut ordered)?,
             }
-            if let Some(batch) = batch {
-                batch.view().extend_page_events(&mut ordered)?;
-            }
-            next_event = upto;
         }
         IndexBatch::from_funded(owned_event_batch(&ordered, has_put.then_some(fields), true, budget)?, budget)
     }

@@ -1,0 +1,87 @@
+{
+  "summary": "The rows that an open transaction wrote to a table are copied in the order it wrote them. Read in parts they are the rows that its commit takes at once.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/transaction/pending.rs",
+    "rust/crates/fold-persisted/src/live/transaction.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::write_order::since": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+    "proof::write_order::a_batch_follows": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+    "proof::write_order::copied_pushes": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+    "proof::laws::a_later_batch_moves_no_earlier_row": "verification/verus/write_order/laws.rs",
+    "proof::laws::parts_are_the_whole": "verification/verus/write_order/laws.rs"
+  },
+  "controls": {
+    "the_events_after_the_last_batch_are_left_out": {
+      "defect": "The events that came after the last batch are not copied.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "    if events != next { pieces.push(Piece::Events { from: next, upto: events }); }\n",
+          "replace": "    if false { pieces.push(Piece::Events { from: next, upto: events }); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "function": "since",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_event_before_a_batch_is_left_out": {
+      "defect": "The first event before a batch is not copied.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "        if upto != next { pieces.push(Piece::Events { from: next, upto }); }\n",
+          "replace": "        if upto != next { pieces.push(Piece::Events { from: next + 1, upto }); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "function": "since",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_event_is_copied_twice": {
+      "defect": "The events before a batch are copied again after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "        next = upto;\n        at += 1;\n",
+          "replace": "        at += 1;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "function": "since",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_position_past_the_rows_is_taken": {
+      "defect": "A read that ended past the rows of the table is taken for one that has nothing left to copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "    if events < next { return None; }\n",
+          "replace": "    if events < next { return Some(pieces); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "function": "since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
