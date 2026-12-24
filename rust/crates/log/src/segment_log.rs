@@ -245,6 +245,7 @@ pub use consumed::{ConsumedTo, ImageEnd};
 mod retained;
 pub use retained::{Retained, RetainedEnd};
 mod sealed;
+mod send_step;
 pub(crate) use sealed::Claimed;
 pub use sealed::{SealedGroup, SealedRecord, SealedRows};
 mod round_step;
@@ -1598,13 +1599,15 @@ impl SegmentLog {
             let group = records.group(range.clone());
             match seat.send_group(group, kind, max_wall_us).await {
                 Ok(pending) => sent.push(pending),
-                Err(WriteError::Definite(Refusal::Busy)) if sent.is_empty() => return Ok(Claim::Busy),
-                Err(WriteError::Definite(Refusal::Expired | Refusal::Busy)) => {
-                    deferred.push(range);
-                    deferred.extend(groups.by_ref());
-                }
-                Err(error) if sent.is_empty() => return Err(AppendFailure::of(error)),
-                Err(error) => refused = Some(error),
+                Err(error) => match send_step::opening(untaken(&error), !sent.is_empty()) {
+                    send_step::Opening::Unclaimed => return Ok(Claim::Busy),
+                    send_step::Opening::Defer => {
+                        deferred.push(range);
+                        deferred.extend(groups.by_ref());
+                    }
+                    send_step::Opening::Refused => return Err(AppendFailure::of(error)),
+                    send_step::Opening::Partly => refused = Some(error),
+                },
             }
             if refused.is_some() || !deferred.is_empty() {
                 break;
@@ -1637,14 +1640,16 @@ impl SegmentLog {
                 }
                 for range in deferred {
                     let current_stand = seat.stand();
-                    if seat.writer.is_withdrawn() || current_stand.fence_seen() {
+                    let ends = match send_step::seat(
+                        seat.writer.is_withdrawn(), current_stand.fence_seen(), current_stand.unknown_seen(),
+                    ) {
+                        send_step::Seat::Sends => None,
+                        send_step::Seat::Gone => Some(WriteError::Definite(Refusal::Fenced)),
+                        send_step::Seat::InDoubt => Some(WriteError::unknown(UnknownCause::Append)),
+                    };
+                    if let Some(error) = ends {
                         let _ = landed.drain(&mut inflight).await;
-                        landed.record_send_error(WriteError::Definite(Refusal::Fenced), &current_stand);
-                        return Err(());
-                    }
-                    if current_stand.unknown_seen() {
-                        let _ = landed.drain(&mut inflight).await;
-                        landed.record_send_error(WriteError::unknown(UnknownCause::Append), &current_stand);
+                        landed.record_send_error(error, &current_stand);
                         return Err(());
                     }
                     let group = records.group(range);
@@ -1654,10 +1659,14 @@ impl SegmentLog {
                         loop {
                             match seat.send_group(group, kind, max_wall_us).await {
                                 Ok(pending) => inflight.push_back(pending),
-                                Err(WriteError::Definite(Refusal::Busy)) => {
-                                    if let Some(outcome) = inflight.next().await {
-                                        landed.step(&mut inflight, outcome).await?;
-                                    } else {
+                                Err(error) => match send_step::refill(untaken(&error), !inflight.is_empty()) {
+                                    send_step::Refill::Settle => {
+                                        if let Some(outcome) = inflight.next().await {
+                                            landed.step(&mut inflight, outcome).await?;
+                                        }
+                                        continue;
+                                    }
+                                    send_step::Refill::Wait => {
                                         tokio::select! {
                                             biased;
                                             () = seat.writer.ready() => {}
@@ -1666,14 +1675,14 @@ impl SegmentLog {
                                                 return Err(());
                                             }
                                         }
+                                        continue;
                                     }
-                                    continue;
-                                }
-                                Err(error) => {
-                                    let _ = landed.drain(&mut inflight).await;
-                                    landed.record_send_error(error, &seat.stand());
-                                    return Err(());
-                                }
+                                    send_step::Refill::Stop => {
+                                        let _ = landed.drain(&mut inflight).await;
+                                        landed.record_send_error(error, &seat.stand());
+                                        return Err(());
+                                    }
+                                },
                             }
                             break;
                         }
@@ -1707,6 +1716,15 @@ impl SegmentLog {
 pub enum Claim {
     Sent(SegmentPending),
     Busy,
+}
+
+/// Why the seat did not take a group.
+fn untaken(error: &WriteError) -> send_step::Untaken {
+    match error {
+        WriteError::Definite(Refusal::Busy) => send_step::Untaken::Busy,
+        WriteError::Definite(Refusal::Expired) => send_step::Untaken::Expired,
+        WriteError::Definite(_) | WriteError::Unknown(_) => send_step::Untaken::Other,
+    }
 }
 
 /// One batch in flight on the seat (Logkeeper API-v1 §5.4).
@@ -1773,13 +1791,13 @@ pub type AppendFailure = landed::Failure<SegmentLogError>;
 
 impl AppendFailure {
     pub fn of(error: WriteError) -> Self {
-        match error {
-            WriteError::Definite(Refusal::Equivocated { held, sent }) => {
-                Self::Unknown(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })
-            }
-            WriteError::Definite(refusal) => Self::Definite(log_error(refusal)),
-            error @ WriteError::Unknown(_) => Self::Unknown(write_error(error)),
-        }
+        let failed = match &error {
+            WriteError::Definite(Refusal::Equivocated { .. }) => send_step::Failed::Equivocated,
+            WriteError::Definite(_) => send_step::Failed::Refused,
+            WriteError::Unknown(_) => send_step::Failed::Unconfirmed,
+        };
+        let error = write_error(error);
+        if send_step::held_by_none(failed) { Self::Definite(error) } else { Self::Unknown(error) }
     }
 
     /// The outcome of an append that was sent. There `Busy` says that every member refused the batch. Before a send it
@@ -2367,21 +2385,24 @@ impl Landed {
             self.settle(landing::Reply::Held, StoppedCause::DiscontiguousReply, SegmentLogError::Corrupted);
             return Err(());
         };
-        if observation.at() != *next_at {
-            observation.origin.sent_stand.mark_unknown();
-            self.settle(landing::Reply::Unknown, StoppedCause::DiscontiguousReply, SegmentLogError::Corrupted);
-            return Err(());
-        }
-        let Some(following) = observation.end().0.checked_add(1) else {
-            observation.origin.sent_stand.mark_unknown();
-            self.settle(landing::Reply::Unknown, StoppedCause::UncertainSuffix, SegmentLogError::Corrupted);
-            return Err(());
+        let stops = match landing::joins(next_at.0, observation.at().0, observation.end().0) {
+            landing::Joins::Before(following) => Ok(Lsn(following)),
+            landing::Joins::Elsewhere => Err(StoppedCause::DiscontiguousReply),
+            landing::Joins::Last => Err(StoppedCause::UncertainSuffix),
+        };
+        let following = match stops {
+            Ok(following) => following,
+            Err(cause) => {
+                observation.origin.sent_stand.mark_unknown();
+                self.settle(landing::Reply::Unknown, cause, SegmentLogError::Corrupted);
+                return Err(());
+            }
         };
         if prefix.push(observation).is_err() {
             self.settle(landing::Reply::Unknown, StoppedCause::DiscontiguousReply, SegmentLogError::Corrupted);
             return Err(());
         }
-        *next_at = Lsn(following);
+        *next_at = following;
         Ok(())
     }
 
@@ -2601,10 +2622,8 @@ pub struct QuorumHead {
 impl QuorumHead {
     /// Whether a head committed through `committed` reads every cut at or below it as this one does.
     pub fn agrees_through(self, committed: Lsn) -> Result<bool> {
-        if self.head < committed {
-            return Err(log_head_regressed(self.head, committed));
-        }
-        Ok(self.last_masking <= committed)
+        round_step::agrees(self.head.0, self.last_masking.0, committed.0)
+            .ok_or_else(|| log_head_regressed(self.head, committed))
     }
 }
 

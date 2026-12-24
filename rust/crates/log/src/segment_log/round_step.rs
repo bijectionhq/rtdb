@@ -67,3 +67,14 @@ pub(super) fn silent(fenced: bool, stands: bool, committed: bool) -> Silence {
         Silence::Uncommitted
     }
 }
+
+/// Whether a head that is committed through `committed` reads every cut at or below it as the head of `round` does, whose
+/// last masking record is at `last_masking`. None if that round ends before `committed`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> round < committed,
+        out matches Some(agrees) ==> agrees == (last_masking <= committed),
+))]
+pub(super) fn agrees(round: u64, last_masking: u64, committed: u64) -> Option<bool> {
+    if round < committed { None } else { Some(last_masking <= committed) }
+}

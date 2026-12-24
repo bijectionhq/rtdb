@@ -57,4 +57,31 @@ proof fn a_stopped_batch_stays_stopped(replies: Seq<Reply>, later: Reply)
     one_more(replies, later);
 }
 
+/// The prefix that a batch is told with has no hole: each group begins right behind the one before it.
+pub fn the_joined_groups_leave_no_hole(first: u64, groups: &[(u64, u64)]) -> (out: (usize, u64))
+    ensures
+        out.0 <= groups@.len(),
+        forall|i: int| 0 <= i < out.0 ==> (#[trigger] groups@[i]).0 == if i == 0 { first as int } else { groups@[i - 1].1 + 1 },
+        out.1 == if out.0 == 0 { first as int } else { groups@[out.0 - 1].1 + 1 },
+{
+    let mut next = first;
+    let mut at = 0usize;
+    while at < groups.len()
+        invariant
+            at <= groups@.len(),
+            forall|i: int| 0 <= i < at
+                ==> (#[trigger] groups@[i]).0 == if i == 0 { first as int } else { groups@[i - 1].1 + 1 },
+            next == if at == 0 { first as int } else { groups@[at - 1].1 + 1 },
+        decreases groups@.len() - at,
+    {
+        let (begins, ends) = groups[at];
+        match joins(next, begins, ends) {
+            Joins::Before(following) => next = following,
+            Joins::Elsewhere | Joins::Last => return (at, next),
+        }
+        at = at + 1;
+    }
+    (at, next)
+}
+
 }

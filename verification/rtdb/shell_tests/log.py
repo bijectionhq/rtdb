@@ -150,7 +150,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
-            "= inflight.next().await {\n                                        landed.step", ("= inflight.next_back().await {\n                                        landed.step",),
+            "= inflight.next().await {\n                                            landed.step", ("= inflight.next_back().await {\n                                            landed.step",),
         )
         self.check_rejected_replacements(
             "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",

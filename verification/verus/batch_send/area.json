@@ -1,0 +1,176 @@
+{
+  "summary": "How a batch goes out over a seat that takes its groups one by one. A call gives a batch back only while the seat took none of its groups (a_batch_given_back_has_no_group_in_flight), and a full seat never ends one (a_full_seat_ends_no_batch). A waiting group is sent only by a seat that is neither withdrawn, fenced nor in doubt (seat). The positions of a group are free again only after a definite refusal, never after an equivocation or an answer that no quorum gave (held_by_none).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/segment_log.rs"
+  ],
+  "required_functions": {
+    "proof::send_step::opening": "rust/crates/log/src/segment_log/send_step.rs",
+    "proof::send_step::seat": "rust/crates/log/src/segment_log/send_step.rs",
+    "proof::send_step::refill": "rust/crates/log/src/segment_log/send_step.rs",
+    "proof::send_step::held_by_none": "rust/crates/log/src/segment_log/send_step.rs",
+    "proof::laws::a_batch_given_back_has_no_group_in_flight": "verification/verus/batch_send/laws.rs",
+    "proof::laws::a_full_seat_ends_no_batch": "verification/verus/batch_send/laws.rs"
+  },
+  "controls": {
+    "a_batch_with_a_group_in_flight_is_given_back": {
+      "defect": "A full seat gives a batch back whose first groups are in flight.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "find": "Untaken::Busy => if in_flight { Opening::Defer } else { Opening::Unclaimed },",
+          "replace": "Untaken::Busy => Opening::Unclaimed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_partly_sent_batch_is_told_refused": {
+      "defect": "A refusal behind a group in flight is told as a refusal of the whole batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "find": "Untaken::Other => if in_flight { Opening::Partly } else { Opening::Refused },",
+          "replace": "Untaken::Other => Opening::Refused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_in_doubt_sends_the_rest": {
+      "defect": "A waiting group is sent behind an append of unknown outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "find": "} else if unknown {\n        Seat::InDoubt",
+          "replace": "} else if unknown {\n        Seat::Sends"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "function": "seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fenced_seat_sends_the_rest": {
+      "defect": "A waiting group is sent on a fenced seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "find": "if withdrawn || fenced {",
+          "replace": "if withdrawn {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "function": "seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_waiting_group_waits_behind_its_own_batch": {
+      "defect": "A waiting group waits for room that only the settlement of its own batch can free.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "find": "Untaken::Busy => if in_flight { Refill::Settle } else { Refill::Wait },",
+          "replace": "Untaken::Busy => Refill::Wait,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "function": "refill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equivocated_group_is_sent_again": {
+      "defect": "The positions of an equivocated group count as free.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "find": "matches!(failed, Failed::Refused)",
+          "replace": "matches!(failed, Failed::Refused | Failed::Equivocated)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "function": "held_by_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unconfirmed_group_is_sent_again": {
+      "defect": "The positions of a group that no quorum answered count as free.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "find": "matches!(failed, Failed::Refused)",
+          "replace": "matches!(failed, Failed::Refused | Failed::Unconfirmed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/send_step.rs",
+          "function": "held_by_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_call_forgets_what_it_sent": {
+      "defect": "A call judges every group as if none had been sent.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_send/laws.rs",
+          "find": "opening(why, at > 0)",
+          "replace": "opening(why, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_send/laws.rs",
+          "function": "a_batch_given_back_has_no_group_in_flight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wait_counts_as_the_end": {
+      "defect": "A wait for room counts as the end of the batch.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_send/laws.rs",
+          "find": "Refill::Settle | Refill::Wait => false,",
+          "replace": "Refill::Settle => false,\n        Refill::Wait => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_send/laws.rs",
+          "function": "a_full_seat_ends_no_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

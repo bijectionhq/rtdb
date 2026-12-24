@@ -15,7 +15,9 @@
     "proof::laws::a_stopped_batch_stays_stopped": "verification/verus/append_landing/laws.rs",
     "proof::authority::seated": "rust/crates/log/src/segment_log/authority.rs",
     "proof::authority::answered": "rust/crates/log/src/segment_log/authority.rs",
-    "proof::laws::a_current_seat_speaks_for_its_groups": "verification/verus/append_landing/laws.rs"
+    "proof::laws::a_current_seat_speaks_for_its_groups": "verification/verus/append_landing/laws.rs",
+    "proof::landing::joins": "rust/crates/log/src/segment_log/landing.rs",
+    "proof::laws::the_joined_groups_leave_no_hole": "verification/verus/append_landing/laws.rs"
   },
   "controls": {
     "a_held_group_behind_a_refusal_is_forgotten": {
@@ -133,6 +135,57 @@
         {
           "file": "verification/verus/append_landing/laws.rs",
           "function": "a_current_seat_speaks_for_its_groups",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_behind_a_hole_joins": {
+      "defect": "A held group joins the prefix though a group between them is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/landing.rs",
+          "find": "    if at != next_at {",
+          "replace": "    if at < next_at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/landing.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_position_wraps": {
+      "defect": "A group that ends at the last position has one after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/landing.rs",
+          "find": "} else if end == u64::MAX {\n        Joins::Last",
+          "replace": "} else if end == u64::MAX {\n        Joins::Before(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/landing.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_elsewhere_is_counted": {
+      "defect": "A group that lies elsewhere counts as held in its place.",
+      "mutate": [
+        {
+          "file": "verification/verus/append_landing/laws.rs",
+          "find": "Joins::Elsewhere | Joins::Last => return (at, next),",
+          "replace": "Joins::Elsewhere | Joins::Last => return (at + 1, next),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/append_landing/laws.rs",
+          "function": "the_joined_groups_leave_no_hole",
           "category": "postcondition not satisfied"
         }
       ]

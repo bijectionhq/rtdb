@@ -9,7 +9,8 @@
   "required_functions": {
     "proof::round_step::judged": "rust/crates/log/src/segment_log/round_step.rs",
     "proof::round_step::silent": "rust/crates/log/src/segment_log/round_step.rs",
-    "proof::laws::only_another_writer_fences_the_seat": "verification/verus/head_round/laws.rs"
+    "proof::laws::only_another_writer_fences_the_seat": "verification/verus/head_round/laws.rs",
+    "proof::round_step::agrees": "rust/crates/log/src/segment_log/round_step.rs"
   },
   "controls": {
     "a_left_segment_reads_as_another_writer": {
@@ -76,6 +77,40 @@
         {
           "file": "verification/verus/head_round/laws.rs",
           "function": "only_another_writer_fences_the_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shorter_round_agrees": {
+      "defect": "A round that ends before the committed position is compared instead of refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/round_step.rs",
+          "find": "if round < committed { None } else",
+          "replace": "if false { None } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/round_step.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mask_past_the_head_is_overlooked": {
+      "defect": "A masking record past the committed head changes no cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/round_step.rs",
+          "find": "Some(last_masking <= committed)",
+          "replace": "Some(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/round_step.rs",
+          "function": "agrees",
           "category": "postcondition not satisfied"
         }
       ]

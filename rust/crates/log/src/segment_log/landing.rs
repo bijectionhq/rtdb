@@ -141,3 +141,29 @@ pub fn settle(stage: Stage, reply: Reply) -> Step {
         (Stage::Stopped, _) => Step::Keep,
     }
 }
+
+/// Where a held group lies against the prefix that ends before `next_at`.
+pub enum Joins {
+    /// It extends the prefix, and the next group begins at this position.
+    Before(u64),
+    /// It lies elsewhere, so a group between them is missing or read twice.
+    Elsewhere,
+    /// It ends at the last position. No group can follow it.
+    Last,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Elsewhere <==> at != next_at,
+        out is Last <==> at == next_at && end == u64::MAX,
+        out matches Joins::Before(following) ==> following == end + 1,
+))]
+pub fn joins(next_at: u64, at: u64, end: u64) -> Joins {
+    if at != next_at {
+        Joins::Elsewhere
+    } else if end == u64::MAX {
+        Joins::Last
+    } else {
+        Joins::Before(end + 1)
+    }
+}
