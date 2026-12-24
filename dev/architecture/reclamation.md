@@ -362,6 +362,7 @@ What an audit proved counts only while each audit that failed has an answer from
 `erasure/src/settlement/member_log.rs` joins what several erase jobs show of one log. Verus area `member_log` proves that the log is settled only once every job shows it settled.
 `erasure/src/passes/erasure/upload_claim.rs` decides what the claim on an upload that no root names proves about an erase. Verus area `upload_claim` proves that a claim without a version of the erase's history clears nothing.
 `erasure/src/progress/reader_lease.rs` decides when the punctured keys of an erase open nothing any more. Verus area `reader_lease` proves that no reader lease counts as over before both regions agree.
+`erasure/src/pending_retirements/late.rs` decides when a waiting ledger entry is told as late. Verus area `late_retirement` proves that a node tells each entry once.
 
 #### Where the destruction of a key can stop
 

@@ -6,21 +6,12 @@ use logkeeper_contract::effects::WallClock;
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
-/// How long a review counts. A pending collection comes again after minutes, so a database that moved to another node, or
-/// that ended, leaves this gauge by it.
-const REVIEW_STANDS: Duration = Duration::from_secs(60 * 60);
+mod late;
 
-/// From which age a node logs the entry, once.
-const LATE: Duration = Duration::from_secs(24 * 60 * 60);
+use late::{Wait, first_late, since, stands};
 
 /// The databases that one node tracks at most. Past it the youngest wait is left out, so the oldest age stays right.
 const TRACKED: usize = 4096;
-
-struct Held {
-    position: u64,
-    due_micros: i64,
-    reviewed_micros: i64,
-}
 
 /// What the gauges show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,7 +25,7 @@ pub struct PendingRetirementsReading {
 /// Passive: each collection pass writes the first entry of its database that waits, and the metrics read it.
 pub struct PendingRetirements {
     wall: Arc<dyn WallClock>,
-    held: Mutex<BTreeMap<Uuid, Held>>,
+    held: Mutex<BTreeMap<Uuid, Wait>>,
 }
 
 impl PendingRetirements {
@@ -45,17 +36,17 @@ impl PendingRetirements {
     pub(crate) fn waits(&self, issuer: Uuid, position: u64, due: Timestamp) -> bool {
         let now = self.wall.now().as_micros();
         let mut held = self.held();
-        held.retain(|_, entry| stands(entry, now));
+        held.retain(|_, entry| stands(*entry, now));
         let before = held.remove(&issuer);
         if now <= due.0 { return false; }
-        let told = before.is_some_and(|entry| entry.position == position && late(entry.due_micros, entry.reviewed_micros));
-        held.insert(issuer, Held { position, due_micros: due.0, reviewed_micros: now });
+        let found = Wait { position, due: due.0, reviewed: now };
+        held.insert(issuer, found);
         if held.len() > TRACKED
-            && let Some(youngest) = held.iter().max_by_key(|(_, entry)| entry.due_micros).map(|(issuer, _)| *issuer)
+            && let Some(youngest) = held.iter().max_by_key(|(_, entry)| entry.due).map(|(issuer, _)| *issuer)
         {
             held.remove(&youngest);
         }
-        late(due.0, now) && !told
+        first_late(before, found)
     }
 
     /// Records that a pass left no entry of `issuer` waiting.
@@ -64,19 +55,13 @@ impl PendingRetirements {
     pub fn reading(&self) -> PendingRetirementsReading {
         let now = self.wall.now().as_micros();
         let held = self.held();
-        held.values().filter(|entry| stands(entry, now)).fold(PendingRetirementsReading::default(), |reading, entry| {
-            PendingRetirementsReading { databases: reading.databases + 1, oldest_age: reading.oldest_age.max(since(entry.due_micros, now)) }
+        held.values().filter(|entry| stands(**entry, now)).fold(PendingRetirementsReading::default(), |reading, entry| {
+            PendingRetirementsReading { databases: reading.databases + 1, oldest_age: reading.oldest_age.max(Duration::from_micros(since(entry.due, now))) }
         })
     }
 
-    fn held(&self) -> MutexGuard<'_, BTreeMap<Uuid, Held>> { self.held.lock().unwrap_or_else(PoisonError::into_inner) }
+    fn held(&self) -> MutexGuard<'_, BTreeMap<Uuid, Wait>> { self.held.lock().unwrap_or_else(PoisonError::into_inner) }
 }
-
-fn since(earlier: i64, now: i64) -> Duration { Duration::from_micros(u64::try_from(now.saturating_sub(earlier)).unwrap_or(0)) }
-
-fn stands(entry: &Held, now: i64) -> bool { since(entry.reviewed_micros, now) < REVIEW_STANDS }
-
-fn late(due: i64, now: i64) -> bool { since(due, now) >= LATE }
 
 #[cfg(test)]
 mod tests {
@@ -85,6 +70,8 @@ mod tests {
     use super::*;
 
     const DUE: Timestamp = Timestamp(1_000);
+    const REVIEW_STANDS: Duration = Duration::from_micros(late::REVIEW_STANDS);
+    const LATE: Duration = Duration::from_micros(late::LATE);
 
     fn after(duration: Duration) -> i64 { DUE.0 + i64::try_from(duration.as_micros()).unwrap() }
 
