@@ -4231,7 +4231,8 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
     let erase = || proto::Mutation {
         bound_debits: Vec::new(),
         op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-            generation_units: vec![], units: vec![Bytes::from_static(b"subject-unit")], permit_digest: Bytes::from_static(&[7; 32]), hold: None,
+            generation_units: vec![], units: vec![Bytes::from_static(b"subject-unit")], permit_digest: Bytes::from_static(&[7; 32]),
+            spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
             requested_micros: None,
         })),
     };

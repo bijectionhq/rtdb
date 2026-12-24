@@ -12,7 +12,8 @@ use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{array, each_once, invalid, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, PutTimes}, narrow, proto, required, table_of, table_ref, unboxed};
+use super::{array, each_once, invalid, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, PutTimes, ValidEnds}, narrow, proto, required, table_of, table_ref, unboxed};
+use super::proto::{erase_units::Spared, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
@@ -94,12 +95,16 @@ fn values_of(values: Vec<proto::TypedValue>) -> Result<Vec<Value>> {
 }
 
 pub(crate) fn valid_time(valid: ValidTime) -> proto::TypedValidTime {
-    proto::TypedValidTime { from: Some(valid.from), to: valid.to }
+    kept_fields::valid_message(valid.from, valid.to)
 }
 
 pub(crate) fn valid_time_of(valid: Option<proto::TypedValidTime>) -> Result<ValidTime> {
     let valid = required(valid, "a typed valid time")?;
-    Ok(ValidTime { from: required(valid.from, "a typed valid time's start")?, to: valid.to })
+    let ValidEnds { from, to } = kept_fields::valid_ends(&valid);
+    Ok(ValidTime {
+        from: required(from, "a typed valid time's start")?,
+        to: limit_of("a typed valid time's end", to).map_err(|refused| invalid(refused.to_string()))?,
+    })
 }
 
 fn column_type(ty: &ColumnType) -> proto::TypedColumnType {
@@ -270,7 +275,7 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&Visibility>) -> prot
         valid_mode: Some(def.valid_mode as i32),
         expires: Some(def.expires),
         visibility_column: visibility.map(|visibility| visibility.column.clone()),
-        placed_by_key_place: def.place_by.as_ref().map(|_| true),
+        placed_by_key_place: Some(def.place_by.is_some()),
         uncovered_fields: Vec::new(),
         domain: def.domain.as_ref().map(|domain| proto::TypedDomainDecl {
             name: Some(domain.name.as_str().to_owned()),
@@ -301,7 +306,7 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
         indexes: def.indexes.into_iter().map(index_def_of).collect::<Result<_>>()?,
         valid_mode: required(def.valid_mode, "a definition's valid-time mode")?.try_into().map_err(invalid)?,
         expires: required(def.expires, "a definition's expiry flag")?,
-        place_by: def.placed_by_key_place.unwrap_or(false).then(rtdb_typed::model::PlaceBy::place),
+        place_by: required(def.placed_by_key_place, "whether a definition places by the key")?.then(rtdb_typed::model::PlaceBy::place),
         domain: def.domain.map(domain_of).transpose()?,
     })
 }
@@ -1109,19 +1114,19 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
         Mutation::Erase(erase) => Kind::Erase(proto::EraseUnits {
             units: set(&erase.units),
             permit: Some(erase.permit.to_vec()),
-            hold: erase.hold.as_ref().map(|hold| {
+            spared: Some(match reach(erase.hold.as_ref()) { Reach::Everything => Spared::NoHold(proto::Empty {}), Reach::To(hold) => {
                 use proto::legal_hold::At;
                 let at = match &hold.at {
                     HoldAt::Place(place) => At::Place(place.clone()),
                     HoldAt::Source => At::SourcePlace(proto::Empty {}),
                 };
-                proto::LegalHold {
+                Spared::Hold(proto::LegalHold {
                     id: Some(hold.id.clone()), at: Some(at),
                     on: hold.on.iter().map(|(unit, held)| proto::legal_hold::On {
                         unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands),
                     }).collect(),
-                }
-            }),
+                })
+            } }),
             requested_at: erase.requested_at.map(|at| at.0),
         }),
         Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
@@ -1227,9 +1232,7 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         },
         Kind::Fence(operation) => Mutation::Fence(rtdb_fold_persisted::history::decode_fence_operation(operation)?),
         Kind::Erase(erase) => Mutation::Erase(EraseUnits {
-            units: set_of(erase.units, "an erase's units")?,
-            permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
-            hold: erase.hold.map(|hold| {
+            hold: limit_of("the hold of an erase", kept_fields::erase_hold(&erase)).map_err(|refused| invalid(refused.to_string()))?.cloned().map(|hold| {
                 use proto::legal_hold::At;
                 let at = match required(hold.at, "a legal hold's placement")? {
                     At::Place(place) => HoldAt::Place(place),
@@ -1242,6 +1245,8 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
                 if !on.is_sorted_by(|(left, _), (right, _)| left < right) { return Err(invalid("A hold's units are out of order")); }
                 Ok::<_, rtdb_value::error::Anomaly>(Hold { id: required(hold.id, "a legal hold's id")?, at, on: on.into_iter().collect() })
             }).transpose()?,
+            units: set_of(erase.units, "an erase's units")?,
+            permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
             requested_at: erase.requested_at.map(Timestamp),
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
@@ -1810,11 +1815,12 @@ pub(crate) fn write(write: &Write) -> proto::Write {
         Write::Put { table: written, row: version } => Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) }),
         Write::Delete { table: written, key, valid, units } => Kind::Delete(Delete {
             units: set(units),
-            table: Some(table(written)), key: Some(key.clone()), all_valid_time: *valid == DeleteValidTime::All,
-            valid_interval: match valid {
-                DeleteValidTime::Interval(valid) => Some(valid_time(*valid)),
-                DeleteValidTime::All | DeleteValidTime::FromCommit => None,
-            },
+            table: Some(table(written)), key: Some(key.clone()),
+            valid: Some(match valid {
+                DeleteValidTime::Interval(valid) => Valid::ValidInterval(valid_time(*valid)),
+                DeleteValidTime::All => Valid::All(proto::Empty {}),
+                DeleteValidTime::FromCommit => Valid::FromCommit(proto::Empty {}),
+            }),
         }),
         Write::Erase { table: written, key, permit, units, versions, ends_visible } => Kind::Erase(Erase {
             table: Some(table(written)),
@@ -1857,15 +1863,14 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
         Kind::Delete(delete) => Write::Delete {
             table: table_name_of(delete.table)?, key: required(delete.key, "a delete's key")?,
             units: removal_units(delete.units)?,
-            valid: match (delete.all_valid_time, delete.valid_interval) {
-                (true, None) => DeleteValidTime::All,
-                (false, None) => DeleteValidTime::FromCommit,
-                (false, Some(wire)) => {
+            valid: match required(delete.valid, "the valid time that a delete ends")? {
+                Valid::All(_) => DeleteValidTime::All,
+                Valid::FromCommit(_) => DeleteValidTime::FromCommit,
+                Valid::ValidInterval(wire) => {
                     let valid = valid_time_of(Some(wire))?;
                     if valid.from >= valid.to.unwrap_or(i64::MAX) { return Err(invalid("A retract interval must be nonempty")); }
                     DeleteValidTime::Interval(valid)
                 }
-                (true, Some(_)) => return Err(invalid("A delete has two valid-time scopes")),
             },
         },
         Kind::Erase(erase) => Write::Erase {
@@ -2251,6 +2256,30 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_erase_and_a_stored_delete_say_how_far_they_reach() {
+        let erase = |hold| Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold, requested_at: None });
+        for sent in [erase(None), erase(Some(Hold { id: b"h".to_vec(), at: HoldAt::Source, on: [(b"u".to_vec(), HeldUnit::Stands)].into() }))] {
+            let mut stored = mutation(&sent);
+            assert_eq!(mutation_of(stored.clone()).unwrap(), sent);
+            let Some(proto::mutation::Kind::Erase(erase)) = stored.kind.as_mut() else { panic!("an erase") };
+            erase.spared = None;
+            assert_eq!(mutation_of(stored).unwrap_err().code, invalid("").code, "a lost hold is not an erase without one");
+        }
+        let interval = |to| DeleteValidTime::Interval(ValidTime { from: 3, to });
+        for valid in [DeleteValidTime::All, DeleteValidTime::FromCommit, interval(Some(9)), interval(None)] {
+            let sent = Write::Delete { table: notes(), key: b"k".to_vec(), valid, units: BTreeSet::new() };
+            let mut stored = write(&sent);
+            assert_eq!(write_of(stored.clone()).unwrap(), sent);
+            let Some(proto::write::Kind::Delete(delete)) = stored.kind.as_mut() else { panic!("a delete") };
+            match delete.valid.as_mut() {
+                Some(Valid::ValidInterval(interval)) => interval.end = None,
+                _ => delete.valid = None,
+            }
+            assert_eq!(write_of(stored).unwrap_err().code, invalid("").code, "a lost reach is not another one");
+        }
+    }
+
+    #[test]
     fn a_stored_removal_says_where_it_has_no_limit() {
         let removal = |from, to| Mutation::Retract {
             table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::new(), from, to,
@@ -2415,6 +2444,8 @@ mod definition_round_trip {
         let bytes = table_def(&def, None).encode_to_vec();
         let decoded = table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
         assert_eq!(decoded, def);
+        let lost = proto::TypedTableDef { placed_by_key_place: None, ..table_def(&def, None) };
+        assert!(table_def_of(Some(lost)).is_err(), "a definition says where its rows are");
     }
 
     #[test]

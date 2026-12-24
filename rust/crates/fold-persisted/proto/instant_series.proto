@@ -127,8 +127,13 @@ message InstantSeriesEdit {
     optional sint64 expires_after_micros = 7;
   }
   message Span {
-    sint64 from_micros = 1;
-    optional sint64 to_micros = 2;
+    message Unbounded {}
+    // Required, as the end is. A span that lost one of them never removes the whole series.
+    optional sint64 from_micros = 1;
+    oneof end {
+      sint64 to_micros = 2;
+      Unbounded unbounded = 3;
+    }
   }
   string schema = 1;
   string table = 9;

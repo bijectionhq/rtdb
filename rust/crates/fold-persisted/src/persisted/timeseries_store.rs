@@ -33,6 +33,7 @@ use rtdb_value::{
 };
 
 use crate::{
+    history::folded_fields::{series_span, span_message, SpanFields},
     proto::{self, instant_series_delta as delta_wire, instant_series_manifest as manifest_wire},
     schemas::{
         INSTANT_SERIES_DELTA_ID, INSTANT_SERIES_DELTA_NAME, INSTANT_SERIES_MANIFEST_ID,
@@ -2213,7 +2214,7 @@ fn decode_sample(row: proto::instant_series_edit::Sample) -> Result<Sample> {
 }
 
 pub fn encode_edit(edit: &Edit) -> proto::InstantSeriesEdit {
-    use proto::instant_series_edit::{Op as Wire, Span};
+    use proto::instant_series_edit::Op as Wire;
     proto::InstantSeriesEdit {
         schema: edit.table.schema.clone(), table: edit.table.name.clone(),
         place: edit.place.clone(), series_id: edit.series_id.clone(),
@@ -2221,7 +2222,7 @@ pub fn encode_edit(edit: &Edit) -> proto::InstantSeriesEdit {
         op: Some(match &edit.op {
             Op::Put(row) => Wire::Put(encode_sample(row)),
             Op::Point(t) => Wire::PointMicros(*t),
-            Op::Span { from, to } => Wire::Span(Span { from_micros: *from, to_micros: *to }),
+            Op::Span { from, to } => Wire::Span(span_message(*from, *to)),
         }),
     }
 }
@@ -2240,7 +2241,13 @@ fn read_edit(wire: proto::InstantSeriesEdit) -> Result<Edit> {
         op: match wire.op.ok_or_else(|| invalid("Missing series operation"))? {
             Wire::Put(row) => Op::Put(decode_sample(row)?),
             Wire::PointMicros(t) => Op::Point(t),
-            Wire::Span(span) => Op::Span { from: span.from_micros, to: span.to_micros },
+            Wire::Span(span) => {
+                let SpanFields { from, to } = series_span(&span);
+                Op::Span {
+                    from: from.ok_or_else(|| invalid("A series removal lost its start"))?,
+                    to: to.ok_or_else(|| invalid("A series removal lost its end"))?,
+                }
+            }
         },
     })
 }

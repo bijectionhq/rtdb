@@ -19,8 +19,8 @@ use rtdb_wire::{
 use crate::{
     cell::v1::{seal_terminal_request::Cause, ForkRequest, RestoreRequest, SealTerminalRequest},
     data::v1::{
-        changes_open, history_window::{End, Start}, seal_fence_range::Upper, sealed_changes_request, valid_time_bound::Bound,
-        BoundedAdd, ChangesOpen, Cut, Empty, FenceId, FieldDelta, HistoryWindow, Lineage, NamedCut, PinFeedRequest,
+        changes_open, erase_units::Spared, history_window::{End, Start}, instant_series_edit::{span, Span}, seal_fence_range::Upper, sealed_changes_request, valid_time_bound::Bound,
+        BoundedAdd, ChangesOpen, Cut, Empty, EraseUnits, FenceId, FieldDelta, HistoryWindow, Hold, Lineage, NamedCut, PinFeedRequest,
         RaiseFloorRequest, Retract, SealFenceRange, SealedChangesRequest, UnitBindingRef, ValidTimeBound,
     },
 };
@@ -92,6 +92,13 @@ pub struct FenceForm<'a> {
 pub struct RangeForm<'a> {
     pub from: &'a [u8],
     pub to: Option<Reach<&'a [u8]>>,
+}
+
+/// The samples that a series loses, from `from` on and until `to`.
+#[derive(Clone, Copy)]
+pub struct SpanForm {
+    pub from: Option<i64>,
+    pub to: Option<Reach<i64>>,
 }
 
 #[derive(Clone, Copy)]
@@ -383,6 +390,53 @@ pub fn fence_range(wire: &SealFenceRange) -> RangeForm<'_> {
             Some(Upper::IdEnd(_)) => Some(Reach::Everything),
             None => None,
         },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.from == wire.from_micros,
+    out.to == (match wire.end {
+        Some(span::End::Unbounded(_)) => Some(Reach::Everything),
+        Some(span::End::ToMicros(to)) => Some(Reach::To(to)),
+        None => None,
+    }),
+))]
+pub fn series_span(wire: &Span) -> SpanForm {
+    let Span { from_micros, end } = wire;
+    SpanForm {
+        from: *from_micros,
+        to: match end {
+            Some(span::End::Unbounded(_)) => Some(Reach::Everything),
+            Some(span::End::ToMicros(to)) => Some(Reach::To(*to)),
+            None => None,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.from_micros == Some(from),
+    to matches Some(to) ==> out.end == Some(span::End::ToMicros(to)),
+    to is None ==> (out.end matches Some(span::End::Unbounded(_))),
+))]
+pub fn span_message(from: i64, to: Option<i64>) -> Span {
+    Span {
+        from_micros: Some(from),
+        end: Some(match reach(to) { Reach::Everything => span::End::Unbounded(Empty {}), Reach::To(to) => span::End::ToMicros(to) }),
+    }
+}
+
+/// The hold that an erase spares. An erase without one takes everything, and says so.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> wire.spared is None,
+    (out matches Some(Reach::Everything)) <==> (wire.spared matches Some(Spared::NoHold(_))),
+    out matches Some(Reach::To(hold)) ==> wire.spared == Some(Spared::Hold(*hold)),
+))]
+pub fn erase_hold(wire: &EraseUnits) -> Option<Reach<&Hold>> {
+    let EraseUnits { units: _, permit_digest: _, generation_units: _, requested_micros: _, spared } = wire;
+    match spared {
+        Some(Spared::NoHold(_)) => Some(Reach::Everything),
+        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),
+        None => None,
     }
 }
 

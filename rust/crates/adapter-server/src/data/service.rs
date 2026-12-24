@@ -2956,7 +2956,7 @@ mod tests {
                 op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                     generation_units: vec![], units: vec![bytes::Bytes::from_static(b"subject-unit")],
                     permit_digest: bytes::Bytes::from_static(&[7; 32]),
-                    hold: None,
+                    spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
                     requested_micros: None,
                 })),
             }],

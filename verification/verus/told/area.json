@@ -81,12 +81,18 @@
     "proof::carried::floor": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::fence": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::fence_range": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::series_span": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::span_message": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::erase_hold": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::binding_flags": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::add": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::delta": "rust/crates/adapter-api/src/carried.rs",
     "proof::kept_fields::bound": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::bound_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::retract": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::valid_ends": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::valid_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::erase_hold": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::put_times": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::add": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::delta": "rust/crates/tx/src/family/kept_fields.rs",
@@ -95,6 +101,8 @@
     "proof::folded_fields::issuer_numbers": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::copies_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::settled": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::series_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::span_message": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::laws::a_hold_decision_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_decision_without_its_reading_drops_nothing": "verification/verus/told/laws.rs",
     "proof::laws::silence_drops_nothing": "verification/verus/told/laws.rs",
@@ -110,6 +118,10 @@
     "proof::laws::a_limit_crosses": "verification/verus/told/laws.rs",
     "proof::laws::silence_reaches_nothing": "verification/verus/told/laws.rs",
     "proof::laws::a_window_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_series_removal_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_kept_series_removal_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_kept_valid_time_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::an_erase_without_its_hold_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_placement_crosses": "verification/verus/told/laws.rs",
@@ -1329,6 +1341,227 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "a_kept_removal_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_lost_end_removes_every_sample": {
+      "defect": "A removal of samples that lost its end removes every later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "            Some(span::End::ToMicros(to)) => Some(Reach::To(*to)),\n            None => None,",
+          "replace": "            Some(span::End::ToMicros(to)) => Some(Reach::To(*to)),\n            None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "series_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_drops_the_end_of_a_removal": {
+      "defect": "The writer of a removal of samples tells an end as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "Reach::To(to) => span::End::ToMicros(to) }",
+          "replace": "Reach::To(_) => span::End::Unbounded(Empty {}) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "span_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_hold_is_none": {
+      "defect": "An erase that lost its hold takes everything.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),\n        None => None,",
+          "replace": "        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),\n        None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "erase_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_is_dropped": {
+      "defect": "An erase that names a hold takes everything.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),\n        None => None,",
+          "replace": "        Some(Spared::Hold(_)) => Some(Reach::Everything),\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "erase_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_lost_hold_is_none": {
+      "defect": "A stored erase that lost its hold takes everything at a replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),\n        None => None,",
+          "replace": "        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),\n        None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "erase_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_kept_end_is_for_ever": {
+      "defect": "A stored valid time that lost its end holds for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "            Some(typed_valid_time::End::To(to)) => Some(Reach::To(*to)),\n            None => None,",
+          "replace": "            Some(typed_valid_time::End::To(to)) => Some(Reach::To(*to)),\n            None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "valid_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_record_drops_the_end_of_a_valid_time": {
+      "defect": "The record of a valid time tells its end as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "            Reach::To(to) => typed_valid_time::End::To(to),",
+          "replace": "            Reach::To(_) => typed_valid_time::End::Unbounded(Empty {}),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "valid_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_lost_end_removes_every_sample": {
+      "defect": "A stored removal of samples that lost its end removes every later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "            Some(span::End::ToMicros(to)) => Some(Some(*to)),\n            None => None,",
+          "replace": "            Some(span::End::ToMicros(to)) => Some(Some(*to)),\n            None => Some(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "series_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_record_drops_the_end_of_a_removal": {
+      "defect": "The record of a removal of samples tells its end as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "Some(to) => span::End::ToMicros(to) })",
+          "replace": "Some(_) => span::End::Unbounded(span::Unbounded {}) })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "span_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_series_promises_nothing": {
+      "defect": "The reader of a removal of samples does not say which end it reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "        Some(span::End::Unbounded(_)) => Some(Reach::Everything),\n        Some(span::End::ToMicros(to)) => Some(Reach::To(to)),\n        None => None,\n    }),\n))]\npub fn series_span",
+          "replace": "        _ => out.to,\n    }),\n))]\npub fn series_span"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_series_removal_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_kept_series_promises_nothing": {
+      "defect": "The reader of a stored removal of samples does not say which end it reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "        Some(span::End::Unbounded(_)) => Some(None),\n        Some(span::End::ToMicros(to)) => Some(Some(to)),\n        None => None::<Option<i64>>,\n",
+          "replace": "        _ => out.to,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_kept_series_removal_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_kept_valid_time_promises_nothing": {
+      "defect": "The reader of a stored valid time does not say which end it reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "        Some(typed_valid_time::End::Unbounded(_)) => Some(Reach::Everything),\n        Some(typed_valid_time::End::To(to)) => Some(Reach::To(to)),\n        None => None,\n    }),\n",
+          "replace": "        _ => out.to,\n    }),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_kept_valid_time_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_an_erase_promises_nothing": {
+      "defect": "The reader of an erase does not say when its hold is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "    out is None <==> wire.spared is None,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "an_erase_without_its_hold_is_refused",
           "category": "assertion failed"
         }
       ]

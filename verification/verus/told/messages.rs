@@ -59,6 +59,24 @@ pub mod data {
             use super::Empty;
             pub enum Upper { To(Vec<u8>), IdEnd(Empty) }
         }
+        pub mod instant_series_edit {
+            pub struct Span { pub from_micros: Option<i64>, pub end: Option<span::End> }
+            pub mod span {
+                use crate::messages::data::v1::Empty;
+                #[derive(Clone, Copy)]
+                pub enum End { ToMicros(i64), Unbounded(Empty) }
+            }
+        }
+        /// Carried whole. What is in it is the matter of `told/holds.rs`.
+        pub struct Hold { pub id: Vec<u8> }
+        pub struct EraseUnits {
+            pub units: u8, pub permit_digest: u8, pub generation_units: u8, pub requested_micros: u8,
+            pub spared: Option<erase_units::Spared>,
+        }
+        pub mod erase_units {
+            use super::{Empty, Hold};
+            pub enum Spared { Hold(Hold), NoHold(Empty) }
+        }
         pub struct UnitBindingRef {
             pub place: u8, pub subject: u8, pub proposed_unit: u8, pub must_exist: Option<bool>, pub descendant: u8,
             pub attach_only: Option<bool>,
@@ -135,6 +153,19 @@ pub mod kept {
         #[derive(Clone, Copy)]
         pub enum Kind { At(i64), CommitTimePlusMicros(i64), Unbounded(Empty) }
     }
+    pub struct TypedValidTime { pub from: Option<i64>, pub end: Option<typed_valid_time::End> }
+    pub mod typed_valid_time {
+        use super::Empty;
+        #[derive(Clone, Copy)]
+        pub enum End { To(i64), Unbounded(Empty) }
+    }
+    /// Carried whole.
+    pub struct LegalHold { pub id: Option<Vec<u8>> }
+    pub struct EraseUnits { pub units: u8, pub permit: u8, pub requested_at: u8, pub spared: Option<erase_units::Spared> }
+    pub mod erase_units {
+        use super::{Empty, LegalHold};
+        pub enum Spared { Hold(LegalHold), NoHold(Empty) }
+    }
     pub mod mutation {
         use super::RetractBound;
         pub struct Retract {
@@ -168,6 +199,15 @@ pub mod kept {
 pub mod folded {
     pub mod fence_floors {
         pub struct Issuer { pub generation: Option<u64>, pub lineage: u8, pub store_epoch: Option<u64> }
+    }
+    pub mod instant_series_edit {
+        pub struct Span { pub from_micros: Option<i64>, pub end: Option<span::End> }
+        pub mod span {
+            #[derive(Clone, Copy)]
+            pub struct Unbounded {}
+            #[derive(Clone, Copy)]
+            pub enum End { ToMicros(i64), Unbounded(Unbounded) }
+        }
     }
     pub mod erasure_snapshot {
         pub struct HeldCopies { pub unit: u8, pub first: Option<u64>, pub ended: Option<u64>, pub state: u8 }

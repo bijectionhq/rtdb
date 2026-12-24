@@ -383,7 +383,10 @@ fn mutations_to_wire<'a>(
                 generation_units: erase.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
                     .map(generation_unit_to_wire).collect(),
                 permit_digest: Bytes::copy_from_slice(&erase.permit),
-                hold: erase.hold.as_ref().map(hold_to_wire).transpose()?,
+                spared: Some(match reach(erase.hold.as_ref()) {
+                    Reach::Everything => proto::erase_units::Spared::NoHold(proto::Empty {}),
+                    Reach::To(hold) => proto::erase_units::Spared::Hold(hold_to_wire(hold)?),
+                }),
                 requested_micros: erase.requested_at.map(|at| at.0),
             }),
             Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),

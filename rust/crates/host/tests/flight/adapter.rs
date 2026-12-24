@@ -2293,7 +2293,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         submit(retry, vec![proto::mutation::Op::Erase(proto::EraseUnits {
             generation_units: vec![], units: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
             permit_digest: vec![7; 32].into(),
-            hold: None,
+            spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
             requested_micros: None,
         })], vec![])
     }

@@ -921,7 +921,9 @@ fn bytes_that_do_not_re_encode_to_themselves_are_not_a_canonical_request() {
         table: Some(crate::family::table_ref(&TableRef::new("public", "docs"))),
         rows: vec![crate::family::proto::RequestRow {
             id: Some(crate::family::entity_id(&EntityId::String("a".into()))),
-            valid: None,
+            valid: Some(crate::family::proto::ValidTime {
+                kind: Some(crate::family::proto::valid_time::Kind::FromCommit(crate::family::proto::Empty {})),
+            }),
             cells: ["b", "a"].map(|name| crate::family::proto::RequestCell {
                 name: Some(name.into()), kind: Some(crate::family::proto::request_cell::Kind::TxBasis(crate::family::proto::Empty {})),
             }).into(),

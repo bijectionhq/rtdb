@@ -13,7 +13,8 @@ use rtdb_typed::submit::Instant;
 use rtdb_wire::told::reach::{reach, Reach};
 
 use crate::family::proto::{
-    self, mutation::{BindingRef, Retract}, retract_bound, BoundedAdd, Empty, FieldDelta, HeldErasureLosses, PutRow, RetractBound,
+    self, erase_units::Spared, mutation::{BindingRef, Retract}, retract_bound, typed_valid_time, BoundedAdd, Empty, EraseUnits,
+    FieldDelta, HeldErasureLosses, LegalHold, PutRow, RetractBound, TypedValidTime,
 };
 
 /// The two ends of a stretch of time. An end that was left out is `None`, and one without a limit says so.
@@ -21,6 +22,13 @@ use crate::family::proto::{
 pub(crate) struct Ends<T> {
     pub(crate) from: Option<Reach<T>>,
     pub(crate) to: Option<Reach<T>>,
+}
+
+/// The two ends of a valid time.
+#[derive(Clone, Copy)]
+pub(crate) struct ValidEnds {
+    pub(crate) from: Option<i64>,
+    pub(crate) to: Option<Reach<i64>>,
 }
 
 #[derive(Clone, Copy)]
@@ -102,6 +110,56 @@ pub(crate) fn bound_message(limit: Option<Instant>) -> RetractBound {
 pub(crate) fn retract(wire: &Retract) -> Ends<Instant> {
     let Retract { table: _, place: _, id: _, from, to, units: _ } = wire;
     Ends { from: bound(*from), to: bound(*to) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.from == wire.from,
+    out.to == (match wire.end {
+        Some(typed_valid_time::End::Unbounded(_)) => Some(Reach::Everything),
+        Some(typed_valid_time::End::To(to)) => Some(Reach::To(to)),
+        None => None,
+    }),
+))]
+pub(crate) fn valid_ends(wire: &TypedValidTime) -> ValidEnds {
+    let TypedValidTime { from, end } = wire;
+    ValidEnds {
+        from: *from,
+        to: match end {
+            Some(typed_valid_time::End::Unbounded(_)) => Some(Reach::Everything),
+            Some(typed_valid_time::End::To(to)) => Some(Reach::To(*to)),
+            None => None,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.from == Some(from),
+    to matches Some(to) ==> out.end == Some(typed_valid_time::End::To(to)),
+    to is None ==> (out.end matches Some(typed_valid_time::End::Unbounded(_))),
+))]
+pub(crate) fn valid_message(from: i64, to: Option<i64>) -> TypedValidTime {
+    TypedValidTime {
+        from: Some(from),
+        end: Some(match reach(to) {
+            Reach::Everything => typed_valid_time::End::Unbounded(Empty {}),
+            Reach::To(to) => typed_valid_time::End::To(to),
+        }),
+    }
+}
+
+/// The hold that a stored erase spares. An erase without one says so.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> wire.spared is None,
+    (out matches Some(Reach::Everything)) <==> (wire.spared matches Some(Spared::NoHold(_))),
+    out matches Some(Reach::To(hold)) ==> wire.spared == Some(Spared::Hold(*hold)),
+))]
+pub(crate) fn erase_hold(wire: &EraseUnits) -> Option<Reach<&LegalHold>> {
+    let EraseUnits { units: _, permit: _, requested_at: _, spared } = wire;
+    match spared {
+        Some(Spared::NoHold(_)) => Some(Reach::Everything),
+        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),
+        None => None,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

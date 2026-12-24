@@ -29,7 +29,9 @@ use vstd::prelude::*;
 /// Encoder 9 left out of a stored binding that it must exist, and that it only attaches, where that was not so.
 /// Encoder 10 left out of a stored removal the bound that it did not have, out of a stored enrollment that it takes every
 /// place, and out of the losses of a hold each number that was zero.
-pub const FOLD_ENCODER: u64 = 11;
+/// Encoder 11 left out of a stored erase that it spares no hold, out of a series removal and a valid time that they have no end,
+/// out of a delete and a request that they run from the commit on, and out of a definition that rows are not placed by their key.
+pub const FOLD_ENCODER: u64 = 12;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

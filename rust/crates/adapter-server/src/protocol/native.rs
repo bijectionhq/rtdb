@@ -750,7 +750,7 @@ fn lower_mutations(
                 units: erase.units.iter().map(|unit| Ok(unit.to_vec()))
                     .chain(erase.generation_units.iter().map(generation_unit)).collect::<Result<_, Status>>()?,
                 permit: permit(&erase.permit_digest)?,
-                hold: erase.hold.as_ref().map(lower_hold).transpose()?,
+                hold: limit_of("erase.spared", carried::erase_hold(erase)).map_err(field_refused)?.map(lower_hold).transpose()?,
                 requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
             })),
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
@@ -931,7 +931,7 @@ mod tests {
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
             dedicated_turn: Some(proto::DedicatedTurnTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
             mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-                generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
+                generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
                 requested_micros: None,
             })) }],
             within: Some(proto::HistoryWindow::open()), ..Default::default()
@@ -1261,6 +1261,17 @@ mod tests {
             Ok(tx::Mutation::Retract { from: None, to: Some(tx::Instant::At(0)), .. })));
         assert_eq!(retract(None, open()).unwrap_err().message(), "retract.from is missing");
         assert_eq!(retract(open(), bound(None)).unwrap_err().message(), "retract.to is missing");
+    }
+
+    #[test]
+    fn an_erase_says_that_it_spares_no_hold() {
+        let erase = |spared| lower_mutations(&[proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
+            units: vec![Bytes::from_static(b"subject")], permit_digest: Bytes::from_static(&[7; 32]), generation_units: Vec::new(),
+            requested_micros: None, spared,
+        })) }], &BTreeMap::new());
+        assert!(erase(Some(proto::erase_units::Spared::NoHold(proto::Empty {}))).is_ok());
+        let Err(DataSubmitError::Malformed(refused)) = erase(None) else { panic!("a lost hold is not an erase without one") };
+        assert_eq!(refused.message(), "erase.spared is missing");
     }
 
     #[test]

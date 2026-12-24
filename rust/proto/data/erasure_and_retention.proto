@@ -58,7 +58,13 @@ message EraseUnits {
   repeated bytes units = 1;
   // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
   bytes permit_digest = 2;
-  Hold hold = 3;
+  // Required. An erase that says neither is refused: a hold that was lost on the way would lose what it holds.
+  oneof spared {
+    // The erase copies for this hold what the hold is on.
+    Hold hold = 3;
+    // No hold stands over these units, as the sender knows it.
+    Empty no_hold = 6;
+  }
   // Close these exact generations through the same family mask as units.
   repeated GenerationUnit generation_units = 4;
   // When the erasure was asked for. The legal deadline runs from the earlier

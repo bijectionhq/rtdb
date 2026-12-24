@@ -15,7 +15,10 @@ use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey,
 use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, labels::Visibility};
 use tonic::Status;
 
-use crate::{data::v1 as proto, status::invalid_request_status};
+use crate::{
+    carried::{series_span, span_message, SpanForm}, data::v1 as proto, status::{field_refused, invalid_request_status},
+    told::{field::present, reach::limit_of},
+};
 
 pub mod append;
 pub mod epochs;
@@ -1528,7 +1531,13 @@ pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed::insta
                 accepted_micros: row.accepted_micros, expires_after_micros: row.expires_after_micros, value: row.value.to_vec(), label: row.label.to_vec(), units })
         }
         Wire::PointMicros(t) => Op::Point(*t),
-        Wire::Span(span) => Op::Span { from: span.from_micros, to: span.to_micros },
+        Wire::Span(span) => {
+            let SpanForm { from, to } = series_span(span);
+            Op::Span {
+                from: present("span.from_micros", from).map_err(field_refused)?,
+                to: limit_of("span.end", to).map_err(field_refused)?,
+            }
+        }
     };
     let edit = Edit {
         table: table(wire.table.as_ref())?, place: wire.place.to_vec(), series_id: wire.series_id.to_vec(), op,
@@ -1539,7 +1548,7 @@ pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed::insta
 }
 
 pub fn instant_edit_to_wire(edit: &rtdb_typed::instant::Edit) -> proto::InstantSeriesEdit {
-    use proto::instant_series_edit::{Op as Wire, Sample, Span};
+    use proto::instant_series_edit::{Op as Wire, Sample};
     use rtdb_typed::instant::Op;
     proto::InstantSeriesEdit {
         table: Some(table_to_wire(&edit.table)), place: edit.place.clone().into(), series_id: edit.series_id.clone().into(),
@@ -1551,7 +1560,7 @@ pub fn instant_edit_to_wire(edit: &rtdb_typed::instant::Edit) -> proto::InstantS
                 units: row.units.iter().cloned().map(Into::into).collect(),
             }),
             Op::Point(t) => Wire::PointMicros(*t),
-            Op::Span { from, to } => Wire::Span(Span { from_micros: *from, to_micros: *to }),
+            Op::Span { from, to } => Wire::Span(span_message(*from, *to)),
         }),
     }
 }

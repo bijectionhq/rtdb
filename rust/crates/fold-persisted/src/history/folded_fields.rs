@@ -13,6 +13,7 @@ use vstd::prelude::*;
 use crate::proto::{
     erasure_snapshot::{HeldCopies, SettledEvent},
     fence_floors::Issuer,
+    instant_series_edit::{span, Span},
 };
 
 #[derive(Clone, Copy)]
@@ -26,6 +27,14 @@ pub(super) struct IssuerNumbers {
 pub(super) struct CopiesSpan {
     pub(super) first: Option<u64>,
     pub(super) ended: Option<u64>,
+}
+
+/// The samples that a stored edit removes from a series, from `from` on and until `to`.
+#[derive(Clone, Copy)]
+pub(crate) struct SpanFields {
+    pub(crate) from: Option<i64>,
+    /// `Some(None)` is an end that the record says is not there, and `None` one that it lost.
+    pub(crate) to: Option<Option<i64>>,
 }
 
 /// An event that settled at a place, every field as it was stored.
@@ -62,4 +71,36 @@ pub(super) fn copies_span(wire: &HeldCopies) -> CopiesSpan {
 pub(super) fn settled(wire: SettledEvent) -> SettledFields {
     let SettledEvent { schema, table, generation, projection, place, event, time, admitted_version } = wire;
     SettledFields { schema, table, generation, projection, place, event, time, admitted_version }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.from == wire.from_micros,
+    out.to == (match wire.end {
+        Some(span::End::Unbounded(_)) => Some(None),
+        Some(span::End::ToMicros(to)) => Some(Some(to)),
+        None => None::<Option<i64>>,
+    }),
+))]
+pub(crate) fn series_span(wire: &Span) -> SpanFields {
+    let Span { from_micros, end } = wire;
+    SpanFields {
+        from: *from_micros,
+        to: match end {
+            Some(span::End::Unbounded(_)) => Some(None),
+            Some(span::End::ToMicros(to)) => Some(Some(*to)),
+            None => None,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.from_micros == Some(from),
+    to matches Some(to) ==> out.end == Some(span::End::ToMicros(to)),
+    to is None ==> (out.end matches Some(span::End::Unbounded(_))),
+))]
+pub(crate) fn span_message(from: i64, to: Option<i64>) -> Span {
+    Span {
+        from_micros: Some(from),
+        end: Some(match to { None => span::End::Unbounded(span::Unbounded {}), Some(to) => span::End::ToMicros(to) }),
+    }
 }

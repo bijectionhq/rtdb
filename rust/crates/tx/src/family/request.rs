@@ -213,21 +213,24 @@ fn bound_of(bound: Option<proto::valid_time::Bound>) -> Result<ValidTimeBound> {
     })
 }
 
-fn valid_time(valid: ValidTime) -> proto::ValidTime {
+/// The valid time that a request asks for, and `from_commit` where it asks for none.
+fn valid_time(valid: Option<ValidTime>) -> proto::ValidTime {
     use proto::valid_time::{Kind, Relative};
     proto::ValidTime {
         kind: Some(match valid {
-            ValidTime::Literal(literal) => Kind::Literal(interval(literal)),
-            ValidTime::Relative { from, to } => Kind::Relative(Relative { from: Some(bound(from)), to: Some(bound(to)) }),
+            None => Kind::FromCommit(proto::Empty {}),
+            Some(ValidTime::Literal(literal)) => Kind::Literal(interval(literal)),
+            Some(ValidTime::Relative { from, to }) => Kind::Relative(Relative { from: Some(bound(from)), to: Some(bound(to)) }),
         }),
     }
 }
 
-fn valid_time_of(valid: proto::ValidTime) -> Result<ValidTime> {
+fn valid_time_of(valid: Option<proto::ValidTime>) -> Result<Option<ValidTime>> {
     use proto::valid_time::Kind;
-    Ok(match required(valid.kind, "a valid time's kind")? {
-        Kind::Literal(literal) => ValidTime::Literal(interval_of(Some(literal))?),
-        Kind::Relative(relative) => ValidTime::Relative { from: bound_of(relative.from)?, to: bound_of(relative.to)? },
+    Ok(match required(required(valid, "a valid time")?.kind, "a valid time's kind")? {
+        Kind::FromCommit(_) => None,
+        Kind::Literal(literal) => Some(ValidTime::Literal(interval_of(Some(literal))?)),
+        Kind::Relative(relative) => Some(ValidTime::Relative { from: bound_of(relative.from)?, to: bound_of(relative.to)? }),
     })
 }
 
@@ -236,7 +239,7 @@ fn row(row: &Row) -> proto::RequestRow {
     let cells: BTreeMap<_, _> = row.cells.iter().collect();
     proto::RequestRow {
         id: Some(entity_id(&row.id)),
-        valid: row.valid.map(valid_time),
+        valid: Some(valid_time(row.valid)),
         cells: cells.into_iter().map(|(name, cell)| proto::RequestCell {
             name: Some(name.clone()),
             kind: Some(match cell {
@@ -258,7 +261,7 @@ fn row_of(row: proto::RequestRow) -> Result<Row> {
         };
         Ok((required(cell.name, "a cell's name")?, decoded))
     }, |cells: &StructFields<Cell>| cells.len(), "a row's cells")?;
-    Ok(Row { id: entity_id_of(row.id)?, valid: row.valid.map(valid_time_of).transpose()?, cells })
+    Ok(Row { id: entity_id_of(row.id)?, valid: valid_time_of(row.valid)?, cells })
 }
 
 fn placed(entity: &PlacedEntity) -> proto::PlacedEntity {
@@ -280,10 +283,10 @@ fn row_effect(effect: &RowEffect) -> proto::RowEffect {
             table: Some(table_ref(table)), rows: rows.iter().map(row).collect(), if_absent: Some(*if_absent),
         }),
         RowEffect::Delete { table, ids, valid } => Kind::Delete(Delete {
-            table: Some(table_ref(table)), ids: ids.iter().map(entity_id).collect(), valid: valid.map(valid_time),
+            table: Some(table_ref(table)), ids: ids.iter().map(entity_id).collect(), valid: Some(valid_time(*valid)),
         }),
         RowEffect::DeletePlaced { table, rows, valid } => Kind::DeletePlaced(DeletePlaced {
-            table: Some(table_ref(table)), rows: rows.iter().map(placed).collect(), valid: valid.map(valid_time),
+            table: Some(table_ref(table)), rows: rows.iter().map(placed).collect(), valid: Some(valid_time(*valid)),
         }),
         RowEffect::Erase { table, ids, permit_digest } => Kind::Erase(Erase {
             table: Some(table_ref(table)), ids: ids.iter().map(entity_id).collect(), permit_digest: permit_digest.map(|digest| digest.to_vec()),
@@ -306,10 +309,10 @@ fn row_effect_of(effect: proto::RowEffect) -> Result<RowEffect> {
             if_absent: required(put.if_absent, "a put's if-absent flag")?,
         },
         Kind::Delete(delete) => RowEffect::Delete {
-            table: table_of(delete.table)?, ids: ids(delete.ids)?, valid: delete.valid.map(valid_time_of).transpose()?,
+            table: table_of(delete.table)?, ids: ids(delete.ids)?, valid: valid_time_of(delete.valid)?,
         },
         Kind::DeletePlaced(delete) => RowEffect::DeletePlaced {
-            table: table_of(delete.table)?, rows: placed_rows(delete.rows)?, valid: delete.valid.map(valid_time_of).transpose()?,
+            table: table_of(delete.table)?, rows: placed_rows(delete.rows)?, valid: valid_time_of(delete.valid)?,
         },
         Kind::Erase(erase) => RowEffect::Erase {
             table: table_of(erase.table)?, ids: ids(erase.ids)?, permit_digest: permit_of(erase.permit_digest)?,
@@ -657,6 +660,16 @@ mod tests {
         assert!(nested(47).canonical_request().unwrap().decode().is_ok());
         assert_eq!(nested(48).canonical_request().unwrap_err().code, crate::errors::TRANSACTION_ENCODING);
         assert!(proto::GuardedWrite::decode(guarded_write(&nested(48)).encode_to_vec().as_slice()).is_err());
+    }
+
+    #[test]
+    fn a_request_says_that_it_asks_for_no_valid_time() {
+        let asked = ValidTime::Relative { from: ValidTimeBound::Instant(Timestamp(3)), to: ValidTimeBound::TransactionMicros(9) };
+        for valid in [None, Some(asked)] {
+            assert_eq!(valid_time_of(Some(valid_time(valid))).unwrap(), valid);
+        }
+        assert!(valid_time_of(None).is_err(), "a lost interval is not the time from the commit on");
+        assert!(valid_time_of(Some(proto::ValidTime { kind: None })).is_err());
     }
 
     #[test]

@@ -346,8 +346,13 @@ message InstantSeriesEdit {
     optional sint64 expires_after_micros = 7;
   }
   message Span {
-    sint64 from_micros = 1;
-    optional sint64 to_micros = 2;
+    // Required.
+    optional sint64 from_micros = 1;
+    // Required. A span without an end is refused, and never read as one that removes every later sample.
+    oneof end {
+      sint64 to_micros = 2;
+      Empty unbounded = 3;
+    }
   }
   Table table = 1;
   bytes place = 2;

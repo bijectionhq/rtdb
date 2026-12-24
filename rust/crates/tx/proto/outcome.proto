@@ -888,7 +888,11 @@ message TypedValue {
 // A row version's valid time `[from, to)` in microseconds.
 message TypedValidTime {
   optional sint64 from = 1;
-  optional sint64 to = 2;
+  // Required.
+  oneof end {
+    sint64 to = 2;
+    Empty unbounded = 3;
+  }
 }
 
 message TypedColumnType {
@@ -995,6 +999,7 @@ message TypedTableDef {
   // `place_by_column = 7` named a column that could only be `_place` and was never adopted (hard cutover).
   reserved 7;
   reserved "place_by_column";
+  // Required, false as well: rows are looked for in the place that it says.
   optional bool placed_by_key_place = 8;
   repeated string uncovered_fields = 9;
   // The table's dependency domain (rtdb_value::domain::DomainDecl), absent for a table that declares none.
@@ -1258,7 +1263,11 @@ message LegalHold {
 message EraseUnits {
   repeated bytes units = 1;
   optional bytes permit = 2;
-  optional LegalHold hold = 3;
+  // Required, so that an erase that lost its hold is not one without a hold.
+  oneof spared {
+    LegalHold hold = 3;
+    Empty no_hold = 5;
+  }
   // When the erasure was asked for. The receipt's legal deadline runs from it where it lies before the commit.
   optional sint64 requested_at = 4;
 }
@@ -1716,6 +1725,8 @@ message ValidTime {
   oneof kind {
     ValidInterval literal = 1;
     Relative relative = 2;
+    // No valid time was asked for: from the commit on.
+    Empty from_commit = 3;
   }
 }
 
@@ -1731,6 +1742,7 @@ message RequestCell {
 // A row a put writes; its cells in name order.
 message RequestRow {
   optional EntityId id = 1;
+  // Required.
   optional ValidTime valid = 2;
   repeated RequestCell cells = 3;
 }
@@ -1749,11 +1761,13 @@ message RowEffect {
   message Delete {
     optional TableRef table = 1;
     repeated EntityId ids = 2;
+    // Required.
     optional ValidTime valid = 3;
   }
   message DeletePlaced {
     optional TableRef table = 1;
     repeated PlacedEntity rows = 2;
+    // Required.
     optional ValidTime valid = 3;
   }
   message Erase {
@@ -2073,8 +2087,14 @@ message Write {
   message Delete {
     optional TypedTable table = 1;
     optional bytes key = 2;
-    bool all_valid_time = 3;
-    optional TypedValidTime valid_interval = 4;
+    reserved 3;
+    reserved "all_valid_time";
+    // Required: which part of the row's valid time the delete ends.
+    oneof valid {
+      TypedValidTime valid_interval = 4;
+      Empty all = 6;
+      Empty from_commit = 7;
+    }
     repeated bytes units = 5;
   }
   message Erase {

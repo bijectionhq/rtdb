@@ -1,13 +1,14 @@
 // What a message says after it has crossed the wire, where a slip destroys something. The code that holds the generated
 // structs carries the fields by name, and the tables of rtdb-wire and rtdb-typed alone say what they mean.
-use crate::carried::{bound_message, bound_says, retract, window, window_message};
+use crate::carried::{bound_message, bound_says, erase_hold, retract, series_span, span_message, window, window_message};
 use crate::cut::{named_form, named_of, one_cut, Named, NamedForm};
 use crate::holds::{
     one_region_ruling, one_statement, placed, region_form, region_of, statement_form, statement_of, Placement, RegionForm, RegionRuling,
     Ruling, RulingForm, Statement, StatementForm,
 };
-use crate::data::v1::Retract;
-use crate::family::proto::mutation::Retract as KeptRetract;
+use crate::data::v1::{EraseUnits, Retract};
+use crate::family::proto::{mutation::Retract as KeptRetract, EraseUnits as KeptErase};
+use crate::folded_fields;
 use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
 use crate::kept_fields;
 use crate::reach::{limit_of, one_limit, reach, says};
@@ -158,6 +159,40 @@ fn a_window_crosses(not_before: Option<i64>, before: Option<i64>) {
         one_limit(told.to, to->Ok_0, before);
     }
     assert(from->Ok_0 == not_before && to->Ok_0 == before);
+}
+
+/// The samples that a removal of a series names are the ones that are read, and an erase that says no hold is read so.
+fn a_series_removal_crosses(from: i64, to: Option<i64>) {
+    let sent = span_message(from, to);
+    let told = series_span(&sent);
+    let read = limit_of("span.end", told.to);
+    assert(told.from == Some(from));
+    assert(says(told.to, to));
+    proof { if read is Ok { one_limit(told.to, read->Ok_0, to); } }
+    assert(read matches Ok(end) && end == to);
+}
+
+/// The same in the record, where a lost end is told apart from one that is not there.
+fn a_kept_series_removal_crosses(from: i64, to: Option<i64>) {
+    let kept = folded_fields::span_message(from, to);
+    let told = folded_fields::series_span(&kept);
+    assert(told.from == Some(from) && told.to == Some(to));
+}
+
+/// The valid time that a stored row or a stored delete names is the one that is read.
+fn a_kept_valid_time_crosses(from: i64, to: Option<i64>) {
+    let kept = kept_fields::valid_message(from, to);
+    let told = kept_fields::valid_ends(&kept);
+    assert(told.from == Some(from) && says(told.to, to));
+}
+
+/// An erase that lost its hold is refused, on the wire and in the record.
+fn an_erase_without_its_hold_is_refused(sent: &EraseUnits, kept: &KeptErase)
+    requires sent.spared is None, kept.spared is None,
+{
+    let sent = limit_of("erase.spared", erase_hold(sent));
+    let kept = limit_of("the hold of an erase", kept_fields::erase_hold(kept));
+    assert(sent is Err && kept is Err);
 }
 
 /// The stretch of history that a removal names is the one that is read, on the wire.

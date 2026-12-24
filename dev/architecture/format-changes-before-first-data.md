@@ -20,7 +20,7 @@ Nothing was compiled, run or measured for it, and every size is an estimate.
 | The index of archived log (`reclaim-ledger`, `seal_archive.rs`) | `RTDB-SEAL-INDEX` 3, a counted list of packs | Each read of the index would be refused with `rtdb/seal-index-format`. A writer that owes a pack and every collection read it, so an erase would not end |
 | The custody of a staged payload (`reclaim-ledger`, `staged_payload.rs`) | the number of units has eight bytes in place of four, and units out of order are refused | Where such a record is left, no writer would start and no disposal would end, with `rtdb/staged-payload-format` |
 
-**An existing database is refused when it opens.** The fold encoder was 8 with this change and is 11 now, and every root of an earlier build names a lower one, so the answer is `rtdb/fold-encoder` and the head stays as it is ([version fence](version-fence.md#the-fence-at-the-opening)).
+**An existing database is refused when it opens.** The fold encoder was 8 with this change and is 12 now, and every root of an earlier build names a lower one, so the answer is `rtdb/fold-encoder` and the head stays as it is ([version fence](version-fence.md#the-fence-at-the-opening)).
 This also closes a database that never forked, never archived log and has no staged payload open. To tell it apart, each opening would have to read all three kinds of record, and there is no production data to save.
 Databases that a build before `3872593b5c` wrote were refused already, because that commit had advanced the encoder an hour before these records changed.
 All need the reset that this page asks for: let each open erase end under the old build, take its receipt, and start from new databases. The release notes say the same.
@@ -33,7 +33,7 @@ A later change raised the fold encoder to 9. Some fields of these records could 
 | The erasure snapshot (`rtdb.fold.ErasureSnapshot`): `SettledEvent`, `SettledCorrection`, `HeldCopies` | each field has presence and is required | A settled event without its time was one from 1970, so the next compaction forgot it and the event could settle twice |
 | The fence floors (`rtdb.fold.FenceFloors`) and the fence edits (`rtdb.fold.FenceEdits`), with the enrollment tags | the epoch and the generation of an issuer, `enrolled`, `active_enrollment` and `ledger_stamp` have presence and are required | An issuer without its epoch was one from before the register was rebuilt, and an active enrollment became an inactive one |
 
-The fold encoder is 11 since the changes below, for the same reason.
+The fold encoder is 12 since the changes below, for the same reason.
 
 | Record | What changed | What a lost field did before |
 |---|---|---|
@@ -41,6 +41,12 @@ The fold encoder is 11 since the changes below, for the same reason.
 | The removal of history in a stored submit (`rtdb.tx.Mutation.Retract`) | `from` and `to` have the numbers 7 and 8 and are required; `unbounded` says that there is no limit | A replay removed the whole history of the row on that side |
 | The enrollment of a reaction (`rtdb.tx.ReactionEdit.Enroll`) | `members` is required, and `every_place` says that it takes every place | The reaction ran for every place of the table |
 | What an erase left to the holds (`rtdb.tx.HeldErasureLosses`) | every number has presence and is required | A version that was closed outside the hold was told as none |
+| The erase in a stored submit (`rtdb.tx.Mutation.EraseUnits`) | `hold` is an arm of the required choice `spared`; `no_hold` says that there is none | A replay erased without the copies that the hold asks for |
+| The delete in a stored transaction (`rtdb.tx.Write.Delete`) | the required choice `valid` in place of `all_valid_time` and an optional interval | A delete of a past interval, or of the whole row, ended the row from the commit on |
+| A valid time (`rtdb.tx.TypedValidTime`) | `to` is an arm of the required choice `end`; `unbounded` says that there is none | A row that ended was valid for ever |
+| The removal of samples in a series (`InstantSeriesEdit.Span`, `instant_series.proto`) | `from_micros` has presence and is required, and `to_micros` is an arm of the required choice `end` | Every later sample of the series was removed |
+| The valid time in a stored request (`rtdb.tx.ValidTime` of `RequestRow` and `RowEffect.Delete`, `DeletePlaced`) | it is always written and is required; `from_commit` says that none was asked for | A put or a delete of a named interval ran from the commit on |
+| A table's definition (`rtdb.tx.TypedTableDef`) | `placed_by_key_place` is always written and is required | Rows were looked for in the wrong place |
 
 Four records of the cell name the fence of a suspension by its version too, and two name the end of a declared loss by it, since the versions of an imported database are not its log positions. The new field is required, and nothing converts an earlier record. A cell is made anew for the move of Bijection, so none should meet one.
 
