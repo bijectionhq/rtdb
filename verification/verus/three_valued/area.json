@@ -20,6 +20,7 @@
     "production"
   ],
   "required_functions": {
+    "proof::production::connected": "rust/crates/value/src/truth.rs",
     "proof::production::and": "rust/crates/value/src/truth.rs",
     "proof::production::or": "rust/crates/value/src/truth.rs",
     "proof::production::not": "rust/crates/value/src/truth.rs",
@@ -37,6 +38,23 @@
     "proof::production::tested": "rust/crates/value/src/truth.rs"
   },
   "controls": {
+    "a_failing_left_operand_decides": {
+      "defect": "An operand that decides alone does not count where the left one fails, so the order of the two decides.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "Some(held) => if absorbs(conjunctive, held) { right } else { None },",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "connected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "true_absorbs_a_conjunction": {
       "defect": "A true left operand is taken to decide AND, so `true AND false` short-circuits to true.",
       "mutate": [{

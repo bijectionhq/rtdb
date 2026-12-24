@@ -873,6 +873,7 @@
         "rtdb_value::truth::and_words": "rust/crates/value/src/truth.rs",
         "rtdb_value::truth::compared": "rust/crates/value/src/truth.rs",
         "rtdb_value::truth::compared_words": "rust/crates/value/src/truth.rs",
+        "rtdb_value::truth::connected": "rust/crates/value/src/truth.rs",
         "rtdb_value::truth::constant_words": "rust/crates/value/src/truth.rs",
         "rtdb_value::truth::lane_truth": "rust/crates/value/src/truth.rs",
         "rtdb_value::truth::not": "rust/crates/value/src/truth.rs",

@@ -945,27 +945,26 @@ impl<'a> ProgramRun<'a> {
                     Value::Null | Value::Undefined => Ok(None),
                     _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, message)),
                 };
-                let mut operand = |node: &ProgramNode| -> Result<Value> {
-                    let operand = value(node)?;
-                    boolean(&operand)?;
-                    Ok(operand)
-                };
-                match operand(left) {
-                    Ok(lhs) if truth::absorbs(and, truth_of(&lhs)) => lhs,
-                    Ok(lhs) => {
-                        let rhs = operand(right)?;
-                        if and { sql_and(lhs, rhs) } else { sql_or(lhs, rhs) }
+                // The truth of an operand, or the error with which it fails for this row. An error that stops the query leaves here.
+                let mut operand = |node: &ProgramNode| -> Result<Result<Option<bool>>> {
+                    match value(node).and_then(|value| boolean(&value)) {
+                        Err(error) if !is_of_a_row(&error) => Err(error),
+                        truth => Ok(truth),
                     }
-                    // The other operand can decide alone, so that the order of the two decides nothing.
-                    Err(error) if is_of_a_row(&error) => {
-                        ctx.check_cancelled()?;
-                        match operand(right) {
-                            Ok(rhs) if truth::absorbs(and, truth_of(&rhs)) => rhs,
-                            Err(other) if !is_of_a_row(&other) => return Err(other),
-                            _ => return Err(error),
+                };
+                let lhs = operand(left)?;
+                match lhs {
+                    Ok(truth) if truth::absorbs(and, truth) => truth_value(truth),
+                    lhs => {
+                        if lhs.is_err() {
+                            ctx.check_cancelled()?;
+                        }
+                        let rhs = operand(right)?;
+                        match truth::connected(and, lhs.as_ref().ok().copied(), rhs.as_ref().ok().copied()) {
+                            Some(truth) => truth_value(truth),
+                            None => truth_value(lhs.and(rhs)?),
                         }
                     }
-                    Err(error) => return Err(error),
                 }
             }
             SelectionNode::Between { operand, low, high, symmetric, order, .. } => {

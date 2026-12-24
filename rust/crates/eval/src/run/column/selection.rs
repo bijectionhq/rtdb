@@ -319,7 +319,7 @@ impl ProgramRun<'_> {
                 ctx.check_cancelled()?;
                 if len == 1 {
                     return match self.eval_vector(right, batch, mask, ctx).and_then(|value| value.boolean(len, ctx, message)) {
-                        Ok(right) if tested_bits(&right, absorbing).value(0) => Ok(right),
+                        Ok(right) if truth::connected(and, None, right.iter().next()).is_some() => Ok(right),
                         Err(other) if !is_of_a_row(&other) => Err(other),
                         _ => Err(error),
                     };

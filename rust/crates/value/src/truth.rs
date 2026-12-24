@@ -170,6 +170,21 @@ pub open spec fn absorbing(conjunctive: bool, left: Option<bool>) -> bool {
     }
 }
 
+/// `AND` (`conjunctive`) or `OR` of two operands that can fail for a row (`None`). An operand that decides alone decides also
+/// where the other one fails, else a failure fails the row (Lean `Query.Failures.both`).
+pub open spec fn connective(conjunctive: bool, left: Option<Option<bool>>, right: Option<Option<bool>>) -> Option<Option<bool>> {
+    match left {
+        Some(held) => match right {
+            Some(other) => Some(if conjunctive { conjunction(held, other) } else { disjunction(held, other) }),
+            None => if absorbing(conjunctive, held) { left } else { None },
+        },
+        None => match right {
+            Some(held) => if absorbing(conjunctive, held) { right } else { None },
+            None => None,
+        },
+    }
+}
+
 /// Whether a predicate keeps its row: only where it is true, never where it is unknown.
 // lean-link: three_valued = RTDB.Query.Relational.admits
 pub open spec fn admitted(truth: Option<bool>) -> bool {
@@ -265,6 +280,29 @@ pub fn not(truth: Option<bool>) -> Option<bool> {
 // lean-link: three_valued = RTDB.Query.Relational.absorbs
 pub fn absorbs(conjunctive: bool, left: Option<bool>) -> bool {
     matches!(left, Some(held) if held != conjunctive)
+}
+
+/// `AND` (`conjunctive`) or `OR` of one row whose operands can fail (`None`). The order of the operands decides nothing, and an
+/// operand that absorbs decides whatever the other one does, so it need not be read. The row path and a page's row that
+/// fails both answer through it. A page in which nothing fails answers through `and_words` and `or_words`, which are the same
+/// connective of each row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == connective(conjunctive, left, right),
+        out == connective(conjunctive, right, left),
+        (left matches Some(held) && absorbing(conjunctive, held)) ==> out == left,
+))]
+pub fn connected(conjunctive: bool, left: Option<Option<bool>>, right: Option<Option<bool>>) -> Option<Option<bool>> {
+    match left {
+        Some(held) => match right {
+            Some(other) => Some(if conjunctive { and(held, other) } else { or(held, other) }),
+            None => if absorbs(conjunctive, held) { left } else { None },
+        },
+        None => match right {
+            Some(held) => if absorbs(conjunctive, held) { right } else { None },
+            None => None,
+        },
+    }
 }
 
 /// A definite test of one truth: `IS TRUE`, `IS FALSE`, `IS UNKNOWN`, `IS NOT UNKNOWN`. `IS TRUE` is the test a
@@ -554,6 +592,8 @@ mod tests {
                     (if conjunctive { and(left, right) } else { or(left, right) }) == left
                 });
                 assert_eq!(absorbs(conjunctive, left), decides);
+                assert_eq!(connected(conjunctive, Some(left), None), decides.then_some(left));
+                assert_eq!(connected(conjunctive, None, Some(left)), decides.then_some(left));
             }
         }
     }
