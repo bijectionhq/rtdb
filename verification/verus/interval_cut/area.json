@@ -1,5 +1,5 @@
 {
-  "summary": "An interval cast to a qualifier that ends in SECOND cuts a negative interval as it cuts its size, toward zero, whether it reads an interval or the text of one.",
+  "summary": "An interval cast gives one result for one interval, whether it reads an interval or the text of one: the nanoseconds are cut toward zero to the last field, full days go to the days, and a negative interval becomes the negative of what its size becomes.",
   "caller_sources": [
     "rust/crates/lang/src/interval_cast.rs"
   ],
@@ -8,7 +8,12 @@
   ],
   "required_functions": {
     "proof::laws::a_sign_does_not_move_a_cut": "verification/verus/interval_cut/laws.rs",
-    "proof::cut_tick::cut_tick": "rust/crates/value/src/cut_tick.rs"
+    "proof::cut_tick::cut_tick": "rust/crates/value/src/cut_tick.rs",
+    "proof::laws::a_sign_does_not_move_a_carry": "verification/verus/interval_cut/laws.rs",
+    "proof::laws::a_carry_keeps_the_length": "verification/verus/interval_cut/laws.rs",
+    "proof::laws::one_interval_has_one_result": "verification/verus/interval_cut/laws.rs",
+    "proof::day_carry::a_cut_toward_zero_is_no_larger": "rust/crates/value/src/day_carry.rs",
+    "proof::day_carry::carried": "rust/crates/value/src/day_carry.rs"
   },
   "controls": {
     "a_negative_interval_is_cut_downward": {
@@ -29,6 +34,89 @@
         {
           "file": "rust/crates/value/src/cut_tick.rs",
           "function": "cut_tick",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_interval_borrows_a_day": {
+      "defect": "The full days of a negative interval are counted downward.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/day_carry.rs",
+          "find": "if nanos < 0 { -((-nanos) / (DAY as int)) } else { nanos / (DAY as int) }",
+          "replace": "nanos / (DAY as int)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interval_cut/laws.rs",
+          "function": "a_sign_does_not_move_a_carry",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/day_carry.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_days_stay_in_the_hours": {
+      "defect": "The full days are added to the days and not taken from the nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/day_carry.rs",
+          "find": "(days + full_days(nanos), nanos - full_days(nanos) * DAY)",
+          "replace": "(days + full_days(nanos), nanos)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interval_cut/laws.rs",
+          "function": "a_carry_keeps_the_length",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/day_carry.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_carry_loses_the_sign": {
+      "defect": "The full days of a negative interval are added.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/day_carry.rs",
+          "find": "let full = if cut < 0 { -count } else { count };",
+          "replace": "let full = count;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/day_carry.rs",
+          "function": "carried",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/value/src/day_carry.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parts_of_two_signs_are_one_spelling": {
+      "defect": "The law takes one day less an hour for a spelling of 23 hours.",
+      "mutate": [
+        {
+          "file": "verification/verus/interval_cut/laws.rs",
+          "find": "        days >= 0 && nanos >= 0 && others >= 0 && rest >= 0 || days <= 0 && nanos <= 0 && others <= 0 && rest <= 0,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interval_cut/laws.rs",
+          "function": "one_interval_has_one_result",
           "category": "postcondition not satisfied"
         }
       ]

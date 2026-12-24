@@ -1143,12 +1143,12 @@ class ReadShellTests(ShellCase):
 
     def test_an_interval_and_its_text_are_cut_by_one_function(self):
         for law, original, mutant in (
-            ("an interval is cut by the one function", "let second_precision = || cut_second(parts.nanos, qualifier).map(i128::from);",
-             "let second_precision = || Ok(nanos);"),
-            ("the text of an interval is cut by the one function", "nanos: if fraction.is_some() { cut_second(nanos, qualifier)? } else { nanos },",
-             "nanos,"),
-            ("an interval is cut toward zero", "cut_tick(nanos, 10i64.pow(9 - digits), Cut::TowardZero)",
-             "cut_tick(nanos, 10i64.pow(9 - digits), Cut::Before)"),
+            ("the text of an interval goes where the interval goes", "let read = if qualifier.end.is_some() { multi(text, qualifier)? } else { single(text, qualifier.start)? };\n        normalize(read, qualifier)?",
+             "if qualifier.end.is_some() { multi(text, qualifier)? } else { single(text, qualifier.start)? }"),
+            ("full days are carried by the one function", "carried(parts.days, parts.nanos, tick).ok_or_else(overflow)?",
+             "(parts.days, parts.nanos)"),
+            ("an interval is cut toward zero", "cut_tick(parts.nanos, tick, Cut::TowardZero)",
+             "cut_tick(parts.nanos, tick, Cut::Before)"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("interval-cut", law, original, (mutant,))

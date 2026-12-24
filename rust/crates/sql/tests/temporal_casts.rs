@@ -135,13 +135,18 @@ async fn interval_sql_qualifiers_keep_source_dependent_output_types() {
 }
 
 #[tokio::test]
-async fn an_interval_and_its_text_are_cut_toward_zero_alike() {
+async fn an_interval_and_its_text_have_one_result() {
     for (text, interval, qualifier, expected) in [
         ("-0 0:0:1.5", "PT-1.5S", "DAY TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -1_000_000_000 }),
         ("0 0:0:1.5", "PT1.5S", "DAY TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 1_000_000_000 }),
         ("-0:0:0.999999", "PT-0.999999S", "HOUR TO SECOND(3)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -999_000_000 }),
         ("-1.5", "PT-1.5S", "SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -1_000_000_000 }),
         ("1.123456789", "PT1.123456789S", "SECOND(4)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 1_123_400_000 }),
+        ("1 30", "P1DT30H", "DAY TO HOUR", V::IntervalMonthDayMicro { months: 0, days: 2, nanoseconds: 21_600_000_000_000 }),
+        ("-1 30", "-P1DT30H", "DAY TO HOUR", V::IntervalMonthDayMicro { months: 0, days: -2, nanoseconds: -21_600_000_000_000 }),
+        ("0 23:60", "PT23H60M", "DAY TO MINUTE", V::IntervalMonthDayMicro { months: 0, days: 1, nanoseconds: 0 }),
+        ("-0 47:59:59.9", "PT-47H-59M-59.9S", "DAY TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: -1, nanoseconds: -86_399_000_000_000 }),
+        ("30:0:0", "P1DT6H", "HOUR TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 108_000_000_000_000 }),
         ("-0:0.9", "PT-0.9S", "MINUTE TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 0 }),
         ("-2:0.25", "PT-2M-0.25S", "MINUTE TO SECOND(1)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -120_200_000_000 }),
         ("-1 10:10:10.111111111", "-P1DT10H10M10.111111111S", "DAY TO SECOND(7)",

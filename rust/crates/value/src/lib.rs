@@ -55,6 +55,8 @@ pub mod counter;
 pub mod cut_selection;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod cut_tick;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod day_carry;
 #[cfg(feature = "arrow")]
 pub mod decimal_arrow;
 pub mod decimal_float;

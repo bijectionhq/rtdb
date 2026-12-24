@@ -188,6 +188,8 @@
         "rtdb_value::cut_selection::select_cut": "rust/crates/value/src/cut_selection.rs",
         "rtdb_value::cut_selection::select_epoch": "rust/crates/value/src/cut_selection.rs",
         "rtdb_value::cut_tick::cut_tick": "rust/crates/value/src/cut_tick.rs",
+        "rtdb_value::day_carry::a_cut_toward_zero_is_no_larger": "rust/crates/value/src/day_carry.rs",
+        "rtdb_value::day_carry::carried": "rust/crates/value/src/day_carry.rs",
         "rtdb_value::decimal20::extent_is_positive": "rust/crates/value/src/decimal20.rs",
         "rtdb_value::decimal20::number_order": "rust/crates/value/src/decimal20.rs",
         "rtdb_value::decimal20::parse": "rust/crates/value/src/decimal20.rs",

@@ -5,9 +5,9 @@
         "rust/crates/lang/src/interval_cast.rs"
       ],
       "require": {
-        "an interval is cut by the one function": "let\\ second_precision\\ =\\ \\|\\|\\ cut_second\\(parts\\.nanos,\\ qualifier\\)\\.map\\(i128::from\\);",
-        "the text of an interval is cut by the one function": "nanos:\\ if\\ fraction\\.is_some\\(\\)\\ \\{\\ cut_second\\(nanos,\\ qualifier\\)\\?\\ \\}\\ else\\ \\{\\ nanos\\ \\},",
-        "an interval is cut toward zero": "cut_tick\\(nanos,\\ 10i64\\.pow\\(9\\ \\-\\ digits\\),\\ Cut::TowardZero\\)"
+        "the text of an interval goes where the interval goes": "let\\ read\\ =\\ if\\ qualifier\\.end\\.is_some\\(\\)\\ \\{\\ multi\\(text,\\ qualifier\\)\\?\\ \\}\\ else\\ \\{\\ single\\(text,\\ qualifier\\.start\\)\\?\\ \\};\\\n\\ \\ \\ \\ \\ \\ \\ \\ normalize\\(read,\\ qualifier\\)\\?",
+        "full days are carried by the one function": "carried\\(parts\\.days,\\ parts\\.nanos,\\ tick\\)\\.ok_or_else\\(overflow\\)\\?",
+        "an interval is cut toward zero": "cut_tick\\(parts\\.nanos,\\ tick,\\ Cut::TowardZero\\)"
       }
     }
   ]

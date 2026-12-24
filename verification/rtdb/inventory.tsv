@@ -9278,15 +9278,15 @@ verification/verus/decimal_total/laws.rs	decimal_total	verus	keep	r-w4-query	A S
 verification/verus/decimal_total/proof.rs	-	verus	keep	r-w4-query	A SUM of decimals or durations is judged once, at its exact total, so its outcome is a function of the multiset of its rows (decimal_total; Lean RTDB.Query.Aggregates.sumNarrowed_perm)	design	active
 verification/verus/decimal_total/proof.rs	decimal_total	verus	keep	r-w4-query	A SUM of decimals or durations is judged once, at its exact total, so its outcome is a function of the multiset of its rows (decimal_total; Lean RTDB.Query.Aggregates.sumNarrowed_perm)	design	active
 verification/rtdb/shells/judged-totals.json	-	shell	keep	r-w4-query	A sum of decimals or durations is judged at its total (decimal_total)	design	active
-rust/crates/value/src/cut_tick.rs	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
-rust/crates/lang/src/interval_cast.rs	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
-verification/verus/interval_cut/area.json	-	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
-verification/verus/interval_cut/area.json	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
-verification/verus/interval_cut/laws.rs	-	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
-verification/verus/interval_cut/laws.rs	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
-verification/verus/interval_cut/proof.rs	-	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
-verification/verus/interval_cut/proof.rs	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
-verification/rtdb/shells/interval-cut.json	-	shell	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
+rust/crates/value/src/cut_tick.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
+rust/crates/lang/src/interval_cast.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
+verification/verus/interval_cut/area.json	-	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
+verification/verus/interval_cut/area.json	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
+verification/verus/interval_cut/laws.rs	-	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
+verification/verus/interval_cut/laws.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
+verification/verus/interval_cut/proof.rs	-	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
+verification/verus/interval_cut/proof.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
+verification/rtdb/shells/interval-cut.json	-	shell	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
 rust/crates/crypto/src/cbor.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
 rust/crates/value/src/byte_reader.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
 rust/crates/value/src/field.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
@@ -9404,3 +9404,4 @@ verification/verus/fork_staging/proof.rs	-	verus	keep	r-w1-core	STAGING-1..6: an
 verification/verus/fork_staging/proof.rs	fork_staging	verus	keep	r-w1-core	STAGING-1..6: an open fork attempt keeps its uploads, and a closed one ends every upload that the provider has	design	active
 rust/crates/writer/src/pipeline/flush.rs	root_run	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
 rust/crates/typed/src/bound/account.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the movements between a bound's parent and its blocks, each of which keeps the account conserved [P11]	design	active
+rust/crates/value/src/day_carry.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active

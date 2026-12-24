@@ -5,6 +5,7 @@ use num_traits::ToPrimitive;
 use regex::Regex;
 use rtdb_value::{
     cut_tick::{Cut, cut_tick},
+    day_carry::{DAY, carried},
     error::{Anomaly, Result},
     logical::{IntervalUnit, LogicalType, ScalarType},
     numeric::integer,
@@ -22,7 +23,6 @@ struct IntervalParts {
 }
 
 const SECOND: i128 = 1_000_000_000;
-const DAY: i128 = 86_400 * SECOND;
 
 pub(crate) fn cast(
     value: &Value,
@@ -37,11 +37,8 @@ pub(crate) fn cast(
     let parts = if let Value::Utf8(text) = value {
         let scratch = context.allocation.scratch();
         scratch.reserve(text.len().checked_mul(8).ok_or_else(overflow)?)?;
-        if qualifier.end.is_some() {
-            multi(text, qualifier)?
-        } else {
-            single(text, qualifier)?
-        }
+        let read = if qualifier.end.is_some() { multi(text, qualifier)? } else { single(text, qualifier.start)? };
+        normalize(read, qualifier)?
     } else if let Some(value) = integer(value) {
         integer_interval(
             i64::try_from(value).map_err(|_| overflow())?,
@@ -129,8 +126,7 @@ fn integer_interval(value: i64, field: F) -> Result<IntervalParts> {
     Ok(result)
 }
 
-fn single(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
-    let field = qualifier.start;
+fn single(text: &str, field: F) -> Result<IntervalParts> {
     if field != F::Second {
         let invalid = || {
             Anomaly::from_code(errors::INVALID_INTERVAL, "Parse error. Single field INTERVAL string must contain a positive or negative integer.").with_context("interval", text.into())
@@ -161,10 +157,12 @@ fn single(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
     Ok(IntervalParts {
         months: 0,
         days: 0,
-        nanos: cut_second(nanos, qualifier)?,
+        nanos,
     })
 }
 
+/// The interval in the fields of the qualifier. An interval and the text of one both pass here, so one interval has one
+/// result, and a negative one becomes the negative of what its size becomes.
 fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
     if qualifier.year_month() {
         let months = match (qualifier.start, qualifier.end) {
@@ -184,42 +182,24 @@ fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<Inte
             "Cannot normalize month-day-micro/nano interval with non-zero month component",
         ));
     }
-    let nanos = i128::from(parts.nanos);
-    let whole_days = nanos / DAY;
-    let days = i128::from(parts.days);
-    let second_precision = || cut_second(parts.nanos, qualifier).map(i128::from);
-    let (days, nanos) = match (qualifier.start, qualifier.end) {
-        (F::Day, None) => (days + whole_days, 0),
-        (F::Day, Some(F::Hour)) => (
-            days + whole_days,
-            nanos / (3600 * SECOND) % 24 * 3600 * SECOND,
-        ),
-        (F::Day, Some(F::Minute)) => (
-            days + whole_days,
-            nanos / (60 * SECOND) % 1440 * 60 * SECOND,
-        ),
-        (F::Day, Some(F::Second)) => (days + whole_days, second_precision()? - whole_days * DAY),
-        (F::Hour, None) => (0, nanos / (3600 * SECOND) * 3600 * SECOND + days * DAY),
-        (F::Hour, Some(F::Minute)) | (F::Minute, None) => {
-            (0, nanos / (60 * SECOND) * 60 * SECOND + days * DAY)
+    let tick = match qualifier.end.unwrap_or(qualifier.start) {
+        F::Day => DAY,
+        F::Hour => DAY / 24,
+        F::Minute => DAY / 1440,
+        F::Second => {
+            let digits = qualifier.fractional_precision.ok_or_else(overflow)?;
+            10i64.pow(9 - crate::fractional_precision(digits, true)?)
         }
-        (F::Hour | F::Minute, Some(F::Second)) | (F::Second, None) => {
-            (0, second_precision()? + days * DAY)
-        }
-        _ => return Err(invalid(qualifier)),
+        F::Year | F::Month => return Err(invalid(qualifier)),
     };
-    Ok(IntervalParts {
-        months: 0,
-        days: i32::try_from(days).map_err(|_| overflow())?,
-        nanos: i64::try_from(nanos).map_err(|_| overflow())?,
-    })
-}
-
-/// The nanoseconds cut toward zero to the fraction digits of the qualifier, for an interval and for the text of one,
-/// whatever the qualifier. So both keep one fraction, and a negative interval is cut as its size is.
-fn cut_second(nanos: i64, qualifier: &IntervalQualifier) -> Result<i64> {
-    let digits = crate::fractional_precision(qualifier.fractional_precision.ok_or_else(overflow)?, true)?;
-    cut_tick(nanos, 10i64.pow(9 - digits), Cut::TowardZero).ok_or_else(overflow)
+    let (days, nanos) = if qualifier.start == F::Day {
+        carried(parts.days, parts.nanos, tick).ok_or_else(overflow)?
+    } else {
+        let cut = cut_tick(parts.nanos, tick, Cut::TowardZero).ok_or_else(overflow)?;
+        let nanos = i128::from(cut) + i128::from(parts.days) * i128::from(DAY);
+        (0, i64::try_from(nanos).map_err(|_| overflow())?)
+    };
+    Ok(IntervalParts { months: 0, days, nanos })
 }
 
 fn invalid(qualifier: &IntervalQualifier) -> Anomaly {
@@ -285,6 +265,6 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
     Ok(IntervalParts {
         months: i32::try_from(sign * months).map_err(|_| overflow())?,
         days: i32::try_from(sign * days).map_err(|_| overflow())?,
-        nanos: if fraction.is_some() { cut_second(nanos, qualifier)? } else { nanos },
+        nanos,
     })
 }

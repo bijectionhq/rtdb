@@ -19,6 +19,7 @@ pub enum Value {
     Time { value: i64, unit: TimeUnit, bit_width: u8 },
     /// An instant, or a local time where it has no zone. A local one lies in the calendar, so that no comparison meets one
     /// outside. Only [`Value::timestamp`] and [`Value::instant`] make it, and other crates can only read it.
+    /// Code of another crate that holds a `&mut Value` could still write into the fields. None does, and none may.
     #[non_exhaustive]
     #[serde(deserialize_with = "timestamp_fields")]
     Timestamp { value: i64, unit: TimeUnit, timezone: Option<String> },
