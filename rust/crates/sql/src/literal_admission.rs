@@ -75,10 +75,6 @@ impl LiteralAdmission {
         value
     }
 
-    pub fn has_errors(&self) -> bool {
-        self.temporal.iter().any(|entry| entry.parsed.is_err())
-    }
-
     pub fn check(&self) -> Result<()> {
         let mut errors = self.temporal.iter().filter_map(|entry| {
             let cause = entry.parsed.as_ref().err()?;

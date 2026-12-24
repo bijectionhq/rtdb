@@ -7,17 +7,12 @@ pub(super) fn decode_transit_argument(
     bytes: &[u8],
     memory: &Arc<MemoryBudget>,
 ) -> Result<(arrow_schema::Field, arrow_array::ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
-    let bound = bytes
-        .len()
-        .checked_mul(64)
-        .and_then(|n| n.checked_add(8192))
-        .ok_or_else(|| protocol("Transit parameter exceeds addressable memory"))?;
-    let _scratch = memory.reserve(bound)?;
-    let value = rtdb_xtdb_wire::TransitCodec::decode_json(bytes)
-        .map_err(rtdb_xtdb_wire::TransitRefusal::into_anomaly)?;
-    let logical = value.logical_type();
+    let decoded = rtdb_xtdb_wire::TransitCodec::decode_json_in(bytes, memory)?;
+    let logical = decoded.value().logical_type();
     let field = rtdb_columnar::to_field(name, &logical)?;
-    let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value))?;
+    // The column holds its own charge until the one for the argument stands.
+    let column = rtdb_columnar::copy_funded_column_refs(&logical, &[decoded.value()], memory)?;
+    let array = Arc::clone(column.array());
     let charge = memory.reserve(
         array
             .get_array_memory_size()

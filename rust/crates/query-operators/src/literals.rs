@@ -96,7 +96,7 @@ pub async fn materialize_columns(
             }
             let value = execution.evaluate_invocation(&scope, &invocation, &[]).await?;
             let lease = crate::sole(reservation)?;
-            lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?).ok_or_else(size)?)?;
+            lease.extend(value.retained_bytes()?)?;
             column.push(value);
         }
     }
@@ -204,7 +204,7 @@ pub fn pack_bound_values_column(
             let array = rtdb_columnar::copy_selected_cells(&arrays, &positions)?;
             let actual = array.get_array_memory_size();
             let lease = crate::sole(&mut reservation)?;
-            if actual > lease.bytes() { lease.grow_to(actual)?; } else { lease.shrink_to(actual)?; }
+            lease.settle_to(actual)?;
             (array, reservation)
         }
     };

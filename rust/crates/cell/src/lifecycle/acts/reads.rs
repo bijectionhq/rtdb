@@ -2,10 +2,14 @@
 //! that follow a Restore whose reply was lost settle a pending restore first. A read that needs the folded head (restore
 //! points) or a head this node may seal (a restore's time) runs under the turn.
 
+use std::sync::Arc;
+
+use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
+use crate::lifecycle::dispatch_unavailable;
 use super::verbs::over;
 use crate::lifecycle::desk::{ForkEntry, ForkState, ForksView, LifecycleRead, LifecycleReadAnswer, TerminalReplay};
 use crate::lifecycle::fork_list_step::{self, ParentStands};
@@ -26,6 +30,16 @@ fn parent_stands(standing: &Standing) -> ParentStands {
 }
 
 impl LifecycleActs {
+    /// [`Self::read`] for a caller that may leave and whose right to ask ends with `right`. The restore points can seat a writer,
+    /// which is parked again although nobody hears the answer. No other read seats one.
+    pub(crate) async fn read_for_caller(self: &Arc<Self>, read: LifecycleRead, right: &DispatchBudget) -> Result<LifecycleReadAnswer> {
+        if !matches!(read, LifecycleRead::RestorePoints { .. }) {
+            return right.run(self.read(read)).await.ok_or_else(dispatch_unavailable)?;
+        }
+        let acts = Arc::clone(self);
+        right.run(self.started.for_caller(Some(right), async move { acts.read(read).await })).await.ok_or_else(dispatch_unavailable)?
+    }
+
     /// Answers one [`LifecycleRead`] dispatched by the control process's `LifecycleDesk`.
     pub async fn read(&self, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
         Ok(match read {

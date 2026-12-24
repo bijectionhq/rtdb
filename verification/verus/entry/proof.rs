@@ -2,6 +2,10 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/lex.rs"]
+mod lex;
+#[path = "../../../rust/crates/value/src/text_order.rs"]
+pub mod text_order;
 #[path = "../../../rust/crates/value/src/schema/frame.rs"]
 pub mod schema;
 

@@ -13,7 +13,7 @@ pub mod lex;
 #[path = "../../../rust/crates/format/src/iid_native.rs"]
 mod iid_native;
 
-#[path = "../../../rust/crates/format/src/field.rs"]
+#[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
 
 #[path = "../../../rust/crates/format/src/entity_history/tiling.rs"]

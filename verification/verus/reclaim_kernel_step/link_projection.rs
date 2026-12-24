@@ -2,8 +2,8 @@
 // `original_dropped_first`, `drop_writer_step`, `drop_fence_step` and `suspend_writer_step` onto
 // `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep, laterHolds, originalDroppedFirst, dropWriter, dropFence, suspendWriter}` for
 // `verification/rtdb/link`
-// (`areas/reclaim_kernel_step`). `projects_known`, `compacts_through` and `hold_until` link directly from the
-// production contracts. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,
+// (`areas/reclaim_kernel_step`). `hold_until` links directly from the
+// production contract. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,
 // 1 lost, 2 unborn, 3 unsealed fork), its end position and its inherited cut.
 use crate::production::{
     DisposalFacts, DroppedOriginal, EndedBranch, EndingStep, FamilyReaders, HoldOrigin, HoldRuling, LaterHolds, OwedFacts, OwedStep, Removal, UnreadFacts,

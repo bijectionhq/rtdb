@@ -1,4 +1,4 @@
-use rtdb_crypto::{row_iid::RowIidKey, symmetric::{HmacSha256, hkdf_sha256}};
+use rtdb_crypto::{keyed_message, row_iid::RowIidKey, symmetric::{HmacSha256, hkdf_sha256}};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, LineageKeying, Place, PlacementClass, StatsSeed, TableIids, TableRef}};
 use std::{any::Any, collections::{BTreeMap, BTreeSet}, fmt};
 use subtle::ConstantTimeEq;
@@ -74,16 +74,9 @@ impl LineageKeying for LineageIdKeys {
     fn place_prefix(&self, group: &str, locality: &EntityId) -> [u8; 4] {
         let mut integer = [0; 8];
         let (tag, payload) = locality.handle_parts(&mut integer);
-        let mut context = self.place.hmac.context();
-        context.update(LineageKeys::PLACE_DOMAIN);
-        context.update(&(group.len() as u64).to_be_bytes());
-        context.update(group.as_bytes());
-        context.update(&(payload.len() as u64 + 1).to_be_bytes());
-        context.update(&[tag]);
-        context.update(payload);
-        let mut place = [0; 4];
-        place.copy_from_slice(&context.sign()[..4]);
-        place
+        keyed_message::first_four(keyed_message::place(
+            &self.place.hmac, LineageKeys::PLACE_DOMAIN, group.as_bytes(), tag, payload,
+        ))
     }
 
     fn same_iid_key(&self, other: &dyn LineageKeying) -> bool {
@@ -175,12 +168,9 @@ impl LineageKeys {
     /// The name a grouped count constraint's group is counted under: `HMAC-SHA256` of the table, constraint and group
     /// key, each length-prefixed, so that a count row names its group without holding or confirming the key.
     pub fn counted_group(&self, table: &TableRef, constraint: &str, group: &[u8]) -> [u8; 32] {
-        let mut context = self.0.counted_groups.hmac.context();
-        for part in [table.schema.as_bytes(), table.table.as_bytes(), constraint.as_bytes(), group] {
-            context.update(&(part.len() as u64).to_be_bytes());
-            context.update(part);
-        }
-        context.sign()
+        keyed_message::value(
+            &self.0.counted_groups.hmac, b"", table.schema.as_bytes(), table.table.as_bytes(), constraint.as_bytes(), group,
+        )
     }
 }
 

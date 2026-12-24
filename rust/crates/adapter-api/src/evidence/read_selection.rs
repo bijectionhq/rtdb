@@ -147,10 +147,6 @@ impl BoundSelection {
 
     pub fn row_cells(&self) -> &[Vec<RowCell>] { &self.row_cells }
 
-    pub fn cell_bound(&self) -> bool {
-        !self.row_cells.is_empty() && self.row_cells.iter().all(|rows| !rows.is_empty())
-    }
-
     pub(super) fn opens(&self, cut: &proto::Cut, wire: &proto::CutCertificate) -> bool {
         &self.cut == cut && self.certificate_digest == super::certificate::page_digest(wire)
     }

@@ -52,8 +52,7 @@ pub(crate) proof fn one_more(ranges: Seq<(u64, u64)>, range: (u64, u64), at: int
     ensures
         forall|at: int| 1 <= at <= end ==> holds(certified@, at) || #[trigger] holds(out@, at),
         forall|at: int| #[trigger] holds(out@, at) ==> 1 <= at <= end,
-        ascending(certified@) && end < u64::MAX ==>
-            forall|at: int| #[trigger] holds(out@, at) ==> !holds(certified@, at),
+        ascending(certified@) ==> forall|at: int| #[trigger] holds(out@, at) ==> !holds(certified@, at),
 ))]
 pub(super) fn gaps(certified: &[(u64, u64)], end: u64) -> Vec<(u64, u64)> {
     let mut gaps: Vec<(u64, u64)> = Vec::new();
@@ -67,8 +66,8 @@ pub(super) fn gaps(certified: &[(u64, u64)], end: u64) -> Vec<(u64, u64)> {
             forall|at: int| 1 <= at < next && at <= end ==> holds(certified@, at) || #[trigger] holds(gaps@, at),
             forall|at: int| #[trigger] holds(gaps@, at) ==> 1 <= at <= end,
             forall|i: int| 0 <= i < read && (#[trigger] certified@[i]).0 <= certified@[i].1 ==>
-                certified@[i].1 < next || next == u64::MAX,
-            ascending(certified@) && end < u64::MAX ==>
+                certified@[i].1 < next,
+            ascending(certified@) ==>
                 forall|at: int| #[trigger] holds(gaps@, at) ==> !holds(certified@, at),
         decreases certified@.len() - read,
     ))]
@@ -84,7 +83,7 @@ pub(super) fn gaps(certified: &[(u64, u64)], end: u64) -> Vec<(u64, u64)> {
                     assert forall|at: int| #[trigger] holds(before.push(gap), at) == (holds(before, at) || within(gap, at)) by {
                         one_more(before, gap, at);
                     }
-                    if ascending(certified@) && end < u64::MAX {
+                    if ascending(certified@) {
                         assert forall|at: int| within(gap, at) implies !holds(certified@, at) by {
                             if holds(certified@, at) {
                                 let i = choose|i: int| 0 <= i < certified@.len() && within(#[trigger] certified@[i], at);
@@ -96,10 +95,9 @@ pub(super) fn gaps(certified: &[(u64, u64)], end: u64) -> Vec<(u64, u64)> {
                 }
                 gaps.push(gap);
             }
-            if last >= next { next = if last < u64::MAX { last + 1 } else { last }; }
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert forall|at: int| 1 <= at < next && at <= end implies holds(certified@, at) || #[trigger] holds(gaps@, at) by {
+                assert forall|at: int| 1 <= at <= end && (at < from || at <= last) implies holds(certified@, at) || #[trigger] holds(gaps@, at) by {
                     if at < from {
                         assert(holds(certified@, at) || holds(before, at));
                     } else if first <= at {
@@ -107,6 +105,9 @@ pub(super) fn gaps(certified: &[(u64, u64)], end: u64) -> Vec<(u64, u64)> {
                     }
                 }
             }
+            // No position lies past the largest one, so nothing is left to judge.
+            if last == u64::MAX { return gaps; }
+            if last >= next { next = last + 1; }
         }
         read += 1;
     }
@@ -118,7 +119,7 @@ pub(super) fn gaps(certified: &[(u64, u64)], end: u64) -> Vec<(u64, u64)> {
             assert forall|at: int| #[trigger] holds(before.push(gap), at) == (holds(before, at) || within(gap, at)) by {
                 one_more(before, gap, at);
             }
-            if ascending(certified@) && end < u64::MAX {
+            if ascending(certified@) {
                 assert forall|at: int| within(gap, at) implies !holds(certified@, at) by {
                     if holds(certified@, at) {
                         let i = choose|i: int| 0 <= i < certified@.len() && within(#[trigger] certified@[i], at);
@@ -174,6 +175,8 @@ mod tests {
         // Out of order a gap can be named too much, and none is missed.
         assert_eq!(gaps(&[(7, 9), (1, 4)], 9), [(1, 6)]);
         assert_eq!(gaps(&[(1, u64::MAX)], 9), []);
+        assert_eq!(gaps(&[(1, u64::MAX)], u64::MAX), []);
+        assert_eq!(gaps(&[(1, 4), (9, u64::MAX), (20, 30)], u64::MAX), [(5, 8)]);
     }
 
     #[test]

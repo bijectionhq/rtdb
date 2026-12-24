@@ -267,7 +267,6 @@ impl CopyInput {
         match self.format {
             CopyFormat::TransitJson | CopyFormat::TransitMsgpack => {
                 let size = usize::try_from(self.length).map_err(io_error)?;
-                let _scratch = host.memory().reserve(size.checked_mul(256).and_then(|n| n.checked_add(65_536)).ok_or_else(|| protocol("COPY allocation overflow"))?)?;
                 let owns_transaction = session.state().status() == TransactionStatus::Idle;
                 let mut file = match self.storage {
                     CopyStorage::Spool(spool) => reader(spool)?,

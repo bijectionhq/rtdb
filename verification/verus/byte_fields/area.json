@@ -22,25 +22,25 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::field::take": "rust/crates/format/src/field.rs",
-    "proof::field::array": "rust/crates/format/src/field.rs",
-    "proof::field::u16_le": "rust/crates/format/src/field.rs",
-    "proof::field::u32_le": "rust/crates/format/src/field.rs",
-    "proof::field::u64_le": "rust/crates/format/src/field.rs",
-    "proof::field::prefixed": "rust/crates/format/src/field.rs",
+    "proof::field::take": "rust/crates/value/src/field.rs",
+    "proof::field::array": "rust/crates/value/src/field.rs",
+    "proof::field::u16_le": "rust/crates/value/src/field.rs",
+    "proof::field::u32_le": "rust/crates/value/src/field.rs",
+    "proof::field::u64_le": "rust/crates/value/src/field.rs",
+    "proof::field::prefixed": "rust/crates/value/src/field.rs",
     "proof::laws::numbers_read_back": "verification/verus/byte_fields/laws.rs",
     "proof::laws::a_prefixed_field_reads_back": "verification/verus/byte_fields/laws.rs",
-    "proof::field::span": "rust/crates/format/src/field.rs",
-    "proof::field::numbers_have_one_form": "rust/crates/format/src/field.rs",
-    "proof::field::a_part_is_taken": "rust/crates/format/src/field.rs",
-    "proof::field::a_take_splits": "rust/crates/format/src/field.rs",
-    "proof::field::one_more_entry": "rust/crates/format/src/field.rs",
-    "proof::field::joined_length": "rust/crates/format/src/field.rs",
-    "proof::field::same_entries": "rust/crates/format/src/field.rs",
-    "proof::field::put": "rust/crates/format/src/field.rs",
-    "proof::field::put_u16": "rust/crates/format/src/field.rs",
-    "proof::field::put_u32": "rust/crates/format/src/field.rs",
-    "proof::field::put_u64": "rust/crates/format/src/field.rs",
+    "proof::field::span": "rust/crates/value/src/field.rs",
+    "proof::field::numbers_have_one_form": "rust/crates/value/src/field.rs",
+    "proof::field::a_part_is_taken": "rust/crates/value/src/field.rs",
+    "proof::field::a_take_splits": "rust/crates/value/src/field.rs",
+    "proof::field::one_more_entry": "rust/crates/value/src/field.rs",
+    "proof::field::joined_length": "rust/crates/value/src/field.rs",
+    "proof::field::same_entries": "rust/crates/value/src/field.rs",
+    "proof::field::put": "rust/crates/value/src/field.rs",
+    "proof::field::put_u16": "rust/crates/value/src/field.rs",
+    "proof::field::put_u32": "rust/crates/value/src/field.rs",
+    "proof::field::put_u64": "rust/crates/value/src/field.rs",
     "proof::laws::written_numbers_are_read": "verification/verus/byte_fields/laws.rs"
   },
   "controls": {
@@ -48,14 +48,14 @@
       "defect": "A take returns its bytes and leaves them in the input, so the next field reads them again.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "            *input = rest;\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -65,14 +65,14 @@
       "defect": "A field whose length the input does not hold still takes its length.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "        None => return None,\n    };\n    match take(&mut ahead, length as usize) {",
           "replace": "        None => return None,\n    };\n    *input = ahead;\n    match take(&mut ahead, length as usize) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "prefixed",
           "category": "postcondition not satisfied"
         }
@@ -82,14 +82,14 @@
       "defect": "The length in front of a field is read with its two low bytes swapped.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "| ((b[2] as u32) << 8u32) | b[3] as u32",
           "replace": "| ((b[3] as u32) << 8u32) | b[2] as u32"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "prefixed",
           "category": "postcondition not satisfied"
         }
@@ -99,19 +99,19 @@
       "defect": "A span may end one byte past the bytes.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "if end <= total {",
           "replace": "if end - 1 <= total {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "span",
           "category": "possible arithmetic underflow/overflow"
         },
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "span",
           "category": "postcondition not satisfied"
         }
@@ -121,14 +121,14 @@
       "defect": "The third byte of a number is written twice.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "((n >> 16u32) & 255) as u8, ((n >> 24u32) & 255) as u8];",
           "replace": "((n >> 16u32) & 255) as u8, ((n >> 16u32) & 255) as u8];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "put_u32",
           "category": "assertion failed"
         }
@@ -138,14 +138,14 @@
       "defect": "`array` answers `None` where it must answer `{ let mut field = [0u8; N]; field.copy_from_slice(head); Some(field) }` for `Some(head)`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "Some(head) => {\n            let mut field = [0u8; N];\n            field.copy_from_slice(head);\n            Some(field)\n        }",
           "replace": "Some(head) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "array",
           "category": "postcondition not satisfied"
         }
@@ -155,14 +155,14 @@
       "defect": "`u16_le` compares `array::<2>(input)` with 3 in place of 2.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "match array::<2>(input) { Some(b) => Some((b[0] as u16) | ((b[1] as u16) << 8u16)), None => None }",
           "replace": "match array::<3>(input) { Some(b) => Some((b[0] as u16) | ((b[1] as u16) << 8u16)), None => None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "u16_le",
           "category": "postcondition not satisfied"
         }
@@ -172,14 +172,14 @@
       "defect": "`u32_le` compares `array::<4>(input)` with 5 in place of 4.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "match array::<4>(input) {",
           "replace": "match array::<5>(input) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "u32_le",
           "category": "postcondition not satisfied"
         }
@@ -189,14 +189,14 @@
       "defect": "`u64_le` answers zero for every field.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "Some(u64::from_le_bytes(field))",
           "replace": "Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "u64_le",
           "category": "postcondition not satisfied"
         }
@@ -206,14 +206,14 @@
       "defect": "`put` omits `out.extend_from_slice(part)`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "out.extend_from_slice(part);",
           "replace": ";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "put",
           "category": "assertion failed"
         }
@@ -223,14 +223,14 @@
       "defect": "`put_u16` omits `put(out, &bytes)`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "proof! { assert(bytes@ =~= bytes16(n)); }\n    put(out, &bytes);",
           "replace": "proof! { assert(bytes@ =~= bytes16(n)); }\n    ;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "put_u16",
           "category": "postcondition not satisfied"
         }
@@ -240,14 +240,14 @@
       "defect": "`put_u64` omits `put(out, &bytes)`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "find": "assert(bytes@ =~= spec_u64_to_le_bytes_open(n));\n    }\n    put(out, &bytes);",
           "replace": "assert(bytes@ =~= spec_u64_to_le_bytes_open(n));\n    }\n    ;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/field.rs",
+          "file": "rust/crates/value/src/field.rs",
           "function": "put_u64",
           "category": "postcondition not satisfied"
         }

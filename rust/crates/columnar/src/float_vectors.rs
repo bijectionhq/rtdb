@@ -132,7 +132,7 @@ pub fn pack_float_vectors(
     };
     let retained = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
     let custody = crate::memory::sole_charge(&mut reservation)?;
-    if retained > custody.bytes() { custody.grow_to(retained)?; } else { custody.shrink_to(retained)?; }
+    custody.settle_to(retained)?;
     Ok(Some(PackedFloatColumn { array, field, logical, reservation }))
 }
 

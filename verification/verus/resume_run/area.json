@@ -1,0 +1,143 @@
+{
+  "summary": "The acts of a Resume, from its selection to its completion. Each write is named only on what the head was read to hold or on what the write before it answered. The caller is told that the database serves only by a completion that the head took. A failed write is followed by no other one, so the next caller goes on from the head that stands and ends in the same successor.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/suspension.rs"
+  ],
+  "required_functions": {
+    "proof::resume_run::begin": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+    "proof::resume_run::fail": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+    "proof::resume_run::complete": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+    "proof::resume_run::ResumeRun::on": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+    "proof::laws::a_resume_seats_one_successor_whoever_sends_it": "verification/verus/resume_run/laws.rs",
+    "proof::laws::a_repeat_ends_in_the_same_successor": "verification/verus/resume_run/laws.rs",
+    "proof::laws::a_failed_act_is_followed_by_no_write": "verification/verus/resume_run/laws.rs"
+  },
+  "controls": {
+    "a_selection_of_another_version_is_seated": {
+      "defect": "The successor is seated although the head never showed the selection at the version that the seat replaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "(Stage::Selecting, Told::Landed { version, .. }) => if version == order.selected_at {\n                Next::Ask(Act::Seat { over: version,",
+          "replace": "(Stage::Selecting, Told::Landed { version, .. }) => if version != order.selected_at {\n                Next::Ask(Act::Seat { over: order.selected_at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_of_another_epoch_is_completed": {
+      "defect": "The Resume is completed over a writer that it did not select, so a second seat is told that it serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "if writer_epoch == order.epoch && version == order.epoch {",
+          "replace": "if version == order.epoch {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seated_successor_is_not_completed": {
+      "defect": "A repeat after the answer of the seat was lost never ends, and the database serves nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "Left::Complete => complete(order),",
+          "replace": "Left::Complete => fail(order, Unfinished::Unsettled),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_answer_is_sent_again": {
+      "defect": "A write whose answer was lost counts as not done, and the seat is sent once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "(_, Told::Failed(why)) => fail(order, Unfinished::Failed(why)),",
+          "replace": "(Stage::Completing { .. }, Told::Failed(_)) =>\n                Next::Ask(Act::Seat { over: order.selected_at, epoch: order.epoch }, ResumeRun { order, stage: Stage::Seating }),\n            (_, Told::Failed(why)) => fail(order, Unfinished::Failed(why)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_completion_of_another_version_is_told": {
+      "defect": "The caller is told of a completion that the head took at another version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "if version == at && writer_epoch == order.epoch {",
+          "replace": "if writer_epoch == order.epoch {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarantine_is_told_before_it_is_on_record": {
+      "defect": "The caller is told of a quarantine that nobody recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "Next::Ask(Act::Quarantine(report), ResumeRun { order, stage: Stage::Quarantining }),",
+          "replace": "fail(order, Unfinished::Quarantined),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_register_ignores_the_version": {
+      "defect": "The head takes a seat over any version, so a late copy seats a second successor.",
+      "mutate": [
+        {
+          "file": "verification/verus/resume_run/laws.rs",
+          "find": "Reaches::Ours(_, Act::Seat { over, .. }) => if head.version == over {",
+          "replace": "Reaches::Ours(_, Act::Seat { over, .. }) => if head.version >= over {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/resume_run/laws.rs",
+          "function": "a_resume_seats_one_successor_whoever_sends_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

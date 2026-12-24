@@ -99,7 +99,7 @@ pub fn collect_lists(
     };
     let lease = crate::sole(&mut reservation)?;
     let bytes = valid.len().checked_mul(32).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
-    lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
+    lease.extend(bytes)?;
     let column = finish_list(&physical, offsets, valid, child, item)?;
     Ok((column, reservation))
 }

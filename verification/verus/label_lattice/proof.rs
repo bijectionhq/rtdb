@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/format/src/field.rs"]
+#[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
 #[path = "../../../rust/crates/format/src/tag_marks.rs"]
 mod tag_marks;
@@ -22,6 +22,8 @@ pub mod algebra_join;
 pub mod algebra { pub use crate::algebra_cut as cut; pub use crate::algebra_join as join; }
 #[path = "../../../rust/crates/value/src/lex.rs"]
 pub mod lex;
+#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
 #[path = "../../../rust/crates/value/src/lex_native.rs"]
 pub mod lex_native;
 

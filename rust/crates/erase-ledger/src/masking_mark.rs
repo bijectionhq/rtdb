@@ -2,11 +2,10 @@
 
 use rtdb_blob::Tag;
 use rtdb_lineage::lineage::hold_fence::HoldFence;
-use rtdb_log::{ended::LogEnded, terminal_register::{cas, component, read}};
-use rtdb_store::register::{Db, RegisterStore, Tagged};
+use rtdb_log::{ended::LogEnded, terminal_register::{cas, component, place, read}};
+use rtdb_store::register::{Attempts, DEFAULT_CAS_BUDGET, Db, Exchanged, RegisterStore, Ruling, Tagged, unsettled};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_unit_store::unit_store::UnitStore;
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::retirement::Retirement;
@@ -15,21 +14,13 @@ use crate::retirement::Retirement;
 pub mod decision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod ledger;
+mod register_step;
 
 pub use ledger::MaskingMark;
 
-use decision::{ProvedMark, ToldThrough, is_whole, may_pass};
+use decision::{ProvedMark, ToldThrough, is_whole};
 use ledger::Listing;
-
-/// The register's value. A closed mark never moves again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MarkRegister {
-    erase: Option<u64>,
-    entries: u64,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    closed: bool,
-}
+use register_step::{MarkRefusal, MarkRegister, advancing, closing, opening};
 
 impl MarkRegister {
     fn mark(&self) -> MaskingMark { MaskingMark { erase: self.erase, entries: self.entries } }
@@ -73,19 +64,23 @@ impl<'a> MaskingMarkRegisters<'a> {
         }))
     }
 
-    async fn close_database(&self, domain: &str, db: Db) -> Result<ClosedMark> {
-        let key = Self::masking_mark_key(domain, db)?;
-        for _ in 0..16 {
-            let observed = read::<MarkRegister>(self.store, &key).await?;
-            let erase = observed.as_ref().and_then(|observed| observed.value.erase);
-            let mark = ClosedMark { database: db.0, erase };
-            if observed.as_ref().is_some_and(|observed| observed.value.closed) { return Ok(mark) }
-            let register = MarkRegister { erase, entries: observed.as_ref().map_or(0, |observed| observed.value.entries), closed: true };
-            if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &register).await?.applied().is_some() {
-                return Ok(mark);
-            }
+    /// Changes the register at `key` by the rule of `step`, and answers what it holds then. A write that may have landed is an
+    /// `OUTCOME_UNKNOWN` error, and a repeat finds it.
+    async fn change(
+        &self, key: &str, step: impl FnMut(Option<&MarkRegister>) -> Ruling<MarkRegister, MarkRefusal>,
+    ) -> Result<std::result::Result<Option<MarkRegister>, MarkRefusal>> {
+        match self.store.exchange(place(key), Attempts::UpTo(DEFAULT_CAS_BUDGET), step).await? {
+            Exchanged::Written(written) => Ok(Ok(Some(written.value))),
+            Exchanged::Kept(held) => Ok(Ok(held.map(|held| held.value))),
+            Exchanged::Refused(refusal) => Ok(Err(refusal)),
+            Exchanged::Contended => Err(contended(key)),
+            Exchanged::Unsettled => Err(unsettled(key)),
         }
-        Err(contended(&key))
+    }
+
+    async fn close_database(&self, domain: &str, db: Db) -> Result<ClosedMark> {
+        let held = self.change(&Self::masking_mark_key(domain, db)?, closing).await?.map_err(|_| closed(db))?;
+        Ok(ClosedMark { database: db.0, erase: held.and_then(|held| held.erase) })
     }
 
     /// Loses a mark, which nothing in production does.
@@ -97,38 +92,21 @@ impl<'a> MaskingMarkRegisters<'a> {
     /// Gives `db` a mark at no position, unless it has one. Refused on a closed mark, so an ended database gets no new
     /// ledger entry.
     pub async fn open_masking_mark(&self, domain: &str, db: Db) -> Result<()> {
-        let key = Self::masking_mark_key(domain, db)?;
-        for _ in 0..16 {
-            match read::<MarkRegister>(self.store, &key).await? {
-                Some(mark) if mark.value.closed => return Err(closed(db)),
-                Some(_) => return Ok(()),
-                None => {}
-            }
-            if cas(self.store, &key, None, &MarkRegister { erase: None, entries: 0, closed: false }).await?.applied().is_some() { return Ok(()) }
-        }
-        Err(contended(&key))
+        self.change(&Self::masking_mark_key(domain, db)?, opening).await?.map(|_| ()).map_err(|_| closed(db))
     }
 
     /// Advances `db`'s masking mark to at least `to`, by CAS from the mark as read; a mark already there is left as it
     /// is, so a mark never moves back. Refused past a closed mark, and where the mark has not reached `after`, the erase
-    /// before `to`: its entry may be missing, and a mark over it would hide that from every descendant ([`may_pass`]).
+    /// before `to`: its entry may be missing, and a mark over it would hide that from every descendant ([`decision::may_pass`]).
     /// `number` is the one that the entry at `to` carries, and the mark counts it only as the next one.
     /// Refused too where there is no register: the entry at `to` followed one, so it was lost.
     pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: u64, after: Option<u64>, number: u64) -> Result<()> {
         let key = Self::masking_mark_key(domain, db)?;
-        for _ in 0..16 {
-            let observed = read::<MarkRegister>(self.store, &key).await?;
-            let (erase, is_closed) = observed.as_ref().map_or((None, false), |observed| (observed.value.erase, observed.value.closed));
-            let entries = observed.as_ref().map_or(0, |observed| observed.value.entries);
-            let raised = crate::mark_step::raised(erase, is_closed, Some(to)).ok_or_else(|| closed(db))?;
-            if observed.is_none() { return Err(missing(db)); }
-            if raised == erase { return Ok(()) }
-            if !may_pass(erase, after) { return Err(skipped(db, to, after)); }
-            if entries.checked_add(1) != Some(number) { return Err(skipped(db, to, after)); }
-            let register = MarkRegister { erase: raised, entries: number, closed: is_closed };
-            if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &register).await?.applied().is_some() { return Ok(()) }
-        }
-        Err(contended(&key))
+        self.change(&key, |held| advancing(held, to, after, number)).await?.map(|_| ()).map_err(|refusal| match refusal {
+            MarkRefusal::Closed => closed(db),
+            MarkRefusal::Missing => missing(db),
+            MarkRefusal::Skipped => skipped(db, to, after),
+        })
     }
 
     /// The register of `db` where it does not say what its ledger shows, unless it is closed.

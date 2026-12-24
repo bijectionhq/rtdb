@@ -9,20 +9,14 @@ set_option linter.unusedVariables false
 Pass D reclaim decision kernel (`rust/crates/reclaim`, d2aee7a227, d32114ef7d, 16e14987a5): the sequence laws.
 
 The kernel's per-call contracts are owed in Verus on its pure functions (PROOF-TASKS.md, "Pass D reclaim decision
-kernel"). This module states the laws whose meaning is a sequence of steps: certified coverage across a sequence of
-cert-compactions, a dropped database's terminal retention hold lapsing over keeper-witnessed time across disposer
+kernel"). This module states the laws whose meaning is a sequence of steps: a dropped database's terminal retention hold lapsing over keeper-witnessed time across disposer
 passes, and the loss-path disposal order. It models the kernel functions those laws run through, clause for clause.
 
 Production correspondence (each clause is pinned by the named thin-shell rule). Since dx-wire the clause bodies live
-in `reclaim/src/kernel_step.rs` over integers and booleans (`project_step`, `compact_through`, `removal_step`,
+in `reclaim/src/kernel_step.rs` over integers and booleans (`removal_step`,
 `claim_collectable_step`, `retention_hold_step`, `skips_coverage_step`, `disposal_step`, `lost_step`), the named rules
 bind those bodies, and `shells/reclaim-kernel-step.json` binds each function below delegating to its step:
 - `reclaim/src/evidence.rs`:
-  - `CertifiedGenerations::project` is `project` (`shells/reverse-birth.json`, "uncertified generation ranges project
-    to Unknown"). `certified_frames.range((after + 1)..=through).count()` is `countIn`; a `BTreeSet` holds each
-    generation once, so its range count is the filtered length of `List.range' (after + 1) (through - after)`.
-  - `CertifiedGenerations::compact` is `compact` (`shells/disposal-tombstone.json`, "cert-compact pins certified
-    generations at any active RH hold floor"); `split_off(&(through + 1))` keeps the frames at or above `through + 1`.
   - `EndingKind`, `CheckedEnding::{lost, unsealed_fork}` are `EndingKind`, `Ending.lost`, `Ending.unsealedFork`
     (`shells/disposal-tombstone.json`, "only EndingKind::Dropped carries a retention hold and UnsealedFork requires end
     == inherited cut", "a declared loss without a successor constructs no CheckedEnding").
@@ -64,39 +58,6 @@ inductive Coverage where
 def coverageKnown : Coverage → Bool
   | .known => true
   | .unknown => false
-
-/-- `CertifiedGenerations`: generations at or below `certifiedPrefix` were folded by cert-compact; `frames` holds the
-generations certified one by one. -/
-structure Certified where
-  certifiedPrefix : Nat
-  frames : Nat → Bool
-
-/-- `certified_frames.range((after + 1)..=through).count()`. -/
-def countIn (frames : Nat → Bool) (after through : Nat) : Nat :=
-  ((List.range' (after + 1) (through - after)).filter frames).length
-
-/-- `CertifiedGenerations::project(after, through)`. -/
-def project (c : Certified) (after through : Nat) : Coverage :=
-  if after < c.certifiedPrefix ∨ through < after then .unknown
-  else if after = through then .known
-  else if countIn c.frames after through = through - after then .known
-  else .unknown
-
-def compactFloor (retainedFrom : Nat) (pin : Option Nat) : Nat :=
-  match pin with
-  | some p => min retainedFrom p
-  | none => retainedFrom
-
-/-- `floor.saturating_sub(1).min(punctured_through).min(settled_through)`. -/
-def compactThrough (retainedFrom puncturedThrough settledThrough : Nat) (pin : Option Nat) : Nat :=
-  min (min (compactFloor retainedFrom pin - 1) puncturedThrough) settledThrough
-
-/-- `CertifiedGenerations::compact(retained_from, punctured_through, settled_through, rh_hold_pin)`. -/
-def compact (c : Certified) (retainedFrom puncturedThrough settledThrough : Nat) (pin : Option Nat) : Certified :=
-  if compactThrough retainedFrom puncturedThrough settledThrough pin ≤ c.certifiedPrefix then c
-  else
-    { certifiedPrefix := compactThrough retainedFrom puncturedThrough settledThrough pin
-      frames := fun g => c.frames g && decide (compactThrough retainedFrom puncturedThrough settledThrough pin + 1 ≤ g) }
 
 /-! The keeper witness is `Logkeeper.WitnessedTime.Witness`: `disposal.rs`'s `Option<Witness>` is its floor
 (`lower`) and ceiling (`upper`), and no witness is `⟨none, none⟩`. A hold lapses only by `Witness.passed`
@@ -468,60 +429,6 @@ theorem filter_length_eq_length_iff {f : Nat → Bool} (l : List Nat) :
         rw [hf] at ha
         cases ha
 
-/-- A range projects to `Known` exactly when it starts at or above the certified prefix, is not inverted, and every
-generation in `(after, through]` is certified. -/
-theorem project_known_iff (c : Certified) (after through : Nat) :
-    project c after through = .known ↔
-      c.certifiedPrefix ≤ after ∧ after ≤ through ∧ ∀ g, after < g → g ≤ through → c.frames g = true := by
-  unfold project
-  by_cases hb : after < c.certifiedPrefix ∨ through < after
-  · rw [ite_eq_left hb]
-    constructor
-    · intro h
-      cases h
-    · intro ⟨h1, h2, _⟩
-      exfalso
-      omega
-  · rw [ite_eq_right hb]
-    by_cases he : after = through
-    · rw [ite_eq_left he]
-      subst he
-      constructor
-      · intro _
-        refine ⟨by omega, Nat.le_refl _, ?_⟩
-        intro g h1 h2
-        exfalso
-        omega
-      · intro _
-        rfl
-    · rw [ite_eq_right he]
-      have hc := filter_length_eq_length_iff (f := c.frames) (List.range' (after + 1) (through - after))
-      rw [List.length_range'] at hc
-      unfold countIn
-      by_cases hk : ((List.range' (after + 1) (through - after)).filter c.frames).length = through - after
-      · rw [ite_eq_left hk]
-        have hall := hc.mp hk
-        constructor
-        · intro _
-          refine ⟨by omega, by omega, ?_⟩
-          intro g h1 h2
-          apply hall
-          rw [List.mem_range'_1]
-          omega
-        · intro _
-          rfl
-      · rw [ite_eq_right hk]
-        constructor
-        · intro h
-          cases h
-        · intro ⟨_, _, hf⟩
-          exfalso
-          apply hk
-          apply hc.mpr
-          intro g hg
-          rw [List.mem_range'_1] at hg
-          exact hf g (by omega) (by omega)
-
 /-- A verified opening advances the cursor by exactly one position. -/
 def opensFrom (next : Nat) : List Nat → Option Nat
   | [] => some next
@@ -542,61 +449,24 @@ theorem opened_positions (opened : List Nat) (first stop g : Nat)
       · exact List.mem_cons.mpr (.inr (ih (first + 1) walk (by omega)))
     · cases walk
 
-/-- The checked tail only discharges its own interval.
-Every earlier generation above the compacted prefix still needs stored evidence. -/
-theorem held_tail_coverage (c : Certified) (first last : Nat) (opened : List Nat)
+/-- The checked tail only discharges its own interval. Every generation in front of it still needs stored evidence. That is
+what `Certified::through_held_end` proves (Verus area `generation_gaps`), here `prior`. -/
+theorem held_tail_coverage (certified : Nat → Prop) (first last : Nat) (opened : List Nat)
     (walk : opensFrom first opened = some (last + 1))
-    (prior : project c c.certifiedPrefix (max c.certifiedPrefix (first - 1)) = .known)
-    (g : Nat) (lo : c.certifiedPrefix < g) (hi : g ≤ last) : c.frames g = true ∨ g ∈ opened := by
+    (prior : ∀ g, 1 ≤ g → g < first → certified g)
+    (g : Nat) (lo : 1 ≤ g) (hi : g ≤ last) : certified g ∨ g ∈ opened := by
   by_cases tail : first ≤ g
   · exact .inr (opened_positions opened first (last + 1) g walk tail (by omega))
-  · exact .inl (((project_known_iff _ _ _).mp prior).2.2 g lo (by omega))
+  · exact .inl (prior g lo (by omega))
 
 example : opensFrom 4 [4, 6] = none := by decide
 example : opensFrom 4 [4, 4, 5] = none := by decide
-
-theorem a_gap_projects_unknown {c : Certified} {after through g : Nat}
-    (h1 : after < g) (h2 : g ≤ through) (gap : c.frames g = false) : project c after through = .unknown := by
-  cases hp : project c after through with
-  | unknown => rfl
-  | known =>
-    have hk := ((project_known_iff c after through).mp hp).2.2 g h1 h2
-    rw [gap] at hk
-    cases hk
-
-/-- Even a complete opened tail cannot fill a missing predecessor. -/
-theorem held_tail_missing_predecessor {c : Certified} {first g : Nat}
-    (lo : c.certifiedPrefix < g) (before : g < first) (gap : c.frames g = false) :
-    project c c.certifiedPrefix (max c.certifiedPrefix (first - 1)) = .unknown :=
-  a_gap_projects_unknown lo (by omega) gap
-
-theorem a_range_below_the_certified_prefix_projects_unknown {c : Certified} {after through : Nat}
-    (h : after < c.certifiedPrefix) : project c after through = .unknown := by
-  unfold project
-  rw [ite_eq_left (Or.inl h)]
-
-theorem an_inverted_range_projects_unknown {c : Certified} {after through : Nat}
-    (h : through < after) : project c after through = .unknown := by
-  unfold project
-  rw [ite_eq_left (Or.inr h)]
 
 /-- `Coverage::Unknown => Keep(UnknownCoverage)`, whatever the rest of the evidence says, including evidence that is
 missing. -/
 theorem unknown_coverage_is_kept {Missing : Type} (unsettled : Bool) (reached : Except Missing (Option Db))
     (unrootedTail liveClaim : Bool) :
     decideRemoval .unknown unsettled reached unrootedTail liveClaim = .ok (.keep .unknownCoverage) := rfl
-
-/-- A deleted object's range was certified in full: every generation of `(after, through]` is certified, and the range
-neither starts below the certified prefix nor is inverted. -/
-theorem a_deleted_object_had_every_generation_certified {Missing : Type} {c : Certified} {after through : Nat}
-    {unsettled : Bool} {reached : Except Missing (Option Db)} {unrootedTail liveClaim : Bool}
-    (h : decideRemoval (project c after through) unsettled reached unrootedTail liveClaim = .ok .delete) :
-    c.certifiedPrefix ≤ after ∧ after ≤ through ∧ ∀ g, after < g → g ≤ through → c.frames g = true := by
-  cases hp : project c after through with
-  | known => exact (project_known_iff c after through).mp hp
-  | unknown =>
-    rw [hp] at h
-    simp [decideRemoval] at h
 
 /-- With known coverage, `Delete` only when the retirement is settled, reachability evidence was complete and found no
 reader, and no claim protects the object. -/
@@ -620,56 +490,6 @@ theorem a_deletion_is_settled_unreached_and_unclaimed {Missing : Type} {coverage
           simp [decideRemoval, hu] at h
         | none =>
           cases ht : unrootedTail <;> cases hl : liveClaim <;> simp [decideRemoval, hu, ht, hl] at h ⊢
-
-/-! ## Obligation 6: cert-compact keeps a held floor certified, across every compaction -/
-
-theorem compact_through_below_pin (retainedFrom puncturedThrough settledThrough p : Nat) :
-    compactThrough retainedFrom puncturedThrough settledThrough (some p) ≤ p - 1 := by
-  simp only [compactThrough, compactFloor]
-  omega
-
-/-- While an RH hold pins cert-compact at `p`, a compaction keeps `(p, through]` `Known` if it was. -/
-theorem a_held_floor_stays_known_through_compaction {c : Certified} {p through : Nat}
-    (retainedFrom puncturedThrough settledThrough : Nat) (h : project c p through = .known) :
-    project (compact c retainedFrom puncturedThrough settledThrough (some p)) p through = .known := by
-  rw [project_known_iff] at h ⊢
-  obtain ⟨h1, h2, h3⟩ := h
-  have hb := compact_through_below_pin retainedFrom puncturedThrough settledThrough p
-  unfold compact
-  by_cases hle : compactThrough retainedFrom puncturedThrough settledThrough (some p) ≤ c.certifiedPrefix
-  · rw [ite_eq_left hle]
-    exact ⟨h1, h2, h3⟩
-  · rw [ite_eq_right hle]
-    refine ⟨?_, h2, ?_⟩
-    · show compactThrough retainedFrom puncturedThrough settledThrough (some p) ≤ p
-      omega
-    intro g hg1 hg2
-    show (c.frames g && decide (compactThrough retainedFrom puncturedThrough settledThrough (some p) + 1 ≤ g)) = true
-    rw [h3 g hg1 hg2, Bool.true_and, decide_eq_true_eq]
-    omega
-
-/-- A sequence of cert-compactions, each `(retained_from, punctured_through, settled_through, rh_hold_pin)`. -/
-def compactAll (c : Certified) : List (Nat × Nat × Nat × Option Nat) → Certified
-  | [] => c
-  | (r, pu, st, pin) :: rest => compactAll (compact c r pu st pin) rest
-
-/-- However many compactions run while the hold pins `p`, `(p, through]` stays `Known`. -/
-theorem a_held_floor_stays_known_through_every_compaction {p through : Nat} :
-    ∀ (steps : List (Nat × Nat × Nat × Option Nat)) (c : Certified),
-      (∀ step, step ∈ steps → step.2.2.2 = some p) → project c p through = .known →
-        project (compactAll c steps) p through = .known := by
-  intro steps
-  induction steps with
-  | nil =>
-    intro c _ h
-    exact h
-  | cons step rest ih =>
-    intro c pins h
-    obtain ⟨r, pu, st, pin⟩ := step
-    have hpin : pin = some p := pins (r, pu, st, pin) (by simp)
-    subst hpin
-    exact ih (compact c r pu st (some p)) (fun s hs => pins s (by simp [hs]))
-      (a_held_floor_stays_known_through_compaction r pu st h)
 
 /-! ## Obligation 6: the RH hold -/
 
@@ -1054,34 +874,6 @@ theorem retire_with_a_hold_lapsed_on_the_upper_bound :
     verdictWith upperHold (heldDrop ⟨some 99, some 150⟩) = .retire ⟨1, false, some none⟩ ∧
       verdict (heldDrop ⟨some 99, some 150⟩) = .await (.retentionHeld 100) := by
   decide
-
-/-- Mutation (obligation 6): cert-compact ignores the RH hold pin. -/
-def compactIgnoringPin (c : Certified) (retainedFrom puncturedThrough settledThrough : Nat) (pin : Option Nat) :
-    Certified :=
-  compact c retainedFrom puncturedThrough settledThrough none
-
-/-- Generations 1..10 certified one by one. -/
-def tenFrames : Certified := { certifiedPrefix := 0, frames := fun g => decide (1 ≤ g ∧ g ≤ 10) }
-
-theorem compaction_ignoring_the_pin_loses_the_held_floor :
-    project (compactIgnoringPin tenFrames 9 10 10 (some 5)) 5 10 = .unknown ∧
-      project (compact tenFrames 9 10 10 (some 5)) 5 10 = .known := by
-  decide
-
-/-- Mutation (obligation 4): `project` drops its count, so a gapped range projects to `Known`. -/
-def projectIgnoringGaps (c : Certified) (after through : Nat) : Coverage :=
-  if after < c.certifiedPrefix ∨ through < after then .unknown else .known
-
-/-- Generations 1 and 3 certified; generation 2 is a gap. -/
-def gapped : Certified := { certifiedPrefix := 0, frames := fun g => g == 1 || g == 3 }
-
-/-- Unknown projected to Known: the mutant deletes an unreached object whose range has an uncertified generation;
-`project` keeps it. -/
-theorem unknown_projected_to_known_deletes_across_a_gap :
-    decideRemoval (Missing := Unit) (projectIgnoringGaps gapped 0 3) false (.ok none) false false = .ok .delete ∧
-      decideRemoval (Missing := Unit) (project gapped 0 3) false (.ok none) false false =
-        .ok (.keep .unknownCoverage) :=
-  ⟨rfl, rfl⟩
 
 /-- Mutation (obligation 4): `decide_object_removal` reads `Unknown` as `Known`. -/
 def decideIgnoringCoverage {Missing : Type} (coverage : Coverage) (unsettled : Bool)

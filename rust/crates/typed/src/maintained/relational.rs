@@ -607,10 +607,6 @@ impl MaintainedRelation {
         Ok(())
     }
 
-    pub fn partner_scope(&self, step: usize) -> Option<&PartnerScope> {
-        self.partner_scopes.get(step)
-    }
-
     pub fn spec(&self) -> &RelationSpec {
         &self.spec
     }

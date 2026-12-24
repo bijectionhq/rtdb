@@ -156,7 +156,7 @@ fn unprojected(spans: &mut Arc<ApplySpans>) -> Result<&mut ApplySpans> {
 
 fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()> {
     let lease = sole_charge(reservation)?;
-    lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)
+    lease.extend(bytes)
 }
 
 impl ApplyPages {

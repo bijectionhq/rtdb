@@ -7,7 +7,7 @@
 
 use std::ops::Range;
 
-use crate::field::{Misfit, span};
+use rtdb_value::field::{Misfit, span};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -1,0 +1,72 @@
+{
+  "summary": "The settlement of all retained claims of a seat. The seat goes on only when each of them was read and agrees with the end. The first one that does not decides between withdrawal, a stop and more waiting.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/seat.rs"
+  ],
+  "required_functions": {
+    "proof::settle_claims::begin": "rust/crates/log/src/seat/settle_claims.rs",
+    "proof::settle_claims::from": "rust/crates/log/src/seat/settle_claims.rs",
+    "proof::laws::a_seat_goes_on_only_with_every_claim_read": "verification/verus/settle_claims/laws.rs",
+    "proof::settle_claims::SettleClaims::step": "rust/crates/log/src/seat/settle_claims.rs"
+  },
+  "controls": {
+    "the_first_agreement_ends_the_run": {
+      "defect": "The seat goes on once one claim agrees.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/settle_claims.rs",
+          "find": "Judged::Agrees => from(self.claims, self.turn + 1, self.seen),",
+          "replace": "Judged::Agrees => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/settle_claims.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_contradiction_only_waits": {
+      "defect": "A claim that contradicts the end is kept in custody, and the seat does not withdraw.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/settle_claims.rs",
+          "find": "Judged::Contradicts => Next::Done(Err(Disagrees::Contradicts)),",
+          "replace": "Judged::Contradicts => Next::Done(Err(Disagrees::Unsettled)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/settle_claims.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_claim_is_passed_over": {
+      "defect": "The settlement starts at the second claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/settle_claims.rs",
+          "find": "{ from(claims, 0, seen) }",
+          "replace": "{ from(claims, 1, seen) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/settle_claims.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

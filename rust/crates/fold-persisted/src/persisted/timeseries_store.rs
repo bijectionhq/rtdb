@@ -1,10 +1,9 @@
 //! Persisted native columnar time-series blocks (`TimeSeriesBlock`, `RTDBTS03`) backed by `BufferPool`,
 //! `MemoryBudget`, O(1) [`PageZoneMap`] pruning, and durable MVCC cut-stamped roaring retractions.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+#[cfg(test)]
+use std::collections::BTreeSet;
+use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_array::RecordBatch;
 use rtdb_typed::instant::{Edit, Op, Reduction, Sample};
@@ -1225,17 +1224,6 @@ impl InstantSeriesManifest {
 
     pub fn series_store(&self, key: &InstantSeriesKey) -> Option<&PersistedTimeSeriesStore> {
         self.series.get(key)
-    }
-
-    /// All live immutable `RTDBTS03` block object keys referenced by this manifest.
-    pub fn object_keys(&self) -> BTreeSet<ObjectKey> {
-        self.series
-            .values()
-            .flat_map(|store| store.blocks().iter().filter_map(|b| match &b.source {
-                BlockSource::Object(key) => Some(key.clone()),
-                BlockSource::Inline(_) => None,
-            }))
-            .collect()
     }
 
     fn store_mut(&mut self, key: InstantSeriesKey) -> &mut PersistedTimeSeriesStore {

@@ -14,10 +14,15 @@ pub const ERASE_READ_BYTES: usize = 256 * 1024 * 1024;
 /// read, so this admits one of about 250 MiB, the most that a flush writes. It is no setting, as the other limit is none.
 pub const ERASE_PAGE_BYTES: usize = 512 * 1024 * 1024;
 
-use rtdb_value::{budget::count_admits, error::{Anomaly, Result}};
+use rtdb_value::error::{Anomaly, Result};
 
+mod held;
 mod need;
 mod overdraft;
+pub(crate) mod room;
+
+use held::{Account, Held, admitted};
+use room::{Kind, Room, Short};
 
 pub use need::{end_of_read, end_of_write, out_of_reach};
 
@@ -31,7 +36,7 @@ pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::f
 /// Finite byte admission shared across retained allocation leases.
 /// Child scopes track their own retained/peak bytes while charging every ancestor.
 ///
-/// Each budget is a Logkeeper `Budget.slots limit_bytes` over bytes, admitting by [`count_admits`] alone; a child scope is
+/// Each budget is a Logkeeper `Budget.slots limit_bytes` over bytes, admitting by [`rtdb_value::budget::count_admits`] alone; a child scope is
 /// a quota inside its parent's installed total, and a reservation is admitted only when every level on its chain admits
 /// it. A child's limit never exceeds its parent's (`scope_with_limit`), so children whose limits sum within the parent's
 /// are never refused by the parent while within their own (`Budget.quotas_compose`); otherwise the parent is the backstop.
@@ -239,8 +244,7 @@ impl MemoryBudget {
     /// Prepays a region until its work finishes. The region can then return unused credit
     /// while live allocations continue to charge the original budget for their actual lifetime.
     pub fn prepay_reclaimable(self: &Arc<Self>, bytes: usize) -> Result<Arc<Self>> {
-        self.admit(bytes).map_err(Refusal::into_anomaly)?;
-        let lease = MemoryReservation { budget: Arc::clone(self), bytes, backing: Box::default() };
+        let lease = self.lease(bytes).map_err(Refusal::into_anomaly)?;
         let funding = PrepaidFunding::Reclaimable(Mutex::new(ReclaimableFunding { lease, settled: false }));
         Ok(Self::with_parts(bytes, None, Some(funding)))
     }
@@ -248,7 +252,7 @@ impl MemoryBudget {
     pub fn settle_prepaid(&self) {
         if let Some(PrepaidFunding::Reclaimable(funding)) = &self.funding {
             let mut funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            funding.lease.release_to(self.used_bytes());
+            funding.lease.keep(self.used_bytes());
             funding.settled = true;
         }
     }
@@ -268,23 +272,23 @@ impl MemoryBudget {
     /// Reserves bytes without waiting; release occurs when the last reservation handle drops.
     /// Exceeding this budget or an ancestor limit, including size overflow, returns an error of kind `ResourceExhausted`.
     pub fn reserve(self: &Arc<Self>, bytes: usize) -> Result<Arc<MemoryReservation>> {
-        self.admit(bytes).map_err(|refusal| self.refused(refusal, 0))?;
-        Ok(self.lease(bytes))
+        self.lease(bytes).map(Arc::new).map_err(|refusal| self.refused(refusal, 0))
     }
 
     /// Reserves bytes if this budget and every ancestor have room for them, and returns `None` otherwise.
     /// A refusal leaves every budget's retained bytes as they were; ancestor peaks may record the temporary admission.
     pub fn try_reserve(self: &Arc<Self>, bytes: usize) -> Option<Arc<MemoryReservation>> {
-        self.admit(bytes).ok()?;
-        Some(self.lease(bytes))
+        self.lease(bytes).map(Arc::new).ok()
     }
 
-    fn lease(self: &Arc<Self>, bytes: usize) -> Arc<MemoryReservation> {
-        Arc::new(MemoryReservation { budget: Arc::clone(self), bytes, backing: Box::default() })
+    fn lease(self: &Arc<Self>, bytes: usize) -> std::result::Result<MemoryReservation, Refusal> {
+        let mut held = Held::nothing();
+        held.extend(bytes, &mut Chain(self))?;
+        Ok(MemoryReservation { budget: Arc::clone(self), held, backing: Box::default() })
     }
 
     pub(crate) fn empty_reservation(self: &Arc<Self>) -> MemoryReservation {
-        MemoryReservation { budget: Arc::clone(self), bytes: 0, backing: Box::default() }
+        MemoryReservation { budget: Arc::clone(self), held: Held::nothing(), backing: Box::default() }
     }
 
     /// Admits new storage that also depends on already funded allocations.
@@ -294,8 +298,9 @@ impl MemoryBudget {
         let bytes = backing.len().checked_mul(std::mem::size_of::<Arc<MemoryReservation>>())
             .and_then(|slots| bytes.checked_add(slots))
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"))?;
-        self.admit(bytes).map_err(|refusal| self.refused(refusal, 0))?;
-        Ok(Arc::new(MemoryReservation { budget: Arc::clone(self), bytes, backing: backing.collect() }))
+        let mut lease = self.lease(bytes).map_err(|refusal| self.refused(refusal, 0))?;
+        lease.backing = backing.collect();
+        Ok(Arc::new(lease))
     }
 
     fn root(&self) -> &Self {
@@ -312,12 +317,11 @@ impl MemoryBudget {
             let mut funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if funding.settled {
                 let retained = self.used_bytes();
-                if !count_admits(retained, bytes, self.limit_bytes) {
+                if admitted(retained, bytes, self.limit_bytes).is_none() {
                     return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained, cause: Cause::Full }));
                 }
-                let next = retained + bytes;
-                funding.lease.budget.admit(bytes)?;
-                funding.lease.bytes = next;
+                let lease = &mut funding.lease;
+                lease.held.extend(bytes, &mut Chain(&lease.budget))?;
             }
             return self.acquire(bytes);
         }
@@ -362,7 +366,7 @@ impl MemoryBudget {
         if let Some(PrepaidFunding::Reclaimable(funding)) = &self.funding {
             let mut funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let previous = self.used_bytes.fetch_sub(bytes, Ordering::AcqRel);
-            if funding.settled { funding.lease.release_to(previous - bytes); }
+            if funding.settled { funding.lease.keep(previous - bytes); }
         } else if let Some(beyond) = &self.beyond {
             self.used_bytes.fetch_sub(bytes, Ordering::AcqRel);
             let repaid = {
@@ -397,10 +401,9 @@ impl MemoryBudget {
     fn acquire(&self, bytes: usize) -> std::result::Result<(), Refusal> {
         let mut current = self.used_bytes.load(Ordering::Relaxed);
         loop {
-            if !count_admits(current, bytes, self.limit_bytes) {
+            let Some(next) = admitted(current, bytes, self.limit_bytes) else {
                 return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: current, cause: Cause::Full }));
-            }
-            let next = current + bytes;
+            };
             match self.used_bytes.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Relaxed) {
                 Ok(_) => {
                     if next > self.peak_bytes.load(Ordering::Relaxed) { self.peak_bytes.fetch_max(next, Ordering::Relaxed); }
@@ -447,17 +450,32 @@ impl MemoryBudget {
     }
 }
 
+/// The counters of a budget and of every ancestor, as the account of the reservations on it.
+struct Chain<'a>(&'a MemoryBudget);
+
+impl Account<Refusal> for Chain<'_> {
+    fn take(&mut self, bytes: usize) -> std::result::Result<(), Refusal> { self.0.admit(bytes) }
+    fn give_back(&mut self, bytes: usize) { self.0.release(bytes); }
+    fn refuse(&mut self, bytes: usize) -> Refusal {
+        self.0.refuse(Refusal { bytes, limit: self.0.limit_bytes, retained: self.0.used_bytes(), cause: Cause::Full })
+    }
+}
+
 /// Retained byte charge on its budget and every ancestor, keeping the budget chain alive.
+///
+/// It knows its amount. [`Self::cover`], [`Self::settle_to`] and [`Self::extend`] change it, a refusal changes nothing,
+/// [`Self::split_off`] and [`Self::absorb`] move bytes between two reservations, and only a drop gives everything back. The
+/// arithmetic is `held::Held`. A growing vector, set or map has a type that claims for it: [`crate::paid`].
 #[derive(Debug)]
 pub struct MemoryReservation {
     budget: Arc<MemoryBudget>,
-    bytes: usize,
+    held: Held,
     backing: Box<[Arc<MemoryReservation>]>,
 }
 
 impl MemoryReservation {
     /// The local charge excludes the already funded allocations in `backing`.
-    pub fn bytes(&self) -> usize { self.bytes }
+    pub fn bytes(&self) -> usize { self.held.bytes() }
     pub fn budget(&self) -> &Arc<MemoryBudget> { &self.budget }
     pub fn backing(&self) -> &[Arc<Self>] { &self.backing }
 
@@ -465,29 +483,56 @@ impl MemoryReservation {
     /// - Requires a total at least as large as the held bytes; allocations are not resized.
     /// - An admission failure preserves retained bytes and lease sizes; ancestor peaks may record temporary admission.
     pub fn grow_to(&mut self, bytes: usize) -> Result<()> {
-        let additional = bytes.checked_sub(self.bytes)
+        let additional = bytes.checked_sub(self.bytes())
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SHRINK, "Reservation growth requires at least the held bytes"))?;
-        self.budget.admit(additional).map_err(|refusal| self.budget.refused(refusal, self.bytes))?;
-        self.bytes = bytes;
-        Ok(())
+        self.extend(additional)
+    }
+
+    /// Takes `more` bytes beside those it holds, before the caller allocates them.
+    pub fn extend(&mut self, more: usize) -> Result<()> {
+        self.held.extend(more, &mut Chain(&self.budget)).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
+    }
+
+    /// Holds at least `bytes`. It asks no budget where it holds them already.
+    pub fn cover(&mut self, bytes: usize) -> Result<()> {
+        self.held.cover(bytes, &mut Chain(&self.budget)).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
+    }
+
+    /// Holds exactly `bytes`: what an estimate had too much goes back, and what it lacked is taken. The bytes must cover every
+    /// allocation retained under this lease.
+    pub fn settle_to(&mut self, bytes: usize) -> Result<()> {
+        self.held.settle(bytes, &mut Chain(&self.budget)).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
+    }
+
+    /// Pays for `entries` of a container in `room`, and for `beside` more that they move from.
+    pub(crate) fn make_room(&mut self, room: &mut Room, entries: usize, beside: usize, kind: Kind) -> Result<()> {
+        room.make(entries, beside, kind, &mut self.held, &mut Chain(&self.budget)).map_err(|short| match short {
+            Short::Refused(refusal) => self.budget.refused(refusal, self.held.bytes()),
+            Short::TooLarge => Anomaly::from_code(crate::errors::RESERVATION_SIZE, "A container exceeds addressable memory"),
+        })
+    }
+
+    /// Gives back what `entries` of a container do not need.
+    pub(crate) fn trim_room(&mut self, room: &mut Room, entries: usize, kind: Kind) {
+        room.trim(entries, kind, &mut self.held, &mut Chain(&self.budget));
     }
 
     /// Releases excess capacity from this lease and its parent leases without lowering recorded peaks.
     /// The requested bytes must cover every allocation retained under this lease; this method does not resize allocations.
     /// Requesting more than the held bytes returns an error without changing any counters.
     pub fn shrink_to(&mut self, bytes: usize) -> Result<()> {
-        if bytes > self.bytes {
+        if bytes > self.bytes() {
             return Err(Anomaly::from_code(crate::errors::RESERVATION_GROWTH, "A memory reservation can only shrink"));
         }
-        self.release_to(bytes);
+        self.keep(bytes);
         Ok(())
     }
 
     /// Transfers part of this grant to an independently released reservation for storage with independent backing.
     pub fn split_off(&mut self, bytes: usize) -> Result<Arc<Self>> {
-        self.bytes = self.bytes.checked_sub(bytes)
+        let held = self.held.split(bytes)
             .ok_or_else(|| Anomaly::from_code(crate::errors::UNDERSIZED_RESERVATION, "Allocation exceeds its reservation"))?;
-        Ok(Arc::new(Self { budget: Arc::clone(&self.budget), bytes, backing: Box::default() }))
+        Ok(Arc::new(Self { budget: Arc::clone(&self.budget), held, backing: Box::default() }))
     }
 
     /// Moves an independent charge between reservations on the same budget without acquiring it again.
@@ -498,22 +543,17 @@ impl MemoryReservation {
         if !other.backing.is_empty() {
             return Err(Anomaly::from_code(crate::errors::RESERVATION_BACKING, "Reservation depends on other allocations"));
         }
-        let bytes = self.bytes.checked_add(other.bytes)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"))?;
-        self.bytes = bytes;
-        other.bytes = 0;
+        if !self.held.join(&mut other.held) {
+            return Err(Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"));
+        }
         Ok(())
     }
 
-    fn release_to(&mut self, bytes: usize) {
-        let released = self.bytes - bytes;
-        self.bytes = bytes;
-        self.budget.release(released);
-    }
+    fn keep(&mut self, bytes: usize) { self.held.keep(bytes, &mut Chain(&self.budget)); }
 }
 
 impl Drop for MemoryReservation {
-    fn drop(&mut self) { self.budget.release(self.bytes); }
+    fn drop(&mut self) { self.keep(0); }
 }
 
 

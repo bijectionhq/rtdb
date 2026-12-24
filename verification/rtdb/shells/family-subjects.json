@@ -81,7 +81,7 @@
         "rust/crates/typed/src/erase/binding.rs"
       ],
       "require": {
-        "The embedded member merges windows by the exclusive logical row key": "page\\.rows\\s*\\.sort_by\\(\\|\\(left, _\\), \\(right, _\\)\\| Keyset::compare\\(&order, left, right\\)\\);[\\s\\S]*?page\\.rows\\.truncate\\(limit\\);[\\s\\S]*?page\\.next = page\\.rows\\.last\\(\\)\\.map\\(\\|\\(key, _\\)\\| key\\.clone\\(\\)\\);"
+        "The embedded member merges windows by the exclusive logical row key": "let size = PageSize\\(crate::query::effective_limit\\(limit\\)\\);\\s*let page = parts\\.into_iter\\(\\)\\s*\\.reduce\\(\\|page, part\\| page\\.merge\\(part, size, \\|left, right\\| Keyset::compare\\(&order, left, right\\)\\.is_lt\\(\\)\\)\\)[\\s\\S]*?next: page\\.stop,"
       }
     },
     {

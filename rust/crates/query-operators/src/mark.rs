@@ -2,7 +2,7 @@ use crate::{BatchInput, BatchShape};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_budget::{memory::MemoryBudget, paid::PaidVec};
 use rtdb_columnar::{
     BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, compact_arrow_rows,
     distinct_charges, gather::{SelectionCustody, project_columns},
@@ -172,8 +172,7 @@ impl BatchMembership {
         let schema = Schema::new(vec![crate::field_at(build.schema(), build_key)?.clone()])?;
         let BatchInput { batches: mut build, shape } = Self::open(build).await?;
         let mut index = BatchKeyIndex::membership(context)?;
-        let mut held = Vec::new();
-        let mut inventory = memory.reserve(0)?;
+        let mut held = PaidVec::new(memory);
         let mut writer = None::<BlockWriter>;
         let mut count = 0i64;
         while let Some(batch) = poll_nested_batch(build.as_mut()).await? {
@@ -197,13 +196,11 @@ impl BatchMembership {
             count = count.checked_add(i64::try_from(key.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
             if count > context.join_build_rows() {
                 let mut spill = BlockWriter::new(&schema, context).await?;
-                for key in held.drain(..) { spill.append(key, context).await?; }
+                for key in held.drain() { spill.append(key, context).await?; }
                 spill.append(key, context).await?;
                 writer = Some(spill);
             } else {
-                let bytes = (held.len() + 1).checked_mul(4 * std::mem::size_of::<ColumnBatch>()).ok_or_else(mark_size)?;
-                crate::sole(&mut inventory)?.grow_to(bytes)?;
-                held.push(key);
+                held.push(key)?;
             }
         }
         drop(build);
@@ -451,7 +448,7 @@ enum SharedState {
 }
 
 enum CandidatePages {
-    Memory(Vec<ColumnBatch>, Arc<rtdb_budget::memory::MemoryReservation>),
+    Memory(PaidVec<ColumnBatch>),
     Spill { file: Arc<SpillFile>, width: usize, multiple_pages: bool },
 }
 
@@ -491,10 +488,9 @@ impl SharedBatchMark {
         let memory = context.memory();
         let schema = Arc::new(build.schema().clone());
         let BatchInput { batches: mut input, .. } = BatchMembership::open(build).await?;
-        let mut batches = Vec::new();
+        let mut batches = PaidVec::new(memory);
         let mut rows = 0i64;
         let mut multiple_pages = false;
-        let mut inventory = memory.reserve(256)?;
         let mut spill = None::<SpillWriter>;
         while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
             batch.validate_readable(context)?;
@@ -503,20 +499,18 @@ impl SharedBatchMark {
             rows = rows.checked_add(i64::try_from(batch.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
             if spill.is_none() && rows > context.join_build_rows() {
                 let mut writer = context.create_spill().await?;
-                for held in batches.drain(..) { writer.write_columns(held, Arc::clone(&schema), memory).await?; }
+                for held in batches.drain() { writer.write_columns(held, Arc::clone(&schema), memory).await?; }
                 spill = Some(writer);
             }
             if let Some(writer) = &mut spill {
                 writer.write_columns(batch, Arc::clone(&schema), memory).await?;
             } else {
-                let bytes = (batches.len() + 1).checked_mul(4 * std::mem::size_of::<ColumnBatch>()).ok_or_else(mark_size)?;
-                crate::sole(&mut inventory)?.grow_to(bytes)?;
-                batches.push(batch);
+                batches.push(batch)?;
             }
         }
         match spill {
             Some(writer) => Ok(CandidatePages::Spill { file: writer.finish().await?, width: schema.len(), multiple_pages }),
-            None => Ok(CandidatePages::Memory(batches, inventory)),
+            None => Ok(CandidatePages::Memory(batches)),
         }
     }
 
@@ -539,7 +533,7 @@ impl SharedBatchMark {
             let probe = BatchRow { batch: &batch, row, admit_dates: true };
             let mut mark = Some(false);
             match candidates {
-                CandidatePages::Memory(pages, _charge) => for page in pages {
+                CandidatePages::Memory(pages) => for page in pages {
                     compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
                     if truth::absorbs(false, mark) { break; }
                 },

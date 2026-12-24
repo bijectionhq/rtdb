@@ -1,0 +1,214 @@
+{
+  "summary": "What a writer handle puts in the queue and what its caller is told when no answer comes. The submission is what the caller's own closure made of the caller's own reply. A request that decides a publication has a reply of its own type, and its queued submission says that a lost answer is unknown. A request that the queue never took is refused.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/writer/src/pipeline/writer/ports.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::asked::handed": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::asked::boxed": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::asked::told": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::laws::a_submission_carries_its_own_reply": "verification/verus/writer_asked/laws.rs",
+    "proof::laws::a_boxed_control_carries_its_own_reply": "verification/verus/writer_asked/laws.rs",
+    "proof::laws::an_unanswered_publication_is_unknown": "verification/verus/writer_asked/laws.rs",
+    "proof::laws::an_unsent_request_is_refused": "verification/verus/writer_asked/laws.rs",
+    "proof::asked::step": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::asked::decided": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::asked::Deciding::into_reply": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::asked::Queued::split": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::laws::a_queued_step_carries_its_own_reply": "verification/verus/writer_asked/laws.rs",
+    "proof::laws::a_deciding_reply_is_the_callers": "verification/verus/writer_asked/laws.rs"
+  },
+  "controls": {
+    "a_lost_publication_is_refused": {
+      "defect": "A caller whose publication may have applied is told that the pipeline is closed, and publishes again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Loss::Unanswered(Asked::Publication) => unknown(),",
+          "replace": "Loss::Unanswered(Asked::Publication) => closed(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsent_request_is_unknown": {
+      "defect": "A request that never reached the writer sends its caller to look for an outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Loss::Unsent { ended: true } => ended(),",
+          "replace": "Loss::Unsent { ended: true } => unknown(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_writer_reads_as_closed": {
+      "defect": "A caller of an ended writer is told that the pipeline is closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Loss::Unsent { ended: true } => ended(),",
+          "replace": "Loss::Unsent { ended: true } => closed(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_submission_answers_another_caller": {
+      "defect": "Nothing says that the queued submission answers the caller that waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "ensures call_ensures(ask, (reply,), out),",
+          "replace": "ensures exists|other: R| #[trigger] call_ensures(ask, (other,), out),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_asked/laws.rs",
+          "function": "a_submission_carries_its_own_reply",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_control_answers_another_caller": {
+      "defect": "Nothing says that the queued control answers the caller that waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "exists|made: Box<C>| call_ensures(control, (reply,), *made) && #[trigger] call_ensures(carry, (made,), out.carries())",
+          "replace": "exists|made: Box<C>| #[trigger] call_ensures(carry, (made,), out.carries())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_asked/laws.rs",
+          "function": "a_boxed_control_carries_its_own_reply",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_publication_is_queued_as_a_step": {
+      "defect": "A publication is queued as a request that its caller may ask again, so a lost answer reads as closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Queued { submission: carry(made), asked: Asked::Publication }",
+          "replace": "Queued { submission: carry(made), asked: Asked::Step }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publication_answers_another_caller": {
+      "defect": "Nothing says that the reply of a publication is the one its caller waits on.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "exists|own: Deciding<R>, made: Box<C>| own.held() == reply && #[trigger]",
+          "replace": "exists|own: Deciding<R>, made: Box<C>| #[trigger]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_asked/laws.rs",
+          "function": "an_unanswered_publication_is_unknown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_boxed_step_is_queued_as_a_publication": {
+      "defect": "The caller of a plain control is sent to look for the outcome of a publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Queued { submission: carry(made), asked: Asked::Step }",
+          "replace": "Queued { submission: carry(made), asked: Asked::Publication }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "boxed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_step_is_queued_as_a_publication": {
+      "defect": "The caller of a plain request is sent to look for the outcome of a publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Queued { submission: ask(reply), asked: Asked::Step }",
+          "replace": "Queued { submission: ask(reply), asked: Asked::Publication }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_queue_forgets_what_is_asked": {
+      "defect": "What the queued submission says about its loss is dropped on the way to the queue.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "(self.submission, self.asked)",
+          "replace": "(self.submission, Asked::Step)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deciding_reply_is_somebody_elses": {
+      "defect": "Nothing says that the writer answers the reply that the publication carried.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "verus_spec(out => ensures out == self.held())",
+          "replace": "verus_spec(out => ensures exists|other: Deciding<R>| out == other.held())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_asked/laws.rs",
+          "function": "a_deciding_reply_is_the_callers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -453,12 +453,6 @@ pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_value::zone:
     if matches!(left, Value::Null | Value::Undefined) || matches!(right, Value::Null | Value::Undefined) {
         return Ok(None);
     }
-    if let (Value::Timestamp { value: left, unit: left_unit, .. }, Value::Timestamp { value: right, unit: right_unit, .. }) = (left, right) {
-        // A predicate comparing timestamp units admits both operands at the finer physical precision.
-        let unit = (*left_unit).max(*right_unit);
-        left_unit.rescale_ticks(*left, unit)?;
-        right_unit.rescale_ticks(*right, unit)?;
-    }
     // A list and a fixed-size list hold their elements alike. A set has no element order, so it never equals a list.
     if let (Value::List(left) | Value::FixedSizeList(left), Value::List(right) | Value::FixedSizeList(right)) = (left, right) {
         let (left, right) = (left.view(), right.view());

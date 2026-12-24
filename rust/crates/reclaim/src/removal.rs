@@ -681,9 +681,7 @@ mod tests {
     }
 
     #[test]
-    fn uncertified_generation_ranges_project_to_unknown_and_unknown_is_keep() {
-        use crate::evidence::CertifiedGenerations;
-
+    fn an_uncertified_range_keeps_an_unreached_object_and_a_certified_one_lets_it_go() {
         let dead_key = ObjectKey::new("obj/dead").unwrap();
         let root_ref = (DB, 3, [9; 32]);
         let claims = listed(Claims::default());
@@ -692,34 +690,13 @@ mod tests {
         member(&mut reach_evidence, DB, BTreeSet::from([root_ref]));
         reach_evidence.root_objects.insert(root_ref, BTreeSet::new());
 
-        // Gap at generation 2 projects to Unknown; Unknown is always Keep, never Delete.
-        let gapped = CertifiedGenerations {
-            certified_prefix: 0,
-            certified_frames: BTreeSet::from([1, 3]),
-        };
-        assert_eq!(gapped.project(0, 3), Coverage::Unknown);
-        assert_eq!(gapped.project(3, 1), Coverage::Unknown);
+        // `StoredGenerations` in rtdb-erasure judges the ranges themselves, over the cases that stood here.
         assert_eq!(
-            decide_object_removal(DB, &dead_key, gapped.project(0, 3), None, &roots, &reach_evidence, &claims, false, ReachReaders::Any),
+            decide_object_removal(DB, &dead_key, Coverage::certified(false), None, &roots, &reach_evidence, &claims, false, ReachReaders::Any),
             Ok(RemovalDecision::Keep(KeepReason::UnknownCoverage)),
         );
-
-        // Range below certified_prefix (folded away by cert-compact) projects to Unknown.
-        let compacted = CertifiedGenerations {
-            certified_prefix: 2,
-            certified_frames: BTreeSet::from([3]),
-        };
-        assert_eq!(compacted.project(1, 3), Coverage::Unknown);
-        assert_eq!(compacted.project(2, 3), Coverage::Known);
-
-        // Fully certified range projects to Known, so an unreachable object may be deleted.
-        let certified = CertifiedGenerations {
-            certified_prefix: 0,
-            certified_frames: BTreeSet::from([1, 2, 3]),
-        };
-        assert_eq!(certified.project(0, 3), Coverage::Known);
         assert!(matches!(
-            decide_object_removal(DB, &dead_key, certified.project(0, 3), None, &roots, &reach_evidence, &claims, false, ReachReaders::Any),
+            decide_object_removal(DB, &dead_key, Coverage::certified(true), None, &roots, &reach_evidence, &claims, false, ReachReaders::Any),
             Ok(RemovalDecision::Delete(_)),
         ));
     }

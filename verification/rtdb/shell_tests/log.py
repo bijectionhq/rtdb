@@ -479,6 +479,14 @@ class LogShellTests(ShellCase):
              "            LostLog::Held if kept => {\n                records.retire_below_lost(log, &released, lost).await?;\n                Ok(false)\n            }\n", ""),
             ("the last segment of a lost log goes only once its loss is settled",
              "if !records.loss_leaves_objects(lost).await? && log.lost", "if log.lost"),
+            ("the last segment of a lost log goes only once its loss is settled",
+             "            && !self.leaves_root_past(lost.db(), holds.end_at).await?\n", ""),
+            ("a root past the start of the successor holds every deletion of a lost database until its loss is settled",
+             "        if self.holds_leftover_root(db).await? {\n            return Ok(Collected { deleted: 0, pending: 1, revisit: None });\n        }\n", ""),
+            ("a root past the start of the successor holds every deletion of a lost database until its loss is settled",
+             "        if self.holds_leftover_root(db_id).await? {", "        if false {"),
+            ("a root left past the start of the successor is found by its name, stored or claimed",
+             "        keys.extend(durable_roots::root_keys(store, db).await?);\n        let roots", "        let roots"),
             ("the disposal of a lost database sweeps nothing before its loss is settled",
              "collection.loss_remains(&ended).await?.kept() || ", ""),
             ("a final retirement keeps what only an undecided loss can name",
@@ -1310,10 +1318,10 @@ class LogShellTests(ShellCase):
         )
 
     def test_a_sealed_terminal_head_alone_cannot_witness_disposal(self):
-        empty = "EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, last_masking, .. }) if memo.is_empty() => {"
+        decided = "decided: !memo.is_empty()"
         self.check_rejected_replacements(
-            "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
-            empty, (empty.replace(" if memo.is_empty()", ""),),
+            "terminal-disposal", "a memo and a split are shown as a decision, and only an own head counts",
+            decided, ("decided: false",),
         )
 
     def test_terminal_disposal_cannot_substitute_the_local_clock_for_keeper_time(self):
@@ -1339,7 +1347,7 @@ class LogShellTests(ShellCase):
             "Duration::from_secs(evidence.retain_for)", ("Duration::from_secs(0)",),
         )
         self.check_rejected_replacements(
-            "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
+            "terminal-disposal", "a recorded drop is compared with the decision of the head and keeps its retention time",
             "retain_until: dropped.retain_until()", ("retain_until: request.retain_until",),
         )
 
@@ -1694,8 +1702,9 @@ class LogShellTests(ShellCase):
             ("an End without a root is refused when nobody can ask, and when a member answers",
              "let log = self.loss_asker(&next.db).ok_or_else(||",
              ("let Some(asker) = self.loss_asker(&next.db) else { return Ok(()) };\n        let log = Some(asker).ok_or_else(||",)),
-            ("an answer outranks the operator's statement",
-             "                None\n            } else {\n                destroyed.statement", ("                destroyed.statement(&owing.member).await?\n            } else {\n                destroyed.statement",)),
+            ("an unread statement about a member that answers changes nothing",
+             "if let Ok(Some(statement)) = destroyed.statement(&member).await {",
+             ("if let Some(statement) = destroyed.statement(&member).await? {",)),
             ("what continues a loss is the durable point that its successor was born from",
              "        if !rtdb_log::seat::matches_loss_basis(DatabaseId::from(lost.0), durable, basis) { return None; }\n", ("",)),
         ):

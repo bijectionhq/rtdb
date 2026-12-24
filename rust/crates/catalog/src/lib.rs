@@ -56,7 +56,7 @@ pub use unit_filter::attachment_digests;
 pub(crate) use unit_filter::encoded_unit_digests;
 pub use unit_segments::{FailSafe, SegmentEvidence, SegmentSet, UnitSegmentIndex};
 pub use unit_set::{PublishedUnitSet, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set};
-pub use taint::{ErasedRows, OwedNotice, Taint};
+pub use taint::{Erase, ErasedRows, OwedErase, OwedNotice, Taint};
 pub use trie_catalog::{
     CatalogTrie, PublishedObject, RestoringIndexes, TrieCatalog, TrieSections,
 };

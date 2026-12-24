@@ -201,8 +201,9 @@ impl Handler for NodeHandler {
             // A live Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
             Request::Act(act) if asks_as_control || live_member => {
                 let acts = self.node.acts();
-                let result = match acts.dispatch_for_caller(act).await {
-                    Ok(ActDispatch::SealTerminal(seal)) => acts.seal_peer_terminal(HostLifecycleRead::admitted(seal)).await,
+                let right = self.node.residency().right_until(channel.deadline());
+                let result = match acts.dispatch_for_caller(act, Some(&right)).await {
+                    Ok(ActDispatch::SealTerminal(seal)) => acts.seal_peer_terminal(HostLifecycleRead::admitted(seal), &right).await,
                     Ok(ActDispatch::Completed(outcome)) => Ok(outcome),
                     Err(error) => Err(error),
                 };
@@ -212,7 +213,8 @@ impl Handler for NodeHandler {
                 }
             }
             Request::Read(read) if asks_as_control || live_member => {
-                match self.node.acts().read(read).await {
+                let right = self.node.residency().right_until(channel.deadline());
+                match self.node.acts().read_for_caller(read, &right).await {
                     Ok(answer) => Answer::Read(answer),
                     Err(error) => Answer::refused(&error),
                 }

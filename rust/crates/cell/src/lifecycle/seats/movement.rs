@@ -1,8 +1,35 @@
 //! Fences and hands off a writer during a pool move.
 
+use std::convert::Infallible;
+
+use super::adopt_run::{self, Act, Told, Unfinished};
+use super::retire_run;
 use super::*;
+use rtdb_effects::plan::drive;
 use rtdb_cell_due::due_runner::row_deadlines::OwedAtMove;
 use rtdb_cell_due::selected_move::{AdoptedHead, SelectedMove};
+
+/// The Move that the destination adopts: its two logs, the source head as it was checked and the fence that the head selects.
+struct MoveAdoption<'a> {
+    from_log: &'a DatabaseLog,
+    log: &'a DatabaseLog,
+    old: &'a HeadObservation,
+    fence: &'a MoveFence,
+    guard: &'a MoveGuard<'a>,
+}
+
+/// The adopted head that selects a Move, and what the Move fenced.
+struct SelectingHead {
+    adopted: HeadObservation,
+    fence: MoveFence,
+}
+
+/// An adopted head whose source is cleared, and the standing that takes the Move `id` off it.
+struct ReleasedHead {
+    adopted: HeadObservation,
+    id: uuid::Uuid,
+    standing: Bytes,
+}
 
 impl Seats {
     /// Fences the held writer and returns its checked predecessor only after the fence confirms. This node stops serving
@@ -69,21 +96,61 @@ impl Seats {
             return Err(head_moved(db, "the move's source head changed"));
         }
         expected_version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
-        if step == MoveStep::Adopted {
-            self.stage_moved_dues(&guard, fence.id()?, &log, &old.head).await?;
-            return Ok(SealOutcome::Sealed {
-                version: old.head.version.0,
-                lsn: fence.cut.head_position,
-                writer_epoch: old.writer_epoch.0,
-            });
+        let old = Arc::new(old);
+        let adoption = &MoveAdoption { from_log: &from_log, log: &log, old: &old, fence: &fence, guard: &guard };
+        let port = |act| async move { Ok::<_, Infallible>(self.adopt_act(adoption, act).await.unwrap_or_else(Told::Failed)) };
+        let Ok(end) = drive(adopt_run::begin(expected_version, step, Arc::clone(&old)), port).await;
+        match end {
+            Ok(adopted) => Ok(SealOutcome::Sealed {
+                version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch.0,
+            }),
+            Err(Unfinished::Lost) => Err(head_moved(db, "this move's destination seal did not land")),
+            Err(Unfinished::Unsettled) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
+            Err(Unfinished::Failed(error)) => Err(error),
         }
+    }
+
+    /// Carries out one act of an adoption. An error of the seal is a definite refusal that took no effect.
+    async fn adopt_act(
+        &self, adoption: &MoveAdoption<'_>, act: Act<Arc<HeadObservation>>,
+    ) -> Result<Told<Arc<HeadObservation>, Anomaly>> {
+        let MoveAdoption { log, old, fence, guard, .. } = *adoption;
+        match act {
+            Act::Prove { .. } => {
+                self.prove_adoption(adoption).await?;
+                guard.check().await?;
+                Ok(Told::Proved)
+            }
+            // `HeadMoved` is read for: an earlier adoption of this Move (a retried request) sends an interchangeable
+            // envelope, the same predecessor and selected control.
+            Act::Adopt { .. } => match log.adopt_move_at(old, fence.id()?).await {
+                Ok(_) => Ok(Told::Sent { committed: true }),
+                Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. })) => Ok(Told::Sent { committed: false }),
+                Err(error) => Err(write_error(error)),
+            },
+            Act::Look { cut, .. } => {
+                let head = log.observe_head().await.map_err(|_| crate::lifecycle::pool_heads::seal_unsettled(fence.database))?;
+                guard.check().await?;
+                let landing = self.landing(adoption, cut, &head).await?;
+                Ok(Told::Seen { landing, head: Arc::new(head) })
+            }
+            Act::Arm(head) => {
+                self.stage_moved_dues(guard, fence.id()?, log, &head.head).await?;
+                Ok(Told::Armed(head))
+            }
+        }
+    }
+
+    /// Checks that the parked source head has open deadline roots, and that its cut stands on the inherited birth and floor.
+    async fn prove_adoption(&self, adoption: &MoveAdoption<'_>) -> Result<()> {
+        let MoveAdoption { from_log, log, old, fence, .. } = *adoption;
         if !matches!(
             rtdb_log::deadline::RowDeadlineHead::from_head(&old.head).map_err(log_error)?,
             rtdb_log::deadline::RowDeadlineHead::Open(_)
         ) {
             return Err(log_error(Refusal::InvalidBasis));
         }
-        let MoveMembership { inherited_version, read } = self.move_membership(&from_log, &old.head).await?;
+        let MoveMembership { inherited_version, read } = self.move_membership(from_log, &old.head).await?;
         if log.scoped_heads.is_some() {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
             let floor_frame = if floor.position > 0 {
@@ -92,54 +159,39 @@ impl Seats {
                     Arc::clone(storage.buffers().object_store()), storage.domain_name().to_owned(),
                 );
                 Some(rtdb_cell_records::floor_evidence::exact_floor_frame(
-                    read.as_ref(), &from_log, &old, Some(&history), Version(floor.position),
+                    read.as_ref(), from_log, old, Some(&history), Version(floor.position),
                 ).await?)
             } else {
                 None
             };
-            old.verify_move_evidence(&from_log.db, inherited_version, self.birth_origin(db).await?, floor_frame.as_ref())?;
+            old.verify_move_evidence(&from_log.db, inherited_version, self.birth_origin(fence.database).await?, floor_frame.as_ref())?;
         }
-        guard.check().await?;
-        // A definite refusal other than `HeadMoved` took no effect. `HeadMoved` is read for: an earlier adoption of
-        // this Move (a retried request) sends an interchangeable envelope, the same predecessor and selected control.
-        let committed = match log.adopt_move_at(&old, fence.id()?).await {
-            Ok(_) => true,
-            Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. })) => false,
-            Err(error) => return Err(write_error(error)),
-        };
-        // Whether it answered or not, the seal is settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC
-        // §9.4) over the head read back: the Move landed only as the seal at exactly `expected_version + 1`, into this
-        // pool, and only with this Move's control selected, RTDB's meaning of the selection. Only an exact successor
-        // that is another seal (`Moved`, `Reprepare`, or another control selected at `expected_version + 1` itself)
-        // proves this Move did not land. A head that cannot be read, a read below the predecessor (`Stale`), a later
-        // seal over `expected_version + 1` (`Superseded`, which a landed Move may precede), a head still at the
-        // predecessor, and a committed send the read does not show leave the outcome unknown.
-        let adopted = log.observe_head().await.map_err(|_| crate::lifecycle::pool_heads::seal_unsettled(db))?;
-        guard.check().await?;
-        let settlement = Next::Move { to: log.db.pool.clone() }
-            .settle_unknown(HeadVersion(expected_version), &adopted.head, adopted.last_seal);
-        let landing = match settlement {
+        Ok(())
+    }
+
+    /// What `adopted`, a head read after the seal, says of the version right after `cut`.
+    ///
+    /// Whether it answered or not, the seal is settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC §9.4): the
+    /// Move landed only as the seal at exactly `cut + 1`, into this pool, and only with this Move's control selected, RTDB's
+    /// meaning of the selection. Only an exact successor that is another seal (`Moved`, `Reprepare`, or another control
+    /// selected at `cut + 1` itself) proves this Move did not land. A read below the predecessor (`Stale`), a later seal over
+    /// `cut + 1` (`Superseded`, which a landed Move may precede) and a head still at the predecessor leave the outcome
+    /// unknown, as a committed send does that the read does not show.
+    async fn landing(&self, adoption: &MoveAdoption<'_>, cut: u64, adopted: &HeadObservation) -> Result<Landing> {
+        let MoveAdoption { log, old, fence, .. } = *adoption;
+        let settlement = Next::Move { to: log.db.pool.clone() }.settle_unknown(HeadVersion(cut), &adopted.head, adopted.last_seal);
+        Ok(match settlement {
             SealSettlement::Landed => {
-                let selected = matches!(MoveFence::open(&log, &adopted).await?, Some((ref opened, MoveStep::Adopted))
-                    if opened.same_selection(&fence)
+                let selected = matches!(MoveFence::open(log, adopted).await?, Some((ref opened, MoveStep::Adopted))
+                    if opened.same_selection(fence)
                         && opened.selected_digest(&adopted.head)? == fence.selected_digest(&old.head)?);
                 // Annex writes since the seal may have replaced the selected control: only the exact successor read
                 // as it was sealed names another Move.
-                Landing::Seal { selected, exact: adopted.head.version.0 == expected_version + 1 }
+                Landing::Seal { selected, exact: adopted.head.version.0 == cut + 1 }
             }
             SealSettlement::Moved | SealSettlement::Reprepare => Landing::Another,
             SealSettlement::Resend | SealSettlement::Stale | SealSettlement::Superseded => Landing::Unclear,
-        };
-        match adoption(landing, committed) {
-            Adoption::Adopted => {
-                self.stage_moved_dues(&guard, fence.id()?, &log, &adopted.head).await?;
-                Ok(SealOutcome::Sealed {
-                    version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch.0,
-                })
-            }
-            Adoption::Lost => Err(head_moved(db, "this move's destination seal did not land")),
-            Adoption::Unsettled => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
-        }
+        })
     }
 
     /// Arms in the destination what the `adopted` head owes. The route is published, and the move taken off the head, only
@@ -280,36 +332,67 @@ impl Seats {
     /// What only this queue holds is asked for in the destination first, on a request that the destination judges.
     pub(in crate::lifecycle) async fn retire_moved_dues(&self, guard: &MoveGuard<'_>, destination: &PoolLog) -> Result<()> {
         let db = guard.database();
-        let destination = destination.database(db.0);
-        guard.check().await?;
-        let adopted = destination.observe_head().await.map_err(log_error)?;
-        if adopted.head.pool != destination.db.pool { return Err(log_error(Refusal::Busy)); }
-        let Some((fence, phase)) = MoveFence::open(&destination, &adopted).await? else {
-            // Only matching publication can clear a selected adoption. A retry already passed cleanup.
-            return Ok(());
+        let destination = &destination.database(db.0);
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.retire_act(guard, destination, act).await.unwrap_or_else(retire_run::Told::Failed))
         };
-        fence.require_order(guard.source(), guard.destination(), guard.authority())?;
-        if phase != MoveStep::Adopted { return Err(log_error(Refusal::Busy)); }
-        let id = fence.id()?;
-        // Another finisher can take the move off the head at any time, and then the source's copies belong to a later stay of
-        // the database there. So the head is read again before each removal, and once more after the last.
-        let head = AdoptedHead::new(&destination, id);
-        let selected = SelectedMove::new(guard, &head);
-        rtdb_cell_due::due_runner::row_deadlines::retire_move(
-            &self.registers, &self.cell, &selected,
-        ).await?;
-        let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
-        let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
-            .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
-        selected.check().await?;
-        let Err(error) = destination.finish_move(&adopted, id, standing.encode()?).await else { return Ok(()) };
-        // Another control can end the same move between this read and this write. A head that no longer selects it is done.
-        if let Ok(now) = destination.observe_head().await
-            && destination.move_control(&now.head).await.is_ok_and(|held| held.is_none_or(|(held, _)| held != id))
-        {
-            return Ok(());
-        }
-        Err(write_error(error))
+        let Ok(end) = drive(retire_run::begin(), port).await;
+        end.map_err(|unfinished| match unfinished {
+            retire_run::Unfinished::Early => log_error(Refusal::Busy),
+            retire_run::Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
+            retire_run::Unfinished::Failed(error) => error,
+        })
+    }
+
+    /// Carries out one act of the last step of a Move. An error says nothing of whether a release landed.
+    async fn retire_act(
+        &self, guard: &MoveGuard<'_>, destination: &DatabaseLog, act: retire_run::Act<SelectingHead, ReleasedHead>,
+    ) -> Result<retire_run::Told<SelectingHead, ReleasedHead, Anomaly>> {
+        use retire_run::{Act, Told};
+
+        Ok(match act {
+            Act::Read => {
+                guard.check().await?;
+                let adopted = destination.observe_head().await.map_err(log_error)?;
+                if adopted.head.pool != destination.db.pool { return Err(log_error(Refusal::Busy)); }
+                match MoveFence::open(destination, &adopted).await? {
+                    None => Told::Unselected,
+                    Some((fence, step)) => {
+                        fence.require_order(guard.source(), guard.destination(), guard.authority())?;
+                        Told::Selected { step, head: SelectingHead { adopted, fence } }
+                    }
+                }
+            }
+            Act::Clear(SelectingHead { adopted, fence }) => {
+                let id = fence.id()?;
+                // Another finisher can take the move off the head at any time, and then the source's copies belong to a later stay of
+                // the database there. So the head is read again before each removal, and once more after the last.
+                let head = AdoptedHead::new(destination, id);
+                let selected = SelectedMove::new(guard, &head);
+                rtdb_cell_due::due_runner::row_deadlines::retire_move(
+                    &self.registers, &self.cell, &selected,
+                ).await?;
+                let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+                let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
+                    .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+                selected.check().await?;
+                Told::Cleared(ReleasedHead { standing: standing.encode()?, adopted, id })
+            }
+            Act::Release(ReleasedHead { adopted, id, standing }) => {
+                destination.finish_move(&adopted, id, standing).await.map_err(write_error)?;
+                Told::Released
+            }
+            // Another control can end the same move between the read and the release.
+            Act::Look => {
+                let id = crate::lifecycle::move_fence::move_id(guard.database(), guard.authority())?;
+                let gone = if let Ok(now) = destination.observe_head().await {
+                    destination.move_control(&now.head).await.is_ok_and(|held| held.is_none_or(|(held, _)| held != id))
+                } else {
+                    false
+                };
+                Told::Seen { gone }
+            }
+        })
     }
 }
 

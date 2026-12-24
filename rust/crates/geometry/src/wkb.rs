@@ -3,6 +3,8 @@
 //! it. SRIDs, M, EWKB, trailing bytes and malformed topology refuse.
 use std::borrow::Cow;
 
+use rtdb_value::byte_reader::{Misread, Reader};
+
 use crate::{
     Coords,
     Geometry,
@@ -18,6 +20,13 @@ const WKB_Z: i64 = 1000;
 
 fn wkb_error(detail: &str) -> GeometryRefusal {
     crate::invalid(detail)
+}
+
+fn misread(why: Misread) -> GeometryRefusal {
+    wkb_error(match why {
+        Misread::Truncated | Misread::Limit => "truncated WKB",
+        Misread::Trailing => "trailing WKB bytes",
+    })
 }
 
 impl Geometry {
@@ -158,22 +167,18 @@ impl Geometry {
 }
 
 #[derive(Clone, Copy)]
-struct Reader<'a> {
-    data: &'a [u8],
+struct Wkb<'a> {
+    bytes: Reader<'a>,
     z: bool,
     limits: &'a Limits,
 }
 
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], GeometryRefusal> {
-        let (head, tail) = self.data.split_at_checked(n).ok_or_else(|| wkb_error("truncated WKB"))?;
-        self.data = tail;
-        Ok(head)
-    }
+impl<'a> Wkb<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], GeometryRefusal> { self.bytes.take(n).map_err(misread) }
 
     fn u32(&mut self, order: u8) -> Result<u32, GeometryRefusal> {
-        let raw: [u8; 4] = self.take(4)?.try_into().map_err(|_| wkb_error("truncated WKB"))?;
-        Ok(if order == 1 { u32::from_le_bytes(raw) } else { u32::from_be_bytes(raw) })
+        let read = if order == 1 { self.bytes.u32_le() } else { self.bytes.u32_be() };
+        read.map_err(misread)
     }
 
     fn count(&mut self, order: u8) -> Result<usize, GeometryRefusal> {
@@ -185,9 +190,7 @@ impl<'a> Reader<'a> {
     }
 
     fn header(&mut self, expected: Option<Kind>) -> Result<(u8, Kind), GeometryRefusal> {
-        let &[order] = self.take(1)? else {
-            return Err(wkb_error("truncated WKB"));
-        };
+        let order = self.bytes.u8().map_err(misread)?;
         if order > 1 {
             return Err(wkb_error("WKB byte order"));
         }
@@ -229,8 +232,8 @@ impl<'a> Reader<'a> {
 
 #[derive(Clone, Copy)]
 enum Value<'a> {
-    Object(Reader<'a>, u8, Kind),
-    Coordinates(Reader<'a>, u8, Kind),
+    Object(Wkb<'a>, u8, Kind),
+    Coordinates(Wkb<'a>, u8, Kind),
     Text(&'static str),
     Float(f64),
 }
@@ -278,15 +281,14 @@ impl<'a> Value<'a> {
         clippy::indexing_slicing,
         reason = "`read` walked every header, count and point of this text before it made a value."
     )]
-    fn coordinates(mut reader: Reader<'a>, order: u8, kind: Kind) -> impl ExactSizeIterator<Item = Self> {
+    fn coordinates(mut reader: Wkb<'a>, order: u8, kind: Kind) -> impl ExactSizeIterator<Item = Self> {
         let mut point = [0.0; 3];
         let mut next = 0;
         let len = if kind == Kind::Point {
             let width = if reader.z { 3 } else { 2 };
-            let bytes = reader.take(width * 8).expect("validated WKB");
-            for (value, raw) in point.iter_mut().zip(bytes.chunks_exact(8)) {
-                let raw = raw.try_into().expect("eight bytes");
-                *value = if order == 1 { f64::from_le_bytes(raw) } else { f64::from_be_bytes(raw) };
+            for value in &mut point[..width] {
+                let bits = if order == 1 { reader.bytes.u64_le() } else { reader.bytes.u64_be() };
+                *value = f64::from_bits(bits.expect("validated WKB"));
             }
             if point[..width].iter().all(|value| value.is_nan()) { 0 } else { width }
         } else {
@@ -325,13 +327,11 @@ fn read<'a>(data: &'a [u8], limits: &'a Limits, z: bool) -> Result<Value<'a>, Ge
             }),
         });
     }
-    let mut reader = Reader { data, z, limits };
+    let mut reader = Wkb { bytes: Reader::new(data), z, limits };
     let (order, kind) = reader.header(None)?;
     let start = reader;
     reader.skip(kind, order, 0)?;
-    if !reader.data.is_empty() {
-        return Err(wkb_error("trailing WKB bytes"));
-    }
+    reader.bytes.finish().map_err(misread)?;
     Ok(Value::Object(start, order, kind))
 }
 

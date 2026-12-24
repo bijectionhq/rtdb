@@ -40,7 +40,7 @@
         "rust/crates/crypto/src/row_iid.rs"
       ],
       "require": {
-        "a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]": "self\\.derive_iid\\(Self::IID_DOMAIN,\\ table,\\ tag,\\ payload\\)[\\s\\S]*?let\\ digest\\ =\\ self\\.derive_digest\\(domain,\\ table,\\ tag,\\ payload\\);\\s+let\\ mut\\ iid\\ =\\ \\[0;\\ 16\\];\\s+for\\ \\(byte,\\ digest_byte\\)\\ in\\ iid\\.iter_mut\\(\\)\\.zip\\(digest\\)\\ \\{\\ \\*byte\\ =\\ digest_byte;\\ \\}\\s+Iid\\(iid\\)[\\s\\S]*?let\\ id\\ =\\ EntityId::Binary\\(key\\.to_vec\\(\\)\\);\\s+let\\ \\(tag,\\ payload\\)\\ =\\ id\\.handle_parts\\(\\&mut\\ integer\\);\\s+self\\.derive_digest\\(Self::IID_DOMAIN,\\ table,\\ tag,\\ payload\\)[\\s\\S]*?\\{\\s+coordinate\\(self\\.row_digest\\(table,\\ key\\)\\)\\s+\\}[\\s\\S]*?let\\ \\[a,\\ b,\\ c,\\ d,\\ \\.\\.\\]\\ =\\ digest;\\s+u32::from_be_bytes\\(\\[a,\\ b,\\ c,\\ d\\]\\)"
+        "a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]": "self\\.derive_iid\\(Self::IID_DOMAIN,\\ table,\\ tag,\\ payload\\)[\\s\\S]*?let\\ digest\\ =\\ self\\.derive_digest\\(domain,\\ table,\\ tag,\\ payload\\);\\s+Iid\\(keyed_message::first_sixteen\\(digest\\)\\)[\\s\\S]*?let\\ id\\ =\\ EntityId::Binary\\(key\\.to_vec\\(\\)\\);\\s+let\\ \\(tag,\\ payload\\)\\ =\\ id\\.handle_parts\\(\\&mut\\ integer\\);\\s+self\\.derive_digest\\(Self::IID_DOMAIN,\\ table,\\ tag,\\ payload\\)[\\s\\S]*?\\{\\s+coordinate\\(self\\.row_digest\\(table,\\ key\\)\\)\\s+\\}[\\s\\S]*?let\\ \\[a,\\ b,\\ c,\\ d,\\ \\.\\.\\]\\ =\\ digest;\\s+u32::from_be_bytes\\(\\[a,\\ b,\\ c,\\ d\\]\\)"
       }
     },
     {

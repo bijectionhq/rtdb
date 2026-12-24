@@ -164,6 +164,14 @@ impl HostHandle {
         Ok(result)
     }
 
+    /// The parts in which the state that this node serves differs from a replay of its own log. None is the only right answer.
+    #[cfg(feature = "sim")]
+    pub async fn simulated_replay_differences(&self, attachment: &Attachment) -> Result<Vec<String>> {
+        let result = self.simulated_seats(attachment)?.simulated_replay_differences(attachment.serving_scope()).await?;
+        self.simulated_seats(attachment)?;
+        Ok(result)
+    }
+
     /// Reads the original seal and inclusion proof at a logical receipt position.
     /// A pending seal supplies no evidence of absence.
     #[cfg(feature = "sim")]

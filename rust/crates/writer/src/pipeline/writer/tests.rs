@@ -611,6 +611,58 @@ async fn an_armed_submit_applies_within_its_fence_and_is_refused_past_it() {
     assert_eq!(writer.head().meta.pin("placed").map(|pin| pin.settling), Some(None), "its receipt records the placement");
 }
 
+/// The write before an armed submission is acknowledged after the submission was decided, at a time past the fence. The next
+/// frame carries that witness, and a replay folds it before the record. So the submission is never sealed in that frame.
+#[tokio::test]
+async fn an_armed_submit_is_withdrawn_once_its_frame_would_carry_a_witness_past_its_fence() {
+    use crate::{pipeline::test_support::replayed::assert_replay_agrees, test_support::{Cell, DATABASE}};
+    use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
+    use rtdb_typed::submit::HistoryWindow;
+    use rtdb_value::error::{InterruptedKind, Kind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    cell.at(10_000_000);
+    writer.apply_transaction(&crate::pipeline::tests::put(1, 1, "pin basis")).await.unwrap();
+    let database = writer.writes().adapter_writer().await.unwrap().db_log;
+    let cut = writer.head().cut();
+    let (principal, fence) = ([3; 32], Timestamp(cut.system_time.0 + 30_000_000));
+    let key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
+    let transaction = rtdb_typed::submit::receipt_key(&principal, &key);
+    let settling = PinSettling { request: settling_key(transaction.as_bytes()), on: SettlesOn::Refusal, fence };
+    writer.forks().pin_feed("placed", cut.basis.position(), Timestamp(cut.system_time.0 + 90_000_000), PinClass::Durable,
+        PinTerms { settling: Some(settling), account: None }).await.unwrap();
+    let mut submit = rtdb_tx::publication::join(database, key, Some(HistoryWindow::Before(fence)), []).unwrap();
+    submit.ops.push(adapter::Mutation::SetGlobal { key: b"armed".to_vec(), value_digest: [5; 32] });
+    let submit = GuardedWrite::adapter(principal, submit);
+
+    let epoch = writer.authority().unwrap();
+    let earlier = decide_fresh(&mut writer, &crate::pipeline::tests::put(2, 2, "earlier")).await;
+    let armed = decide_fresh(&mut writer, &submit).await;
+    assert_eq!(armed.decision.as_ref().and_then(crate::speculation::HeadDecision::settles_before), Some(fence));
+    cell.at(fence.0 + 10_000_000);
+    writer.writes().commit_group(epoch, vec![earlier]).await.unwrap();
+    let withdrawn = writer.writes().commit_group(epoch, vec![armed]).await.err().expect("the fence has passed");
+    assert_eq!(withdrawn.kind, Kind::Interrupted(InterruptedKind::Withdrawn), "nothing was sent, so it may be asked again");
+    assert_replay_agrees(&writer).await;
+
+    let again = writer.apply_transaction(&submit).await.unwrap_err();
+    assert_eq!(again.code, crate::errors::PIN_REQUEST_OUTSIDE_FENCE, "a repeat is refused for good");
+    writer.apply_transaction(&crate::pipeline::tests::put(3, 3, "carrier")).await.unwrap();
+    let head = writer.head();
+    assert!(head.meta.pin("placed").is_none() && head.meta.pin_request_refused(transaction.as_bytes(), None));
+    assert_replay_agrees(&writer).await;
+}
+
+async fn decide_fresh(writer: &mut WriterCore, request: &GuardedWrite) -> Append {
+    let planned = writer.writes().decide_one(request, TransactionOrder::Local, &VerifiedClaims::default(), None,
+        rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+    let Planned::Append(mut write) = planned else { panic!("a fresh decision is appended") };
+    write.materialize_entry().unwrap();
+    write
+}
+
 /// An attempt too large for an inline Submit is published. Its pins are armed on its retry key, whichever verb orders it.
 #[tokio::test]
 async fn a_published_attempt_settles_the_pins_armed_on_its_retry_key() {

@@ -38,6 +38,8 @@ pub use entry::{PAGE_ZONE_MAP_LEN, PageZoneMap};
 mod lattice;
 pub(crate) use lattice::CompiledLabelLattice;
 use lattice::{read_lattice, write_lattice};
+mod summaries;
+use summaries::read_summaries;
 
 const _: () = assert!(entry::EPOCH == FLAG_HAS_ALL_ERASED_BEFORE_EPOCH);
 const _: () = assert!(entry::EMPTY == FLAG_EMPTY_PAGE);
@@ -630,9 +632,9 @@ impl PageZoneMap {
     /// Encodes this zone map into `bytes` using the fixed [`PAGE_ZONE_MAP_LEN`]-byte layout.
     pub fn encode_into(&self, bytes: &mut Vec<u8>) { entry::write_entry(bytes, self) }
 
-    /// Decodes one fixed-width [`PAGE_ZONE_MAP_LEN`]-byte zone map entry.
-    pub fn decode(slice: &[u8; PAGE_ZONE_MAP_LEN]) -> Result<Self> {
-        entry::read_entry(slice).map_err(|why| damaged(why.reason()))
+    /// The zone maps of `count` pages, one entry behind the other.
+    pub(crate) fn decode_all(entries: &mut &[u8], count: usize) -> Result<Vec<Self>> {
+        read_summaries(entries, count).map_err(|why| damaged(why.reason()))
     }
 }
 
@@ -1124,7 +1126,7 @@ mod tests {
         let mut encoded = Vec::new();
         zm.encode_into(&mut encoded);
         assert_eq!(encoded.len(), PAGE_ZONE_MAP_LEN);
-        let decoded = PageZoneMap::decode(encoded.as_slice().try_into().unwrap()).unwrap();
+        let decoded = PageZoneMap::decode_all(&mut encoded.as_slice(), 1).unwrap();
         assert_eq!(decoded, zm);
     }
 

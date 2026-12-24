@@ -7,10 +7,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use {
-    crate::field::{number16, number32, taken},
+    rtdb_value::field::{number16, number32, taken},
     vstd::{bytes::spec_u64_from_le_bytes, prelude::*, std_specs::bits::axiom_u64_count_ones},
 };
 

@@ -112,7 +112,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a parked move resolves the floor through the reader selected at the checked source opening": "(?s)let MoveMembership \\{ inherited_version, read \\} = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;.*?exact_floor_frame\\(\\s*read\\.as_ref\\(\\), &from_log, &old, Some\\(&history\\), Version\\(floor\\.position\\),"
+        "a parked move resolves the floor through the reader selected at the checked source opening": "(?s)let MoveMembership \\{ inherited_version, read \\} = self\\.move_membership\\(from_log, &old\\.head\\)\\.await\\?;.*?exact_floor_frame\\(\\s*read\\.as_ref\\(\\), from_log, old, Some\\(&history\\), Version\\(floor\\.position\\),"
       }
     },
     {

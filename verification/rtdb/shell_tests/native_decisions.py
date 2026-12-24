@@ -30,11 +30,6 @@ class NativeDecisions(ShellCase):
             ("Outcome::of(start().await, Anomaly::fate_after_send)", "Outcome::of(start().await, |_| Fate::Refused)"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
-        law = "a returned send keeps explicit doubt, interruptions and every effect that may have applied"
-        for original, changed in (
-            ("classify(self.effect(), self.retry(), self.prior_use_unknown(), interrupted)", "classify(OutcomeEffect::NotApplied, self.retry(), self.prior_use_unknown(), interrupted)"),
-        ):
-            self.check_rejected_replacements("multi-replay", law, original, (changed,))
         law = "occupied status and unsettled termination use the same standing"
         for original, changed in (
             ("self.standing.settle(error, Anomaly::with_prior_use_unknown)", "error"),

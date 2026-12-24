@@ -1,0 +1,229 @@
+{
+  "summary": "The epochs that a committed change advances. A mask answers by the name of a domain what it advances there: a second advance of one domain joins the first, and no other domain changes. A mask is empty exactly when it advances nothing. The order of the names rests on the one trusted sentence of rtdb_value::text_order.",
+  "caller_sources": [
+    "rust/crates/value/src/epochs.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::mask::StructuralMask::new": "rust/crates/value/src/epochs/mask.rs",
+    "proof::mask::StructuralMask::domain": "rust/crates/value/src/epochs/mask.rs",
+    "proof::mask::StructuralMask::add": "rust/crates/value/src/epochs/mask.rs",
+    "proof::mask::StructuralMask::is_empty": "rust/crates/value/src/epochs/mask.rs",
+    "proof::mask::StructuralMask::catalog": "rust/crates/value/src/epochs/mask.rs",
+    "proof::mask::StructuralMask::erasure": "rust/crates/value/src/epochs/mask.rs",
+    "proof::laws::both_domains_are_advanced": "verification/verus/epoch_mask/laws.rs",
+    "proof::laws::a_domain_is_something": "verification/verus/epoch_mask/laws.rs",
+    "proof::declared::DomainName::clone": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainName::eq": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainName::partial_cmp": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainName::cmp": "rust/crates/value/src/domain/declared.rs"
+  },
+  "controls": {
+    "a_new_mask_forgets_the_catalog": {
+      "defect": "A mask is built without its catalog advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "find": "{ Self { catalog, erasure, domains } }",
+          "replace": "{ let _ = catalog; Self { catalog: false, erasure, domains } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_advance_of_a_domain_moves_the_catalog": {
+      "defect": "The advance of one domain moves the catalog epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "find": "Self { catalog: false, erasure: false, domains }",
+          "replace": "Self { catalog: true, erasure: false, domains }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "function": "domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mask_of_domains_is_empty": {
+      "defect": "A mask that names only domains is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "find": "!self.catalog && !self.erasure && self.domains.is_empty()\n",
+          "replace": "!self.catalog && !self.erasure\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_catalog_is_read_as_erasure": {
+      "defect": "The catalog advance is read from the erasure advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "find": "pub fn catalog(&self) -> bool { self.catalog }",
+          "replace": "pub fn catalog(&self) -> bool { self.erasure }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "function": "catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_erasure_is_read_as_catalog": {
+      "defect": "The erasure advance is read from the catalog advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "find": "pub fn erasure(&self) -> bool { self.erasure }",
+          "replace": "pub fn erasure(&self) -> bool { self.catalog }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "function": "erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_domain_may_change": {
+      "defect": "The rule does not say that the other domains stay.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "find": "            forall|other: Seq<char>| other != name.text() ==>\n                #[trigger] final(self).advances(other) == old(self).advances(other),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/epoch_mask/laws.rs",
+          "function": "both_domains_are_advanced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_advance_may_be_lost": {
+      "defect": "The rule does not say that the mask of one domain holds its advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "find": "        out.advances(name.text()) == Some(advance),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/epoch_mask/laws.rs",
+          "function": "a_domain_is_something",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_second_advance_is_lost": {
+      "defect": "A second advance of a domain is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "find": "            *folded = joined;\n            #[cfg(verus_keep_ghost)]\n            proof! {",
+          "replace": "            #[cfg(any())]\n            proof! {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/mask.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copied_name_is_empty": {
+      "defect": "A copied name is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "{ Self(self.0.clone()) }",
+          "replace": "{ Self(String::new()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "clone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_name_is_equal": {
+      "defect": "Any two names are equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "{ self.0 == other.0 }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "names_have_no_order": {
+      "defect": "Names compare as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "{ Some(self.cmp(other)) }",
+          "replace": "{ Some(Ordering::Equal) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "names_sort_backwards": {
+      "defect": "Names sort from the last to the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "        self.0.cmp(&other.0)\n",
+          "replace": "        other.0.cmp(&self.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

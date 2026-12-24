@@ -1,16 +1,11 @@
+use crate::byte_order_keys::{byte_order, two_byte_strings};
 use crate::leaf_merge_step::{leaf_le, ordered, RowRank};
+use crate::lex::{first_difference, shared, shifted};
 use vstd::prelude::*;
 use vstd::relations::{sorted_by, total_ordering};
 use vstd::seq_lib::lemma_sorted_unique;
-use vstd::std_specs::cmp::OrdSpec;
 
 verus! {
-
-pub assume_specification<T: Ord, const N: usize> [<[T; N] as Ord>::cmp](
-    left: &[T; N], right: &[T; N],
-) -> (result: core::cmp::Ordering)
-    ensures T::obeys_cmp_spec() ==> result == lex_order(left@, right@),
-;
 
 pub open spec fn ordered_by<T>(rows: Seq<T>, rank: spec_fn(T) -> int) -> bool {
     forall |i: int, j: int| 0 <= i < j < rows.len() ==>
@@ -50,22 +45,6 @@ spec fn unsigned_bytes(bytes: Seq<u8>) -> int
     }
 }
 
-pub closed spec fn lex_order<T: Ord>(left: Seq<T>, right: Seq<T>) -> core::cmp::Ordering
-    decreases left.len(),
-{
-    use core::cmp::Ordering;
-    if left.len() == 0 {
-        if right.len() == 0 { Ordering::Equal } else { Ordering::Less }
-    } else if right.len() == 0 {
-        Ordering::Greater
-    } else {
-        match left[0].cmp_spec(&right[0]) {
-            Ordering::Equal => lex_order(left.drop_first(), right.drop_first()),
-            order => order,
-        }
-    }
-}
-
 proof fn unsigned_bytes_fits(bytes: Seq<u8>)
     ensures 0 <= unsigned_bytes(bytes) < pow256(bytes.len()),
     decreases bytes.len(),
@@ -86,13 +65,14 @@ proof fn unsigned_bytes_fits(bytes: Seq<u8>)
 proof fn unsigned_bytes_preserves_order(left: Seq<u8>, right: Seq<u8>)
     requires left.len() == right.len(),
     ensures
-        (unsigned_bytes(left) < unsigned_bytes(right)) == (lex_order(left, right) == core::cmp::Ordering::Less),
+        (unsigned_bytes(left) < unsigned_bytes(right)) == (byte_order(left, right) == core::cmp::Ordering::Less),
         (unsigned_bytes(left) == unsigned_bytes(right)) == (left == right),
-        (lex_order(left, right) == core::cmp::Ordering::Equal) == (left == right),
+        (byte_order(left, right) == core::cmp::Ordering::Equal) == (left == right),
     decreases left.len(),
 {
     if left.len() == 0 {
         assert(left =~= right);
+        two_byte_strings(left, right);
     } else {
         let cap = pow256((left.len() - 1) as nat);
         let left_tail = left.drop_first();
@@ -104,10 +84,16 @@ proof fn unsigned_bytes_preserves_order(left: Seq<u8>, right: Seq<u8>)
         unsigned_bytes_fits(left_tail);
         unsigned_bytes_fits(right_tail);
         assert(left_tail.len() == right_tail.len() == left.len() - 1);
+        two_byte_strings(left, right);
         assert(unsigned_bytes(left) == left_head * cap + left_value);
         assert(unsigned_bytes(right) == right_head * cap + right_value);
         if left_head == right_head {
             unsigned_bytes_preserves_order(left_tail, right_tail);
+            let head = seq![left[0]];
+            assert(left =~= head + left_tail);
+            assert(right =~= head + right_tail);
+            shifted(head, left_tail, right_tail);
+            shifted(head, right_tail, left_tail);
             assert(left == right <==> left_tail == right_tail) by {
                 if left_tail == right_tail {
                     assert forall |i: int| 0 <= i < left.len() implies
@@ -121,9 +107,13 @@ proof fn unsigned_bytes_preserves_order(left: Seq<u8>, right: Seq<u8>)
                 }
             }
         } else if left_head < right_head {
+            assert(shared(left, right, 0));
+            first_difference(left, right, 0);
             assert(left_head * cap + left_value < right_head * cap + right_value) by (nonlinear_arith)
                 requires 0 <= left_value < cap, 0 <= right_value < cap, left_head < right_head;
         } else {
+            assert(shared(left, right, 0));
+            first_difference(left, right, 0);
             assert(right_head * cap + right_value < left_head * cap + left_value) by (nonlinear_arith)
                 requires 0 <= left_value < cap, 0 <= right_value < cap, right_head < left_head;
         }
@@ -140,9 +130,9 @@ pub closed spec fn row_rank(iid: Seq<u8>, index: u32) -> int {
 pub(crate) proof fn rank_is_unsigned_iid_then_descending_index(left: Seq<u8>, right: Seq<u8>, left_index: u32, right_index: u32)
     requires left.len() == right.len(),
     ensures
-        (row_rank(left, left_index) < row_rank(right, right_index)) == (lex_order(left, right) == core::cmp::Ordering::Less || left == right && left_index > right_index),
+        (row_rank(left, left_index) < row_rank(right, right_index)) == (byte_order(left, right) == core::cmp::Ordering::Less || left == right && left_index > right_index),
         (row_rank(left, left_index) == row_rank(right, right_index)) == (left == right && left_index == right_index),
-        (lex_order(left, right) == core::cmp::Ordering::Equal) == (left == right),
+        (byte_order(left, right) == core::cmp::Ordering::Equal) == (left == right),
         (row_rank(left, left_index) <= row_rank(right, right_index))
             == leaf_le(iid_number(left), left_index as nat, iid_number(right), right_index as nat),
 {

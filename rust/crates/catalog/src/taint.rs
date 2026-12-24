@@ -10,6 +10,9 @@ use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
 
 use super::CatalogEvent;
 
+mod owed;
+pub use owed::{Erase, OwedErase};
+
 /// One table's step of `last_erase` to `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Taint {
@@ -42,10 +45,6 @@ pub struct ErasedRows {
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwedNotice {
     rows: ErasedRows,
-    /// The erase before this one that owed an entry, where the state that folded this one folded that one too.
-    after: Option<Version>,
-    /// The newest erase that the head before this one still named, which may be older than the state that folded this one.
-    before: Option<Version>,
     /// The legal deadline its receipt stated.
     erase_by: Timestamp,
     /// When it was asked for, where its submit said so.
@@ -68,7 +67,7 @@ impl ErasedRows {
     /// The notice of this erase, whose receipt stated the legal deadline `erase_by`, asked for at `requested_at`.
     pub fn due(self, erase_by: Timestamp, requested_at: Option<Timestamp>) -> OwedNotice {
         OwedNotice {
-            rows: self, after: None, before: None, erase_by, requested_at, rows_owed: false, part_of: None,
+            rows: self, erase_by, requested_at, rows_owed: false, part_of: None,
             kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None,
             erase_ordinals: BTreeSet::new(), held_losses: BTreeMap::new(), places: BTreeSet::new(),
         }
@@ -139,20 +138,6 @@ impl OwedNotice {
 
     pub fn at(&self) -> Version { self.rows.at }
 
-    pub fn after(&self) -> Option<Version> { self.after }
-
-    /// This notice in place of `earlier`, unless it already follows a later one. A mark over this erase is refused until it
-    /// reached the earlier one, whose notice nobody holds any more.
-    pub fn following(mut self, earlier: Option<&Self>) -> Self {
-        self.after = self.after.or(earlier.map(Self::at));
-        self
-    }
-
-    /// The erase that the head before this one named. It says what the ledger has to hold, and not that the mark reached it.
-    pub fn before(&self) -> Option<Version> { self.before }
-
-    pub fn over(self, before: Option<Version>) -> Self { Self { before, ..self } }
-
     pub fn t_e(&self) -> Timestamp { self.rows.t_e }
     pub fn erase_by(&self) -> Timestamp { self.erase_by }
     pub fn requested_at(&self) -> Option<Timestamp> { self.requested_at }
@@ -190,6 +175,27 @@ impl OwedNotice {
     }
 }
 
+impl Erase<OwedNotice> {
+    /// The erase before this one that owed an entry, where the state that folded this one folded that one too. A mark over this
+    /// erase is refused until it reached that one, whose notice nobody holds any more.
+    pub fn after(&self) -> Option<Version> { self.after.map(Version) }
+
+    /// The newest erase that the head before this one still named, which may be older than the state that folded this one. It
+    /// says what the ledger has to hold, and not that the mark reached it.
+    pub fn before(&self) -> Option<Version> { self.before.map(Version) }
+}
+
+impl std::ops::Deref for Erase<OwedNotice> {
+    type Target = OwedNotice;
+
+    fn deref(&self) -> &OwedNotice { &self.what }
+}
+
+impl OwedErase<OwedNotice> {
+    /// The notice of the newest erase folded, with its place among the others.
+    pub fn notice(&self) -> Option<&Erase<OwedNotice>> { self.newest() }
+}
+
 impl Taint {
     pub fn table(&self) -> &TableRef { &self.table }
     pub fn at(&self) -> Version { self.at }
@@ -221,10 +227,13 @@ mod tests {
         assert_eq!(exact.unwrap().versions.len(), 2);
         assert_eq!(Taint::erased(Version(7), Timestamp(70), Vec::new()), (Vec::new(), None));
 
-        let first = ErasedRows::empty(Version(7), Timestamp(70)).due(Timestamp(100), None);
-        let second = ErasedRows::empty(Version(9), Timestamp(90)).due(Timestamp(100), None).following(Some(&first));
-        assert_eq!((first.after(), second.after()), (None, Some(Version(7))));
-        assert_eq!(second.following(None).after(), Some(Version(7)), "a notice of a group keeps the one before it in the group");
+        let notice = |at| ErasedRows::empty(Version(at), Timestamp(70)).due(Timestamp(100), None);
+        let mut owed = OwedErase::none();
+        assert!(owed.apply(7, None, notice(7)));
+        assert!(owed.apply(9, Some(7), notice(9)));
+        assert!(!owed.apply(9, None, notice(9)) && !owed.apply(8, None, notice(8)), "no position is folded twice or late");
+        let newest = owed.notice().unwrap();
+        assert_eq!((newest.at(), newest.after(), newest.before()), (Version(9), Some(Version(7)), Some(Version(7))));
     }
 
     #[test]

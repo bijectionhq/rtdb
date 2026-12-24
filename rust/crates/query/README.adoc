@@ -198,6 +198,10 @@ Filtered ARRAY_AGG and `vec-agg` groups can promote the list itself to nullable.
 PULL and scalar apply return null for zero rows and reject multiple rows.
 PULL-many returns null for zero rows and a one-element list for a single empty document, following `src/test/clojure/xtdb/xtql/plan_test.clj`'s `test-pull`.
 
+Timestamps of two units compare exactly, which is a deviation from the reference.
+`multiply-for-conversion` in `core/src/main/clojure/xtdb/expression/temporal.clj` is `(Math/multiplyExact ts quotient)`, so the reference refuses every comparison of such a pair, `=` and `<` alike, where the finer unit cannot hold the coarser value.
+Here `=`, `<>`, `<`, `BETWEEN`, `IN` and `IS DISTINCT FROM` all answer, because an answer must not depend on which rows a plan compares: a hash join or a skipped page never compares most pairs.
+
 == Source tests and upstream correspondence
 
 [cols="1,2"]

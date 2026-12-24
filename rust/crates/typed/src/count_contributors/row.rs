@@ -5,8 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::projection::VersionId;
+use rtdb_value::byte_reader::Reader;
 
-use super::{Contributor, Occurrence, frame::Frame};
+use super::{Contributor, Occurrence, ascent::Ascent, frame::Frame};
 use crate::model::{F32, F64, ValidTime, Value};
 
 /// The deepest list or struct nesting a frame carries. Protobuf and Arrow, which carry every
@@ -164,105 +165,93 @@ fn put_value(frame: &mut Frame, value: &Value, nesting: usize) -> Option<()> {
     }
 }
 
-/// Read one frame. Trailing bytes, a repeated name or unit, a null inside a list or struct, and an
-/// empty valid interval refuse.
+/// Read one frame. Trailing bytes, a name or unit that is not after the one before it, a null inside
+/// a list or struct, and an empty valid interval refuse. So a contributor opens from one frame only.
 pub(super) fn open(frame: &[u8]) -> Option<Contributor> {
-    let mut reader = Reader(frame);
-    let id = reader.bytes()?.to_vec();
-    let place = reader.bytes()?.to_vec();
-    let label = if reader.flag()? { Some(reader.bytes()?.to_vec()) } else { None };
+    let reader = &mut Reader::new(frame);
+    let id = bytes(reader)?.to_vec();
+    let place = bytes(reader)?.to_vec();
+    let label = if flag(reader)? { Some(bytes(reader)?.to_vec()) } else { None };
     let mut units = BTreeSet::new();
-    for _ in 0..reader.count()? {
-        if !units.insert(reader.bytes()?.to_vec()) { return None; }
-    }
-    let from = i64::from_be_bytes(reader.array()?);
-    let to = if reader.flag()? { Some(i64::from_be_bytes(reader.array()?)) } else { None };
+    let mut ascent = Ascent::new();
+    for _ in 0..count(reader)? { units.insert(ascent.next(reader)?.to_vec()); }
+    let from = reader.u64_be().ok()? as i64;
+    let to = if flag(reader)? { Some(reader.u64_be().ok()? as i64) } else { None };
     let valid = ValidTime::new(from, to)?;
     let mut columns = BTreeMap::new();
-    for _ in 0..reader.count()? {
-        let name = reader.text()?;
-        if columns.insert(name, reader.value(NESTING)?).is_some() { return None; }
+    let mut ascent = Ascent::new();
+    for _ in 0..count(reader)? {
+        let name = owned_text(ascent.next(reader)?)?;
+        columns.insert(name, value(reader, NESTING)?);
     }
-    let occurrence = if reader.flag()? {
-        let database = if reader.flag()? { Some(reader.array()?) } else { None };
-        let position = u64::from_be_bytes(reader.array()?);
-        Some(Occurrence { version: VersionId::decode(&reader.array()?), database, position })
+    let occurrence = if flag(reader)? {
+        let database = if flag(reader)? { Some(reader.array().ok()?) } else { None };
+        let position = reader.u64_be().ok()?;
+        Some(Occurrence { version: VersionId::decode(&reader.array().ok()?), database, position })
     } else {
         None
     };
-    reader.0.is_empty().then_some(Contributor { id, place, label, units, valid, columns, occurrence })
+    reader.finish().ok()?;
+    Some(Contributor { id, place, label, units, valid, columns, occurrence })
 }
 
-struct Reader<'a>(&'a [u8]);
-
-impl<'a> Reader<'a> {
-    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
-        let (head, tail) = self.0.split_at_checked(count)?;
-        self.0 = tail;
-        Some(head)
+fn flag(reader: &mut Reader<'_>) -> Option<bool> {
+    match reader.u8().ok()? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
     }
+}
 
-    fn array<const N: usize>(&mut self) -> Option<[u8; N]> { self.take(N)?.try_into().ok() }
+fn count(reader: &mut Reader<'_>) -> Option<usize> { usize::try_from(reader.u64_be().ok()?).ok() }
 
-    fn flag(&mut self) -> Option<bool> {
-        match self.array()? {
-            [0] => Some(false),
-            [1] => Some(true),
-            _ => None,
+fn bytes<'a>(reader: &mut Reader<'a>) -> Option<&'a [u8]> { reader.prefixed64_be(usize::MAX).ok() }
+
+fn owned_text(bytes: &[u8]) -> Option<String> { std::str::from_utf8(bytes).ok().map(str::to_owned) }
+
+fn text(reader: &mut Reader<'_>) -> Option<String> { owned_text(bytes(reader)?) }
+
+fn float(reader: &mut Reader<'_>) -> Option<F64> { Some(F64(f64::from_bits(reader.u64_be().ok()?))) }
+
+fn value(reader: &mut Reader<'_>, nesting: usize) -> Option<Value> {
+    Some(match reader.u8().ok()? {
+        NULL => Value::Null,
+        BOOL => Value::Bool(flag(reader)?),
+        INT64 => Value::Int64(reader.u64_be().ok()? as i64),
+        FLOAT64 => Value::Float64(float(reader)?),
+        TIMESTAMP => Value::Timestamp(reader.u64_be().ok()? as i64),
+        DECIMAL => {
+            let scale = reader.u8().ok()?;
+            Value::decimal(i128::from_be_bytes(reader.array().ok()?), u32::from(scale))?
         }
-    }
-
-    fn count(&mut self) -> Option<usize> { usize::try_from(u64::from_be_bytes(self.array()?)).ok() }
-
-    fn bytes(&mut self) -> Option<&'a [u8]> {
-        let count = self.count()?;
-        self.take(count)
-    }
-
-    fn text(&mut self) -> Option<String> { String::from_utf8(self.bytes()?.to_vec()).ok() }
-
-    fn float(&mut self) -> Option<F64> { Some(F64(f64::from_bits(u64::from_be_bytes(self.array()?)))) }
-
-    fn value(&mut self, nesting: usize) -> Option<Value> {
-        let [tag] = self.array()?;
-        Some(match tag {
-            NULL => Value::Null,
-            BOOL => Value::Bool(self.flag()?),
-            INT64 => Value::Int64(i64::from_be_bytes(self.array()?)),
-            FLOAT64 => Value::Float64(self.float()?),
-            TIMESTAMP => Value::Timestamp(i64::from_be_bytes(self.array()?)),
-            DECIMAL => {
-                let [scale] = self.array()?;
-                Value::decimal(i128::from_be_bytes(self.array()?), u32::from(scale))?
+        POINT => Value::Point { lon: float(reader)?, lat: float(reader)? },
+        UTF8 => Value::Utf8(text(reader)?),
+        BINARY => Value::Binary(bytes(reader)?.to_vec()),
+        ID => Value::Id(bytes(reader)?.to_vec()),
+        GEOMETRY => Value::Geometry(bytes(reader)?.to_vec()),
+        VECTOR => {
+            let mut items = Vec::new();
+            for _ in 0..count(reader)? { items.push(F32(f32::from_bits(reader.u32_be().ok()?))); }
+            Value::Vector(items)
+        }
+        LIST => {
+            let nesting = nesting.checked_sub(1)?;
+            let mut items = Vec::new();
+            for _ in 0..count(reader)? { items.push(member(reader, nesting)?); }
+            Value::List(items)
+        }
+        STRUCT => {
+            let nesting = nesting.checked_sub(1)?;
+            let mut fields = BTreeMap::new();
+            let mut ascent = Ascent::new();
+            for _ in 0..count(reader)? {
+                let name = owned_text(ascent.next(reader)?)?;
+                fields.insert(name, member(reader, nesting)?);
             }
-            POINT => Value::Point { lon: self.float()?, lat: self.float()? },
-            UTF8 => Value::Utf8(self.text()?),
-            BINARY => Value::Binary(self.bytes()?.to_vec()),
-            ID => Value::Id(self.bytes()?.to_vec()),
-            GEOMETRY => Value::Geometry(self.bytes()?.to_vec()),
-            VECTOR => {
-                let mut items = Vec::new();
-                for _ in 0..self.count()? { items.push(F32(f32::from_bits(u32::from_be_bytes(self.array()?)))); }
-                Value::Vector(items)
-            }
-            LIST => {
-                let nesting = nesting.checked_sub(1)?;
-                let mut items = Vec::new();
-                for _ in 0..self.count()? { items.push(self.member(nesting)?); }
-                Value::List(items)
-            }
-            STRUCT => {
-                let nesting = nesting.checked_sub(1)?;
-                let mut fields = BTreeMap::new();
-                for _ in 0..self.count()? {
-                    let name = self.text()?;
-                    if fields.insert(name, self.member(nesting)?).is_some() { return None; }
-                }
-                Value::Struct(fields)
-            }
-            _ => return None,
-        })
-    }
-
-    fn member(&mut self, nesting: usize) -> Option<Value> { self.value(nesting).filter(|value| !value.is_null()) }
+            Value::Struct(fields)
+        }
+        _ => return None,
+    })
 }
+
+fn member(reader: &mut Reader<'_>, nesting: usize) -> Option<Value> { value(reader, nesting).filter(|value| !value.is_null()) }

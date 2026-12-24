@@ -40,7 +40,7 @@ pub use disposal::{
 };
 pub use due::{DueEvidence, DueItem, due_items};
 pub use evidence::{
-    BirthReference, CatalogRoot, CertifiedGenerations, CheckedEnding, ClaimEvidence, ClaimantKind,
+    BirthReference, CatalogRoot, CheckedEnding, ClaimEvidence, ClaimantKind,
     Claims, Coverage, EndingKind, LineageEvidence, RootObjectInfo, RootSet, Witness, admitted_drop_coverage,
 };
 pub use history::{Refusal, check_history_floor};

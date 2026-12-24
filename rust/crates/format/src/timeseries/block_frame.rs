@@ -13,9 +13,9 @@ use vstd::{bytes::*, prelude::*};
 use super::column_frame::{ColumnFrame, Misframed, read_column};
 #[cfg(verus_keep_ghost)]
 use super::column_frame::{proper, read, written};
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
-use crate::field::{bytes16, bytes32, number16, number32, taken};
+use rtdb_value::field::{bytes16, bytes32, number16, number32, taken};
 
 /// `RTDBTS03`, as a little-endian number.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

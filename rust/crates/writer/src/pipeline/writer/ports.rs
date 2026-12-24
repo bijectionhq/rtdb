@@ -176,7 +176,7 @@ pub(super) enum AfterCutControl {
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
-        reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
+        reply: super::asked::Deciding<Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>>,
     },
     AbandonParts {
         admission: PublicationAdmission,
@@ -658,7 +658,7 @@ impl AfterCutControl {
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
                     db.write_view().submit_seal(receipt).await
                 }.await;
-                finish(db, status, reply, result);
+                finish(db, status, reply.into_reply(), result);
             }
             Self::AbandonParts { admission, id, manifest, reply } => {
                 let result = db.abandon_publication(admission, &id, manifest).await;
@@ -785,7 +785,7 @@ impl WriterHandle {
         let mut probes = ProbeRound::new(descendant_reader);
         loop {
             let mut applied = self.watch_applied();
-            let result = self.call_after_cut(|reply| AfterCutControl::PublishParts {
+            let result = self.call_publication(|reply| AfterCutControl::PublishParts {
                 admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(),
                 turn: turn.clone(), require_turn_support, custody_edep, write_admission: write_admission.clone(),
                 generation_lease: generation_lease.clone(), adoption: probes.evidence(), reply,
@@ -818,11 +818,20 @@ impl WriterHandle {
     }
 
     async fn call_control<T>(&self, control: impl FnOnce(Reply<T>) -> WriterControl) -> Result<T> {
-        self.request(|reply| Submission::Control(Box::new(control(reply)))).await
+        let (reply, result) = oneshot::channel();
+        self.answered(asked::boxed(reply, control, Submission::Control), result).await
     }
 
     pub(super) async fn call_after_cut<T>(&self, control: impl FnOnce(Reply<T>) -> AfterCutControl) -> Result<T> {
-        self.request(|reply| Submission::AfterCut(Box::new(control(reply)))).await
+        let (reply, result) = oneshot::channel();
+        self.answered(asked::boxed(reply, control, Submission::AfterCut), result).await
+    }
+
+    /// [`Self::call_after_cut`] for the control that decides a publication: a lost answer leaves its outcome unknown.
+    /// No other call can make the reply that such a control carries.
+    async fn call_publication<T>(&self, control: impl FnOnce(asked::Deciding<Reply<T>>) -> AfterCutControl) -> Result<T> {
+        let (reply, result) = oneshot::channel();
+        self.answered(asked::decided(reply, control, Submission::AfterCut), result).await
     }
 
     /// What is recorded under `key`. [`crate::errors::TRANSACTION_PENDING`] says that it is not settled, and asking again
@@ -868,6 +877,15 @@ impl WriterHandle {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn applied_head(&self) -> Result<HeadState> {
         self.call_control(WriterControl::AppliedHead).await
+    }
+
+    /// The parts in which the applied state differs from a replay of its own log. The replay runs on the caller's task.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn replay_differences(&self) -> Result<Vec<String>> {
+        let (served, log, catalogs, retention) = self.capture_answer_custody(|core| {
+            Ok((core.require_prefix()?.served(), core.db_log.clone(), core.catalogs().clone(), core.options.adapter_receipt_retention))
+        }).await?;
+        served.differences(&log, &catalogs, retention).await
     }
 
     pub async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier> {

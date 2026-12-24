@@ -5,10 +5,15 @@ use logkeeper_contract::{EndCause, Head, Lsn, RetireUnborn, RootBasis, UnbornFen
 use rtdb_store::register::{Cell, Db};
 
 use crate::{lost_end::LostEnd, terminal_register::{Registers, TerminalDropped}};
+use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
+mod drop_read;
 mod tail_step;
+
+pub use drop_read::EndKind;
+use drop_read::{Dropped, EndCut, HeadShown, NotDropped, Recorded, Shown, TerminalDrop};
 
 /// The code of a disposal witness asked of a head that is not a drop's `End`.
 pub const NOT_ENDED: &str = "rtdb.multi/not-ended";
@@ -41,12 +46,7 @@ pub struct LogEnded {
     last_masking: Lsn,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EndKind {
-    Dropped,
-    Unborn,
-    UnsealedFork,
-}
+impl MayStop<Anomaly> for TerminalDrop {}
 
 impl LogEnded {
     /// The witness of `db`'s drop, from `witness`. Refuses [`NOT_ENDED`] for any head other than a drop's or a dropped
@@ -54,30 +54,26 @@ impl LogEnded {
     /// whose database was not dropped stays readable. A head whose last segment or checkpoint is another database's is
     /// refused too. A head with neither names no database, so its caller answers for that one.
     pub fn checked(db: Uuid, witness: EndWitness<'_>) -> Result<Self> {
-        let (EndWitness::Drop(head) | EndWitness::Terminal { head, .. }) = witness;
-        if !names_no_other(db, head) { return Err(not_ended(db)); }
-        match witness {
-            EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, last_masking, .. }) if memo.is_empty() => {
-                Ok(Self { db, end: *end, last_masking: *last_masking, kind: EndKind::Dropped, certified_from: None, retain_until: None })
-            }
-            EndWitness::Terminal { head: head @ Head::End { end, last_masking, .. }, dropped }
-                if dropped.decision().matches_head(head) => {
-                    Ok(Self { db, end: *end, last_masking: *last_masking, kind: EndKind::Dropped, certified_from: None, retain_until: dropped.retain_until() })
-                }
-            _ => Err(not_ended(db)),
-        }
+        let (head, record) = match witness {
+            EndWitness::Drop(head) => (head, None),
+            EndWitness::Terminal { head, dropped } => (head, Some(recorded(dropped, head))),
+        };
+        Self::dropped(db, drop_read::judged(shown(db, head), record))
     }
 
     /// [`LogEnded::checked`] on `head`, `db`'s head as read from its log, reading its terminal register in the same check
     /// when the head is a `seal_terminal` decision's.
     pub async fn read(registers: &Registers, cell: &Cell, db: Uuid, head: &Head) -> Result<Self> {
-        let decided = matches!(head, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty())
-            || matches!(head, Head::End { cause: EndCause::Split { .. }, .. });
-        if !decided {
-            return Self::checked(db, EndWitness::Drop(head));
-        }
-        let dropped = registers.terminals().terminal_dropped(cell, Db(db)).await?.ok_or_else(|| not_ended(db))?;
-        Self::checked(db, EndWitness::Terminal { head, dropped: &dropped })
+        let recorded_drop = |TerminalDrop { database }| async move {
+            let dropped = registers.terminals().terminal_dropped(cell, Db(Uuid::from_u128(database))).await?;
+            Ok::<_, Anomaly>(dropped.map(|dropped| recorded(&dropped, head)))
+        };
+        Self::dropped(db, drive(drop_read::begin(db.as_u128(), shown(db, head)), recorded_drop).await?)
+    }
+
+    fn dropped(db: Uuid, judged: std::result::Result<Dropped<Timestamp>, NotDropped>) -> Result<Self> {
+        let Dropped { cut, retain_until } = judged.map_err(|_: NotDropped| not_ended(db))?;
+        Ok(Self { db, end: Lsn(cut.end), last_masking: Lsn(cut.last_masking), kind: EndKind::Dropped, certified_from: None, retain_until })
     }
 
     pub fn db(self) -> Uuid { self.db }
@@ -172,6 +168,27 @@ impl From<LogEnded> for Ended {
 
 impl From<LostEnd> for Ended {
     fn from(lost: LostEnd) -> Self { Self::Lost(lost) }
+}
+
+/// What `head` shows of a drop of `db`.
+fn shown(db: Uuid, head: &Head) -> HeadShown {
+    let shown = match head {
+        Head::End { end, last_masking, cause, .. } => {
+            let cut = EndCut { end: end.0, last_masking: last_masking.0 };
+            match cause {
+                EndCause::Terminal { memo, .. } => Shown::Terminal { decided: !memo.is_empty(), cut },
+                EndCause::Split { .. } => Shown::Split { cut },
+                EndCause::Lost { .. } => Shown::Neither,
+            }
+        }
+        Head::Hot { .. } | Head::Cold(_) => Shown::Neither,
+    };
+    HeadShown { own: names_no_other(db, head), shown }
+}
+
+/// The drop on record, compared with the decision that ended `head`.
+fn recorded(dropped: &TerminalDropped, head: &Head) -> Recorded<Timestamp> {
+    Recorded { this_head: dropped.decision().matches_head(head), retain_until: dropped.retain_until() }
 }
 
 /// Whether every database that an ended `head` names as its own is `db`.

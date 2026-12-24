@@ -48,7 +48,7 @@
         "rust/crates/identity/src/issuer_records/accounts.rs"
       ],
       "require": {
-        "List seeks exclusively with a bounded page and one continuation witness": "self\\.register\\.list_page\\(&prefix, after\\.as_ref\\(\\)\\.map\\(RegisterKey::as_str\\), limit \\+ 1\\)\\.await\\?",
+        "List seeks exclusively with a bounded page and one continuation witness": "page_read::begin\\(after\\.as_ref\\(\\)\\.map\\(RegisterKey::as_str\\), PageSize\\(limit\\)\\),\\s*\\|asked\\| self\\.register\\.list_page\\(&prefix, asked\\.after, asked\\.count\\),\\s*\\)\\.await\\?;[\\s\\S]*?let next_after = listed\\.resume\\(\\)\\.map\\(account_of\\)\\.transpose\\(\\)\\?;",
         "List reads every returned account from its current durable register": "let record = self\\.current\\(&account\\)\\.await\\?\\.ok_or_else\\(\\|\\|"
       }
     }

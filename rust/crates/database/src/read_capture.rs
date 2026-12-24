@@ -614,20 +614,6 @@ impl StatelessAnalyticalReader {
         self.storage.analytical_budget(&self.memory)
     }
 
-    /// Opens `tables` at this reader's pinned cut after enforcing pending-erasure checks.
-    pub async fn open_tables(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
-        if rtdb_effects::buggify!("database::delay_table_admission") {
-            rtdb_effects::yield_now().await;
-        }
-        self.head.check_erasure_pending(self.cut, tables).await?;
-        self.head.read(self.cut, tables).await
-    }
-
-    /// Resolves an admitted cut over this reader's pinned head and isolated storage.
-    pub async fn open_admitted(&self, selector: ReadSelector) -> Result<AdmittedCut> {
-        admit(&self.head, &self.storage, selector).await
-    }
-
     /// Reads point histories under this reader's pinned cut, isolated analytical memory budget, and IFC scope.
     pub async fn point_histories(
         &self,

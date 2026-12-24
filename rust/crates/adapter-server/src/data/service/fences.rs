@@ -5,7 +5,7 @@ use rtdb_adapter_api::typed::fences::state_to_wire;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollmentStatus};
 use rtdb_typed::fence::{FenceActor, FenceIncarnation, FenceKey, FenceNamespace, FenceRange, FenceRegister, FenceUpper};
-use rtdb_value::coord::{DatabaseId, TimedCut};
+use rtdb_value::{coord::{DatabaseId, TimedCut}, page::{Page, PageSize}};
 
 use crate::protocol::ingress_step::WriterRead;
 use super::*;
@@ -121,14 +121,14 @@ fn enrollment_cursor(wire: &[u8]) -> Result<FenceEnrollment, Status> {
     Ok(FenceEnrollment { ledger: DatabaseId(*ledger), database: DatabaseId(*database) })
 }
 
-fn enrollment_page(mut entries: Vec<FenceEnrollmentStatus>, limit: usize, actor: FenceActor) -> proto::ListFenceEnrollmentsReply {
-    let has_more = entries.len() > limit;
-    entries.truncate(limit);
-    let next = entries.last().filter(|_| has_more).map(|last| {
+/// `entries` were read one past `limit`.
+fn enrollment_page(entries: Vec<FenceEnrollmentStatus>, limit: usize, actor: FenceActor) -> proto::ListFenceEnrollmentsReply {
+    let page = Page::cut(entries, PageSize(limit));
+    let next = page.resume().map(|last| {
         Bytes::from([last.enrollment.ledger.0, last.enrollment.database.0].concat())
     });
     proto::ListFenceEnrollmentsReply {
-        enrollments: entries.into_iter().map(|status| proto::Enrollment {
+        enrollments: page.into_items().into_iter().map(|status| proto::Enrollment {
             ledger_id: to_wire(status.enrollment.ledger),
             database_id: to_wire(status.enrollment.database),
             name: status.name,
@@ -143,12 +143,11 @@ fn page(
     cut: TimedCut, incarnation: FenceIncarnation, register: &FenceRegister, namespace: FenceNamespace,
     after: Option<FenceKey>, limit: usize,
 ) -> proto::FencePage {
-    let mut entries = register.entries().filter(|entry| {
+    let size = PageSize(limit);
+    let listed = Page::cut(register.entries().filter(|entry| {
         entry.fence.namespace == namespace && after.is_none_or(|after| entry.fence.key > after)
-    });
-    let taken = entries.by_ref().take(limit).collect::<Vec<_>>();
-    let next = entries.next().and_then(|_| taken.last())
-        .map(|last| Bytes::copy_from_slice(&last.fence.key.bytes()));
+    }).take(size.ask()).collect(), size);
+    let next = listed.resume().map(|last| Bytes::copy_from_slice(&last.fence.key.bytes()));
     let authority = register.authority(namespace);
     let database = DatabaseId(cut.basis.database_id());
     proto::FencePage {
@@ -160,7 +159,7 @@ fn page(
             confirmation.range.namespace == namespace && confirmation.incarnation == incarnation
         }).map(|confirmation| range(confirmation.range, Some(confirmation.incarnation))).collect(),
         sealed: register.seals().filter(|sealed| sealed.namespace == namespace).map(|sealed| range(sealed, None)).collect(),
-        fences: taken.into_iter().map(state_to_wire).collect(),
+        fences: listed.into_items().into_iter().map(state_to_wire).collect(),
         next,
         stamp_floor: authority.map_or(0, |held| held.floor().generation.get()),
         highest_stamp: authority.and_then(|held| held.highest_stamp())

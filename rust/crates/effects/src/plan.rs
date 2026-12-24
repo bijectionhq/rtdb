@@ -1,0 +1,33 @@
+//! Decisions over I/O, taken apart from the I/O.
+//!
+//! A [`Plan`] decides: it names the next request, takes the answer, and ends with a value or a refusal of its own.
+//! [`drive`] carries out: it hands each request to a port and each answer back to the plan that asked. The driver decides
+//! nothing, so what a caller learns follows from the plan's contract and from what the port may answer.
+//!
+//! A plan holds what it needs and borrows nothing from an answer. No step allocates or boxes for the interface: the plan,
+//! the request and the answer move by value, and the port's future has one static type.
+//!
+//! A request reads or acts. The answer of an act is an [`Outcome`], and an act without an answer is `Unknown`: the plan
+//! hears it and decides what follows. A fault of the port ends the run without the plan, so only requests that read may
+//! have one ([`MayStop`]). The port of a plan that acts can't fail: its error is [`Infallible`].
+//!
+//! A run can be dropped after any act. What a new run then has to show for the same end is
+//! `verification/verus/plan_driver/dropped.rs`.
+//!
+//! An answer that carries bytes carries the owned reservation that pays for them, after the bytes. The plan then holds the
+//! two together and frees them together.
+//!
+//! For work that runs side by side, or that something interrupts, use [`crate::actor`].
+
+use core::convert::Infallible;
+
+pub mod contract;
+mod driver;
+mod outcome;
+
+pub use contract::{Next, Plan};
+pub use driver::{MayStop, drive};
+pub use outcome::Outcome;
+
+/// A port that can't fail stops no run.
+impl<Q> MayStop<Infallible> for Q {}

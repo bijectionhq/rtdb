@@ -398,7 +398,7 @@ impl SegmentCompactor {
                 initial.sections = Some(sections);
             }
             if job.horizon.is_none() && job.recency_mode == RecencyMode::Partition && job.carries_sections() {
-                initial.written = Some(crate::key_tables::Written::new(&self.memory)?);
+                initial.written = Some(crate::key_tables::Written::new(&self.memory));
             }
             if !retain {
                 initial.start_spill(&self.memory, cancellation)?;
@@ -608,7 +608,7 @@ impl SegmentCompactor {
                         output.label_column = first.label_column.clone();
                         output.unit_salt = first.unit_salt.map(|_| fresh_unit_salt(&self.store)).transpose()?;
                         if first.written.is_some() {
-                            output.written = Some(crate::key_tables::Written::new(&self.memory)?);
+                            output.written = Some(crate::key_tables::Written::new(&self.memory));
                         }
                         if first.sections.is_some() {
                             output.sections = Some(crate::key_tables::SectionRuns::derived(&self.memory));

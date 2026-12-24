@@ -1,0 +1,55 @@
+// What a reader of a series block relies on.
+
+use crate::column_values::{ends_in, integers_in, read_cells, read_integers};
+use crate::int_step::followed;
+use crate::varint::{bytes_u128, prepend_u128};
+use vstd::prelude::*;
+
+verus! {
+
+proof fn each_row_is_read(input: Seq<u8>, rows: nat, before: i64, start: u32)
+    ensures
+        integers_in(input, rows, before) matches Some((values, _)) ==> values.len() == rows,
+        ends_in(input, rows, start) matches Some((ends, _)) ==> ends.len() == rows,
+    decreases rows,
+{
+    if rows > 0 {
+        if let Ok((code, rest)) = crate::varint::parse_u128(input, u128::MAX) {
+            if let Some(value) = followed(before, code) { each_row_is_read(rest, (rows - 1) as nat, value, start); }
+        }
+        if let Ok((length, rest)) = crate::varint::parse(input, u64::MAX) {
+            if start + length <= u32::MAX { each_row_is_read(rest, (rows - 1) as nat, before, (start + length) as u32); }
+        }
+    }
+}
+
+/// COLUMN-VALUES-1: a column that is read has a value for each row, no more and no less.
+fn each_row_has_its_value(input: &[u8], rows: usize) {
+    proof { each_row_is_read(input@, rows as nat, 0, 0); }
+    let mut rest = input;
+    if let Ok(values) = read_integers(&mut rest, rows) { assert(values@.len() == rows); }
+    if let Ok(cells) = read_cells(input, rows) { assert(cells.cells().len() == rows); }
+}
+
+/// COLUMN-VALUES-2: two integers are read back from the steps that lead to them, and what follows is left as it was.
+fn written_integers_read_back(
+    written: &[u8], first: i64, second: i64, codes: Ghost<(u128, u128)>, after: Ghost<Seq<u8>>,
+)
+    requires
+        followed(0, codes@.0) == Some(first), followed(first, codes@.1) == Some(second),
+        written@ == bytes_u128(codes@.0) + (bytes_u128(codes@.1) + after@),
+{
+    let mut rest = written;
+    proof {
+        prepend_u128(codes@.0, bytes_u128(codes@.1) + after@, u128::MAX);
+        prepend_u128(codes@.1, after@, u128::MAX);
+        reveal_with_fuel(integers_in, 3);
+        assert(seq![first] + (seq![second] + Seq::<i64>::empty()) =~= seq![first, second]);
+    }
+    match read_integers(&mut rest, 2) {
+        Ok(values) => { assert(values@ == seq![first, second] && rest@ == after@); }
+        Err(_) => { assert(false); }
+    }
+}
+
+}

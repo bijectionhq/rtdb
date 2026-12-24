@@ -284,6 +284,20 @@ mod tests {
             "a later pass found the part discarded and its keys retired");
     }
 
+    /// No claim names a lost predecessor. The receipt therefore settles past what it stages, and says nothing of it: the pass
+    /// that found the staging refuses, and the purge also waits for the review of the predecessor's images.
+    #[test]
+    fn a_receipt_does_not_speak_for_a_lost_predecessor_that_still_stages_the_erase() {
+        const LOST: [u8; 16] = [4; 16];
+        let units = BTreeSet::from([[7; 32]]);
+        let mut evidence = EraseEvidence::default();
+        claimed(&mut evidence, 5, &[ISSUER], &[], Some(1));
+        evidence.rewrite_staged.insert([5; 16], BTreeSet::from([LOST]));
+        let positions = BTreeMap::from([(10, at(&units, &evidence))]);
+        let receipt = settle(10, &positions).unwrap();
+        assert_eq!(receipt.discharged.keys().copied().collect::<Vec<_>>(), [ISSUER]);
+    }
+
     #[test]
     fn a_disposed_database_counts_as_settled() {
         let units = BTreeSet::from([[7; 32]]);

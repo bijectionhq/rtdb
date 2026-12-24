@@ -70,8 +70,6 @@ pub const BUILT_IN_ARTEFACT_ORDINAL: u32 = 0;
 
 impl ArtefactId {
     pub fn new(ordinal: u32, encoding: impl Into<String>) -> Self { Self { ordinal, encoding: encoding.into() } }
-
-    pub fn built_in(encoding: impl Into<String>) -> Self { Self::new(BUILT_IN_ARTEFACT_ORDINAL, encoding) }
 }
 
 impl fmt::Display for ArtefactId {

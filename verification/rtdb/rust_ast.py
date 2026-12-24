@@ -799,6 +799,8 @@ class ItemReader:
 #   ("ref", E)  ("deref", E)  ("try", E)  ("await", E)  ("macro", name, (E, ...), format)
 #   ("block", statements, tail), where a first statement ("use", Module) holds the block's own `use` lines
 #    ("async", block)
+#   ("match", E, ((path, P or None, E), ...)) and ("loop", block): see `BodyReader.answered` and `steps`
+#   ("leave", "return", "break" or "continue", E or None), only as an arm of a match
 # Statements: ("let", P, type, E)  ("expr", E)  ("assign", E, E)
 
 def parse_pattern(c: Cursor):
@@ -870,6 +872,20 @@ TRACE_MACROS = {"trace", "debug", "info", "warn", "error"}
 
 
 NAMES = ("names",)  # the body of a table that names each case
+
+
+def plain(pattern) -> bool:
+    """A pattern that takes every value and gives each part a name."""
+    if pattern is None or pattern[0] not in ("bind", "tuple"):
+        return False
+    return not pattern[1][:1].isupper() if pattern[0] == "bind" else all(map(plain, pattern[1]))
+
+
+def leaves(e) -> bool:
+    """Whether an expression may leave the loop around it, or holds a loop of its own."""
+    if not isinstance(e, tuple):
+        return False
+    return e[:1] in (("try",), ("leave",), ("loop",)) or any(map(leaves, e))
 
 
 class BodyReader:
@@ -973,7 +989,7 @@ class BodyReader:
                     inner.need(";")
             elif inner.done():
                 return ("block", tuple(statements), value)
-            elif inner.take(";") or value[0] == "block":
+            elif inner.take(";") or value[0] in ("block", "match", "loop"):
                 statements.append(("expr", value))
             else:
                 self.refuse(inner)
@@ -1008,9 +1024,69 @@ class BodyReader:
             return self.closure(c)
         if word == "static" or kind == LIFE:
             raise Decides("has a labelled block or static closure")
+        if word == "match":
+            return self.answered(c)
+        if word == "loop":
+            return self.steps(c)
         if word in KEYWORD_REASON or word in ("!", "-", "..", "..="):
             self.refuse(c)
         return self.postfix(c, self.primary(c))
+
+    def answered(self, c: Cursor):
+        """A `match` that does what a step answered: on a call, with one arm for each named variant.
+        `_`, a bare name, a literal, `|`, a guard and a part of an answer that an arm passes over
+        are no part of the shape. `Judge.on_match` says which steps and which arms count."""
+        refusal = Decides(KEYWORD_REASON["match"])
+        c.need("match")
+        try:
+            asked = self.expr(c)
+        except Decides:
+            raise refusal
+        if (asked[1] if asked[0] == "try" else asked)[0] not in ("call", "method") or c.peek() != "{":
+            raise refusal
+        inner, arms = c.group(), []
+        while not inner.done():
+            start, path = inner.i, []
+            while inner.kind() == IDENT:
+                path.append(inner.ident())
+                if not inner.take("::"):
+                    break
+            pattern = None
+            if len(path) > 1 and inner.peek() in ("(", "{"):
+                inner.i = start
+                pattern = parse_pattern(inner)
+                if not pattern[2] or not all(plain(part) for name, part in pattern[2]) or ".." in dict(pattern[2]):
+                    raise refusal
+            if len(path) < 2 or not path[-1][:1].isupper() or not inner.take("=>"):
+                raise refusal
+            if inner.peek() in ("return", "break", "continue"):
+                word = inner.ident()
+                body = ("leave", word, None if inner.peek() in ("", ",") else self.expr(inner))
+            else:
+                body = self.expr(inner)
+                if body[0] in ("path", "field", "deref") and inner.take("="):
+                    body = ("block", (("assign", body, self.expr(inner)),), None)
+            arms.append((tuple(path), pattern, body))
+            if not inner.take(",") and not inner.done() and body[0] != "block":
+                self.refuse(inner)
+        if not arms:
+            raise refusal
+        return ("match", asked, tuple(arms))
+
+    def steps(self, c: Cursor):
+        """A `loop` whose last act is a `match` on a step, and which only an arm of it can leave."""
+        refusal = Decides(KEYWORD_REASON["loop"])
+        c.need("loop")
+        try:
+            body = self.block(c)
+        except Decides:
+            raise refusal
+        last = body[2] if body[2] is not None else body[1][-1][1] if body[1] and body[1][-1][0] == "expr" else ("lit",)
+        if last[0] != "match" or leaves(body[1] if last is body[2] else body[1][:-1]) or leaves(last[1]) \
+                or any(leaves(arm[2]) for arm in last[2] if arm[2][0] != "leave") \
+                or any(leaves(arm[2][2]) for arm in last[2] if arm[2][0] == "leave"):
+            raise refusal
+        return ("loop", body)
 
     def closure(self, c: Cursor):
         """A closure is read like a function; `Judge.on_closure` says where one may stand."""

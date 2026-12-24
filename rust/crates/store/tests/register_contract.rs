@@ -714,3 +714,57 @@ async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_update
     let fs_err = staging.settle_identified(a2, &obs2).await.unwrap_err();
     assert_eq!(fs_err.code, rtdb_store::errors::OUTCOME_UNKNOWN);
 }
+
+#[tokio::test]
+async fn an_exchange_judges_each_reading_once_and_tells_a_lost_answer_as_unsettled() {
+    use rtdb_store::register::{Attempts, Exchanged, RecordPlace, Ruling, WriteDiscipline, encode_envelope, unsettled};
+
+    let (faulty, store) = ContentTaggedStore::open();
+    let place = RecordPlace { key: "exchanged", format: 1, discipline: WriteDiscipline::CasThenDelete };
+    let raise = |held: Option<&u64>| Ruling::<u64, ()>::Write(held.map_or(1, |held| held + 1));
+    let overwrite = |value: u64| {
+        *faulty.objects.lock().values_mut().next().unwrap() = Bytes::from(encode_envelope(1, &value).unwrap());
+    };
+
+    // The answer is lost and the write landed: the read-back finds its identity.
+    faulty.push_fault(WriteFault::LandedThenUnknown);
+    let written = store.exchange(place, Attempts::UpTo(4), raise).await.unwrap();
+    assert!(matches!(written, Exchanged::Written(written) if written.value == 1));
+
+    // The write was dropped, and nothing proves it. The step is not asked again, because the first write may land yet.
+    faulty.push_fault(WriteFault::DroppedUnknown);
+    let mut asked = 0;
+    let dropped = store.exchange(place, Attempts::Unbounded, |held| { asked += 1; raise(held) }).await.unwrap();
+    assert_eq!((asked, dropped), (1, Exchanged::Unsettled));
+    let told = unsettled(place.key);
+    assert_eq!(told.code, rtdb_store::errors::OUTCOME_UNKNOWN);
+    assert_eq!(told.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
+
+    // A write whose read-back fails is unsettled too, also when it landed.
+    faulty.push_fault(WriteFault::LandedThenUnknown);
+    let mut shown = Vec::new();
+    let unread = store.exchange(place, Attempts::UpTo(4), |held| {
+        shown.push(held.copied());
+        faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied { key: "exchanged".into(), message: "read-back denied".into() });
+        raise(held)
+    }).await.unwrap();
+    assert_eq!((shown, unread), (vec![Some(1)], Exchanged::Unsettled));
+
+    // Another writer gets in between: the step judges its record, and the value judged over the old one is gone.
+    let mut shown = Vec::new();
+    let raced = store.exchange(place, Attempts::UpTo(4), |held| {
+        if shown.is_empty() { overwrite(40); }
+        shown.push(held.copied());
+        raise(held)
+    }).await.unwrap();
+    assert!(matches!(raced, Exchanged::Written(written) if written.value == 41));
+    assert_eq!(shown, [Some(2), Some(40)]);
+
+    // A refusal, a spent budget and a kept record write nothing.
+    let refused = store.exchange(place, Attempts::UpTo(4), |held: Option<&u64>| Ruling::Refuse(held.copied())).await.unwrap();
+    assert_eq!(refused, Exchanged::Refused(Some(41)));
+    let contended = store.exchange(place, Attempts::UpTo(1), |held| { overwrite(50); raise(held) }).await.unwrap();
+    assert_eq!(contended, Exchanged::Contended);
+    let kept = store.exchange(place, Attempts::UpTo(1), |_: Option<&u64>| Ruling::<u64, ()>::Keep).await.unwrap();
+    assert!(matches!(kept, Exchanged::Kept(Some(kept)) if kept.value == 50));
+}

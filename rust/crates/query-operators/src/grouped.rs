@@ -188,10 +188,6 @@ impl<'a> Rows<'a> {
         }
         Ok(matches!(self.value(row, position)?.as_ref(), Value::Null | Value::Undefined))
     }
-
-    pub fn arrow_column(&self, position: Option<usize>) -> Option<&'a Column> {
-        self.batch.columns.get(position?)
-    }
 }
 
 #[derive(Clone, Copy)]

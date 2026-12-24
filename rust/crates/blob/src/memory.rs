@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_value::{
+    page::{Page, PageSize},
     position::{ObjectNamespace, PhysicalObjectVersion},
     timestamp::Timestamp,
 };
@@ -377,19 +378,12 @@ impl BlobStore for MemoryBlobStore {
         }
         let state = self.state.lock();
         let after = continuation.map(ListContinuation::as_str);
-        let mut matched: Vec<_> = state.listing(prefix, after, true)
-            .take(limit.saturating_add(1))
-            .map(|(key, entry)| self.meta_of(key, entry)).collect();
-        let has_more = matched.len() > limit;
-        if has_more {
-            matched.truncate(limit);
-        }
-        let next = if has_more {
-            matched.last().map(|last| ListContinuation::new(last.key.as_str()))
-        } else {
-            None
-        };
-        Ok(ListPage { entries: matched, next })
+        let size = PageSize(limit);
+        let page = Page::cut(
+            state.listing(prefix, after, true).take(size.ask()).map(|(key, entry)| self.meta_of(key, entry)).collect(), size,
+        );
+        let next = page.resume().map(|last| ListContinuation::new(last.key.as_str()));
+        Ok(ListPage { entries: page.into_items(), next })
     }
 
     async fn list_children(
@@ -737,6 +731,22 @@ mod tests {
         assert_eq!(full, original);
         assert_eq!(range, original.slice(13..77));
         assert_eq!(observed, range);
+    }
+
+    #[tokio::test]
+    async fn pages_of_every_limit_list_each_object_once() {
+        let store = MemoryBlobStore::new("pages");
+        for path in ["a", "b", "c"] { store.create(&ObjectKey::new(path).unwrap(), Bytes::new()).await.unwrap(); }
+        for limit in [0, 1, 2, 3, usize::MAX] {
+            let (mut told, mut after) = (Vec::new(), None);
+            loop {
+                let page = store.list_page(None, after.as_ref(), limit, &ReadContext::foreground()).await.unwrap();
+                told.extend(page.entries.into_iter().map(|entry| entry.key.to_string()));
+                after = page.next;
+                if after.is_none() { break; }
+            }
+            assert_eq!(told, ["a", "b", "c"], "limit {limit}");
+        }
     }
 
     #[tokio::test]

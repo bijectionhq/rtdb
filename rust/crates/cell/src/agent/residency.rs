@@ -370,9 +370,11 @@ impl NodeServing {
             WakeKind::Demand => SeatKind::Serving,
         };
         if budget.expired() { return Err(dispatch_unavailable()); }
+        // The tick parks a writer that nothing serves and nobody uses. This one is about to be served.
+        let kept = self.residency.tenancy(db);
         let outcome = self.acts.wake(db, basis, seat).await;
         let answer = self.serving(db, kind, outcome, budget).await;
-        drop(admitted);
+        drop((admitted, kept));
         answer
     }
 
@@ -415,9 +417,10 @@ impl NodeServing {
             Ok(admitted) => admitted,
             Err(cause) => return Ok((Verdict::Overloaded { dim: cause.dimension().into() }, None)),
         };
+        let kept = self.residency.tenancy(db);
         let outcome = self.acts.handoff(db, handed).await;
         let answer = self.serving(db, WakeKind::Demand, outcome, budget).await;
-        drop(admitted);
+        drop((admitted, kept));
         answer
     }
 
@@ -598,6 +601,7 @@ impl NodeServing {
         let name = catalog_name(db_id);
         let attachments = Arc::clone(&self.attachments);
         let reopening: Reopening = Box::new(move || attachments.reopen(&name));
+        let _kept = self.residency.tenancy(db);
         match self.acts.roll_seat(db, expected, reopening).await {
             Ok(Rolled::InPlace) => {
                 tracing::info!(%db, "The writer rolled onto a fresh segment");
@@ -900,6 +904,7 @@ impl NodeServing {
             Anomaly::from_code(Kind::Busy(BusyKind::UncertifiedCoverage).code(),
                 format!("No admission for recovery wake of {db}: {}", cause.dimension()))
         })?;
+        let _kept = self.residency.tenancy(db);
         let result = self.acts.refresh_park_recovery(db, expected_version).await;
         if result.is_err() {
             self.settle_unparked(db).await;
@@ -945,6 +950,7 @@ impl NodeServing {
     pub async fn park(&self, db_id: DatabaseId) -> Result<()> {
         let db = Db(db_id.uuid());
         self.plan_jobs(db_id).await?;
+        let _kept = self.residency.tenancy(db);
         let parked = self.acts.park(db).await.map(drop);
         if parked.is_err() {
             self.settle_unparked(db).await;
@@ -970,6 +976,7 @@ impl NodeServing {
             tenancy.usage = Usage::Parking;
             Parking { residency: self.me.clone(), db_id, attachment: Arc::downgrade(&seated.seat) }
         };
+        let _kept = self.residency.tenancy(Db(db_id.uuid()));
         let parked = self.acts.park_seat(Db(db_id.uuid()), expected).await;
         drop(parking);
         match parked {
@@ -1095,6 +1102,26 @@ impl NodeServing {
                     Ok(true) => tracing::warn!(%db_id, "Released a writer whose head could not be read for ten minutes"),
                     Ok(false) => {}
                     Err(error) => tracing::warn!(%db_id, code = %error.code.name, "A writer whose head cannot be read is not released yet"),
+                }
+            });
+        }
+    }
+
+    /// The right of a caller whose certificate ends at `deadline`.
+    pub(crate) fn right_until(&self, deadline: logkeeper_contract::effects::Tick) -> DispatchBudget {
+        DispatchBudget::until(&self.monotonic, deadline)
+    }
+
+    /// Parks every writer here that an act left ([`Residency::left`]). The visits find only a writer with a serving region, so
+    /// without this one such a writer would keep its place until the process ends. A drain starts no park of its own here.
+    pub(super) fn park_left(&self) {
+        if self.presence.is_draining() { return }
+        for db in self.residency.left() {
+            let acts = Arc::clone(&self.acts);
+            tokio::spawn(async move {
+                let parking = Arc::clone(&acts);
+                if let Err(error) = acts.started().to_its_end(async move { parking.park_left(db).await }).await {
+                    tracing::warn!(%db, code = %error.code.name, "A writer that an act left could not be parked");
                 }
             });
         }
@@ -1387,8 +1414,18 @@ async fn unserved_held_seat_is_distinguished_from_serving_and_released() {
     }));
     assert!(residency.has_unserved_seat(db), "a replacement seat without a serving attachment must be reconciled");
 
+    assert!(residency.left().is_empty(), "whoever seated the writer still works on it");
+    drop(tenancy);
+    assert_eq!(residency.left(), [db], "nobody serves the writer and nobody works on it");
+    let tenancy = residency.tenancy(db);
+    assert!(tenancy.is_left(), "the pass that parks it is its only user");
+    let waiting = residency.tenancy(db);
+    assert!(!tenancy.is_left(), "another act has taken it up");
+    drop(waiting);
+
     tenancy.swap_state(TenancyState::Released);
     assert!(!residency.has_unserved_seat(db), "a released tenancy has no unserved seat");
+    assert!(residency.left().is_empty());
 }
 
 #[cfg(test)]

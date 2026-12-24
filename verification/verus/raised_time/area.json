@@ -1,0 +1,53 @@
+{
+  "summary": "A time that only rises, for the census fence of a database and the receipt watermark of a pool. A raise leaves a time that covers the one before and the one asked for, and writes only a later one.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "raise_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::raise_step::raising": "rust/crates/cell-records/src/records/raise_step.rs",
+    "proof::laws::a_raised_time_never_falls": "verification/verus/raised_time/laws.rs"
+  },
+  "controls": {
+    "a_raise_goes_back": {
+      "defect": "A raise writes an earlier time over a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/raise_step.rs",
+          "find": "Some(held) if *held >= at => Ruling::Keep,",
+          "replace": "Some(held) if *held == at => Ruling::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/raise_step.rs",
+          "function": "raising",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_lets_a_time_fall": {
+      "defect": "The contract does not compare the new time with the old one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/raise_step.rs",
+          "find": "next == at && (held matches Some(held) ==> *held < next)",
+          "replace": "next == at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/raised_time/laws.rs",
+          "function": "a_raised_time_never_falls",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

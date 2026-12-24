@@ -10,7 +10,7 @@ use super::register_step::{index_bits, is_register, raise};
 #[cfg(verus_keep_ghost)]
 use super::register_step::{MAX_RANK, raised, union};
 #[cfg(verus_keep_ghost)]
-use {crate::field::be_number, vstd::prelude::*};
+use {rtdb_value::field::be_number, vstd::prelude::*};
 
 /// Why stored bytes are no sketch, or two of them have no union.
 #[derive(Clone, Copy)]

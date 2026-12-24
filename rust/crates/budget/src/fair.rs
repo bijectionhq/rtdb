@@ -161,19 +161,6 @@ impl FairMemoryPool {
         self.tenant(tenant).into_budget()
     }
 
-    /// Updates a registered tenant's fair-share weights/limits dynamically.
-    pub fn set_config(&self, tenant: DatabaseId, config: TenantMemoryConfig) {
-        let weight = config.weight.max(1);
-        let normalized = TenantMemoryConfig { weight, ..config };
-        let mut guard = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let state = &mut *guard;
-        if let Some(entry) = state.tenants.get_mut(&tenant) {
-            let old_weight = u64::from(entry.config.weight);
-            state.total_weight = state.total_weight.saturating_sub(old_weight).saturating_add(u64::from(weight));
-            entry.config = normalized;
-        }
-    }
-
     pub fn active_tenants(&self) -> usize {
         self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).tenants.len()
     }

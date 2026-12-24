@@ -3,6 +3,8 @@
 #[path = "../../../rust/crates/value/src/lex.rs"]
 mod lex;
 
+#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+mod byte_order_keys;
 #[path = "../../../rust/crates/value/src/lex_native.rs"]
 mod lex_native;
 

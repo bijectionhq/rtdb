@@ -26,7 +26,7 @@ pub fn batch_from_packed_list(
     } else {
         let bound = occupied(&field)?
             .checked_add(field.size()).and_then(|bytes| bytes.checked_add(64)).ok_or_else(size_error)?;
-        if bound > lease.bytes() { lease.grow_to(bound)?; }
+        lease.cover(bound)?;
         Arc::new(Arc::unwrap_or_clone(field).with_name("value"))
     };
     let metadata_bound = occupied(&field)?.checked_add(field.size().checked_mul(8).ok_or_else(size_error)?)
@@ -40,7 +40,7 @@ pub fn batch_from_packed_list(
     };
     let retained = occupied(&field)?
         .checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?).ok_or_else(size_error)?;
-    if retained > lease.bytes() { lease.grow_to(retained)?; } else { lease.shrink_to(retained)?; }
+    lease.settle_to(retained)?;
     let reservation = match backing {
         Some(backing) => reservation.budget().reserve_with_backing(0, [Arc::clone(&reservation), backing].into_iter())?,
         None => reservation,

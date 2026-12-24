@@ -9,9 +9,10 @@
 
 use std::collections::BTreeSet;
 
+use rtdb_effects::{page_read, plan::drive};
 use rtdb_store::register::{CasOutcome, Cell, Pool, Register, RegisterStore, Tagged};
 use rtdb_typed::fence::{FenceActor, FenceLineageName, FenceNamespace};
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}, page::PageSize};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -289,18 +290,22 @@ impl FenceCensus {
         let limit = limit.clamp(1, MAX_CENSUS_PAGE);
         let prefix = self.take_prefix(rebuild, held.take)?;
         let after = after.map(|after| self.member_key(rebuild, held.take, after)).transpose()?;
-        let keys = self.members.list_page(&prefix, after.as_ref().map(|key| key.as_str()), limit + 1).await
-            .map_err(register_error)?;
-        let more = keys.len() > limit;
+        let listed = drive(
+            page_read::begin(after.as_ref().map(|key| key.as_str()), PageSize(limit)),
+            |asked| self.members.list_page(&prefix, asked.after, asked.count),
+        ).await.map_err(register_error)?;
+        let database_of = |key: &String| {
+            key.strip_prefix(prefix.as_str()).and_then(super::parse_database).ok_or_else(invalid_record)
+        };
+        let next_after = listed.resume().map(database_of).transpose()?;
         let mut members = Vec::with_capacity(limit);
-        for key in keys.into_iter().take(limit) {
-            let database = key.strip_prefix(prefix.as_str()).and_then(super::parse_database).ok_or_else(invalid_record)?;
+        for key in listed.into_items() {
+            let database = database_of(&key)?;
             let member = self.members.read(&self.member_key(rebuild, held.take, database)?).await.map_err(register_error)?
                 .ok_or_else(invalid_record)?.value;
             if member.database != database { return Err(invalid_record()); }
             members.push(member);
         }
-        let next_after = if more { members.last().map(|member| member.database) } else { None };
         Ok(CensusPage { identity: held.identity, state: held.state, members, next_after })
     }
 

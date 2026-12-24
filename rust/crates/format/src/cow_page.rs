@@ -22,7 +22,7 @@ use uuid::Uuid;
 use rtdb_value::object::PhysicalObjectName;
 
 use crate::arrow_tail::footer_in;
-use crate::field;
+use rtdb_value::field;
 use crate::ipc::read::{block_header, file_block};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]

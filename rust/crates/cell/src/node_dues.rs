@@ -1000,6 +1000,7 @@ impl NodeDueExecutor {
     ) -> Result<T> {
         let (acts, monotonic) = (Arc::clone(&self.acts), Arc::clone(self.log.monotonic()));
         self.acts.started().to_its_end(async move {
+            let _kept = acts.residency().tenancy(issuer);
             if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some() {
                 acts.release_stale(issuer, &DispatchBudget::standard(&monotonic)).await?;
             }
@@ -1021,12 +1022,14 @@ impl NodeDueExecutor {
     }
 
     /// Seats a writer of `db` by `seat` and gives it to the serving regions of this node, to its end though the due that
-    /// asked lost its claim. A writer that nothing serves is never parked, and a drain does not move it.
+    /// asked lost its claim. A visit parks only a writer that something serves, and a drain moves only such a one. The tick
+    /// that parks a writer which an act left ([`crate::residency::Residency::left`]) is the last resort and not the way here.
     async fn seat_to_serve(
         &self, db: Db, seat: impl Future<Output = Result<Outcome>> + Send + 'static,
     ) -> Result<Outcome> {
-        let work = Arc::clone(&self.work);
+        let (acts, work) = (Arc::clone(&self.acts), Arc::clone(&self.work));
         self.acts.started().to_its_end(async move {
+            let _kept = acts.residency().tenancy(db);
             let outcome = seat.await?;
             work.serve_woken(db).await;
             Ok(outcome)

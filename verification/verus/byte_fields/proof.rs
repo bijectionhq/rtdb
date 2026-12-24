@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/format/src/field.rs"]
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]

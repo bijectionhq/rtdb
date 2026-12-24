@@ -18,9 +18,10 @@ use vstd::{bytes::*, prelude::*};
 use super::tiling::{Span, Tiling};
 #[cfg(verus_keep_ghost)]
 use super::tiling::{end_of, tiles, tiles_at};
-use crate::{field, iid_native};
+use crate::iid_native;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
-use crate::field::{bytes32, number32, numbers_have_one_form, taken};
+use rtdb_value::field::{bytes32, number32, numbers_have_one_form, taken};
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const HEADER_BYTES: usize = 44;

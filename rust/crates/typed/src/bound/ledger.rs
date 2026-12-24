@@ -32,6 +32,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rtdb_value::byte_reader::Reader;
+
 use super::pool;
 
 /// How long a lent headroom may be spent past the commit that lent it, in history-time microseconds.
@@ -436,16 +438,13 @@ pub fn encode_blocks(blocks: &BTreeMap<u64, u64>) -> Vec<u8> {
 
 /// The owners' blocks `bytes` hold, `None` for a version or length it does not know, or an owner named twice or out of order.
 pub fn decode_blocks(bytes: &[u8]) -> Option<BTreeMap<u64, u64>> {
-    let (&version, body) = bytes.split_first()?;
-    if version != BLOCKS_VERSION || body.len() % 16 != 0 {
-        return None;
-    }
+    let mut reader = Reader::new(bytes);
+    if reader.u8().ok()? != BLOCKS_VERSION { return None; }
     let mut blocks = BTreeMap::new();
     let mut last = None;
-    for entry in body.chunks_exact(16) {
-        let (owner, granted) = entry.split_first_chunk::<8>()?;
-        let owner = u64::from_le_bytes(*owner);
-        let granted = u64::from_le_bytes(granted.try_into().ok()?);
+    while reader.peek().is_some() {
+        let owner = reader.u64_le().ok()?;
+        let granted = reader.u64_le().ok()?;
         if last.is_some_and(|last| last >= owner) || granted == 0 {
             return None;
         }

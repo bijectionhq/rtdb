@@ -8,7 +8,7 @@ pub mod coord;
 mod retraction_cut;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs"]
 mod standing_slot;
-#[path = "../../../rust/crates/format/src/field.rs"]
+#[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
 #[path = "../../../rust/crates/format/src/timeseries/retraction_frame.rs"]
 mod retraction_frame;

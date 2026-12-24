@@ -632,6 +632,8 @@ mod tests {
             (BinaryOp::Gt, Value::I64(5), Value::I64(6)),
             (BinaryOp::Eq, Value::Utf8("a".into()), Value::I64(5)),
             (BinaryOp::GtEq, zoned(1_767_211_199, Second), zoned(1_767_211_200, Second)),
+            // Two units whose common ticks no 64-bit count holds: the row differs too, and refuses nothing.
+            (BinaryOp::Eq, zoned(i64::MAX, Second), zoned(0, Nanosecond)),
             // Two local times or dates need no zone, so the page excludes them exactly.
             (BinaryOp::GtEq, local(1_772_937_000), local(1_772_940_600)),
             (BinaryOp::Eq, Value::DateDay(20_453), Value::DateDay(20_454)),

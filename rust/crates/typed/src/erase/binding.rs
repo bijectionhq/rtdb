@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedRowUnreadable, ReaderScope, RowAccess}, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
+use rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedRowUnreadable, ReaderScope, RowAccess}, page::PageSize, page_merge::Part, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -195,41 +195,20 @@ pub struct SubjectPage {
     pub custody_edep: Option<u64>,
 }
 
-#[derive(Default)]
-pub struct SubjectRows {
-    pub rows: Vec<(Keyset, SubjectHit)>,
-    pub next: Option<Keyset>,
-}
+/// What one table of a member gave of the subject's bindings, newest first.
+pub type SubjectRows = Part<Keyset, SubjectHit>;
 
-impl SubjectRows {
-    pub fn merge(mut parts: Vec<Self>, limit: u32) -> Self {
-        if parts.len() == 1 && let Some(only) = parts.pop() {
-            return only;
-        }
-        let mut page = Self::default();
-        let mut more = false;
-        for mut part in parts {
-            more |= part.next.is_some();
-            page.rows.append(&mut part.rows);
-        }
+impl SubjectPage {
+    /// One page of the member's tables, of which each was read after the same position.
+    pub fn of_parts(
+        parts: impl IntoIterator<Item = SubjectRows>, limit: u32, ceiling: u64, custody_edep: Option<u64>,
+    ) -> Self {
         let order = SubjectScan::order();
-        page.rows.sort_by(|(left, _), (right, _)| Keyset::compare(&order, left, right));
-        let limit = crate::query::effective_limit(limit);
-        more |= page.rows.len() > limit;
-        page.rows.truncate(limit);
-        if more {
-            page.next = page.rows.last().map(|(key, _)| key.clone());
-        }
-        page
-    }
-
-    pub fn into_page(self, ceiling: u64, custody_edep: Option<u64>) -> SubjectPage {
-        SubjectPage {
-            ceiling,
-            hits: self.rows.into_iter().map(|(_, hit)| hit).collect(),
-            next: self.next,
-            custody_edep,
-        }
+        let size = PageSize(crate::query::effective_limit(limit));
+        let page = parts.into_iter()
+            .reduce(|page, part| page.merge(part, size, |left, right| Keyset::compare(&order, left, right).is_lt()))
+            .unwrap_or_default();
+        Self { ceiling, hits: page.rows.into_iter().map(|(_, hit)| hit).collect(), next: page.stop, custody_edep }
     }
 }
 
@@ -710,6 +689,33 @@ mod tests {
         assert!(serde_json::from_value::<BoundUnit>(serde_json::json!({
             "cell": POINT.cell, "random": vec![1; 16],
         })).is_err());
+    }
+
+    #[test]
+    fn pages_of_two_tables_tell_each_binding_once_where_one_table_stopped_early() {
+        let row = |issued: i64| {
+            let unit = BoundUnit::new_dated(POINT.cell, issued as u64, [1; 10]).unwrap();
+            let key = Keyset(vec![Value::Int64(issued), Value::Binary(unit.bytes().to_vec()), Value::Id(vec![1])]);
+            (key, SubjectHit { member_database_id: DatabaseId([1; 16]), unit, place: b"p".to_vec() })
+        };
+        let order = SubjectScan::order();
+        let tables = [vec![row(10), row(9), row(8), row(7)], vec![row(6), row(5), row(4)]];
+        let (mut told, mut after) = (Vec::new(), None::<Keyset>);
+        loop {
+            let parts = tables.iter().map(|table| {
+                let mut rows: Vec<_> = table.iter()
+                    .filter(|(key, _)| after.as_ref().is_none_or(|after| Keyset::compare(&order, after, key).is_lt()))
+                    .cloned().collect();
+                let more = rows.len() > 2;
+                rows.truncate(2);
+                SubjectRows { stop: rows.last().filter(|_| more).map(|(key, _)| key.clone()), rows }
+            });
+            let page = SubjectPage::of_parts(parts, 100, 1, None);
+            told.extend(page.hits.iter().map(|hit| hit.unit.mint_ms()));
+            after = page.next;
+            if after.is_none() { break; }
+        }
+        assert_eq!(told, [10, 9, 8, 7, 6, 5, 4]);
     }
 
     #[test]

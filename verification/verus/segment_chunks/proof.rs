@@ -4,7 +4,7 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/format/src/segment_bitmap/chunks.rs"]
 mod chunks;
-#[path = "../../../rust/crates/format/src/field.rs"]
+#[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
 #[path = "../../../rust/crates/format/src/segment_bitmap/wire.rs"]
 mod wire;

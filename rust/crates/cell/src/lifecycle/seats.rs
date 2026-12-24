@@ -48,6 +48,7 @@ use sha2::{Digest, Sha256};
 
 use rtdb_format::census::CensusRegister;
 
+mod adopt_run;
 mod asked_dues;
 mod birth;
 mod fence_recovery;
@@ -58,13 +59,14 @@ mod movement;
 mod parking;
 pub mod refused_open;
 mod restore;
+mod retire_run;
 #[cfg(test)]
 mod look_tests;
 mod wake;
 pub use wake::KeptLook;
 use super::acts::{Handed, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::move_fence::MoveFence;
-use super::succession::{Adoption, Landing, MoveStep, adoption};
+use super::succession::{Landing, MoveStep};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::{Seat, SeatKind};
 use self::grant_step::{Granted, Stood, judge_grant};
@@ -369,6 +371,16 @@ impl Seats {
         let segment = self.observed_seat(scope, &seat).await?;
         let through = seat.writer().watch_applied().position();
         Ok((segment, through))
+    }
+
+    /// The parts in which the attached writer's state differs from a replay of its own log.
+    #[cfg(feature = "test-support")]
+    pub async fn simulated_replay_differences(&self, scope: &ServingScope) -> Result<Vec<String>> {
+        let seat = self.writer_for(scope.r#ref.database_id)?;
+        self.observed_seat(scope, &seat).await?;
+        let differences = seat.writer().replay_differences().await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(differences)
     }
 
     /// Opens a logical cut through the attached writer, refusing a seat change during the read.

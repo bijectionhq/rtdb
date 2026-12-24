@@ -1,6 +1,6 @@
 use crate::{address, fixed, mounted, path::ObjectKey, permanent::{self, ADMISSION}, readback, register, retry};
 use crate::listing::{ListContinuation, ListingCursors};
-use vstd::{laws_cmp::obeys_cmp, prelude::*, string::StringSliceAdditionalSpecFns};
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 verus! {
 // A successful provider read returns register keys in the mounted
@@ -153,7 +153,7 @@ proof fn extend(directory: Seq<u8>, pages: Seq<Reply>, i: int, old: u64, now: u6
 // the traversal. Only an explicit final page can release the cursor.
 fn follow(directory: &ObjectKey, base: u64, pages: &[Reply], bound: u64)
     -> (out: (usize, Option<Result<(u64, u64), Ghost<usize>>>, Ghost<nat>))
-    requires obeys_cmp::<String>(), directory.raw().len() == 72, base < 0x4000_0000_0000_0000u64,
+    requires directory.raw().len() == 72, base < 0x4000_0000_0000_0000u64,
     ensures
         out.0 <= pages.len(),
         clear(directory.raw(), pages@, out.0 as int),
@@ -195,7 +195,7 @@ fn follow(directory: &ObjectKey, base: u64, pages: &[Reply], bound: u64)
     while i < pages.len()
         invariant
             root.raw() == ADMISSION.spec_bytes(),
-            obeys_cmp::<String>(), directory.raw().len() == 72, base <= next <= 0x4000_0000_0000_0000u64,
+            directory.raw().len() == 72, base <= next <= 0x4000_0000_0000_0000u64,
             all(directory.raw(), pages@, i as int, next),
             (next <= bound) == (base <= bound && all(directory.raw(), pages@, i as int, bound)),
             work == rows(pages@, i as nat), billed as nat == saturated(work),
@@ -263,7 +263,7 @@ proof fn absent(
 // The first subsequent allocation, even after further valid increments,
 // must differ from every entry of every consumed page.
 fn fresh(space: &[u8; 32], base: u64, pages: &[Reply], bound: u64, later: u64)
-    requires obeys_cmp::<String>(), base < 0x4000_0000_0000_0000u64,
+    requires base < 0x4000_0000_0000_0000u64,
 {
     let scope = mounted::scope(space);
     let (end, result, _) = follow(&scope, base, pages, bound);
@@ -283,7 +283,7 @@ fn after_scan(
     space: &[u8; 32], base: u64, next: u64, pages: &[Reply], bound: u64, terminals: u64, child: u64,
 )
     requires
-        obeys_cmp::<String>(), base <= next < 0x4000_0000_0000_0000u64,
+        base <= next < 0x4000_0000_0000_0000u64,
         terminals > 0,
 {
     let scope = mounted::scope(space);

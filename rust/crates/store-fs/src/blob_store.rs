@@ -28,6 +28,7 @@ use rtdb_blob::{
     error::{Error, Result},
     reader_sha256, sha256,
 };
+use rtdb_value::page::{Page, PageSize};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -754,7 +755,7 @@ impl BlobStore for FsBlobStore {
         limit: usize,
         ctx: &ReadContext,
     ) -> Result<ListPage> {
-        let limit = limit.max(1);
+        let size = PageSize(limit);
         let root = Arc::clone(&self.root);
         let prefix = prefix.cloned();
         let after = continuation.map(|c| c.as_str().to_owned());
@@ -764,7 +765,7 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         self.io.run(ctx, move || {
             let mut inventory = Inventory {
-                root: &root, after: after.as_deref(), bound: limit.saturating_add(1),
+                root: &root, after: after.as_deref(), bound: size.ask(),
                 caller: &worker, cas_lock: &lock, custody, entries: Vec::new(),
             };
             match prefix {
@@ -778,12 +779,9 @@ impl BlobStore for FsBlobStore {
                     }
                 }
             }
-            let mut entries = inventory.entries;
-            let has_more = entries.len() > limit;
-            entries.truncate(limit);
-            // The limit is at least one, so a page with more after it has a last entry.
-            let next = entries.last().filter(|_| has_more).map(|last| ListContinuation::new(last.key.as_str()));
-            Ok(ListPage { entries, next })
+            let page = Page::cut(inventory.entries, size);
+            let next = page.resume().map(|last| ListContinuation::new(last.key.as_str()));
+            Ok(ListPage { entries: page.into_items(), next })
         }).await
     }
 

@@ -7,7 +7,12 @@
 
 use crate::big_endian;
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, utf8::encode_utf8};
+use crate::text_order::{lawful, text_order, texts_compare_by_their_bytes};
+use std::cmp::Ordering;
+#[cfg(verus_keep_ghost)]
+use vstd::{
+    laws_cmp::obeys_cmp, prelude::*, std_specs::cmp::{OrdSpecImpl, PartialEqSpecImpl, PartialOrdSpecImpl}, utf8::encode_utf8,
+};
 
 /// The number of buckets of a partitioned domain.
 pub const DOMAIN_BUCKETS: usize = 64;
@@ -21,10 +26,38 @@ pub const MAX_PARTITION_COLUMNS: usize = 4;
 const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 
 /// A domain's name: 1 to [`MAX_DOMAIN_NAME`] bytes of `[a-z0-9_.-]`, starting with a lowercase letter.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+/// Names compare as their texts, whose order `names_are_ordered` proves lawful.
+#[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the text alone.")]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "String", into = "String"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct DomainName(String);
+
+impl Clone for DomainName {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == *self))]
+    fn clone(&self) -> Self { Self(self.0.clone()) }
+}
+
+impl PartialEq for DomainName {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.text() == other.text())))]
+    fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
+}
+
+impl Eq for DomainName {}
+
+impl PartialOrd for DomainName {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(text_order(self.text(), other.text()))))]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+}
+
+impl Ord for DomainName {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == text_order(self.text(), other.text())))]
+    fn cmp(&self, other: &Self) -> Ordering {
+        #[cfg(verus_keep_ghost)]
+        proof! { texts_compare_by_their_bytes(); }
+        self.0.cmp(&other.0)
+    }
+}
 
 /// Why a declaration is refused.
 #[derive(Clone, Copy)]
@@ -152,6 +185,33 @@ proof fn fnv_one(hash: u64, byte: u8)
 
 impl DomainName {
     pub closed spec fn text(self) -> Seq<char> { self.0@ }
+}
+
+impl View for DomainName {
+    type V = Seq<char>;
+    open spec fn view(&self) -> Seq<char> { self.text() }
+}
+
+impl PartialEqSpecImpl for DomainName {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &Self) -> bool { self.text() == other.text() }
+}
+
+impl PartialOrdSpecImpl for DomainName {
+    open spec fn obeys_partial_cmp_spec() -> bool { true }
+    open spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(text_order(self.text(), other.text())) }
+}
+
+impl OrdSpecImpl for DomainName {
+    open spec fn obeys_cmp_spec() -> bool { true }
+    open spec fn cmp_spec(&self, other: &Self) -> Ordering { text_order(self.text(), other.text()) }
+}
+
+/// What an ordered map of domains needs.
+pub proof fn names_are_ordered()
+    ensures obeys_cmp::<DomainName>(),
+{
+    lawful::<DomainName>();
 }
 
 impl DomainBucket {

@@ -8,7 +8,7 @@ use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, labels::{ReaderS
 
 use crate::derive::{entry_row, sliced_entry_key};
 use crate::projection::{Derived, RowImage};
-use crate::section::{ContributorDigest, IndexRead, SignedEntry, Summary, ValidSlice, WideSummary};
+use crate::section::{ContributorDigest, IndexRead, Summary, ValidSlice, WideSummary};
 use serde::{Deserialize, Serialize};
 
 pub mod clearance;
@@ -71,15 +71,6 @@ pub(crate) fn clearance_entries(row: &dyn RowImage, columns: &[String], column: 
         }
     }
     Derived { entries }
-}
-
-/// Match a signed clearance posting against the current unit mask using only its indexed attachments.
-pub fn clearance_unit_closed(entry: &SignedEntry, mut closes: impl FnMut(&[u8; 32]) -> bool) -> Result<bool> {
-    let invalid = || Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid bounded Total clearance posting");
-    let Some((payload, _expiry)) = entry.payload.split_last_chunk::<8>() else { return Err(invalid()) };
-    let (units, trailing) = payload.as_chunks::<32>();
-    if !trailing.is_empty() { return Err(invalid()) }
-    Ok(units.iter().any(&mut closes))
 }
 
 /// The residue admitted by the valid window and the next residue it could admit as the window advances.

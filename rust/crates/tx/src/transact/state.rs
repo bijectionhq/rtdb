@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_catalog::{Admission, CatalogEvent, ErasedRows, OwedNotice, Taint};
+use rtdb_catalog::{Admission, CatalogEvent, Erase, ErasedRows, OwedErase, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
@@ -1399,7 +1399,7 @@ pub struct TransactState {
     head: Held<HeadState>,
     memory: Arc<MemoryBudget>,
     /// The notice the latest erase folded here owes, which its writer writes before acknowledging.
-    owed_notice: Option<Arc<OwedNotice>>,
+    owed: OwedErase<OwedNotice>,
     /// How long an adapter receipt answers a retry, before the readable history window caps it.
     adapter_receipt_retention: std::time::Duration,
     /// `domainStorage.legalErasureBound`: the bound this state's decisions stamp an erase's legal deadline with. Replay and a
@@ -1548,7 +1548,7 @@ impl Rows for View<'_> {
 impl TransactState {
     pub fn new(head: HeadState, memory: Arc<MemoryBudget>) -> Self {
         Self {
-            head: Held::opened(head), memory, owed_notice: None,
+            head: Held::opened(head), memory, owed: OwedErase::none(),
             adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             index_reads: None,
@@ -2006,6 +2006,7 @@ impl TransactState {
         let (taints, owed) = taints(&meta, tx, &tx.effects, write, position, self.head.snapshot().lineage_keys())?;
         let head = HeadState::new(self.head.snapshot().with_applied(write)?, Arc::clone(self.head.catalog()), meta)
             .with_applied_version(self.head.applied_version());
+        let owed = self.owing(owed)?;
         self.install_head(checked.into_records(), head, taints, owed)?;
         Ok(tx.receipt.clone())
     }
@@ -2022,7 +2023,7 @@ impl TransactState {
         let mut left: Option<HeadState> = None;
         let mut receipts = Vec::with_capacity(frames.len());
         let mut all_taints = Vec::new();
-        let mut final_owed: Option<OwedNotice> = None;
+        let (mut group_owed, mut named) = (self.owed.clone(), self.head.meta.newest_own_erase());
         let mut group: Option<Records> = None;
 
         for (at, frame) in frames.iter().enumerate() {
@@ -2044,9 +2045,8 @@ impl TransactState {
             if !frame_taints.is_empty() {
                 all_taints.extend(frame_taints);
             }
-            if let Some(owed) = owed {
-                final_owed = Some(owed.following(final_owed.as_ref()));
-            }
+            fold_owed(&mut group_owed, named, owed)?;
+            named = frame.meta.newest_own_erase();
             receipts.push(tx.receipt.clone());
         }
 
@@ -2056,7 +2056,7 @@ impl TransactState {
         };
         let snapshot = self.head.snapshot().with_applied_group(rows.as_slice())?;
         let head = HeadState::new(snapshot, Arc::clone(self.head.catalog()), last_meta);
-        self.install_head(group.ok_or_else(invalid_record)?, head, all_taints, final_owed)?;
+        self.install_head(group.ok_or_else(invalid_record)?, head, all_taints, group_owed)?;
         Ok(receipts)
     }
 
@@ -2078,6 +2078,7 @@ impl TransactState {
         let (taints, owed) = taints(&meta, tx, effects, &write, cut.basis.position(), self.head.snapshot().lineage_keys())?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta)
             .with_applied_version(self.head.applied_version());
+        let owed = self.owing(owed)?;
         self.install_head(checked.into_records(), head, taints, owed)?;
         Ok(write)
     }
@@ -2086,10 +2087,8 @@ impl TransactState {
 impl TransactState {
     /// A rejected catalog step must leave the predecessor available for replay.
     fn install_head(
-        &mut self, records: Records, head: HeadState, taints: Vec<(rtdb_value::coord::Version, CatalogEvent)>, owed: Option<OwedNotice>,
+        &mut self, records: Records, head: HeadState, taints: Vec<(rtdb_value::coord::Version, CatalogEvent)>, owed: OwedErase<OwedNotice>,
     ) -> Result<()> {
-        // The next head may join this erase with that one, and then no longer names it.
-        let before = self.head.meta.newest_own_erase();
         let head = super::publication::apply_effects(head, taints, |candidate, (at, event)| {
             // A root cut while this erase was acknowledged folds its taint already: the cut's `RootPublish` follows it.
             if let CatalogEvent::Erase(taint) = &event
@@ -2100,12 +2099,26 @@ impl TransactState {
             candidate.step(at, &event)
         })?;
         self.head = self.head.appended(records, head, head_cut, HeadState::keeping_witness_of).ok_or_else(invalid_record)?;
-        if let Some(notice) = owed { self.owed_notice = Some(Arc::new(notice.following(self.owed_notice.as_deref()).over(before))); }
+        self.owed = owed;
         Ok(())
     }
 
     /// The notice the latest erase folded here owes, until a later erase replaces it.
-    pub fn owed_notice(&self) -> Option<&OwedNotice> { self.owed_notice.as_deref() }
+    pub fn owed_notice(&self) -> Option<&Erase<OwedNotice>> { self.owed.notice() }
+
+    /// What is owed once a record over this head, which owes `notice`, is folded.
+    fn owing(&self, notice: Option<OwedNotice>) -> Result<OwedErase<OwedNotice>> {
+        let mut owed = self.owed.clone();
+        fold_owed(&mut owed, self.head.meta.newest_own_erase(), notice)?;
+        Ok(owed)
+    }
+}
+
+/// Folds what one record owes, over a head whose newest erase is `before`. The next head may join this erase with that one, and
+/// then no longer names it. Every path that installs a record goes through here, one record at a time.
+fn fold_owed(owed: &mut OwedErase<OwedNotice>, before: Option<rtdb_value::coord::Version>, notice: Option<OwedNotice>) -> Result<()> {
+    let Some(notice) = notice else { return Ok(()) };
+    if owed.apply(notice.at().0, before.map(|at| at.0), notice) { Ok(()) } else { Err(invalid_record()) }
 }
 
 #[test]
@@ -2125,14 +2138,15 @@ fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Res
     let mut edits = vec![(Position(1), CatalogEvent::Advance)];
     edits.extend(events.into_iter().map(|event| (Position(2), event)));
     let notice = notice.map(|rows| rows.due(Timestamp(60), None));
-    assert!(state.install_head(records(), next.clone(), edits, notice).is_err());
+    let owed = state.owing(notice)?;
+    assert!(state.install_head(records(), next.clone(), edits, owed).is_err());
     assert!(Arc::ptr_eq(state.head().catalog(), head.catalog()));
     assert!(state.owed_notice().is_none());
     assert_eq!(state.cut(), head.cut());
-    state.install_head(records(), next.clone(), vec![(Position(1), CatalogEvent::Advance)], None)?;
+    state.install_head(records(), next.clone(), vec![(Position(1), CatalogEvent::Advance)], OwedErase::none())?;
     assert_eq!(state.head().catalog().at(), Position(1));
     assert_eq!(state.cut(), cut);
-    assert!(state.install_head(records(), next, Vec::new(), None).is_err(), "the records follow an earlier cut");
+    assert!(state.install_head(records(), next, Vec::new(), OwedErase::none()).is_err(), "the records follow an earlier cut");
     Ok(())
 }
 

@@ -1,0 +1,108 @@
+{
+  "summary": "What an owner of a masking mark writes over the register that it read. No step moves a mark back or writes over a closed one, the entry that raises the mark is the next one, and a refusal says why. The write goes out by the area register_exchange, over the reading that the step judged.",
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/masking_mark.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "register_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::register_step::closing": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+    "proof::register_step::opening": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+    "proof::register_step::advancing": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+    "proof::laws::a_closed_mark_is_never_written": "verification/verus/mark_register/laws.rs",
+    "proof::laws::a_mark_never_falls": "verification/verus/mark_register/laws.rs",
+    "proof::laws::a_delayed_raise_stays_behind_the_close": "verification/verus/mark_register/laws.rs"
+  },
+  "controls": {
+    "a_raise_skips_the_erase_before": {
+      "defect": "The mark moves whatever the erase before was.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "!may_pass(held.erase, after) || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "function": "advancing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_counts_any_entry": {
+      "defect": "The number of the entry is not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": " || held.entries + 1 != number",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "function": "advancing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_mark_is_opened_again": {
+      "defect": "An ended database gets a new open mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "Some(held) if held.closed => Ruling::Refuse(MarkRefusal::Closed),",
+          "replace": "Some(held) if held.closed => Ruling::Write(MarkRegister { erase: held.erase, entries: held.entries, closed: false }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_close_forgets_the_mark": {
+      "defect": "The close writes a mark at no position.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "MarkRegister { erase: held.erase, entries: held.entries, closed: true }",
+          "replace": "MarkRegister { erase: None, entries: held.entries, closed: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "function": "closing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_lets_a_closed_mark_move": {
+      "defect": "The contract says nothing of a write over a closed mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "            &&& !held.closed\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mark_register/laws.rs",
+          "function": "a_closed_mark_is_never_written",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

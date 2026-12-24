@@ -8,13 +8,12 @@ use crate::bind::error;
 pub(crate) struct PlanIds {
     binder: Binder,
     next_symbol: u64,
-    next_rewrite_symbol: u64,
     next_parameter: usize,
 }
 
 impl PlanIds {
     pub(crate) fn new(next_parameter: usize) -> Self {
-        Self { binder: Binder::default(), next_symbol: 0, next_rewrite_symbol: 0, next_parameter }
+        Self { binder: Binder::default(), next_symbol: 0, next_parameter }
     }
 
     pub(crate) fn field(&mut self, name: impl Into<String>, qualifier: Option<String>, data_type: LogicalType) -> Result<Field> {
@@ -43,12 +42,6 @@ impl PlanIds {
     pub(crate) fn allocate_symbol(&mut self) -> Result<u64> {
         self.next_symbol = rtdb_value::counter::next_u64(self.next_symbol, || error("SQL symbol counter overflow"))?;
         Ok(self.next_symbol)
-    }
-
-    pub(crate) fn rewrite_symbol(&mut self) -> Result<String> {
-        let name = format!("_unnest_{}", self.next_rewrite_symbol);
-        self.next_rewrite_symbol = rtdb_value::counter::next_u64(self.next_rewrite_symbol, || error("SQL rewrite symbol counter overflow"))?;
-        Ok(name)
     }
 
     pub(crate) fn internal_parameter(&mut self) -> Result<usize> {

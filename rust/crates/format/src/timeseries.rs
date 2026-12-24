@@ -31,7 +31,7 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 
 pub use crate::packed_bits::PackedBits;
-use crate::{packed_cells::{Cuts, PackedCells}, time_rows::rows_within};
+use crate::{packed_cells::PackedCells, time_rows::rows_within};
 
 use crate::page_facts::{facts_of_known, flags_of};
 use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
@@ -39,6 +39,7 @@ use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod block_frame;
 mod column_frame;
+mod column_values;
 mod decode_charge;
 mod int_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -249,14 +250,7 @@ impl TimeSeriesColumn {
         let col = match value_type {
             TimeSeriesValueType::Int64 => {
                 row_per_byte(input)?;
-                let mut values = Vec::with_capacity(row_count);
-                let mut before = 0;
-                for _ in 0..row_count {
-                    let code = rtdb_value::varint::read_u128(&mut input, damaged)?;
-                    before = int_step::follow(before, code).ok_or_else(|| damaged("Int64 column value out of range"))?;
-                    values.push(before);
-                }
-                Self::Int64(values)
+                Self::Int64(column_values::read_integers(&mut input, row_count).map_err(|why| damaged(why.reason()))?)
             }
             TimeSeriesValueType::Float64 => {
                 let values = crate::alp::AlpBlock::selected(input, row_count, 0..row_count)?;
@@ -265,13 +259,7 @@ impl TimeSeriesColumn {
             }
             TimeSeriesValueType::Bytes | TimeSeriesValueType::Utf8 => {
                 row_per_byte(input)?;
-                let mut cuts = Cuts::new(row_count);
-                for _ in 0..row_count {
-                    let len = u32::try_from(rtdb_value::varint::read(&mut input, damaged)?)
-                        .map_err(|_| damaged("Variable-width cell length exceeds u32"))?;
-                    if !cuts.push(len) { return Err(damaged("Variable-width column offset overflow")); }
-                }
-                let cells = cuts.over(input).ok_or_else(|| damaged("Variable-width column byte length mismatch"))?;
+                let cells = column_values::read_cells(input, row_count).map_err(|why| damaged(why.reason()))?;
                 input = &[];
                 if value_type == TimeSeriesValueType::Utf8 {
                     Self::Utf8(TextCells::parse(cells)?)
@@ -280,7 +268,7 @@ impl TimeSeriesColumn {
                 }
             }
             TimeSeriesValueType::Bool => {
-                let bits = bits_from_le_bytes(input, row_count).ok_or_else(|| damaged("Bool column length mismatch"))?;
+                let bits = column_values::read_bits(input, row_count).ok_or_else(|| damaged("Bool column length mismatch"))?;
                 input = &[];
                 Self::Bool(bits)
             }
@@ -1367,7 +1355,7 @@ struct ColumnExtent<'a> {
 impl<'a> ColumnExtent<'a> {
     fn validity(&self, rows: usize) -> Result<Option<PackedBits>> {
         self.frame.validity
-            .map(|bytes| bits_from_le_bytes(bytes, rows)
+            .map(|bytes| column_values::read_bits(bytes, rows)
                 .ok_or_else(|| damaged("TimeSeriesBlock validity bitmap length differs from its rows")))
             .transpose()
     }
@@ -1573,12 +1561,6 @@ fn words_as_le_bytes(words: &[u64]) -> Vec<u8> {
         bytes.extend_from_slice(&w.to_le_bytes());
     }
     bytes
-}
-
-/// `len` bits in whole little-endian words, or `None` where `bytes` is longer or shorter. Bits past `len` are dropped.
-fn bits_from_le_bytes(bytes: &[u8], len: usize) -> Option<PackedBits> {
-    let (words, []) = bytes.as_chunks::<8>() else { return None; };
-    PackedBits::masked(words.iter().map(|word| u64::from_le_bytes(*word)).collect(), len)
 }
 
 pub(crate) fn invalid(message: impl std::fmt::Display) -> Anomaly {

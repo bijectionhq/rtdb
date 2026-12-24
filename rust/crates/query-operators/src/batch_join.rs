@@ -6,7 +6,7 @@ use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
 use std::{future::Future, pin::Pin, sync::Arc, sync::atomic::{AtomicU8, Ordering}};
 
 use rtdb_columnar::{BatchWork, JoinPositions, ProbeRuns};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_plan::{BinaryOp, Expr, JoinKind, extends_side};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
@@ -252,14 +252,13 @@ enum TableIndex {
 }
 
 struct Table {
-    batches: Vec<ColumnBatch>,
+    batches: PaidVec<ColumnBatch>,
     starts: Vec<usize>,
     index: TableIndex,
     anti_key_layout: Option<usize>,
     rows: usize,
     unmatched: Option<(Vec<AtomicU8>, Arc<MemoryReservation>)>,
     _starts: Arc<MemoryReservation>,
-    _inventory: Arc<MemoryReservation>,
 }
 
 struct HashedProbe<'a> {
@@ -344,8 +343,7 @@ impl DiskJoin {
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error);
             if self.table.is_none() {
                 let count = self.build.frames(part)?;
-                let reservation = memory.reserve(inventory(count)?)?;
-                let mut batches = Vec::with_capacity(count);
+                let mut batches = PaidVec::with_capacity(memory, count)?;
                 let mut rows = 0usize;
                 if let Some(stats) = &mut spec.spill_stats {
                     stats.replay.start_build_partition();
@@ -357,9 +355,9 @@ impl DiskJoin {
                         stats.replay.build_frame(batch.len);
                     }
                     rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
-                    batches.push(batch);
+                    batches.push(batch)?;
                 }
-                let mut table = spec.table(batches, rows, reservation)?;
+                let mut table = spec.table(batches, rows)?;
                 if spec.tracks_build() {
                     let charge = memory.reserve(rows)?;
                     let flags = (0..rows).map(|_| AtomicU8::new(1)).collect();
@@ -481,23 +479,18 @@ impl Spec {
         let mut build = layout.left.project_batches(build, &self.execution)?;
         let memory = Arc::clone(self.work.memory());
         let threshold = self.work.join_build_rows();
-        let mut batches = Vec::new();
+        let mut batches = PaidVec::new(&memory);
         let mut rows = 0usize;
-        let mut inventory = memory.reserve(256)?;
         while let Some(batch) = poll_nested_batch(build.as_mut()).await? {
             self.work.check_cancelled()?;
             batch.validate_readable(self.work.as_ref())?;
             rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
-            let bytes = batches.len().checked_add(1).and_then(|count| count.checked_mul(4 * std::mem::size_of::<ColumnBatch>()))
-                .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-            crate::sole(&mut inventory)?.grow_to(bytes)?;
-            batches.push(batch);
+            batches.push(batch)?;
             if i64::try_from(rows).map_or(true, |rows| rows > threshold) {
-                drop(inventory);
                 return self.spill_arrow(batches, build, probe, &layout).await.map(State::Disk);
             }
         }
-        let mut table = self.table(batches, rows, inventory)?;
+        let mut table = self.table(batches, rows)?;
         // A filter of the build keys is a conjunct of the condition on the probe side, which is the left one when swapped.
         let blooms = rtdb_plan::condition_moves(self.kind, self.swapped);
         let mut filters = PushdownBuilder::new(layout.condition.as_ref(), &layout.left.schema, &layout.right.original,
@@ -529,7 +522,7 @@ impl Spec {
         })
     }
 
-    fn table(&self, batches: Vec<ColumnBatch>, rows: usize, inventory: Arc<MemoryReservation>) -> Result<Table> {
+    fn table(&self, batches: PaidVec<ColumnBatch>, rows: usize) -> Result<Table> {
         let context = self.work.as_ref();
         let starts_bytes = batches.len().checked_mul(std::mem::size_of::<usize>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
         let reservation = context.memory().reserve(starts_bytes)?;
@@ -549,7 +542,7 @@ impl Spec {
             TableIndex::General(self.build_general_index(&batches, rows)?)
         };
         let anti_key_layout = self.anti_build_layout(&batches);
-        Ok(Table { batches, starts, index, anti_key_layout, rows, unmatched: None, _starts: reservation, _inventory: inventory })
+        Ok(Table { batches, starts, index, anti_key_layout, rows, unmatched: None, _starts: reservation })
     }
 
     fn build_general_index(&self, batches: &[ColumnBatch], rows: usize) -> Result<HashIndex> {
@@ -618,7 +611,7 @@ impl Spec {
     }
 
     async fn spill_arrow(
-        &mut self, held: Vec<ColumnBatch>, mut rest: BoxBatchCursor, probe: ProbeInput, layout: &JoinLayout,
+        &mut self, held: PaidVec<ColumnBatch>, mut rest: BoxBatchCursor, probe: ProbeInput, layout: &JoinLayout,
     ) -> Result<DiskJoin> {
         let context = self.work.as_ref();
         let mut build = BlockWriter::new(&layout.left.schema, context).await?;
@@ -1309,7 +1302,7 @@ fn gather_matches_with(
                 let (column, mut charge) = gather_build(position)?;
                 let bytes = column.retained_bytes()?;
                 let charge = crate::sole(&mut charge)?;
-                if bytes <= charge.bytes() { charge.shrink_to(bytes)?; } else { charge.grow_to(bytes)?; }
+                charge.settle_to(bytes)?;
                 lease.absorb(charge)?;
                 columns.push(column);
             }

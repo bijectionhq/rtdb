@@ -111,22 +111,64 @@ enum Decoded<V> {
     Tag(String),
 }
 
-#[derive(Default)]
-struct ReadAdmission(Option<Arc<MemoryReservation>>);
+/// The charge for the parse trees of a JSON text, which serde_json builds without asking for memory. One tree is there at a
+/// time, so the charge is for the largest. Outside the strings a bracket, a brace or a comma begins at most one item, and with
+/// the growth of its list an item takes at most eight slots; eight bytes for each byte of the text cover its strings and
+/// numbers. This covers the trees only. What is made from them is charged as it is made.
+fn json_trees(
+    text: &mut impl BufRead, io_error: fn(io::Error) -> Anomaly, memory: &Arc<MemoryBudget>,
+) -> Result<Arc<MemoryReservation>> {
+    let (mut largest, mut bytes, mut depth) = (0usize, 0usize, 0usize);
+    let (mut quoted, mut escaped) = (false, false);
+    loop {
+        let part = text.fill_buf().map_err(io_error)?;
+        if part.is_empty() { break; }
+        for &byte in part {
+            let mut item = false;
+            match byte {
+                _ if escaped => escaped = false,
+                b'\\' if quoted => escaped = true,
+                b'"' => quoted = !quoted,
+                _ if quoted => {}
+                b'[' | b'{' => {
+                    item = true;
+                    depth += 1;
+                }
+                b',' => item = true,
+                b']' | b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            bytes = bytes.checked_add(if item { 8 * size_of::<Packed>() + 8 } else { 8 }).ok_or_else(read_overflow)?;
+            if depth == 0 && matches!(byte, b']' | b'}') && !quoted {
+                largest = largest.max(bytes);
+                bytes = 0;
+            }
+        }
+        let read = part.len();
+        text.consume(read);
+    }
+    memory.reserve(largest.max(bytes).checked_add(512).ok_or_else(read_overflow)?)
+}
+
+/// The charge for what a decode allocates. Every decode has one, so nothing that a client sends is copied for free.
+struct ReadAdmission(Arc<MemoryReservation>);
 
 impl ReadAdmission {
-    fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self(Some(memory.reserve(4096)?)))
-    }
+    fn new(memory: &Arc<MemoryBudget>) -> Result<Self> { Ok(Self(memory.reserve(4096)?)) }
     fn items<T>(&mut self, count: usize) -> Result<()> {
         self.bytes(count.checked_mul(size_of::<T>()).ok_or_else(read_overflow)?)
     }
     fn bytes(&mut self, bytes: usize) -> Result<()> {
-        if let Some(reservation) = &mut self.0 {
-            let total = reservation.bytes().checked_add(bytes).ok_or_else(read_overflow)?;
-            Arc::get_mut(reservation)
-                .ok_or_else(|| invalid("A Transit decode shares its reservation"))?
-                .grow_to(total)?;
+        let total = self.0.bytes().checked_add(bytes).ok_or_else(read_overflow)?;
+        Arc::get_mut(&mut self.0).ok_or_else(|| invalid("A Transit decode shares its reservation"))?.grow_to(total)
+    }
+    /// Room for the next of `count` declared items. It grows with the items that were read, so a count that the input does not
+    /// keep claims nothing.
+    fn room<T>(&mut self, items: &mut Vec<T>, count: usize) -> Result<()> {
+        if items.len() == items.capacity() {
+            let next = (items.len() * 2).clamp(1, count.max(1));
+            self.items::<T>(next - items.len())?;
+            items.reserve_exact(next - items.len());
         }
         Ok(())
     }
@@ -148,9 +190,10 @@ struct ReadCache<V> {
 }
 
 impl<V: Clone> ReadCache<V> {
-    fn new() -> Self {
-        Self { slots: Vec::new(), next: 0, admission: ReadAdmission::default() }
+    fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { slots: Vec::new(), next: 0, admission: ReadAdmission::new(memory)? })
     }
+    /// A cached value again. It is a copy, and is charged as one.
     fn get(&mut self, index: usize) -> Result<Decoded<V>> {
         let entry = self
             .slots
@@ -160,7 +203,7 @@ impl<V: Clone> ReadCache<V> {
         Ok(entry.value.clone())
     }
     fn insert(&mut self, value: &Decoded<V>, clone_bytes: usize) -> Result<()> {
-        if self.slots.len() == self.slots.capacity() && self.slots.len() < CACHE_LIMIT && self.admission.0.is_some() {
+        if self.slots.len() == self.slots.capacity() && self.slots.len() < CACHE_LIMIT {
             let capacity = (self.slots.len() * 2).clamp(8, CACHE_LIMIT);
             self.admission.items::<CacheEntry<V>>(capacity)?;
             self.slots.try_reserve_exact(capacity - self.slots.len()).map_err(invalid)?;
@@ -194,7 +237,7 @@ enum Packed {
 
 #[cfg(test)]
 pub fn decode_msgpack(bytes: &[u8]) -> Result<TransitValue> {
-    unpack_value(packed_msgpack(bytes)?, false, &mut ReadCache::new(), 0, &mut WireValues)
+    decode_msgpack_in(bytes, &MemoryBudget::new(1 << 24)).map(|(value, _)| value)
 }
 
 /// Decodes one MessagePack value, admitting wire containers and cache expansion before allocation.
@@ -209,47 +252,27 @@ pub fn decode_msgpack_with_in<B: TransitReadBuilder>(
 ) -> Result<(B::Value, Arc<MemoryReservation>)> {
     let mut cursor = Cursor { input: Input::Slice(bytes), admission: ReadAdmission::new(memory)? };
     let packed = cursor.complete_value()?;
-    let mut cache = ReadCache { admission: ReadAdmission::new(memory)?, ..ReadCache::new() };
+    unpacked(packed, memory, builder)
+}
+
+/// The value of one parse tree, with the charge for all that it holds and for the cache that it was read with.
+fn unpacked<B: TransitReadBuilder>(
+    packed: Packed, memory: &Arc<MemoryBudget>, builder: &mut B,
+) -> Result<(B::Value, Arc<MemoryReservation>)> {
+    let mut cache = ReadCache::new(memory)?;
     let value = unpack_value(packed, false, &mut cache, 0, builder)?;
-    Ok((value, cache.admission.0.ok_or_else(|| invalid("A Transit decode lost its reservation"))?))
+    Ok((value, cache.admission.0))
 }
 
-#[cfg(test)]
-fn packed_msgpack(bytes: &[u8]) -> Result<Packed> {
-    Cursor { input: Input::Slice(bytes), admission: ReadAdmission::default() }.complete_value()
-}
-
-/// Decodes Transit JSON, retaining object entry order for Transit cache references.
-pub fn decode_json(bytes: &[u8]) -> Result<TransitValue> {
-    decode_json_with(bytes, &mut WireValues)
-}
-
-/// Admits one Transit JSON value and returns the charge for its decoded representation.
-pub fn decode_json_in(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(TransitValue, Arc<MemoryReservation>)> {
-    let (mut quoted, mut escaped, mut entries) = (false, false, 0usize);
-    for &byte in bytes {
-        match byte {
-            _ if escaped => escaped = false,
-            b'\\' if quoted => escaped = true,
-            b'"' => quoted = !quoted,
-            b'[' | b'{' | b',' if !quoted => entries += 1,
-            _ => {}
-        }
-    }
-    let packed_bound = entries
-        .checked_mul(8 * size_of::<Packed>())
-        .and_then(|bound| bound.checked_add(bytes.len().checked_mul(8)?))
-        .and_then(|bound| bound.checked_add(512))
-        .ok_or_else(read_overflow)?;
-    let _packed = memory.reserve(packed_bound)?;
-    let packed = packed_json(bytes)?;
-    let mut cache = ReadCache { admission: ReadAdmission(Some(memory.reserve(0)?)), ..ReadCache::new() };
-    let value = unpack_value(packed, false, &mut cache, 0, &mut WireValues)?;
-    Ok((value, cache.admission.0.ok_or_else(|| invalid("A Transit decode lost its reservation"))?))
-}
-
-pub fn decode_json_with<B: TransitReadBuilder>(bytes: &[u8], builder: &mut B) -> Result<B::Value> {
-    unpack_value(packed_json(bytes)?, false, &mut ReadCache::new(), 0, builder)
+/// Decodes one Transit JSON value and returns the charge for its decoded representation. Object entries keep their order for
+/// the references of the Transit cache.
+pub fn decode_json_with_in<B: TransitReadBuilder>(
+    bytes: &[u8],
+    memory: &Arc<MemoryBudget>,
+    builder: &mut B,
+) -> Result<(B::Value, Arc<MemoryReservation>)> {
+    let _trees = json_trees(&mut &*bytes, invalid, memory)?;
+    unpacked(packed_json(bytes)?, memory, builder)
 }
 
 fn packed_json(bytes: &[u8]) -> Result<Packed> {
@@ -260,16 +283,13 @@ fn packed_json(bytes: &[u8]) -> Result<Packed> {
 }
 
 /// Reads consecutive top-level values, resetting Transit cache indices for each value.
-pub fn decode_json_sequence(bytes: &[u8]) -> Result<Vec<TransitValue>> {
-    decode_json_sequence_with(bytes, &mut WireValues)
-}
-
-pub fn decode_json_sequence_with<B: TransitReadBuilder>(bytes: &[u8], builder: &mut B) -> Result<Vec<B::Value>> {
+pub fn decode_json_sequence(
+    bytes: &[u8], memory: &Arc<MemoryBudget>,
+) -> Result<Vec<(TransitValue, Arc<MemoryReservation>)>> {
+    let _trees = json_trees(&mut &*bytes, invalid, memory)?;
     serde_json::Deserializer::from_slice(bytes)
         .into_iter::<JsonPacked>()
-        .map(|packed| {
-            unpack_value(packed.map_err(|error| json_parse(bytes, error))?.0, false, &mut ReadCache::new(), 0, builder)
-        })
+        .map(|packed| unpacked(packed.map_err(|error| json_parse(bytes, error))?.0, memory, &mut WireValues))
         .collect()
 }
 
@@ -294,29 +314,34 @@ fn json_sequence_error(error: serde_json::Error, offending: Option<u8>) -> Anoma
 }
 
 /// Reads consecutive top-level values; a truncated trailing value is an error.
-pub fn decode_msgpack_sequence(bytes: &[u8]) -> Result<Vec<TransitValue>> {
-    decode_msgpack_sequence_with(bytes, &mut WireValues)
-}
-
-pub fn decode_msgpack_sequence_with<B: TransitReadBuilder>(bytes: &[u8], builder: &mut B) -> Result<Vec<B::Value>> {
-    let mut cursor = Cursor { input: Input::Slice(bytes), admission: ReadAdmission::default() };
+pub fn decode_msgpack_sequence(
+    bytes: &[u8], memory: &Arc<MemoryBudget>,
+) -> Result<Vec<(TransitValue, Arc<MemoryReservation>)>> {
+    let mut cursor = Cursor { input: Input::Slice(bytes), admission: ReadAdmission::new(memory)? };
     let mut values = Vec::new();
-    cursor.visit_sequence(builder, |value| values.push(value))?;
+    cursor.visit_sequence(memory, &mut WireValues, |value, charge| values.push((value, charge)))?;
     Ok(values)
 }
 
-/// Visits each top-level JSON value under a fresh Transit cache.
+/// Visits each top-level JSON value under a fresh Transit cache, with the charge for it. serde_json refuses
+/// nesting beyond 128.
 pub fn visit_json_sequence_with<B: TransitReadBuilder>(
     mut reader: impl BufRead + Seek,
     io_error: fn(io::Error) -> Anomaly,
+    memory: &Arc<MemoryBudget>,
     builder: &mut B,
-    mut visit: impl FnMut(B::Value),
+    mut visit: impl FnMut(B::Value, Arc<MemoryReservation>),
 ) -> Result<()> {
     let start = reader.stream_position().map_err(io_error)?;
+    let _trees = json_trees(&mut reader, io_error, memory)?;
+    reader.seek(SeekFrom::Start(start)).map_err(io_error)?;
     let decoded = (|| -> Result<Option<serde_json::Error>> {
         for packed in serde_json::Deserializer::from_reader(&mut reader).into_iter::<JsonPacked>() {
             match packed {
-                Ok(packed) => visit(unpack_value(packed.0, false, &mut ReadCache::new(), 0, builder)?),
+                Ok(packed) => {
+                    let (value, charge) = unpacked(packed.0, memory, builder)?;
+                    visit(value, charge);
+                }
                 Err(error) => return Ok(Some(error)),
             }
         }
@@ -340,19 +365,20 @@ pub fn visit_json_sequence_with<B: TransitReadBuilder>(
     Err(json_sequence_error(error, marker))
 }
 
-/// Visits one MessagePack value at a time within a known input length.
+/// Visits one MessagePack value at a time within a known input length, with the charge for it.
 pub fn visit_msgpack_sequence_with<B: TransitReadBuilder>(
     mut reader: impl Read,
     length: usize,
     io_error: fn(io::Error) -> Anomaly,
+    memory: &Arc<MemoryBudget>,
     builder: &mut B,
-    visit: impl FnMut(B::Value),
+    visit: impl FnMut(B::Value, Arc<MemoryReservation>),
 ) -> Result<()> {
     Cursor {
         input: Input::Stream { reader: &mut reader, remaining: length, io_error },
-        admission: ReadAdmission::default(),
+        admission: ReadAdmission::new(memory)?,
     }
-    .visit_sequence(builder, visit)
+    .visit_sequence(memory, builder, visit)
 }
 
 /// Encodes Transit JSON with array maps and top-level quoting.
@@ -662,7 +688,7 @@ fn string_value<B: TransitReadBuilder>(
     let clone_bytes = value
         .len()
         .checked_mul(2)
-        .and_then(|bytes| bytes.checked_add(size_of::<B::Value>()))
+        .and_then(|bytes| bytes.checked_add(2 * size_of::<B::Value>()))
         .ok_or_else(read_overflow)?;
     cache.admission.bytes(clone_bytes)?;
     let decoded = if let Some(tag) = value.strip_prefix("~#") {
@@ -880,9 +906,14 @@ impl<'a> Cursor<'a> {
         Ok(value)
     }
 
-    fn visit_sequence<B: TransitReadBuilder>(&mut self, builder: &mut B, mut visit: impl FnMut(B::Value)) -> Result<()> {
+    fn visit_sequence<B: TransitReadBuilder>(
+        &mut self, memory: &Arc<MemoryBudget>, builder: &mut B, mut visit: impl FnMut(B::Value, Arc<MemoryReservation>),
+    ) -> Result<()> {
         while self.remaining() != 0 {
-            visit(unpack_value(self.value(0)?, false, &mut ReadCache::new(), 0, builder)?);
+            let (value, charge) = unpacked(self.value(0)?, memory, builder)?;
+            // The tree of this value is gone, and the next one is charged from the start.
+            self.admission = ReadAdmission::new(memory)?;
+            visit(value, charge);
         }
         Ok(())
     }
@@ -928,6 +959,7 @@ impl<'a> Cursor<'a> {
                 text.to_owned()
             }
             Input::Stream { reader, remaining, io_error } => {
+                self.admission.bytes(len)?;
                 let mut bytes = vec![0; len];
                 reader.read_exact(&mut bytes).map_err(*io_error)?;
                 *remaining -= len;
@@ -941,15 +973,13 @@ impl<'a> Cursor<'a> {
         if count > self.remaining() {
             return Err(invalid("MessagePack array exceeds its input"));
         }
-        self.admission.items::<Packed>(count)?;
         let mut values = Vec::new();
         for _ in 0..count {
-            if values.len() == values.capacity() {
-                let next = (values.len() * 2).clamp(1, count);
-                values.reserve_exact(next - values.len());
-            }
+            self.admission.room(&mut values, count)?;
             let tag = self.tag(depth + 1)?;
             if matches!(tag, 0xca | 0xcb) {
+                // A run of floats is one item, and grows by itself.
+                self.admission.items::<Packed>(1)?;
                 let value = self.float(tag)?;
                 push_float(&mut values, value);
             } else {
@@ -966,9 +996,9 @@ impl<'a> Cursor<'a> {
         if count > self.remaining() / 2 {
             return Err(invalid("MessagePack map exceeds its input"));
         }
-        self.admission.items::<(Packed, Packed)>(count)?;
-        let mut entries = Vec::with_capacity(count);
+        let mut entries = Vec::new();
         for _ in 0..count {
+            self.admission.room(&mut entries, count)?;
             entries.push((self.value(depth + 1)?, self.value(depth + 1)?));
         }
         Ok(Packed::Map(entries))

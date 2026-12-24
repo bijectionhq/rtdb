@@ -672,7 +672,7 @@ impl ErasureView<'_> {
     /// The erase whose mark has to stand before `owed` is entered: the one that its notice names, or a newer one that the
     /// reader took. The notice names none where the state was opened from a root above that erase. An erase that only the
     /// catalog names is not asked for: it may never have had an entry, and then no later erase could be entered.
-    fn entered_after(&self, owed: &rtdb_catalog::OwedNotice) -> Option<u64> {
+    fn entered_after(&self, owed: &rtdb_catalog::Erase<rtdb_catalog::OwedNotice>) -> Option<u64> {
         decision::entered_after(owed.at().0, self.newest_read_entry(), owed.after().map(|after| after.0))
     }
 
@@ -909,7 +909,7 @@ impl ErasureView<'_> {
         Ok(())
     }
 
-    fn owed_at(&self, position: u64) -> Result<&rtdb_catalog::OwedNotice> {
+    fn owed_at(&self, position: u64) -> Result<&rtdb_catalog::Erase<rtdb_catalog::OwedNotice>> {
         self.database.require_prefix()?.transactions.owed_notice().filter(|owed| owed.at().0 == position)
             .ok_or_else(|| Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no ledger notice")))
     }

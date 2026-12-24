@@ -321,7 +321,7 @@ impl SpilledBlocks {
                     writer.write_columns(selected, Arc::clone(&self.schema.logical), memory).await?;
                 }
                 let lease = crate::sole(&mut reservation)?;
-                lease.grow_to(lease.bytes().checked_add(4 * size_of::<SpillPosition>()).ok_or_else(size_error)?)?;
+                lease.extend(4 * size_of::<SpillPosition>())?;
                 offsets.push(at);
             }
         }

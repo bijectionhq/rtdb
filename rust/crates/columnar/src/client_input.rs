@@ -1,4 +1,4 @@
-//! What SQL refuses in a parameter or an Arrow batch of a client. Neither Arrow nor the value checks it.
+//! What is refused in a parameter or an Arrow batch of a client. Neither Arrow nor the value checks it.
 
 use arrow_array::{ArrayRef, cast::AsArray, types::{UInt8Type, UInt16Type, UInt32Type, UInt64Type}};
 use arrow_schema::{DataType, Fields};
@@ -19,7 +19,7 @@ pub fn validate_client_columns<'a>(fields: &Fields, columns: impl IntoIterator<I
     })
 }
 
-/// Refuses an SQL parameter that holds an unsigned integer above the largest signed integer of its width.
+/// Refuses a parameter of an SQL or XTQL statement that holds an unsigned integer above the largest signed integer of its width.
 pub fn validate_client_parameters(parameters: &[Value]) -> Result<()> {
     parameters.iter().enumerate().try_for_each(|(index, parameter)| match lost_unsigned(parameter) {
         Some((value, width)) => Err(unsigned_range(&format!("Parameter {}", index + 1), value, width)),

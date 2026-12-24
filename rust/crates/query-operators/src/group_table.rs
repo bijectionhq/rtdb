@@ -429,9 +429,7 @@ impl GroupTable {
     pub(crate) fn sync_reservation(&mut self) -> Result<()> {
         let bytes = self.retained_bytes();
         let lease = crate::sole(&mut self.reservation)?;
-        if bytes > lease.bytes() {
-            lease.grow_to(bytes)?;
-        }
+        lease.cover(bytes)?;
         Ok(())
     }
 

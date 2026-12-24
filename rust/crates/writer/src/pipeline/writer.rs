@@ -1,3 +1,4 @@
+mod asked;
 mod beacon_step;
 mod park_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -1389,7 +1390,8 @@ impl WriterHandle {
 
     /// The refusal of a request the actor never received.
     fn unsent(&self) -> Anomaly {
-        if self.ended.load(std::sync::atomic::Ordering::Acquire) { no_writer() } else { pipeline_closed() }
+        let ended = self.ended.load(std::sync::atomic::Ordering::Acquire);
+        asked::told(asked::Loss::Unsent { ended }, no_writer, pipeline_closed, outcome_unknown)
     }
 
     pub async fn fence_for_move(&self, basis: super::MoveBasis) -> Result<super::FencedForMove> {
@@ -1414,7 +1416,7 @@ impl WriterHandle {
 
     async fn control<T>(&self, control: impl FnOnce(Reply<T>) -> Control) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.control.send(control(reply)).await.map_err(|_| self.unsent())?;
+        self.control.send(asked::handed(reply, control)).await.map_err(|_| self.unsent())?;
         result.await.map_err(|_| pipeline_closed())?
     }
 
@@ -1468,13 +1470,14 @@ impl WriterHandle {
     }
     async fn request<T>(&self, submission: impl FnOnce(Reply<T>) -> Submission) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        let submission = submission(reply);
-        let publishes = matches!(&submission, Submission::AfterCut(control)
-            if matches!(control.as_ref(), ports::AfterCutControl::PublishParts { .. }));
+        self.answered(asked::step(reply, submission), result).await
+    }
+
+    /// Queues a submission and waits for its answer. The submission says what a lost answer leaves unknown.
+    async fn answered<T>(&self, queued: asked::Queued<Submission>, result: oneshot::Receiver<Result<T>>) -> Result<T> {
+        let (submission, asked) = queued.split();
         self.input.send(submission).await.map_err(|_| self.unsent())?;
-        result.await.map_err(|_| {
-            if publishes { interrupted(pipeline_closed()) } else { pipeline_closed() }
-        })?
+        result.await.map_err(|_| asked::told(asked::Loss::Unanswered(asked), no_writer, pipeline_closed, outcome_unknown))?
     }
 }
 
@@ -4207,6 +4210,9 @@ fn interrupted(error: Anomaly) -> Anomaly {
 pub(super) fn order_error(message: &str) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
 }
+
+/// The refusal of a write that the writer took and never answered.
+fn outcome_unknown() -> Anomaly { interrupted(pipeline_closed()) }
 
 pub fn pipeline_closed() -> Anomaly {
     Anomaly::from_code(

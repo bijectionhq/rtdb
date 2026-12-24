@@ -13,8 +13,7 @@ pub(crate) mod float_frame;
 mod page_codes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod stream;
-use code_frame::{Misread, Packed, unpack};
-pub(crate) use code_frame::pack;
+pub(crate) use code_frame::{Misread as Unpacked, pack, unpack};
 pub(crate) use page_codes::{ROWS, above, apart_of, code_rows, exceptions_of, raised, rows_of, run_end, width_of};
 use stream::{CHECK, read_envelope};
 pub(crate) use stream::begin;
@@ -35,14 +34,10 @@ pub(crate) fn open<'a>(bytes: &'a [u8], magic: &[u8; 4]) -> Result<(usize, &'a [
     Ok((count, stream.body))
 }
 
-fn truncated() -> Anomaly { damaged("Truncated series page") }
-
-/// The bytes of the next `count` codes at `width`.
-pub(crate) fn packed<'a>(input: &mut &'a [u8], count: usize, width: u8) -> Result<Packed<'a>> {
-    match unpack(input, count, width) {
-        Ok(packed) => Ok(packed),
-        Err(Misread::Shape) => Err(damaged("Invalid series bit width or page length")),
-        Err(Misread::Truncated) => Err(truncated()),
-        Err(Misread::Padding) => Err(damaged("Nonzero series padding")),
-    }
+pub(crate) fn unpacked(why: Unpacked) -> Anomaly {
+    damaged(match why {
+        Unpacked::Shape => "Invalid series bit width or page length",
+        Unpacked::Truncated => "Truncated series page",
+        Unpacked::Padding => "Nonzero series padding",
+    })
 }

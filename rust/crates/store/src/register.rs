@@ -2,8 +2,9 @@
 //!
 //! `rtdb-store::register` owns only the generic primitive:
 //! - format-versioned JSON envelope and decode refusal,
-//! - [`Tagged<T>`], [`Register<T>`], create-once, bounded [`Register::update`] and
-//!   [`Register::cas_update`] ending in [`UpdateOutcome::Contended`], and tagged delete,
+//! - [`Tagged<T>`], [`Register<T>`], create-once and tagged delete,
+//! - [`Register::exchange`], the one way to change a record by a rule: read it, let a step rule on it, and write over
+//!   exactly that reading. [`Register::update`] and [`Register::cas_update`] are older forms over the same loop,
 //! - [`RegisterFamily`] declarations whose constructors are the sole key builders, emitting
 //!   `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment,
 //! - key-bounds checks and macro-built [`Owner`] segments so cross-owner collisions cannot be
@@ -27,7 +28,12 @@ use rtdb_blob::{
     memory::MemoryBlobStore,
 };
 
+mod family;
+pub use family::{GrantClass, Owner, RegisterFamily, ScopeKind};
+mod exchange;
 mod write_discipline;
+pub use exchange::{Attempts, Ruling};
+use exchange::{After, Judged, Landing, Proposal, Rounds, judge};
 pub use write_discipline::WriteDiscipline;
 
 /// Default upper bound on CAS retry attempts before returning [`UpdateOutcome::Contended`].
@@ -91,24 +97,6 @@ impl fmt::Display for Db {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0.simple()) }
 }
 
-/// The durable `<owner>` key segment of a [`RegisterFamily`], declared by [`register_owner!`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Owner {
-    segment: &'static str,
-}
-
-impl Owner {
-    /// Internal constructor used only by [`register_owner!`].
-    #[doc(hidden)]
-    pub const fn __from_macro_segment(segment: &'static str) -> Self {
-        Self { segment }
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        self.segment
-    }
-}
-
 impl fmt::Display for Owner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.segment)
@@ -127,77 +115,9 @@ macro_rules! register_owner {
     };
 }
 
-/// Scope kind leading every register key: `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ScopeKind {
-    Pool,
-    Cell,
-    Domain,
-}
-
-impl ScopeKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pool => "pool",
-            Self::Cell => "cell",
-            Self::Domain => "domain",
-        }
-    }
-}
-
 impl fmt::Display for ScopeKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
-    }
-}
-
-/// IAM grant class carried in every register key so Terraform writes one statement per
-/// `(role, scope kind, class)` without enumerating families (T45).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum GrantClass {
-    /// Process-owned key confined by a principal-tag IAM variable (e.g. member presence). Control may replace the value
-    /// it observed, and neither creates nor deletes one.
-    SelfOwned,
-    /// Pool-scoped create-only records (e.g. pool domain binding, immutable index pages).
-    PoolCreateOnly,
-    /// Pool-scoped CAS and deletable records (e.g. due reports, receipts, names).
-    PoolMutable,
-        /// Cell-scoped create-only records (e.g. route/birth claims, terminal and quarantine evidence).
-    CellCreateOnly,
-    /// Cell-scoped CAS and deletable records written by pool nodes (e.g. census fence).
-    CellMutable,
-    /// Cell-scoped admin-managed records (e.g. routes/named operator swaps, grant roots).
-    CellAdmin,
-    /// Cell-scoped immutable trust facts created by Control and read by writers.
-    CellTrustCreateOnly,
-    /// Cell-scoped register contents accessible only through Control.
-    CellControlOnly,
-    /// Domain-scoped CAS and deletable records (e.g. masking marks, placed reclaim).
-    DomainMutable,
-}
-
-impl GrantClass {
-    pub const fn scope_kind(self) -> ScopeKind {
-        match self {
-            Self::SelfOwned | Self::PoolCreateOnly | Self::PoolMutable => ScopeKind::Pool,
-            Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly => ScopeKind::Cell,
-            Self::CellControlOnly => ScopeKind::Cell,
-            Self::DomainMutable => ScopeKind::Domain,
-        }
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::SelfOwned => "self",
-            Self::PoolCreateOnly => "pool-create",
-            Self::PoolMutable => "pool-mutable",
-            Self::CellCreateOnly => "cell-create",
-            Self::CellMutable => "cell-mutable",
-            Self::CellAdmin => "cell-admin",
-            Self::CellTrustCreateOnly => "cell-trust-create",
-            Self::CellControlOnly => "cell-control",
-            Self::DomainMutable => "domain-mutable",
-        }
     }
 }
 
@@ -207,38 +127,7 @@ impl fmt::Display for GrantClass {
     }
 }
 
-/// Declared register family: scope kind, grant class, write discipline, durable owner, family name
-/// and envelope format version.
-///
-/// Its [`key`](Self::key) and [`prefix`](Self::prefix) methods are the sole key builders, emitting
-/// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RegisterFamily {
-    grant_class: GrantClass,
-    write_discipline: WriteDiscipline,
-    owner: Owner,
-    family: &'static str,
-    format: u32,
-}
-
 impl RegisterFamily {
-    pub const fn new(
-        grant_class: GrantClass,
-        write_discipline: WriteDiscipline,
-        owner: Owner,
-        family: &'static str,
-        format: u32,
-    ) -> Self {
-        Self { grant_class, write_discipline, owner, family, format }
-    }
-
-    pub const fn scope_kind(self) -> ScopeKind { self.grant_class.scope_kind() }
-    pub const fn grant_class(self) -> GrantClass { self.grant_class }
-    pub const fn write_discipline(self) -> WriteDiscipline { self.write_discipline }
-    pub const fn owner(self) -> Owner { self.owner }
-    pub const fn family(self) -> &'static str { self.family }
-    pub const fn format(self) -> u32 { self.format }
-
     /// Builds one validated register key under this family:
     /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>[/<suffix>...]`.
     pub fn key(self, scope: &str, suffix: &[&str]) -> Result<RegisterKey> {
@@ -375,6 +264,15 @@ impl WriteId {
 
     pub const fn as_uuid(self) -> uuid::Uuid {
         self.0
+    }
+
+    /// A fresh identity that differs from the one it takes the place of.
+    fn after(replaced: Self) -> Self {
+        let mut write = Self::fresh();
+        while write == replaced {
+            write = Self::fresh();
+        }
+        write
     }
 }
 
@@ -754,6 +652,89 @@ impl<T> UpdateOutcome<T> {
     }
 }
 
+/// Where one record of the store stands, and how it is written.
+#[derive(Clone, Copy, Debug)]
+pub struct RecordPlace<'a> {
+    pub key: &'a str,
+    pub format: u32,
+    /// It decides what a read-back proves of a write whose answer was lost.
+    pub discipline: WriteDiscipline,
+}
+
+/// How one [`Register::exchange`] ended. The caller answers each case, a write without an answer too.
+#[must_use]
+#[derive(Clone, Debug, PartialEq)]
+pub enum Exchanged<T, R> {
+    /// The value that the step gave stands in the record that it judged.
+    Written(Tagged<T>),
+    /// The step kept the record. This is the reading it was shown.
+    Kept(Option<Tagged<T>>),
+    /// The step refused, and this exchange wrote nothing.
+    Refused(R),
+    /// The record changed under every attempt, and this exchange wrote nothing.
+    Contended,
+    /// The write has no answer, and a read-back does not settle it. It may have landed, or may land yet. Nobody may be told
+    /// that it did not. [`unsettled`] is the anomaly that says so.
+    Unsettled,
+}
+
+impl<T> Exchanged<T, Anomaly> {
+    /// The ending as an [`UpdateOutcome`]. A refusal is the step's error, and an unsettled write is an `OUTCOME_UNKNOWN` error.
+    pub fn into_update(self, key: &RegisterKey) -> Result<UpdateOutcome<T>> {
+        match self {
+            Self::Written(written) => Ok(UpdateOutcome::Applied(written)),
+            Self::Kept(held) => Ok(UpdateOutcome::Unchanged(held)),
+            Self::Refused(refusal) => Err(refusal),
+            Self::Contended => Ok(UpdateOutcome::Contended),
+            Self::Unsettled => Err(unsettled(key.as_str())),
+        }
+    }
+}
+
+/// The anomaly of a write that may have landed.
+pub fn unsettled(key: &str) -> Anomaly {
+    Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, format!("{key} register update outcome is unsettled"))
+}
+
+/// What the settlement law says of a write whose answer was lost, once the record was read back at `shown`.
+fn settled_landing(settlement: TaggedSettlement, shown: Option<Tag>) -> Landing<Tag> {
+    match (settlement, shown) {
+        (TaggedSettlement::Landed, Some(tag)) => Landing::Landed(tag),
+        (TaggedSettlement::Lost, _) => Landing::NotLanded,
+        // The law lands no write that nothing shows. Such an answer would prove nothing.
+        (TaggedSettlement::Landed, None) | (TaggedSettlement::Resend | TaggedSettlement::Superseded, _) => Landing::Unknown,
+    }
+}
+
+/// One send of a proposal: what it replaces, its own identity, and the bytes that carry both.
+struct Offer {
+    precondition: WritePrecondition,
+    write: WriteId,
+    bytes: Bytes,
+}
+
+impl Offer {
+    fn of<T: Serialize>(place: RecordPlace<'_>, proposal: &Proposal<T, Identified<T>>) -> Result<Self> {
+        let (precondition, write) = match proposal.over() {
+            None => (WritePrecondition::Absent, WriteId::fresh()),
+            Some(held) => {
+                check_replace(place.discipline)?;
+                (held.as_precondition(), WriteId::after(held.write))
+            }
+        };
+        let bytes = Bytes::from(encode_envelope_with_id(place.format, write, proposal.next())?);
+        Ok(Self { precondition, write, bytes })
+    }
+}
+
+fn check_replace(discipline: WriteDiscipline) -> Result<()> {
+    if discipline.allows_replace() {
+        Ok(())
+    } else {
+        Err(Anomaly::from_code(crate::errors::WRITE_DISCIPLINE, "Register family prohibits replacement"))
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Envelope<T> {
@@ -925,6 +906,77 @@ impl RegisterStore {
         }
     }
 
+    /// Changes the record at `place` by the rule of `step`, which sees each reading and nothing else.
+    ///
+    /// The step runs once for each reading. A write goes out over exactly the reading that the step was shown. One that did
+    /// not land is judged again over a new reading, as `attempts` allows. One whose answer was lost is read back and settled
+    /// by its [`WriteId`], and [`Exchanged::Unsettled`] says that this could not tell. An error says that this exchange wrote
+    /// nothing: a read failed before any write, or the store refused one.
+    pub async fn exchange<T: Serialize + DeserializeOwned, R>(
+        &self, place: RecordPlace<'_>, attempts: Attempts, mut step: impl FnMut(Option<&T>) -> Ruling<T, R>,
+    ) -> Result<Exchanged<T, R>> {
+        let mut rounds = Rounds::begin(attempts);
+        loop {
+            let held = self.read_record::<T>(place).await?;
+            let judged = judge(held, |held: Option<&Identified<T>>| step(held.map(|held| &held.value)));
+            let proposal = match judged {
+                Judged::Kept(held) => return Ok(Exchanged::Kept(held.map(Identified::into_tagged))),
+                Judged::Refused(refusal) => return Ok(Exchanged::Refused(refusal)),
+                Judged::Write(proposal) => proposal,
+            };
+            let offer = Offer::of(place, &proposal)?;
+            if rtdb_effects::buggify!("store::race_prepared_cas") {
+                rtdb_effects::yield_now().await;
+            }
+            let landing = self.offer::<T>(place, offer).await?;
+            match proposal.answered(landing, &mut rounds) {
+                After::Written { value, at } => return Ok(Exchanged::Written(Tagged { value, tag: at })),
+                After::JudgeAgain { pause_micros } => tokio::time::sleep(Duration::from_micros(pause_micros)).await,
+                After::Contended => return Ok(Exchanged::Contended),
+                After::Unsettled => return Ok(Exchanged::Unsettled),
+            }
+        }
+    }
+
+    async fn read_record<T: DeserializeOwned>(&self, place: RecordPlace<'_>) -> Result<Option<Identified<T>>> {
+        match self.get_tagged(place.key).await? {
+            None => Ok(None),
+            Some((bytes, tag)) => {
+                let (value, write) = decode_envelope_with_id(place.format, &bytes)?;
+                Ok(Some(Identified { value, tag, write }))
+            }
+        }
+    }
+
+    /// Sends one offer once, and says what became of it. An error says that it did not land.
+    async fn offer<T: DeserializeOwned>(&self, place: RecordPlace<'_>, offer: Offer) -> Result<Landing<Tag>> {
+        let Offer { precondition, write, bytes } = offer;
+        let reply = match &precondition {
+            WritePrecondition::Absent => self.create(place.key, bytes).await,
+            WritePrecondition::Matches { tag, .. } => self.replace(place.key, tag, bytes).await,
+        };
+        if rtdb_effects::buggify!("store::delay_cas_ack") {
+            rtdb_effects::yield_now().await;
+        }
+        match reply {
+            Ok(CasOutcome::Applied(tag)) => Ok(Landing::Landed(tag)),
+            Ok(CasOutcome::Conflict) => Ok(Landing::NotLanded),
+            Err(error) if is_outcome_unknown(&error) => {
+                if rtdb_effects::buggify!("store::delay_write_settlement") {
+                    rtdb_effects::yield_now().await;
+                }
+                // A read-back that fails leaves the write as unknown as it was.
+                let Ok(shown) = self.read_record::<T>(place).await else { return Ok(Landing::Unknown) };
+                let shown = shown.map(|shown| (shown.tag, shown.write));
+                let settlement = settle_identified(
+                    place.discipline, &precondition, write, shown.as_ref().map(|(tag, write)| (tag, *write)),
+                );
+                Ok(settled_landing(settlement, shown.map(|(tag, _)| tag)))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Removes the register's current value, or confirms it absent: a value replaced between the read and the tagged
     /// delete stands.
     pub async fn delete(&self, key: &str) -> Result<()> {
@@ -1070,6 +1122,10 @@ impl<T> Register<T> {
         Ok(())
     }
 
+    fn place<'a>(&self, key: &'a RegisterKey) -> RecordPlace<'a> {
+        RecordPlace { key: key.as_str(), format: self.family.format, discipline: self.family.write_discipline }
+    }
+
     fn require_delete(&self) -> Result<()> {
         if self.family.write_discipline.allows_delete() {
             Ok(())
@@ -1079,11 +1135,7 @@ impl<T> Register<T> {
     }
 
     fn require_replace(&self) -> Result<()> {
-        if self.family.write_discipline.allows_replace() {
-            Ok(())
-        } else {
-            Err(Anomaly::from_code(crate::errors::WRITE_DISCIPLINE, "Register family prohibits replacement"))
-        }
+        check_replace(self.family.write_discipline)
     }
 
     pub async fn delete(&self, key: &RegisterKey) -> Result<()> {
@@ -1187,13 +1239,7 @@ impl<T> Register<T> {
 impl<T: DeserializeOwned> Register<T> {
     pub async fn read_identified(&self, key: &RegisterKey) -> Result<Option<Identified<T>>> {
         self.check_family(key.1)?;
-        match self.store.get_tagged(key.as_str()).await? {
-            None => Ok(None),
-            Some((bytes, tag)) => {
-                let (value, write) = decode_envelope_with_id(self.family.format, &bytes)?;
-                Ok(Some(Identified { value, tag, write }))
-            }
-        }
+        self.store.read_record(self.place(key)).await
     }
 
     pub async fn read(&self, key: &RegisterKey) -> Result<Option<Tagged<T>>> {
@@ -1291,10 +1337,7 @@ impl<T: Serialize> Register<T> {
     pub fn prepare_replace(&self, key: &RegisterKey, observed: &Identified<T>, value: &T) -> Result<PreparedWrite<T>> {
         self.check_family(key.1)?;
         self.require_replace()?;
-        let mut write = WriteId::fresh();
-        while write == observed.write {
-            write = WriteId::fresh();
-        }
+        let write = WriteId::after(observed.write);
         let bytes = Bytes::from(encode_envelope_with_id(self.family.format, write, value)?);
         Ok(PreparedWrite {
             key: key.clone(),
@@ -1383,56 +1426,27 @@ impl<T: Serialize> Register<T> {
 }
 
 impl<T: Serialize + DeserializeOwned> Register<T> {
-    /// Bounded read-modify-write CAS loop. Stops after `max_attempts` conflicts and returns
-    /// [`UpdateOutcome::Contended`]; never loops forever.
-    ///
-    /// Uses [`PreparedWrite`] (`WriteId` + [`MutationSends`]) so a lost reply whose exact write
-    /// landed settles [`UpdateOutcome::Applied`] via read-back, a definite `CreateOnly` loss
-    /// retries within budget, and any unsettled (`Pending`, `Unknown`, or interrupted read-back)
-    /// write returns `OUTCOME_UNKNOWN` without silently re-sending or dropping `WriteId`.
+    /// Changes the record under `key` by the rule of `step`: [`RegisterStore::exchange`] in this family.
+    pub async fn exchange<R>(
+        &self, key: &RegisterKey, attempts: Attempts, step: impl FnMut(Option<&T>) -> Ruling<T, R>,
+    ) -> Result<Exchanged<T, R>> {
+        self.check_family(key.1)?;
+        self.store.exchange(self.place(key), attempts, step).await
+    }
+
+    /// [`Self::exchange`] with at most `max_attempts` offers, for a step whose refusals are anomalies. A write that stays
+    /// unsettled is an `OUTCOME_UNKNOWN` error.
     pub async fn update(
         &self,
         key: &RegisterKey,
         max_attempts: usize,
         mut step: impl FnMut(Option<&T>) -> Result<UpdateAction<T>>,
     ) -> Result<UpdateOutcome<T>> {
-        let budget = max_attempts.max(1);
-        for attempt in 0..budget {
-            let current = self.read_identified(key).await?;
-            match step(current.as_ref().map(|identified| &identified.value))? {
-                UpdateAction::Noop => {
-                    return Ok(UpdateOutcome::Unchanged(current.map(Identified::into_tagged)));
-                }
-                UpdateAction::Write(next) => {
-                    let mut prepared = self.prepare_cas(key, current.as_ref(), &next)?;
-                    if rtdb_effects::buggify!("store::race_prepared_cas") {
-                        rtdb_effects::yield_now().await;
-                    }
-                    match self.send(&mut prepared).await? {
-                        SendOutcome::Applied(tag) => {
-                            return Ok(UpdateOutcome::Applied(Tagged { value: next, tag }));
-                        }
-                        SendOutcome::NotApplied => {}
-                        SendOutcome::Unknown => match self.settle(&prepared).await? {
-                            WriteSettlement::Applied(landed) => {
-                                return Ok(UpdateOutcome::Applied(landed.into_tagged()));
-                            }
-                            WriteSettlement::NotApplied(_) => {}
-                            WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) => {
-                                return Err(Anomaly::from_code(
-                                    crate::errors::OUTCOME_UNKNOWN,
-                                    format!("{key} register update outcome is unsettled"),
-                                ));
-                            }
-                        },
-                    }
-                    if attempt + 1 < budget {
-                        tokio::time::sleep(Duration::from_micros(100 << attempt.min(6))).await;
-                    }
-                }
-            }
-        }
-        Ok(UpdateOutcome::Contended)
+        self.exchange(key, Attempts::UpTo(max_attempts), |current| match step(current) {
+            Ok(UpdateAction::Write(next)) => Ruling::Write(next),
+            Ok(UpdateAction::Noop) => Ruling::Keep,
+            Err(refusal) => Ruling::Refuse(refusal),
+        }).await?.into_update(key)
     }
 
     /// Convenience bounded CAS update where `step` returns `Ok(Some(next))` to write or `Ok(None)`

@@ -27,6 +27,10 @@ pub use acceptance::digest_eq;
 pub use append_claim::{Digest32, MAX_APPEND_RECORDS};
 pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
 
+#[path = "../../../../rust/crates/value/src/lex.rs"]
+mod lex;
+#[path = "../../../../rust/crates/value/src/text_order.rs"]
+pub mod text_order;
 #[path = "../../../../rust/crates/value/src/varint.rs"]
 pub mod varint;
 #[path = "../../../../rust/crates/value/src/submessage.rs"]
@@ -71,7 +75,7 @@ use coord::{Lsn as LocalLsn, Version};
 use cut::{BoundaryError, CutReplay, FrameSegment, OwnError};
 use position::TransactionKey;
 use sections::FlushCut;
-use vstd::{laws_cmp::obeys_cmp, prelude::*};
+use vstd::prelude::*;
 
 verus! {
 
@@ -192,7 +196,7 @@ fn installed_head<F: Fn(&[u8]) -> Option<String> + Copy>(
     layout: checkpoint::Layout, text: F,
     punctures: &[Vec<u8>], pending: Option<FlushCut>, root: Option<&[u8]>,
 ) -> (out: Option<FlushCut>)
-    requires layout.can_place(), crate::submessage::utf8(text), obeys_cmp::<&str>(),
+    requires layout.can_place(), crate::submessage::utf8(text),
     ensures out == pending,
 {
     let wire = head_wire::encode(punctures, pending, root);
@@ -278,7 +282,7 @@ fn boundary_wire<F: Fn(&[u8]) -> Option<String> + Copy>(
     base: LocalLsn, end: LocalLsn, writer: boundary::BatchClock, reader: boundary::BatchClock,
     frame: Version, root: Option<Version>, opened: bool,
 )
-    requires layout.can_place(), crate::submessage::utf8(text), obeys_cmp::<&str>(),
+    requires layout.can_place(), crate::submessage::utf8(text),
 {
     let segment = cut::segment_start(base, true);
     let selected = writer.select();
@@ -312,7 +316,7 @@ fn roundtrip<F: Fn(&[u8]) -> Option<String> + Copy>(
     signed: &BatchSeal, reader: TransactionKey, frame: Version,
 )
     requires writer.tx_id.0 >= 0, reader.tx_id.0 == writer.tx_id.0,
-        layout.can_place(), crate::submessage::utf8(text), obeys_cmp::<&str>(),
+        layout.can_place(), crate::submessage::utf8(text),
 {
     let segment = cut::segment_start(base, continues);
     let version = writer.version().unwrap();

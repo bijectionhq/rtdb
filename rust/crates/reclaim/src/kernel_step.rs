@@ -3,13 +3,13 @@
 //! Self-contained so that a proof area can mount it: it imports nothing, names no object key, time or budget type, and
 //! walks no ordered-collection range. [`later_holds_step`] alone compares databases, by the number of their ids. Opaque readers, successors and hold deadlines
 //! are type parameters. Callers project evidence and translate verdicts:
-//! [`crate::evidence::CertifiedGenerations::project`] and `compact`, [`crate::removal::decide_object_removal`],
+//! [`crate::removal::decide_object_removal`],
 //! [`crate::removal::claim_collectable`], [`crate::removal::rank_root_objects`]'s checkpoint selection and root verdict,
 //! [`crate::disposal::retention_hold_active`],
 //! [`crate::disposal::disposal_verdict`] and [`crate::evidence::CheckedEnding::lost`].
 //!
 //! `verification/verus/reclaim_kernel_step` mounts this file. Its contracts state the decisions of
-//! `RTDB.Reclaim.Kernel` (`project`, `compactThrough`, `retentionHoldActive`, `decideRemoval`, `endingSkipsCoverage`,
+//! `RTDB.Reclaim.Kernel` (`retentionHoldActive`, `decideRemoval`, `endingSkipsCoverage`,
 //! `verdictWith`, `Ending.lost`); the spec functions below are ghost-only.
 #![allow(unexpected_cfgs)]
 
@@ -18,26 +18,6 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-/// `project`: `(after, through]` is Known exactly when it starts at or above the certified prefix, is not reversed,
-/// and either is empty or every generation in it is certified (`covered` counts them).
-// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.project
-pub open spec fn projects_known(after: int, through: int, certified_prefix: int, covered: int) -> bool {
-    certified_prefix <= after && after <= through && (after == through || covered == through - after)
-}
-
-/// `compactThrough`: below the retained floor lowered to the pin, then capped by the punctured and settled
-/// generations.
-// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.compactThrough
-pub open spec fn compacts_through(retained_from: int, punctured_through: int, settled_through: int, pin: Option<int>) -> int {
-    let floor = match pin {
-        Some(held) => if held < retained_from { held } else { retained_from },
-        None => retained_from,
-    };
-    let below = if floor <= 0 { 0 } else { floor - 1 };
-    let capped = if punctured_through < below { punctured_through } else { below };
-    if settled_through < capped { settled_through } else { capped }
-}
 
 /// `logkeeper_law::witness_passed`'s contract, verbatim (Lean `Logkeeper.WitnessedTime` `Witness.passed`): a
 /// deadline is passed only at a keeper-witnessed floor at or past it, and silence never passes. This kernel imports
@@ -502,37 +482,6 @@ pub open spec fn live_through_of(durable: int, end: int) -> int {
     if end <= durable { end } else { durable }
 }
 
-}
-
-/// Whether the generations `(after, through]` are certified, given the certified prefix and `covered`, the number of
-/// individually certified generations in that range (law 5). Below the prefix, or a reversed range, is uncertified.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == projects_known(after as int, through as int, certified_prefix as int, covered as int),
-))]
-pub fn project_step(after: u64, through: u64, certified_prefix: u64, covered: u64) -> bool {
-    if after < certified_prefix || after > through {
-        return false;
-    }
-    if after == through {
-        return true;
-    }
-    covered == through - after
-}
-
-/// The generation cert-compact folds through: below the retained floor, lowered to an active retention hold's pin,
-/// and never past the punctured or settled generations (law 7).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out as int == compacts_through(retained_from as int, punctured_through as int, settled_through as int,
-        match pin { Some(held) => Some(held as int), None => None }),
-))]
-pub fn compact_through(retained_from: u64, punctured_through: u64, settled_through: u64, pin: Option<u64>) -> u64 {
-    let floor = match pin {
-        Some(pin) => if pin < retained_from { pin } else { retained_from },
-        None => retained_from,
-    };
-    let through = floor.saturating_sub(1);
-    let through = if punctured_through < through { punctured_through } else { through };
-    if settled_through < through { settled_through } else { through }
 }
 
 /// The retention hold still in force: only a drop's (`dropped_until`), released early by its tombstone or a
@@ -1658,25 +1607,6 @@ mod tests {
         assert_eq!(root_restore_time(Some(92), 80, 100, None, 95), 80);
         assert_eq!(root_restore_time(Some(0), -42, i64::MIN, Some(1), 0), -42);
         assert_eq!(root_restore_time(Some(9), -1, i64::MAX, Some(u128::MAX), 10), 0);
-    }
-
-    #[test]
-    fn projection_is_known_only_over_a_gapless_range_at_or_above_the_prefix() {
-        assert!(project_step(3, 3, 3, 0));
-        assert!(project_step(3, 6, 2, 3));
-        assert!(!project_step(3, 6, 2, 2), "a gap");
-        assert!(!project_step(1, 6, 2, 5), "below the folded prefix");
-        assert!(!project_step(7, 6, 0, 0), "a reversed range");
-    }
-
-    #[test]
-    fn cert_compact_folds_below_the_floor_and_an_active_hold_pins_it() {
-        assert_eq!(compact_through(10, 20, 20, None), 9);
-        assert_eq!(compact_through(10, 20, 20, Some(4)), 3);
-        assert_eq!(compact_through(10, 20, 20, Some(40)), 9);
-        assert_eq!(compact_through(10, 5, 20, None), 5);
-        assert_eq!(compact_through(10, 20, 2, None), 2);
-        assert_eq!(compact_through(0, 20, 20, None), 0);
     }
 
     #[test]

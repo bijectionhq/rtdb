@@ -76,7 +76,7 @@ impl ActDispatcher for PoolActs {
         }
         if budget.expired() { return Err(dispatch_unavailable()); }
         let (acts, presence) = self.local(pool)?;
-        match acts.act(act.clone()).await {
+        match acts.act_within(act.clone(), Some(budget)).await {
             Ok(outcome) => Ok(outcome),
             Err(error) if error.is_not_here() && act.follows_pool_writer() => {
                 let Some(db) = act.db() else { return Err(error) };
@@ -108,7 +108,7 @@ impl ActDispatcher for PoolActs {
 
     async fn read(&self, pool: &Pool, read: LifecycleRead, budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         let (acts, presence) = self.local(pool)?;
-        match budget.run(acts.read(read.clone())).await.ok_or_else(dispatch_unavailable)? {
+        match acts.read_for_caller(read.clone(), budget).await {
             Ok(answer) => Ok(answer),
             Err(error) if error.is_not_here() => {
                 let Some(db) = read.db().copied() else {

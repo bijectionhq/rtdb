@@ -95,7 +95,7 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
                 if !layouts.contains(&layout) {
                     let lease = crate::sole(&mut selection)?;
                     let bytes = field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-                    lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
+                    lease.extend(bytes)?;
                     let inferred = if logical.is_none() && expected.is_some() { rtdb_columnar::from_field(field).ok() } else { None };
                     let Some(logical) = logical.or(inferred.as_ref()) else { return Ok(None); };
                     let readable = readable_list_type(logical, field, expected.is_none())
@@ -151,7 +151,7 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
                     } else {
                         let lease = crate::sole(&mut selection)?;
                         let bytes = field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-                        lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
+                        lease.extend(bytes)?;
                         let source = sources.len();
                         let logical = rtdb_columnar::from_field(field)?;
                         sources.push(Some((Arc::clone(values), Arc::clone(field), Some(logical), Some(Arc::clone(custody)))));

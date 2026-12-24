@@ -35,7 +35,7 @@ impl DispatchBudget {
 
     pub fn expired(&self) -> bool { self.clock.now() >= self.deadline }
 
-    pub(crate) async fn elapsed(&self) { self.clock.sleep_until(self.deadline).await }
+    pub async fn elapsed(&self) { self.clock.sleep_until(self.deadline).await }
 
     pub async fn run<T>(&self, work: impl std::future::Future<Output = T>) -> Option<T> {
         if self.expired() { return None; }

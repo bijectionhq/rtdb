@@ -464,7 +464,6 @@ enum ReplicaCommand {
     CutEvidence { position: u64, reply: oneshot::Sender<Result<Option<rtdb_log::sealed_frame::SealedFrame>>> },
     ReadCutOpening { position: u64, reply: oneshot::Sender<Result<Option<rtdb_writer::cut_evidence::CutOpening>>> },
     Promote(oneshot::Sender<Follower>),
-    AttachPush(PushSubscription),
 }
 
 /// Active Object driving a single database's passive [`Follower`] over its log.
@@ -694,10 +693,6 @@ impl Replica {
                     let _ = reply.send(result);
                     return Turn::Again;
                 }
-                Some(ReplicaCommand::AttachPush(subscription)) => {
-                    self.push = Some(subscription);
-                    return Turn::Again;
-                }
             },
             changed = self.certified.changed(), if following && retry_at.is_none() => {
                 if changed.is_err() { return Turn::Closed; }
@@ -893,11 +888,6 @@ impl ReplicaHandle {
         if !self.applied.borrow().admits(position) {
             advance_hint(&self.certified, position);
         }
-    }
-
-    /// Attaches or replaces the non-blocking push-tail subscription on a running replica.
-    pub async fn attach_push(&self, push: PushSubscription) -> Result<()> {
-        self.commands.send(ReplicaCommand::AttachPush(push)).await.map_err(|_| replica_closed())
     }
 
     /// Lock-free snapshot of the replica's latest published [`AppliedHead`], without its head once its claim lapsed.

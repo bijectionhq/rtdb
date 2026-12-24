@@ -3,7 +3,7 @@ use arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
 use arrow_schema::{DataType, Schema, UnionMode};
 use rtdb_value::error::Result;
 use super::{invalid, within};
-use crate::field::{self, Misfit};
+use rtdb_value::field::{self, Misfit};
 use crate::packed_bits::last_byte_mask;
 
 #[cfg(test)]

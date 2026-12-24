@@ -23,8 +23,13 @@ pub enum ErasedColumns<'a> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn column_order() -> bool {
-    obeys_cmp::<String>() && obeys_cmp_deep_eq::<String>()
+proof fn columns_compare()
+    ensures obeys_cmp::<String>(), obeys_cmp_deep_eq::<String>(),
+{
+    rtdb_value::text_order::texts_are_ordered();
+    reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+    reveal(vstd::laws_cmp::obeys_cmp_ord);
+    reveal(obeys_cmp_deep_eq);
 }
 
 pub open spec fn valid(erased: ErasedColumns) -> bool {
@@ -68,10 +73,12 @@ impl SumColumn {
 
 impl ErasedColumns<'_> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires column_order(), valid(self),
+        requires valid(self),
         ensures out == covered(self, column@),
     ))]
     fn covers(self, column: &String) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! { columns_compare(); }
         match self {
             Self::WholeRow => true,
             Self::Columns(columns) => columns.contains(column),
@@ -80,14 +87,14 @@ impl ErasedColumns<'_> {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires column_order(), valid(self),
+        requires valid(self),
         ensures out == reads(self, fields@),
     ))]
     fn covers_any(self, fields: &[String]) -> bool {
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                column_order(), valid(self), i <= fields.len(),
+                valid(self), i <= fields.len(),
                 forall|j: int| 0 <= j < i ==> !covered(self, #[trigger] fields@[j]@),
             decreases fields.len() - i,
         ))]
@@ -103,7 +110,7 @@ impl ErasedColumns<'_> {
     /// The typed declaration of a total has no partitions or filters.
     /// Both forms of expiry fold retain the contributing fields.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires column_order(), valid(self),
+        requires valid(self),
         ensures out == ((keep || fold) && (reads(self, group_by@) || reads(self, sums@))),
     ))]
     pub fn covers_declaration(self, keep: bool, fold: bool, group_by: &[String], sums: &[String]) -> bool {
@@ -111,7 +118,7 @@ impl ErasedColumns<'_> {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires column_order(), valid(self),
+        requires valid(self),
         ensures out == (reads(self, partitions@) || reads(self, group_by@)
             || reads(self, filters@) || measures(self, sums@)),
     ))]
@@ -124,7 +131,7 @@ impl ErasedColumns<'_> {
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                column_order(), valid(self), i <= sums.len(),
+                valid(self), i <= sums.len(),
                 forall|j: int| 0 <= j < i ==> !covered(self, #[trigger] measure(sums@[j])),
             decreases sums.len() - i,
         ))]

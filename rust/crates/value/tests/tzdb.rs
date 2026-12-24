@@ -1,3 +1,9 @@
+#[allow(dead_code, clippy::indexing_slicing)]
+#[path = "../src/byte_reader.rs"]
+mod byte_reader;
+#[allow(dead_code, clippy::indexing_slicing)]
+#[path = "../src/field.rs"]
+mod field;
 #[allow(dead_code)]
 #[path = "../src/tzdb.rs"]
 mod tzdb;

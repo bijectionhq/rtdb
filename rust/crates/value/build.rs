@@ -1,3 +1,9 @@
+#[allow(dead_code, clippy::indexing_slicing)]
+#[path = "src/byte_reader.rs"]
+mod byte_reader;
+#[allow(dead_code, clippy::indexing_slicing)]
+#[path = "src/field.rs"]
+mod field;
 #[allow(dead_code)]
 #[path = "src/tzdb.rs"]
 mod tzdb;
@@ -6,7 +12,7 @@ use sha2::{Digest, Sha256};
 use std::{env, fs::File, io::Read, path::PathBuf};
 
 fn main() {
-    println!("cargo:rerun-if-changed=src/tzdb.rs");
+    for source in ["byte_reader", "field", "tzdb"] { println!("cargo:rerun-if-changed=src/{source}.rs"); }
     let path = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory")).join("data/tzdb/2026e.dat");
     println!("cargo:rerun-if-changed={}", path.display());
     let mut bytes = Vec::new();

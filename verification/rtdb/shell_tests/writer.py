@@ -561,7 +561,7 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             ("a birth record's ordering provision cannot be replaced under its current tag (P11)",
              "self.name_bindings().create(&key, &record).await", "self.name_bindings().cas(&key, None, &record).await"),
-            ("a birth record's ordering provision cannot be replaced under its current tag (P11)",
+            ("a birth record's register family admits no replacement (P11)",
              "WriteDiscipline::CreateThenDelete, \"name-binding\"", "WriteDiscipline::CasThenDelete, \"name-binding\""),
             ("the hosted opener receives the control records as its reservation policy reader",
              "reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(registers.control_records())),", "reservation_policy: rtdb_writer::ReservationPolicy::Fixed(None),"),
@@ -893,8 +893,8 @@ class WriterShellTests(ShellCase):
              "let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;",
              "let successor_epoch = began;"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
-             "SealOp::Seat {\n                expected_version: predecessor, permit: Permit::Own, writer_epoch: successor_epoch, next_standing: resuming.clone(),",
-             "SealOp::Seat {\n                expected_version: view.version, permit: Permit::Own, writer_epoch: successor_epoch, next_standing: resuming.clone(),"),
+             "SealOp::Seat {\n                expected_version: over, permit: Permit::Own, writer_epoch: epoch, next_standing: resuming.clone(),",
+             "SealOp::Seat {\n                expected_version: epoch, permit: Permit::Own, writer_epoch: epoch, next_standing: resuming.clone(),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         forbid_check = next(
@@ -2528,8 +2528,8 @@ class WriterShellTests(ShellCase):
     def test_runtime_move_floor_uses_the_captured_reader(self):
         self.check_rejected_replacements(
             "database-runtime", "a parked move resolves the floor through the reader selected at the checked source opening",
-            "read.as_ref(), &from_log, &old, Some(&history), Version(floor.position),",
-            ("&VerifiedFloorFrames, &from_log, &old, Some(&history), Version(floor.position),",),
+            "read.as_ref(), from_log, old, Some(&history), Version(floor.position),",
+            ("&VerifiedFloorFrames, from_log, old, Some(&history), Version(floor.position),",),
         )
 
     def test_followed_runtime_services_do_not_expose_type_erasure(self):
@@ -3315,8 +3315,8 @@ class WriterShellTests(ShellCase):
             ("either parked checkpoint retains a local undropped segment",
              "return Err(SegmentRetirementProbe::unresolved_refusal(&latest, missing.as_ref()));", "Ok(None)"),
             ("a verified park selects Resume before seating the exact successor",
-             "let successor_epoch = selected.successor_epoch;",
-             "let successor_epoch = selected.cut.head_version;"),
+             "resume_run::begin(selected.cut.head_version, selected.successor_epoch, found, looks)",
+             "resume_run::begin(selected.cut.head_version, selected.cut.head_version, found, looks)"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         # A cell directory read that woke its database, or bound a lifecycle route, before dispatch would refuse a

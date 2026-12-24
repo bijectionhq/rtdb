@@ -1,0 +1,162 @@
+{
+  "summary": "The one cursor over untrusted bytes. What it takes and what it leaves are the input, and a refusal leaves the input as it was. The bytes that it takes for a number, in either byte order, or for a part behind its length are the encoding of the answer, so a decoder that is made of it reads back what was written and accepts nothing else. A part over its limit is refused, and only a reader with nothing left finishes.",
+  "caller_sources": [
+    "rust/crates/unit-store/src/page_view/overlay.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::byte_reader::begins16_be": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::begins16": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::begins32": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::begins32_be": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::begins64_be": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::one_form16_be": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::new": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::left": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::finish": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::take": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::array": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::u8": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::u16_be": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::u32_be": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::u64_be": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::u16_le": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::u32_le": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::u64_le": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::part": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::prefixed16_be": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::prefixed16_le": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::prefixed32_be": "rust/crates/value/src/byte_reader.rs",
+    "proof::byte_reader::Reader::prefixed64_be": "rust/crates/value/src/byte_reader.rs",
+    "proof::laws::what_is_taken_and_what_is_left_are_the_input": "verification/verus/byte_reader/laws.rs",
+    "proof::laws::written_numbers_are_read": "verification/verus/byte_reader/laws.rs",
+    "proof::laws::written_long_numbers_are_read": "verification/verus/byte_reader/laws.rs",
+    "proof::laws::a_written_part_is_read_within_its_limit": "verification/verus/byte_reader/laws.rs",
+    "proof::laws::accepted_bytes_are_the_encodings_of_what_was_read": "verification/verus/byte_reader/laws.rs",
+    "proof::byte_reader::Reader::peek": "rust/crates/value/src/byte_reader.rs",
+    "proof::laws::a_peek_shows_the_next_byte": "verification/verus/byte_reader/laws.rs"
+  },
+  "controls": {
+    "a_take_claims_no_bytes": {
+      "defect": "A take that is refused answers an empty part.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "                proof! { a_take_splits(old(self).rest(), length as int); }\n                Ok(part)\n            }\n            None => Err(Misread::Truncated),",
+          "replace": "                proof! { a_take_splits(old(self).rest(), length as int); }\n                Ok(part)\n            }\n            None => Ok(self.left),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_part_moves_the_reader": {
+      "defect": "A part that is cut off takes its length all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "        let part = behind.take(length as usize)?;\n        *self = behind;\n",
+          "replace": "        *self = behind;\n        let part = behind.take(length as usize)?;\n        *self = behind;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_is_read_in_the_other_order": {
+      "defect": "The two bytes of a big-endian number are exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "Ok(((part[0] as u16) << 8u16) | part[1] as u16)",
+          "replace": "Ok(((part[1] as u16) << 8u16) | part[0] as u16)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "u16_be",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_long_number_loses_its_top_byte": {
+      "defect": "The first byte of eight is read at the place of the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "Ok(((part[0] as u64) << 56u64)",
+          "replace": "Ok(((part[0] as u64) << 48u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "u64_be",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_limit_is_passed_by_one": {
+      "defect": "A part may be one byte longer than its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "if length > limit as u64 {",
+          "replace": "if length > limit as u64 && length - 1 > limit as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_finishes_before_the_end": {
+      "defect": "Bytes behind the last value are accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "if self.left.is_empty() { Ok(()) } else { Err(Misread::Trailing) }",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_peek_answers_another_byte": {
+      "defect": "The last byte is shown for the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "{ None } else { Some(self.left[0]) }",
+          "replace": "{ None } else { Some(self.left[self.left.len() - 1]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "peek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

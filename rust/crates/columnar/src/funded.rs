@@ -573,11 +573,7 @@ impl FundedColumn {
         let lease = Arc::get_mut(&mut grant).ok_or_else(|| {
             Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Result column construction grant escaped")
         })?;
-        if settled_bytes > lease.bytes() {
-            lease.grow_to(settled_bytes)?;
-        } else {
-            lease.shrink_to(settled_bytes)?;
-        }
+        lease.settle_to(settled_bytes)?;
 
         if shared_bufs.is_empty() && new_bufs.is_empty() {
             return Ok((Self { array, owners: Arc::from([]) }, Some(grant)));

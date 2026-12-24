@@ -82,11 +82,6 @@ pub enum AbortOutcome {
 }
 
 impl AbortOutcome {
-    /// Whether this call revoked an active upload.
-    pub fn is_revoked(&self) -> bool {
-        matches!(self, Self::Revoked)
-    }
-
     /// Whether the provider fenced any future write from this staged upload handle.
     pub fn is_fenced(&self) -> bool {
         matches!(self, Self::Revoked | Self::AlreadyEnded { .. })

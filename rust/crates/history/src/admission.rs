@@ -168,11 +168,6 @@ impl AdmittedSchemas {
         Ok(SchemaAdmitted(admissions))
     }
 
-    pub fn encode_bytes(&self) -> Result<Vec<u8>> {
-        if self.0.is_empty() { return Ok(Vec::new()); }
-        self.0.encode()
-    }
-
     pub fn decode_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.is_empty() { return Ok(Self::default()); }
         Ok(Self(Arc::new(SchemaAdmitted::try_decode(bytes)?)))

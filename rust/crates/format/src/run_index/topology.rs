@@ -12,7 +12,7 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 use super::{one_parent::OneParent, page_leaves::PageLeaves, prefix};
-use crate::field;
+use rtdb_value::field;
 
 /// What a branch stores in the place of a child that it does not have.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

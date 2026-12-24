@@ -112,6 +112,9 @@ impl std::fmt::Debug for TenancyState {
 }
 
 /// A handle to an entry, keeping its turn stable until the last caller leaves.
+///
+/// Whoever seats a writer keeps a handle until the writer is served or parked. A writer that nothing serves and that no
+/// handle names was left behind, and [`Residency::left`] finds it.
 pub struct Tenancy {
     db: Db,
     holdings: Arc<Mutex<Holdings>>,
@@ -123,8 +126,13 @@ impl Tenancy {
 
     #[allow(clippy::expect_used, reason = "Only `drop` takes the turn.")]
     pub async fn lock_turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
-        self.turn.as_ref().expect("live tenancy owns its turn").lock().await
+        let turn = self.turn.as_ref().expect("live tenancy owns its turn").lock().await;
+        crate::lifecycle::begun();
+        turn
     }
+
+    /// Whether the writer here is one that an act left: nothing serves it, and nobody but this handle uses the entry.
+    pub(crate) fn is_left(&self) -> bool { self.holdings.lock().entry(&self.db).is_left(1) }
 
     pub fn swap_state(&self, next: TenancyState) -> TenancyState {
         self.holdings.lock().swap_state(self.db, next)
@@ -179,6 +187,11 @@ struct Entry {
 impl Entry {
     fn occupies_slot(&self) -> bool {
         self.wakes != 0 || !matches!(self.state, TenancyState::Released)
+    }
+
+    /// Whether a writer is held that nothing serves and no [`Tenancy`] beyond `handles` works on.
+    fn is_left(&self, handles: usize) -> bool {
+        matches!(self.state, TenancyState::Held(_)) && self.attachment.is_none() && Arc::strong_count(&self.turn) == 1 + handles
     }
 }
 
@@ -531,6 +544,11 @@ impl Residency {
 
     pub fn held_count(&self) -> usize {
         self.holdings.lock().entries.values().filter(|entry| !matches!(entry.state, TenancyState::Released)).count()
+    }
+
+    /// The databases with a writer here that an act left: nothing serves it, nobody works on it, and no visit would park it.
+    pub(crate) fn left(&self) -> Vec<Db> {
+        self.holdings.lock().entries.iter().filter(|(_, entry)| entry.is_left(0)).map(|(&db, _)| db).collect()
     }
 
     /// Whether `db` holds a seated writer with no attached serving region (transient wake or post-roll gap).

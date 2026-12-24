@@ -3,7 +3,7 @@ use std::{io::Write, sync::Arc};
 use arrow_array::{ArrayRef, Int32Array, Int64Array, NullArray, builder::StringBuilder};
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
-use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, value::Value};
+use rtdb_value::{byte_reader::{Misread, Reader}, error::{Anomaly, Result}, logical::TimeUnit, value::Value};
 use crate::PgType;
 use crate::errors::{
     UNSUPPORTED_BINARY_TYPE, UNSUPPORTED_JSONB_VERSION, invalid, numeric_overflow, size_error,
@@ -17,7 +17,7 @@ pub(crate) const PG_EPOCH_MICROS: i64 = 946_684_800_000_000;
 pub(crate) const PG_EPOCH_DAYS: i32 = 10_957;
 
 pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
-    let mut input = Input(bytes);
+    let mut input = Input(Reader::new(bytes));
     let value = match ty {
         PgType::Default | PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword => Value::Utf8(std::str::from_utf8(bytes).map_err(invalid)?.to_owned()),
         PgType::Int2 => Value::I16(input.i16()?), PgType::Int4 => Value::I32(input.i32()?), PgType::Int8 => Value::I64(input.i64()?),
@@ -36,7 +36,7 @@ pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
         PgType::Uuid => Value::Uuid(input.uuid()?),
         PgType::Float4s | PgType::Float8s => return crate::float_array::read_value(ty, crate::Format::Binary, bytes),
         PgType::Int4s | PgType::Int8s | PgType::Texts => array_read(ty, &mut input)?,
-        PgType::Jsonb => { if input.byte()? != 1 { return Err(Anomaly::from_code(UNSUPPORTED_JSONB_VERSION, "Unsupported binary jsonb version")); } return crate::text::read_text(114, std::str::from_utf8(input.0).map_err(invalid)?); },
+        PgType::Jsonb => { if input.byte()? != 1 { return Err(Anomaly::from_code(UNSUPPORTED_JSONB_VERSION, "Unsupported binary jsonb version")); } return crate::text::read_text(114, std::str::from_utf8(input.0.left()).map_err(invalid)?); },
         PgType::Json | PgType::JsonLd | PgType::TsTzRange => return crate::text::read_text(ty.descriptor().oid as u32, std::str::from_utf8(bytes).map_err(invalid)?),
         PgType::Transit | PgType::Duration | PgType::Oid | PgType::RegClass | PgType::RegProc => return Err(Anomaly::from_code(UNSUPPORTED_BINARY_TYPE, "This PostgreSQL type has no binary reader")),
     };
@@ -67,7 +67,7 @@ fn array_read(ty: PgType, input: &mut Input<'_>) -> Result<Value> {
 }
 
 pub(crate) fn read_array_argument(ty: PgType, bytes: &[u8]) -> Result<ArrayRef> {
-    let mut input = Input(bytes);
+    let mut input = Input(Reader::new(bytes));
     let child: ArrayRef = match array_header(ty, &mut input)? {
         None => Arc::new(NullArray::new(0)),
         Some((count, element)) => match ty {
@@ -91,7 +91,7 @@ pub(crate) fn read_array_argument(ty: PgType, bytes: &[u8]) -> Result<ArrayRef> 
             _ => return Err(invalid("Unsupported binary array type")),
         },
     };
-    if !input.0.is_empty() { return Err(invalid("Trailing bytes in PostgreSQL binary value")); }
+    input.end()?;
     crate::array_argument(child)
 }
 
@@ -115,7 +115,7 @@ fn array_header(ty: PgType, input: &mut Input<'_>) -> Result<Option<(usize, PgTy
     }
     let count = usize::try_from(input.i32()?).map_err(invalid)?;
     let _lower = input.i32()?;
-    if count > input.0.len() / 4 { return Err(invalid("Binary array count exceeds remaining bytes")); }
+    if count > input.0.left().len() / 4 { return Err(invalid("Binary array count exceeds remaining bytes")); }
     let element = match (ty, oid) { (PgType::Texts, 25) => PgType::Text, (PgType::Int4s | PgType::Int8s, 23) => PgType::Int4, (PgType::Int4s | PgType::Int8s, 20) => PgType::Int8, _ => return Err(invalid("Unsupported binary array element OID")) };
     Ok(Some((count, element)))
 }
@@ -135,7 +135,7 @@ fn nullable_array_element<'a>(input: &mut Input<'a>) -> Result<Option<&'a [u8]>>
     input.take(length).map(Some)
 }
 
-pub(crate) fn read_numeric(bytes: &[u8]) -> Result<Numeric> { numeric_read(&mut Input(bytes)) }
+pub(crate) fn read_numeric(bytes: &[u8]) -> Result<Numeric> { numeric_read(&mut Input(Reader::new(bytes))) }
 
 fn numeric_read(input: &mut Input<'_>) -> Result<Numeric> {
     let count = i32::from(input.i16()?);
@@ -143,7 +143,7 @@ fn numeric_read(input: &mut Input<'_>) -> Result<Numeric> {
     let weight = i32::from(input.i16()?);
     let sign = input.i16()?;
     let scale = i32::from(input.i16()?);
-    if count > 0 && count as usize > input.0.len() / 2 { return Err(invalid("Truncated PostgreSQL numeric digits")); }
+    if count > 0 && count as usize > input.0.left().len() / 2 { return Err(invalid("Truncated PostgreSQL numeric digits")); }
     let mut coefficient = BigInt::zero();
     for _ in 0..count { coefficient = coefficient * 10000 + input.i16()?; }
     let exponent = (weight - count + 1) * 4 + scale;
@@ -252,28 +252,28 @@ impl NumericPayload {
 }
 
 pub(super) fn read_fixed<'a, T>(bytes: &'a [u8], read: impl FnOnce(&mut Input<'a>) -> Result<T>) -> Result<T> {
-    let mut input = Input(bytes);
+    let mut input = Input(Reader::new(bytes));
     let value = read(&mut input)?;
     input.end()?;
     Ok(value)
 }
 
-pub(super) struct Input<'a>(&'a [u8]);
-impl<'a> Input<'a> {
-    fn take(&mut self, length: usize) -> Result<&'a [u8]> { let (head, tail) = self.0.split_at_checked(length).ok_or_else(|| invalid("Truncated PostgreSQL binary value"))?; self.0 = tail; Ok(head) }
-    fn byte(&mut self) -> Result<u8> {
-        let (byte, tail) = self.0.split_first().ok_or_else(|| invalid("Truncated PostgreSQL binary value"))?;
-        self.0 = tail;
-        Ok(*byte)
-    }
-    fn i16(&mut self) -> Result<i16> { Ok(i16::from_be_bytes(self.take(2)?.try_into().map_err(invalid)?)) }
-    fn i32(&mut self) -> Result<i32> { Ok(i32::from_be_bytes(self.take(4)?.try_into().map_err(invalid)?)) }
-    fn i64(&mut self) -> Result<i64> { Ok(i64::from_be_bytes(self.take(8)?.try_into().map_err(invalid)?)) }
+fn misread(why: Misread) -> Anomaly {
+    invalid(match why {
+        Misread::Truncated | Misread::Limit => "Truncated PostgreSQL binary value",
+        Misread::Trailing => "Trailing bytes in PostgreSQL binary value",
+    })
+}
 
-    fn end(&self) -> Result<()> {
-        if !self.0.is_empty() { return Err(invalid("Trailing bytes in PostgreSQL binary value")); }
-        Ok(())
-    }
+/// The values of PostgreSQL's binary format, read one after another.
+pub(super) struct Input<'a>(Reader<'a>);
+impl<'a> Input<'a> {
+    fn take(&mut self, length: usize) -> Result<&'a [u8]> { self.0.take(length).map_err(misread) }
+    fn byte(&mut self) -> Result<u8> { self.0.u8().map_err(misread) }
+    fn i16(&mut self) -> Result<i16> { self.0.u16_be().map(|bits| bits as i16).map_err(misread) }
+    fn i32(&mut self) -> Result<i32> { self.0.u32_be().map(|bits| bits as i32).map_err(misread) }
+    fn i64(&mut self) -> Result<i64> { self.0.u64_be().map(|bits| bits as i64).map_err(misread) }
+    fn end(&self) -> Result<()> { self.0.finish().map_err(misread) }
 
     pub(super) fn timestamp_micros(&mut self) -> Result<i64> {
         self.i64()?
@@ -299,6 +299,6 @@ impl<'a> Input<'a> {
     }
 
     pub(super) fn uuid(&mut self) -> Result<[u8; 16]> {
-        self.take(16)?.try_into().map_err(invalid)
+        self.0.array().map_err(misread)
     }
 }

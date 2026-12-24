@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
 use rtdb_columnar::ArrowCell;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidHashSet};
 use rtdb_format::{SelectionWalk, bloom::BloomFilter, selection_meets};
 use rtdb_value::ordered::StructFields;
 use rtdb_plan::{ColumnId, Expr, Field, Relation, Schema, pushdown::{FilterCarry, join_key_bound, probe_scan, visit_join_keys}};
@@ -319,24 +319,15 @@ struct Key { expression: Expr, probe: ColumnId, filter: ColumnFilter<IidEntries>
 
 /// Integer build keys already added with these Bloom hashes, so a repeated key is not hashed into the filter again.
 #[derive(Default)]
-#[allow(clippy::disallowed_types, reason = "the keys are a membership test and are never walked")]
-struct RecordedIntegers { keys: std::collections::HashSet<(i64, i32, i32)>, charge: Option<Arc<MemoryReservation>> }
+struct RecordedIntegers(Option<PaidHashSet<(i64, i32, i32)>>);
 
 impl RecordedIntegers {
-    const CHARGE_STEP: usize = 1024;
+    /// What the first claim pays for, so that a build of a few keys asks the budget once.
+    const FIRST: usize = 512;
 
     /// Whether this is the first time the key is recorded.
     fn record(&mut self, key: (i64, i32, i32), memory: &Arc<MemoryBudget>) -> Result<bool> {
-        if self.keys.contains(&key) { return Ok(false); }
-        if self.keys.len().is_multiple_of(Self::CHARGE_STEP) {
-            let bytes = (self.keys.len() + Self::CHARGE_STEP).checked_mul(2 * size_of::<(i64, i32, i32)>()).ok_or_else(size_error)?;
-            match &mut self.charge {
-                Some(charge) => crate::sole(charge)?.grow_to(bytes)?,
-                None => self.charge = Some(memory.reserve(bytes)?),
-            }
-        }
-        self.keys.insert(key);
-        Ok(true)
+        self.0.get_or_insert_with(|| PaidHashSet::new(memory, Self::FIRST)).insert(key)
     }
 }
 const PENDING_POSITIONS: usize = 16 * 1024;

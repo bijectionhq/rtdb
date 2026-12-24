@@ -1,4 +1,17 @@
 {
+  "logkeeper-count-admits": {
+    "model": "rust/crates/value/src/budget.rs",
+    "dependency": "logkeeper-law at the workspace pin (Cargo.toml `logkeeper-law`), law/src/budget.rs",
+    "contract": "count_admits(held, ask, limit) iff held + ask <= limit in mathematical integers on supported usize targets. The caller supplies the held count.",
+    "conformance": "Logkeeper verification/verus/budget counts_decide_as_slots and the count_admits postcondition. The two harnesses do not share a proof environment.",
+    "discharge": {
+      "unit": "verus/budget",
+      "file": "law/src/budget.rs",
+      "functions": [
+        "count_admits"
+      ]
+    }
+  },
   "logkeeper-count-admits-one": {
     "model": "rust/crates/value/src/budget.rs",
     "dependency": "logkeeper-law at the workspace pin (Cargo.toml `logkeeper-law`), law/src/budget.rs",

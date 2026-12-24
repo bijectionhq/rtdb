@@ -82,7 +82,7 @@ def run_case_with_timeout(command, directory, evidence, case, env, timeout):
 
 
 def rust_function_at(source, line):
-    signature = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|proof\s+)?fn (\w+)\s*[<(]")
+    signature = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|proof)\s+)*fn (\w+)\s*[<(]")
     # The gate can name the build too, as in `cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(..))`.
     contract = re.compile(r"#\[(?:cfg_attr\((?:verus_keep_ghost|all\(verus_keep_ghost, .*?\)), )?verus_spec\(")
     local_header = re.compile(r"^(?:(?:'\w+:\s*)?(?:for|loop|while)\b|(?:move\s+)?\|)")
@@ -111,18 +111,20 @@ def verus_errors(output, directory):
         if location is None:
             continue
         category, file, line = location.groups()
-        # A standard trait's postcondition lives in vstd. The local
-        # implementation is the secondary span on this same diagnostic.
-        if (category == "postcondition not satisfied" and file.startswith("std_specs/")
-                and not (directory / file).exists()):
+        # The primary span of a refused trait method is the trait's clause. A
+        # body in another file is the one secondary span on this diagnostic.
+        if category == "postcondition not satisfied":
+            block = re.split(r"^(?:warning|note)\b", block, maxsplit=1, flags=re.M)[0]
             bodies = re.findall(r"^\s*::: (.+?):(\d+):\d+", block, re.M)
-            if len(bodies) != 1 or "at the end of the function body" not in block:
-                raise ValueError(f"No unique implementation for {file}:{line}")
-            (file, line), = bodies
+            if bodies or (file.startswith("std_specs/") and not (directory / file).exists()):
+                if len(bodies) != 1 or not re.search(r"at (?:the end of the function body|this exit)$", block, re.M):
+                    raise ValueError(f"No unique implementation for {file}:{line}")
+                (file, line), = bodies
         source = (directory / file).resolve()
         name = str(source.relative_to(directory.resolve()))
         diagnostics.add((name, rust_function_at(source, int(line)), category))
-    return sorted(diagnostics)
+    # A refusal outside every function has no name.
+    return sorted(diagnostics, key=lambda found: (found[0], found[1] or "", found[2]))
 
 
 def verus_paths(manifest):
@@ -699,6 +701,50 @@ def verus_coverage_selftest():
                     with self.assertRaisesRegex(ValueError, "No unique implementation"):
                         verus_errors(ambiguous, root)
 
+        def test_a_postcondition_of_a_trait_names_the_file_of_its_body(self):
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                root = Path(temp)
+                (root / "contract.rs").write_text(
+                    "pub trait Plan {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out,\n    ))]\n"
+                    "    fn step(self) -> bool;\n}\n"
+                )
+                (root / "nowhere.rs").write_text(
+                    "fn next() -> bool { true }\n\nimpl Plan for Read {\n    fn step(self) -> bool {\n"
+                    "        if self.ends { return false; }\n        next()\n    }\n}\n"
+                )
+                contract = (
+                    "error: postcondition not satisfied\n  --> contract.rs:3:17\n   |\n"
+                    " 3 |         ensures out,\n   |                 ^^^ failed this postcondition\n   |\n"
+                )
+                end = (
+                    "  ::: nowhere.rs:4:27\n   |\n 4 |       fn step(self) -> bool {\n   |  ___________________________-\n"
+                    "...  |\n 7 | |     }\n   | |_____- at the end of the function body\n\n"
+                )
+                leaves = (
+                    "  ::: nowhere.rs:5:24\n   |\n 5 |         if self.ends { return false; }\n"
+                    "   |                        ------------ at this exit\n\n"
+                )
+                warning = "warning: unused variable\n  --> contract.rs:5:13\n   |\n  ::: nowhere.rs:1:1\n\n"
+                named = [("nowhere.rs", "step", "postcondition not satisfied")]
+                self.assertEqual(verus_errors(contract + end, root), named)
+                self.assertEqual(verus_errors(contract + leaves, root), named)
+                self.assertEqual(verus_errors(contract + end + warning, root), named)
+                same_file = [("contract.rs", "step", "postcondition not satisfied")]
+                self.assertEqual(verus_errors(contract + "\n" + warning, root), same_file)
+                for ambiguous in (contract + end.rstrip("\n") + "\n" + leaves, contract + "  ::: nowhere.rs:4:27\n"):
+                    with self.assertRaisesRegex(ValueError, "No unique implementation"):
+                        verus_errors(ambiguous, root)
+
+        def test_a_refusal_outside_every_function_is_listed_with_the_others(self):
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                root = Path(temp)
+                (root / "step.rs").write_text("#[derive(Clone)]\nstruct Held;\n\nfn step() {}\n")
+                built = "error: constructed value may fail to meet its declared type invariant\n  --> step.rs:1:10\n"
+                self.assertEqual(verus_errors("error: assertion failed\n  --> step.rs:4:11\n" + built, root), [
+                    ("step.rs", None, "constructed value may fail to meet its declared type invariant"),
+                    ("step.rs", "step", "assertion failed"),
+                ])
+
         def test_a_contract_diagnostic_names_its_const_function(self):
             with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
                 source = Path(temp) / "step.rs"
@@ -708,6 +754,16 @@ def verus_coverage_selftest():
                     "pub const fn later(a: u64, b: u64) -> bool {\n    a < b\n}\n"
                 )
                 self.assertEqual(rust_function_at(source, 6), "later")
+
+        def test_a_contract_diagnostic_names_its_async_function(self):
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                source = Path(temp) / "step.rs"
+                source.write_text(
+                    "#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out,\n))]\n"
+                    "pub async fn drive<Q>(first: Q) -> bool {\n    true\n}\n"
+                )
+                self.assertEqual(rust_function_at(source, 2), "drive")
+                self.assertEqual(rust_function_at(source, 5), "drive")
 
         def test_closure_contract_diagnostic_names_its_owning_function(self):
             with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:

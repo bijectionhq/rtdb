@@ -437,6 +437,13 @@ impl Authority {
             }
             return Err(AttemptError::BeforeAppend(missed_deadline()));
         }
+        // A replay folds the witnesses of a frame before its record, so a decision must not follow a witness that settled its
+        // key. `lower` was read after every frame took its witnesses, so it is at or above each of them, and at or above those
+        // of every earlier frame. The other writes of the group are withdrawn with it, and each may be asked again.
+        let fence = frames.iter().filter_map(|frame| frame.write.decision.as_ref()?.settles_before()).min();
+        if fence.is_some_and(|fence| lower >= fence) {
+            return Err(AttemptError::BeforeAppend(super::submission::withdrawn()));
+        }
         let append = if application_batch || frames.iter().any(|frame| frame.write.records_client_command()) {
             // Only a full stock tells erasure apart from other client work, so only then is the group read for it.
             let mut erasure = !self.budget.evidence_has_room;
@@ -1879,6 +1886,44 @@ mod tests {
         writer.writes().publish_staged(epoch, accepted).await.unwrap();
         assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(8_500_000)));
         assert!(writer.head().meta.pin("f15-p8-3").is_some(), "deterministic fold agrees with writer prediction");
+    }
+
+    /// Two appends are in flight and are acknowledged at two times, one past the fence of an armed pin and one past its expiry.
+    /// The next frame carries both witnesses. A replay folds each of them, and the writer folds the greater one.
+    #[tokio::test]
+    async fn a_frame_that_carries_two_witnesses_leaves_the_writer_and_a_replay_alike() {
+        use crate::pipeline::{test_support::replayed::assert_replay_agrees, tests::put};
+        use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
+
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        cell.at(10_000_000);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "pin basis")).await.unwrap();
+        let cut = writer.head().cut();
+        let (fence, expires) = (cut.system_time.0 + 10_000_000, cut.system_time.0 + 20_000_000);
+        let settling = PinSettling { request: settling_key(b"never sent"), on: SettlesOn::Refusal, fence: Timestamp(fence) };
+        writer.forks().pin_feed("placed", cut.basis.position(), Timestamp(expires), PinClass::Durable,
+            PinTerms { settling: Some(settling), account: None }).await.unwrap();
+
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let mut batches = Vec::new();
+        for _ in 0..2 {
+            let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+            let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
+            batches.push(batch);
+        }
+        for (batch, now) in batches.into_iter().zip([fence + 2_000_000, expires + 2_000_000]) {
+            cell.at(now);
+            let Sending::Sent(sent) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
+            let Ok(Appended { accepted, .. }) = sent.await else { panic!("append") };
+            writer.writes().publish_staged(epoch, accepted).await.unwrap();
+        }
+        assert_eq!(authority.db_log.seat().unwrap().witnessed.unfolded(Lsn(0)).len(), 2, "the next frame carries both");
+        writer.apply_transaction(&put(2, 2, "carrier")).await.unwrap();
+        assert!(writer.head().meta.pin("placed").is_none());
+        assert_replay_agrees(&writer).await;
     }
 
     #[tokio::test]

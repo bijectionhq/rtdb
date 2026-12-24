@@ -4,7 +4,7 @@ use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosit
 use rtdb_cell::head_access::{ArmedDeadlinePosition, ArmedDueGate, Db, EventTimer, FiredDatabasePage, FiredDatabasePosition, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, ListedDeadline, Pool, StandingDeadlines};
 use rtdb_database::feeds::{ExpiredRestore, MissedRestores};
 use rtdb_trust::trust_roots::AdmittedCapability;
-use rtdb_value::{coord::WriterEpoch, id::TableRef, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{coord::WriterEpoch, id::TableRef, labels::ReaderScope, page::Cursor, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -399,8 +399,7 @@ fn encode_fired_cursor(after: String, binding: Bytes) -> Bytes {
 /// The position a continuation of this very selection names, which the selection's own index parses.
 fn decode_fired_cursor(bytes: &[u8], binding: &Bytes) -> Reply<String> {
     let cursor = proto::FiredDeadlinesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
-    if &cursor.selection_digest != binding { return Err(invalid_cursor()); }
-    Ok(cursor.after)
+    Cursor { question: cursor.selection_digest, after: cursor.after }.open(binding).ok_or_else(invalid_cursor)
 }
 
 /// The digest an armed-deadline continuation is bound to: the cell, pool, window and row selection of its request.
@@ -432,8 +431,9 @@ fn encode_armed_cursor(resume: &ArmedDeadlinePosition, binding: Bytes, pool: &Po
 
 fn decode_armed_cursor(bytes: &[u8], binding: &Bytes, pool: &Pool) -> Reply<ArmedDeadlinePosition> {
     let cursor = proto::ArmedDeadlinesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
-    if &cursor.selection_digest != binding { return Err(invalid_cursor()); }
-    ArmedDeadlinePosition::from_parts(pool, cursor.shard, &cursor.after).ok_or_else(invalid_cursor)
+    let (shard, after) = Cursor { question: cursor.selection_digest, after: (cursor.shard, cursor.after) }
+        .open(binding).ok_or_else(invalid_cursor)?;
+    ArmedDeadlinePosition::from_parts(pool, shard, &after).ok_or_else(invalid_cursor)
 }
 
 fn selection_binding(request: &DecodedPendingRowDues, pool: &str, cell: &str) -> Bytes {

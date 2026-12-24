@@ -10,6 +10,7 @@ import pickle
 import subprocess
 import tempfile
 import unittest
+from functools import partial
 from pathlib import Path
 
 import census
@@ -52,13 +53,17 @@ pub const LIMIT: u64 = 7;
 COVERED = {"checked", "arrives"}
 
 
-def certified(source: str, files: dict[str, str] | None = None) -> dict[str, dict]:
+def certified(source: str, files: dict[str, str] | None = None, config: dict = CONFIG,
+              laws: dict[str, str] | None = None) -> dict[str, dict]:
     """The census rows of a one-crate repository after the rule ran, by function name."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         tree = {"src/lib.rs": source, **(files or {})}
         (root / "Cargo.toml").write_text('[package]\nname = "sample"\n[dependencies]\n'
-                                         'parking_lot = "1"\ntokio = "1"\nanyhow = "1"\n')
+                                         'parking_lot = "1"\ntokio = "1"\nanyhow = "1"\ntokio-util = "1"\n'
+                                         'uuid = "1"\nzeroize = "1"\nimbl = "1"\nbytes = "1"\n')
+        for path, text in (laws or {}).items():
+            (root / path).write_text(text)
         rows = []
         for path, text in tree.items():
             (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -68,7 +73,7 @@ def certified(source: str, files: dict[str, str] | None = None) -> dict[str, dic
                 rows.append({"path": path, "line": item["line"], "kind": item["kind"], "name": item["name"],
                              "tier": "kernel", "status": "verified" if covered else "open", "basis": "-",
                              "item": item})
-        certify(rows, CONFIG, root, list(tree))
+        certify(rows, config, root, list(tree))
         return {r["name"]: r for r in rows}
 
 
@@ -113,12 +118,31 @@ class Rejected(unittest.TestCase):
 
     def test_deciding_library_calls(self):
         for expression in ("n.min(3)", "n.saturating_sub(1)", "n.checked_add(1).unwrap_or(0)", "std::cmp::max(n, 3)",
-                           "u64::min(n, 3)", "self.names.get(0).copied().unwrap_or_default()", "self.names.len()",
+                           "u64::min(n, 3)", "self.names.get(0).copied().unwrap_or_default()",
                            "self.names.iter().sum()", "self.names.first().map(checked).unwrap_or(n)"):
             self.reject("fn f(&self, n: u64) -> u64 { " + expression + " }")
-        for expression in ("self.names.is_empty()", "self.names.contains(&n)", "n.eq(&3)", "matches!(n, 0)",
+        for expression in ("self.names.contains(&n)", "n.eq(&3)", "matches!(n, 0)",
                            "self.names.iter().any(|x| true)"):
             self.reject("fn f(&self, n: u64) -> bool { " + expression + " }")
+
+    def test_a_listed_question_loses_nothing(self):
+        """A call that asks a value for a fact is listed or not by each repository. One that rounds,
+        that drops why something failed or that chooses a memory order decides, and none lists it."""
+        for name, function in {
+            "len": "fn f(&self, x: Vec<u64>) -> usize { x.len() }",
+            "is_empty": "fn f(&self, x: Vec<u64>) -> bool { x.is_empty() }",
+            "is_some": "fn f(&self, x: Option<u64>) -> bool { x.is_some() }",
+            "is_none": "fn f(&self, x: Option<u64>) -> bool { x.is_none() }",
+            "as_nanos": "fn f(&self, x: std::time::Duration) -> u128 { x.as_nanos() }",
+            "kind": "fn f(&self, x: std::io::Error) -> std::io::ErrorKind { x.kind() }",
+        }.items():
+            (Accepted.accept if name in CONFIG["methods"] else Rejected.reject)(self, function)
+        for function in ("fn f(&self, x: Result<u64, Failure>) -> bool { x.is_ok() }",
+                         "fn f(&self, x: Result<u64, Failure>) -> Option<u64> { x.ok() }",
+                         "fn f(&self, x: Option<u64>) -> u64 { x.unwrap_or_default() }",
+                         "fn f(&self, x: std::time::Duration) -> u128 { x.as_micros() }",
+                         "fn f(&self, x: std::sync::atomic::AtomicU64) -> u64 { x.load(std::sync::atomic::Ordering::Relaxed) }"):
+            self.reject(function)
 
     def test_closures_and_function_values(self):
         for body, reason in {
@@ -476,6 +500,52 @@ class Accepted(unittest.TestCase):
         self.accept("fn f() -> Odd { Odd { block: Vec::new(), lit: Vec::new(), path: Vec::new(), call: Vec::new() } }", extra=named)
         self.accept("fn f(call: Vec<u64>) -> Odd { Odd { block: Vec::new(), lit: Vec::new(), path: Vec::new(), call } }", extra=named)
 
+    def test_an_exact_conversion_loses_nothing(self):
+        """Another view of the same bits, both ways."""
+        for listed, function in {
+            "Uuid::from_bytes": "fn f(x: [u8; 16]) -> uuid::Uuid { uuid::Uuid::from_bytes(x) }",
+            "Uuid::from_u128": "fn f(x: u128) -> uuid::Uuid { uuid::Uuid::from_u128(x) }",
+            "into_bytes": "fn f(x: uuid::Uuid) -> [u8; 16] { x.into_bytes() }",
+            "as_u128": "fn f(x: uuid::Uuid) -> u128 { x.as_u128() }",
+            "simple": "fn f(x: uuid::Uuid) -> uuid::fmt::Simple { x.simple() }",
+            "u64::from_be_bytes": "fn f(x: [u8; 8]) -> u64 { u64::from_be_bytes(x) }",
+            "u32::from_le_bytes": "fn f(x: [u8; 4]) -> u32 { u32::from_le_bytes(x) }",
+            "to_be_bytes": "fn f(x: u64) -> [u8; 8] { x.to_be_bytes() }",
+            "to_le_bytes": "fn f(x: u32) -> [u8; 4] { x.to_le_bytes() }",
+            "f64::from_bits": "fn f(x: u64) -> f64 { f64::from_bits(x) }",
+            "to_bits": "fn f(x: f64) -> u64 { x.to_bits() }",
+        }.items():
+            self.follows_the_list(listed, function)
+
+    def test_a_constructor_wraps_what_it_is_given(self):
+        for listed, function in {
+            "AtomicU64::new": "fn f(x: u64) -> std::sync::atomic::AtomicU64 { std::sync::atomic::AtomicU64::new(x) }",
+            "AtomicBool::new": "fn f(x: bool) -> std::sync::atomic::AtomicBool { std::sync::atomic::AtomicBool::new(x) }",
+            "OnceLock::new": "fn f() -> std::sync::OnceLock<u64> { std::sync::OnceLock::new() }",
+            "Zeroizing::new": "fn f(x: Vec<u8>) -> zeroize::Zeroizing<Vec<u8>> { zeroize::Zeroizing::new(x) }",
+            "Notify::new": "fn f() -> tokio::sync::Notify { tokio::sync::Notify::new() }",
+            "Semaphore::new": "fn f(x: usize) -> tokio::sync::Semaphore { tokio::sync::Semaphore::new(x) }",
+            "CancellationToken::new": "fn f() -> tokio_util::sync::CancellationToken { tokio_util::sync::CancellationToken::new() }",
+            "OrdMap::new": "fn f() -> imbl::OrdMap<u64, u64> { imbl::OrdMap::new() }",
+            "BTreeMap::default": "fn f() -> BTreeMap<u64, u64> { BTreeMap::default() }",
+        }.items():
+            self.follows_the_list(listed, function)
+
+    def test_another_holder_holds_the_same_value(self):
+        for listed, function in {
+            "Arc::downgrade": "fn f(&self) -> std::sync::Weak<Inner> { Arc::downgrade(&self.shared) }",
+            "Bytes::copy_from_slice": "fn f(x: &[u8]) -> bytes::Bytes { bytes::Bytes::copy_from_slice(x) }",
+            "Bytes::from_owner": "fn f(x: Vec<u8>) -> bytes::Bytes { bytes::Bytes::from_owner(x) }",
+            "child_token": "fn f(x: &tokio_util::sync::CancellationToken) -> tokio_util::sync::CancellationToken { x.child_token() }",
+            "extend_from_slice": "fn f(mut all: Vec<u64>, x: &[u64]) -> Vec<u64> { all.extend_from_slice(x); all }",
+        }.items():
+            self.follows_the_list(listed, function)
+
+    def follows_the_list(self, listed: str, function: str):
+        """Each repository lists its own operations: what one does not list is no glue there."""
+        known = listed in CONFIG["paths"] or listed in CONFIG["methods"]
+        (self.accept if known else partial(Rejected.reject, self))(function)
+
     def test_the_inherent_function_runs_before_a_trait_of_the_name(self):
         extra = ("pub struct Cut;\npub trait Go { fn checked(&self, n: u64) -> u64; }\n"
                  "impl Cut { pub fn checked(&self, n: u64) -> u64 { n } }\n"
@@ -567,6 +637,123 @@ class Accepted(unittest.TestCase):
         self.accept("fn f(&self, held: std::sync::MutexGuard<'_, Inner>, n: u64) -> Result<u64, Failure> { "
                     "held.checked(n) }")
         self.accept("fn f(&mut self, n: u64) { self.names.push(n); }")
+
+
+class OrderTest(unittest.TestCase):
+    """Order and time: what is `schedule`, and which glue shows it."""
+
+    DISK = ("pub struct Disk(Inner);\npub trait BlobStore { async fn create(&self, n: u64) -> Result<u64, Failure>;\n"
+            "async fn head(&self, n: u64) -> Result<u64, Failure>; }\nimpl BlobStore for Disk {\n"
+            "async fn create(&self, n: u64) -> Result<u64, Failure> { self.0.checked(n) }\n"
+            "async fn head(&self, n: u64) -> Result<u64, Failure> { self.0.checked(n) } }\n")
+    CONFIG = {**CONFIG, "durable_writes": {"BlobStore": ["create"]}}
+
+    def row(self, functions: str, extra="", name="f", **given) -> dict:
+        source = PRELUDE + self.DISK + extra + "\nimpl Shell {\n" + functions + "\n}\n"
+        return certified(source, config=given.pop("config", self.CONFIG), **given)[name]
+
+    def test_a_second_durable_write_is_schedule(self):
+        for body in ("let a = d.create(n).await?; d.create(a).await",
+                     "let a = Shell::one(d, n).await?; d.create(a).await",
+                     "let a = Shell::one(d, n).await?; Shell::one(d, a).await"):
+            row = self.row("async fn one(d: &Disk, n: u64) -> Result<u64, Failure> { d.create(n).await }\n"
+                           "async fn f(d: &Disk, n: u64) -> Result<u64, Failure> { " + body + " }")
+            self.assertEqual((row["status"], row.get("order")), ("schedule", "makes a second durable write"), body)
+
+    def test_one_write_and_any_read_is_glue(self):
+        for body in ("d.create(n).await", "let a = d.head(n).await?; d.create(a).await",
+                     "let a = d.head(n).await?; d.head(a).await"):
+            row = self.row("async fn f(d: &Disk, n: u64) -> Result<u64, Failure> { " + body + " }")
+            self.assertEqual(row["status"], "glue", row.get("reason"))
+
+    def test_glue_shows_on_whose_order_it_rests(self):
+        both = ("async fn both(d: &Disk, n: u64) -> Result<u64, Failure> { let a = d.create(n).await?; d.create(a).await }\n"
+                "async fn near(d: &Disk, n: u64) -> Result<u64, Failure> { Shell::both(d, n).await }\n"
+                "async fn f(d: &Disk, n: u64) -> Result<u64, Failure> { Shell::near(d, n).await }\n")
+        for name in ("near", "f"):
+            row = self.row(both, name=name)
+            self.assertEqual(row["status"], "glue", row.get("reason"))
+            self.assertIn("rests on the order of both (src/lib.rs:", row["basis"])
+
+    def test_an_order_with_an_open_step_covers_no_caller(self):
+        row = self.row("async fn both(d: &Disk, n: u64) -> Result<u64, Failure> { let a = d.create(unproved(n)).await?; "
+                       "d.create(a).await }\nasync fn f(d: &Disk, n: u64) -> Result<u64, Failure> { Shell::both(d, n).await }")
+        self.assertEqual(row["status"], "open")
+
+    def test_a_guard_across_an_await_is_schedule(self):
+        for body in ("let held = self.plain.lock(); held.arrives().await", "self.plain.lock().arrives().await",
+                     "let held = self.locked.lock().unwrap(); let n = self.inner.arrives().await?; held.checked(n)"):
+            row = self.row("async fn f(&self) -> Result<u64, Failure> { " + body + " }")
+            self.assertEqual((row["status"], row.get("order")), ("schedule", "holds a guard across an await"), body)
+        for body in ("let n = self.plain.lock().count; self.inner.arrives().await",
+                     "let held = self.plain.lock(); let n = held.count; drop(held); self.inner.arrives().await",
+                     "let n = { let held = self.plain.lock(); held.count }; self.inner.arrives().await"):
+            row = self.row("async fn f(&self) -> Result<u64, Failure> { " + body + " }")
+            self.assertEqual(row["status"], "glue", f"{body}: {row.get('reason')}")
+
+    def test_the_text_of_an_open_function_shows_its_order(self):
+        for body, why in {
+            "tokio::select! { x = a() => x, y = b() => y }": "selects",
+            "futures::future::select(a(), b()).await": "selects",
+            "tokio::time::timeout(LONG, a()).await": "has a timeout",
+            "let task = tokio::spawn(a()); 1": "spawns",
+            "std::future::poll_fn(|cx| go(cx)).await": "polls",
+            "let held = self.m.lock().await; a().await": "holds a guard across an await",
+            "let Ok(held) = self.s.acquire().await else { return }; a().await": "holds a guard across an await",
+            "if let Some(x) = self.m.lock().unwrap().get(1) { a(x).await }": "holds a guard across an await",
+            "let held = self.m.lock().await; drop(held); a().await": None,
+            "{ let held = self.m.lock().await; } a().await": None,
+            "let x = self.store.read(key).await; a().await": None,
+            "a().await; b().await": None,
+        }.items():
+            item = census.scan("async fn f(&self) { " + body + " }")["items"][0]
+            self.assertEqual(item["order"], why, body)
+        self.assertEqual(census.scan("impl Future for A { fn poll(self: Pin<&mut Self>) -> Poll<()> { x() } }")
+                         ["items"][0]["order"], "polls")
+
+    # A step that answers what to do next, and the driver that does it.
+    STEP = ("pub enum Next { Read(u64), Done(u64) }\npub struct Plan(u64);\n"
+            "impl Plan { pub fn checked(&mut self, seen: Option<u64>) -> Next { if self.0 > 1 { Next::Read(1) } else { Next::Done(2) } } }\n")
+    LAW = {"law.json": "src/lib.rs f checked Next::Read Next::Done"}
+    BOUND = {**CONFIG, "answers": {"src/lib.rs::f": "law.json"}}
+    ONCE = "match plan.checked(None) { Next::Read(n) => d.head(n).await, Next::Done(n) => Ok(n) }"
+    DRIVE = "let mut seen = None; loop { match plan.checked(seen) { Next::Read(n) => %s, Next::Done(n) => return Ok(n) } }"
+
+    def driven(self, body: str, config=None, laws=None, extra=STEP) -> dict:
+        return self.row("async fn f(d: &Disk, plan: &mut Plan) -> Result<u64, Failure> { " + body + " }", extra=extra,
+                        config=self.BOUND if config is None else config, laws=self.LAW if laws is None else laws)
+
+    def test_a_match_that_does_what_a_step_answered_is_glue(self):
+        row = self.driven(self.ONCE)
+        self.assertEqual(row["status"], "glue", row.get("reason"))
+
+    def test_a_loop_of_reads_is_glue_and_one_of_writes_is_schedule(self):
+        rest = "Option<Result<u64, Failure>>"
+        step = self.STEP.replace("Option<u64>", rest)
+        row = self.driven(self.DRIVE % "seen = Some(d.head(n).await)", extra=step)
+        self.assertEqual(row["status"], "glue", row.get("reason"))
+        row = self.driven(self.DRIVE % "seen = Some(d.create(n).await)", extra=step)
+        self.assertEqual((row["status"], row.get("order")), ("schedule", "makes a second durable write"))
+
+    def test_what_is_not_the_shape_stays_open(self):
+        for body in ("match plan.checked(None) { Next::Read(n) => d.head(n).await, _ => Err(Failure) }",
+                     "match plan.checked(None) { Next::Read(n) if n > 1 => d.head(n).await, Next::Done(n) => Ok(n) }",
+                     "match plan.checked(None) { Next::Read(1) => d.head(1).await, Next::Done(n) => Ok(n) }",
+                     "match plan.checked(None) { Next::Read(n) | Next::Done(n) => d.head(n).await }",
+                     "match plan.checked(None) { Next::Read(_) => d.head(1).await, Next::Done(n) => Ok(n) }",
+                     "match plan.checked(None) { Next::Read(n) => d.head(plan.0).await, Next::Done(n) => Ok(n) }",
+                     "match plan.checked(None) { Next::Read(n) => d.head(n).await, Next::Done(n) => Ok(n + 1) }",
+                     "let mut seen = None; loop { match plan.checked(seen) { Next::Read(n) => seen = Some(d.head(n).await?), "
+                     "Next::Done(n) => return Ok(n) } }",
+                     "loop { let x = d.head(1).await?; match plan.checked(None) { Next::Read(n) => d.head(n).await, "
+                     "Next::Done(n) => return Ok(n) } }"):
+            self.assertEqual(self.driven(body)["status"], "open", body)
+
+    def test_a_match_needs_a_verified_step_and_a_law(self):
+        self.assertIn("no law binds", self.driven(self.ONCE, config=self.CONFIG)["reason"])
+        self.assertIn("does not name Next::Done", self.driven(self.ONCE, laws={"law.json": "src/lib.rs f checked Next::Read"})["reason"])
+        open_ = self.STEP.replace("pub fn checked", "/* open */ pub fn checked")
+        self.assertIn("no verified step", self.driven(self.ONCE, extra=open_)["reason"])
 
 
 def upper(text: str) -> tuple[bytes]:

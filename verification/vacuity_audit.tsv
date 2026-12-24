@@ -351,9 +351,9 @@ ensures	rust/crates/value/src/error.rs	owed	Kind::name Overload::code RouteRefus
 ensures	verification/verus/session_values/proof.rs	accepted	OpenWrite::is_confirmed		Stands for the function of `session/src/connection/open_write.rs`, which the area does not mount. It promises nothing, so no proof takes anything from it.
 trust	rust/crates/cell-due/src/due_runner/director.rs	accepted	review	verification/rtdb/TRACE.md#`review` returns, and it changes nothing but the pending shards and the hints	It has no contract, so the proof takes nothing from its result.
 trust	rust/crates/format/src/iid_native.rs	accepted	<u128>::from_be_bytes	verification/rtdb/TRACE.md#`u128::from_be_bytes` gives the number that the bytes spell	Documented by the standard library.
+trust	rust/crates/value/src/byte_order_keys.rs	accepted	byte_strings_compare_lexicographically	verification/rtdb/TRACE.md#The library compares two byte strings	Documented by the standard library.
 trust	rust/crates/value/src/foreign/serde_json.rs	accepted	ForeignValue	verification/rtdb/TRACE.md#The types `serde_json::Value` and `uuid::Uuid` exist	It says that the type exists, and nothing else.
 trust	rust/crates/value/src/foreign/uuid.rs	accepted	ForeignUuid	verification/rtdb/TRACE.md#The types `serde_json::Value` and `uuid::Uuid` exist	It says that the type exists, and nothing else.
-trust	rust/crates/value/src/lex_native.rs	accepted	<[T]asOrd>::cmp	verification/rtdb/TRACE.md#The library compares slices item by item	Documented by the standard library.
 trust	rust/crates/value/src/text_order.rs	accepted	texts_compare_by_their_bytes	verification/rtdb/TRACE.md#The library compares `String` and `str` lexicographically by their bytes	Documented by the standard library.
 trust	verification/verus/error_codes/proof.rs	accepted	Kind::name	verification/rtdb/TRACE.md#The name of a kind has no property in the proof of its code	The stand-in promises nothing.
 trust	verification/verus/exact_sum/wide.rs	accepted	Wide at_least bits of shifted	verification/rtdb/TRACE.md#A whole number of `num_bigint` is a number	Each is one call of `num_bigint`.
@@ -367,4 +367,3 @@ trust	verification/verus/filter_meaning/leaf.rs	owed	contains	verification/rtdb/
 trust	verification/verus/ranked_window/window_maps.rs	accepted	Entries Places forget last len no_entries no_places precedes put take take_last	verification/rtdb/TRACE.md#A map of the library inserts, removes and finds as an ordered map	`BTreeMap` of the library, on keys in a strict total order.
 trust	verification/verus/ranked_window/window_maps.rs	owed	ordered	verification/rtdb/TRACE.md#Ranks have a strict total order	`Ord` of `RankedKey` and of the score and key types is ours and not proved.
 trust	verification/verus/ranked_window/window_maps.rs	owed	note recall score	verification/rtdb/TRACE.md#The place of a key gives back the rank that was noted for it	That a clone equals its original, and that the entries of a window rank in one direction, are not proved.
-trust	verification/verus/trie_leaf_merge/laws.rs	accepted	<[T;N]asOrd>::cmp	verification/rtdb/TRACE.md#The library compares arrays item by item	Documented by the standard library.

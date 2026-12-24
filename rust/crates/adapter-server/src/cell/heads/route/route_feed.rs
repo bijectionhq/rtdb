@@ -3,6 +3,7 @@
 use prost::Message;
 use crate::protocol::decode::cell::{DecodedRouteChanges, DecodedRouteSnapshot};
 use rtdb_cell_records::records::{RouteChange, RouteChanges, RouteEntry, RouteEvent, RoutePosition, RouteRecord};
+use rtdb_value::page::Cursor;
 
 use super::*;
 
@@ -58,10 +59,10 @@ impl BoundHeads {
         let start = match request.continuation.as_deref() {
             Some(bytes) => {
                 let cursor = proto::RouteSnapshotCursor::decode(bytes).map_err(|_| Reason::InvalidRequest(Default::default()))?;
-                if cursor.cell != cell || cursor.pool != pool.as_str() || cursor.after.is_empty() {
-                    return Err(Reason::InvalidRequest(Default::default()));
-                }
-                Some((RoutePosition(cursor.position), cursor.after))
+                let start = Cursor {
+                    question: (cursor.cell.as_str(), cursor.pool.as_str()), after: (RoutePosition(cursor.position), cursor.after),
+                }.open(&(cell, pool.as_str())).filter(|(_, after)| !after.is_empty());
+                Some(start.ok_or(Reason::InvalidRequest(Default::default()))?)
             }
             None => None,
         };

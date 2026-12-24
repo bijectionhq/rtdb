@@ -34,7 +34,9 @@
     "proof::submission::GuardedWrite::validates_only": "rust/crates/tx/src/model/submission.rs",
     "proof::laws::a_request_without_a_submission_takes_nothing": "verification/verus/guarded_write/laws.rs",
     "proof::laws::a_request_that_only_validates_changes_nothing": "verification/verus/guarded_write/laws.rs",
-    "proof::laws::an_erase_is_told_wherever_it_stands": "verification/verus/guarded_write/laws.rs"
+    "proof::laws::an_erase_is_told_wherever_it_stands": "verification/verus/guarded_write/laws.rs",
+    "proof::laws::an_erase_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs",
+    "proof::laws::a_declaration_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs"
   },
   "controls": {
     "a_placed_erase_is_told_as_a_write": {
@@ -170,6 +172,329 @@
           "file": "verification/verus/guarded_write/laws.rs",
           "function": "an_erase_is_told_wherever_it_stands",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erase_leaves_its_table_untold": {
+      "defect": "Only a put is known to tell the table that it writes, so an erase could be judged at another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "ensures *out == self.written()",
+          "replace": "ensures self is Put ==> *out == self.written()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/guarded_write/laws.rs",
+          "function": "an_erase_tells_the_table_that_it_names",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_declaration_leaves_its_table_untold": {
+      "defect": "Nothing says that a declaration is judged at the table that it declares.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "ensures match *self { Self::Declare { table, .. } => *out == table }",
+          "replace": "ensures exists|other: TableRef| *out == other"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/guarded_write/laws.rs",
+          "function": "a_declaration_tells_the_table_that_it_names",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erase_is_not_known_as_one": {
+      "defect": "An erase is taken for a write, and a write for an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "matches!(self.does(), Does::Erases)",
+          "replace": "matches!(self.does(), Does::Writes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "function": "is_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_of_rows_is_built_empty": {
+      "defect": "The row effects of a branch are lost as it is built.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "Self { catalog: Vec::new(), rows }",
+          "replace": "Self { catalog: Vec::new(), rows: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "function": "rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_of_declarations_is_built_empty": {
+      "defect": "The declarations of a branch are lost as it is built.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "Self { catalog, rows: Vec::new() }",
+          "replace": "Self { catalog: Vec::new(), rows: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "function": "catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_that_only_declares_reads_as_empty": {
+      "defect": "A branch that declares a table and writes no row counts as one without effects.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "self.catalog.is_empty() && self.rows.is_empty()",
+          "replace": "self.rows.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_client_tag_is_dropped": {
+      "defect": "The payload that the client asked to have admitted is not in its request.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(tag) => Some(ClientAdmission::Payload(tag)),\n",
+          "replace": "Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_client_admission_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_is_not_bound": {
+      "defect": "The recorded decision answers without its evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { decision, ..held })",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_generation_lease_is_not_bound": {
+      "defect": "The writer decides without the lease that it was given.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { generation_lease: lease, ..held })",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_generation_lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_binding_retirement_is_not_bound": {
+      "defect": "The policy that retires a binding is not in the request that it judges.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { binding_retirement: retirement, ..held })",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_binding_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "submit_work_is_not_bound": {
+      "defect": "The work of a submission is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { work, ..held })",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_submit_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_append_mark_is_not_bound": {
+      "defect": "The mark of the append is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { append, ..held })",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_append_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_turn_is_asked_for_unasked": {
+      "defect": "A submission asks for a SPAN turn that its caller did not authorize.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "span: if span { Some(Span::Requested) } else { None }, ..held",
+          "replace": "span: Some(Span::Requested), ..held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lease_is_told_as_missing": {
+      "defect": "A request that holds a generation lease says that it holds none.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "adapter.generation_lease.is_some()",
+          "replace": "adapter.generation_lease.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "has_generation_lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_fence_premises_are_not_told": {
+      "defect": "The premises of a submission are hidden from the fence that judges them.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(adapter) => Some(&adapter.fences)",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "fence_premises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_submission_is_not_told": {
+      "defect": "A typed submission reads as a request without one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(submission) => Some((&submission.principal, &submission.submit))",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "adapter_submit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_life_of_a_publication_is_not_told": {
+      "defect": "A publication that ends reads as one without an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(adapter) => adapter.publication_live_until",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "publication_live_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_custody_dependency_is_not_told": {
+      "defect": "A write that depends on custody reads as free of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(adapter) => adapter.custody_edep",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "custody_edep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "written_copies_are_not_told": {
+      "defect": "An erase whose copies stand reads as one without copies.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(HeldCopiesAhead::Written(unit)), .. }) => Some(*unit)",
+          "replace": "Some(HeldCopiesAhead::Written(_)), .. }) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "held_copies",
+          "category": "postcondition not satisfied"
         }
       ]
     }

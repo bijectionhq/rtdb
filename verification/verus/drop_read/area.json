@@ -1,0 +1,106 @@
+{
+  "summary": "Whether a head shows that its database was dropped. An ordinary drop shows it alone. The head of a decision or of a split shows it only with the drop of that same decision on record, and only such a head asks the register. A head that names another database shows nothing.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/ended.rs"
+  ],
+  "required_functions": {
+    "proof::drop_read::judged": "rust/crates/log/src/ended/drop_read.rs",
+    "proof::drop_read::begin": "rust/crates/log/src/ended/drop_read.rs",
+    "proof::laws::a_decision_needs_its_own_drop": "verification/verus/drop_read/laws.rs",
+    "proof::drop_read::DropRead::step": "rust/crates/log/src/ended/drop_read.rs"
+  },
+  "controls": {
+    "a_decision_counts_as_a_drop": {
+      "defect": "The head of a decision passes for a drop while none is on record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "find": "if decided { Err(NotDropped::NotRecorded) }",
+          "replace": "if false { Err(NotDropped::NotRecorded) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_of_another_decision_counts": {
+      "defect": "The recorded drop of another decision is taken for this head's.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "find": "if decided && record.this_head {",
+          "replace": "if decided {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_head_of_another_database_counts": {
+      "defect": "A head that names another database shows a drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "find": "    if !head.own { return Err(NotDropped::OtherDatabase); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_retention_is_forgotten": {
+      "defect": "A recorded retention time is not passed on.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "find": "retain_until: record.retain_until })",
+          "replace": "retain_until: None })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_register_is_not_heard": {
+      "defect": "The answer of the register is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "find": "Next::Done(judged(self.head, answer))",
+          "replace": "Next::Done(judged(self.head, None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/drop_read.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

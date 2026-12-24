@@ -290,7 +290,7 @@ pub fn relayout<'a>(
     let padding = estimate_null_copy_cell_bytes(field)?.checked_mul(4).ok_or_else(size_error)?;
     let Some(gather) = OutputGather::route(field, rows)? else { return Ok(None); };
     let buffers = gather.buffer_bytes(padding)?;
-    if charge.grow_to(charge.bytes().checked_add(buffers).ok_or_else(size_error)?).is_err() {
+    if charge.extend(buffers).is_err() {
         return Ok(None);
     }
     let Some(array) = gather.finish()? else { return Ok(None); };

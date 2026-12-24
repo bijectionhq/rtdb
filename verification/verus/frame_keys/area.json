@@ -1,0 +1,87 @@
+{
+  "summary": "The units, the column names and the struct fields of a contributor's frame. Each key is read behind its length and comes after the one before it, so keys that are read are the ones that are written, and two different byte strings never hold the same set of keys.",
+  "caller_sources": [
+    "rust/crates/typed/src/count_contributors/row.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::ascent::Ascent::new": "rust/crates/typed/src/count_contributors/ascent.rs",
+    "proof::ascent::Ascent::next": "rust/crates/typed/src/count_contributors/ascent.rs",
+    "proof::laws::one_more_key": "verification/verus/frame_keys/laws.rs",
+    "proof::laws::listed": "verification/verus/frame_keys/laws.rs",
+    "proof::laws::one_order": "verification/verus/frame_keys/laws.rs",
+    "proof::laws::a_set_of_keys_has_one_form": "verification/verus/frame_keys/laws.rs"
+  },
+  "controls": {
+    "a_key_may_come_before_the_last": {
+      "defect": "A key is not compared with the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "find": "!matches!(compare(last, key), Ordering::Less)",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_may_come_twice": {
+      "defect": "A key that is equal to the one before it is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "find": "!matches!(compare(last, key), Ordering::Less)",
+          "replace": "matches!(compare(last, key), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_key_is_forgotten": {
+      "defect": "The key that was read is not kept for the next comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "find": "        self.last = Some(key);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_key_is_taken": {
+      "defect": "A key out of order is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "find": "        if let Some(last) = self.last {\n",
+          "replace": "        *reader = ahead;\n        if let Some(last) = self.last {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

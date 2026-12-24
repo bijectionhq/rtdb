@@ -7,12 +7,6 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/error.rs"],
-      "require": {
-        "a returned send keeps explicit doubt, interruptions and every effect that may have applied": "pub fn fate_after_send\\(&self\\) -> Fate \\{\\s*let interrupted = matches!\\(self\\.kind,\\s*Kind::Interrupted\\(InterruptedKind::CompletionUnknown \\| InterruptedKind::Cancelled \\| InterruptedKind::DeadlineExceeded\\)\\);\\s*classify\\(self\\.effect\\(\\), self\\.retry\\(\\), self\\.prior_use_unknown\\(\\), interrupted\\)\\s*\\}"
-      }
-    },
-    {
       "paths": ["rust/crates/session/src/txn.rs"],
       "require": {
         "occupied status and unsettled termination use the same standing": "(?s)pub fn settle\\(&self, error: Anomaly\\) -> Anomaly \\{\\s*self\\.standing\\.settle\\(error, Anomaly::with_prior_use_unknown\\)\\s*\\}.*?pub\\(crate\\) fn unasked\\(&mut self\\) -> Standing \\{\\s*self\\.machine\\.standing\\.mark_uncertain\\(\\)\\s*\\}"

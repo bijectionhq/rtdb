@@ -5,6 +5,8 @@
 
 mod address_history;
 mod cold_archive;
+#[cfg(any(test, feature = "test-support"))]
+mod compared;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::event::{DecisionBinding, EventAdmission};
 use named_cut::Place;

@@ -115,58 +115,15 @@ pub enum Coverage {
     Unknown,
 }
 
+impl Coverage {
+    /// The coverage of a range that a judgement of its stored evidence found `certified` or not.
+    pub fn certified(certified: bool) -> Self { if certified { Self::Known } else { Self::Unknown } }
+}
+
 /// Coverage of what an admitted drop still stores. Where the unread incident with the drop's own end is `recorded`, the
 /// admission was excused and nothing is left to certify: the ending released the objects, and not their coverage.
 pub fn admitted_drop_coverage(stored: Coverage, recorded: bool) -> Coverage {
     if recorded { Coverage::Known } else { stored }
-}
-
-/// Projected certified generation history for one database (Pass D laws 5 & 7).
-///
-/// Generations at or below `certified_prefix` have been folded by cert-compact; generations strictly
-/// above `certified_prefix` are certified individually in `certified_frames`.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct CertifiedGenerations {
-    pub certified_prefix: u64,
-    pub certified_frames: BTreeSet<u64>,
-}
-
-impl CertifiedGenerations {
-    /// Projects whether the generation range `(after, through]` is certified (`Coverage::Known`)
-    /// or uncertified (`Coverage::Unknown`).
-    pub fn project(&self, after: u64, through: u64) -> Coverage {
-        let covered = if after < through {
-            u64::try_from(self.certified_frames.range((after + 1)..=through).count()).unwrap_or(u64::MAX)
-        } else {
-            0
-        };
-        if crate::kernel_step::project_step(after, through, self.certified_prefix, covered) {
-            Coverage::Known
-        } else {
-            Coverage::Unknown
-        }
-    }
-
-    /// Cert-compact: folds certified frame history strictly below the effective floor
-    /// (`retained_from.min(pin)` when an RH hold pins a floor), bounded also by `punctured_through`
-    /// and `settled_through`, so an active RH hold pins cert-compact at its floor.
-    pub fn compact(
-        &mut self,
-        retained_from: u64,
-        punctured_through: u64,
-        settled_through: u64,
-        rh_hold_pin: Option<u64>,
-    ) {
-        let through = crate::kernel_step::compact_through(retained_from, punctured_through, settled_through, rh_hold_pin);
-        if through <= self.certified_prefix {
-            return;
-        }
-        match through.checked_add(1) {
-            Some(next) => self.certified_frames = self.certified_frames.split_off(&next),
-            None => self.certified_frames.clear(),
-        }
-        self.certified_prefix = through;
-    }
 }
 
 /// The closed checked ending variants built from a verified log head (Pass D §3.5, N7b).
@@ -214,26 +171,5 @@ impl CheckedEnding {
             return None;
         }
         Some(Self { database, end_position, kind: EndingKind::UnsealedFork { inherited_cut } })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn compaction_preserves_certificates_above_the_effective_floor() {
-        let mut generations = CertifiedGenerations {
-            certified_prefix: 4,
-            certified_frames: (5..=12).collect(),
-        };
-        generations.compact(10, 12, 12, Some(7));
-        assert_eq!(generations.certified_prefix, 6);
-        assert_eq!(generations.project(6, 12), Coverage::Known);
-
-        generations.compact(10, 12, 8, None);
-        assert_eq!(generations.certified_prefix, 8);
-        assert_eq!(generations.project(6, 12), Coverage::Unknown);
-        assert_eq!(generations.project(8, 12), Coverage::Known);
     }
 }

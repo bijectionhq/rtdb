@@ -203,7 +203,9 @@ impl LifecycleActs {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
             let opened = self.sign_birth(db, &tenancy, version).await?;
-            self.heads.prepare_terminal_seal(db, opened, &evidence).await?
+            let prepared = self.heads.prepare_terminal_seal(db, opened, &evidence).await;
+            if prepared.is_err() && opened != version { self.give_up_signer(db, &tenancy).await; }
+            prepared?
         };
         if predecessor != version {
             let (parked_version, parked_at, parked_standing) = self.heads.read_standing(db).await?;

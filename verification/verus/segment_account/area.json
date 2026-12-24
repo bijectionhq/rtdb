@@ -1,0 +1,90 @@
+{
+  "summary": "The account of one segment, batch by batch. With true answers each asked position of the segment opened, or the rest is given up with evidence that it is lost, and an opened record that may owe an erase is told. That is what the walk over uncovered positions needs to hear.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/unread.rs"
+  ],
+  "required_functions": {
+    "proof::segment_read::fits": "rust/crates/log/src/unread/segment_read.rs",
+    "proof::segment_read::begin": "rust/crates/log/src/unread/segment_read.rs",
+    "proof::segment_read::SegmentRead::give_up": "rust/crates/log/src/unread/segment_read.rs",
+    "proof::laws::an_account_answers_the_walk": "verification/verus/segment_account/laws.rs",
+    "proof::segment_read::SegmentRead::step": "rust/crates/log/src/unread/segment_read.rs"
+  },
+  "controls": {
+    "a_batch_of_another_segment_counts": {
+      "defect": "A batch of another segment opens this one's positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "find": "{ span.own && span.previous_last < at && at <= span.last }",
+          "replace": "{ span.previous_last < at && at <= span.last }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_batch_that_stays_closed_counts_as_opened": {
+      "defect": "A batch that did not open ends the account as if it had.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "find": "Next::Ask(Ask::Loss { at: self.at }, SegmentRead { closed: true, ..self })",
+          "replace": "Next::Done(Ok(SegmentAccount { through: self.last, unread: None, owes_erase: self.owes_erase }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_owed_erase_is_forgotten": {
+      "defect": "Only the last batch says whether an erase is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "find": "let owes_erase = self.owes_erase || owes;",
+          "replace": "let owes_erase = owes;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "positions_between_batches_are_skipped": {
+      "defect": "The account jumps to the last position after the first batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "find": "let at = through + 1;",
+          "replace": "let at = self.last;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

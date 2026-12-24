@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+test-support = ["rtdb-fold-persisted/test-support"]
+
 [dependencies]
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true

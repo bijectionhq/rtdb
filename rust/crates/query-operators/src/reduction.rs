@@ -101,14 +101,6 @@ impl NumericCell {
         })
     }
 
-    pub fn as_f32(self) -> f32 {
-        match self {
-            Self::Integer(value) => value as f32,
-            Self::Float32(value) => value,
-            Self::Float64(value) => value as f32,
-        }
-    }
-
     pub fn as_f64(self) -> f64 {
         match self {
             Self::Integer(value) => value as f64,

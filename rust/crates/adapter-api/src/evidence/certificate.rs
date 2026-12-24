@@ -161,34 +161,6 @@ pub fn verify_fork_birth(
     Ok(birth)
 }
 
-/// Verifies the surviving prefix of a declared home loss.
-///
-/// No server sends a certificate here, and one that is present is refused. An answer without one is the server's word for
-/// the loss and its cut. The successor's birth signs both: [`super::reply::ReplyVerifier::birth_cut`] and
-/// [`BirthCut::succeeds_loss`].
-pub fn verify_loss(
-    loss: &proto::refusal::Gone, database: [u8; 16], state: &mut ClientState,
-) -> Result<Option<Verified>> {
-    let rescope = required(&loss.rescope)?;
-    let cut = required(&rescope.surviving_prefix)?;
-    if loss.cause() != proto::refusal::GoneCause::Lost || cut.database_id.as_ref() != database
-        || !rescope.database_id.as_ref().is_some_and(|id| id.len() == 16 && id.as_ref() != database)
-    {
-        return Err(Invalid::Loss.anomaly());
-    }
-    match &rescope.certificate {
-        Some(wire) => verify_wire(wire, database, cut.position, &coverage(), &ReadKind::Coverage, state).map(Some),
-        None => Ok(None),
-    }
-}
-
-
-
-
-fn coverage() -> Selection {
-    Selection { tables: Vec::new(), windows: vec![rtdb_domain::cell::CellRange::ALL] }
-}
-
 /// A required wire field, refused as malformed evidence when absent.
 pub fn required<T>(field: &Option<T>) -> Result<&T> {
     field.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())
@@ -321,6 +293,10 @@ pub struct BirthCut {
 
 impl BirthCut {
     /// The database whose declared loss this one succeeds. A branch is refused: it continues a database that still stands.
+    ///
+    /// This is the proof of a loss for a client. The refusal of the lost database, with the successor and the cut that it
+    /// names, is only the server's word and carries no certificate. The successor's writer signed both in this birth. The
+    /// caller compares the lost database and the cut with those of the refusal.
     pub fn succeeds_loss(&self) -> Result<rtdb_value::coord::DatabaseId> {
         match self.birth.origin() {
             rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, .. } => Ok(lost),

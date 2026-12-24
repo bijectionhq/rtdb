@@ -96,7 +96,7 @@ pub fn project_columns(batch: &ColumnBatch, positions: &[usize], custody: Select
             if selection.cells.iter().all(|(source, _)| layout(source) == first) {
                 let ((array, field, logical), _scratch) = selection.fragment_vector(0..batch.len, memory)?;
                 let detached = Column::Arrow { array, field, logical };
-                lease.grow_to(lease.bytes().checked_add(detached.retained_bytes()?).ok_or_else(size_error)?)?;
+                lease.extend(detached.retained_bytes()?)?;
                 columns.push(detached);
                 continue;
             }
@@ -115,10 +115,10 @@ pub fn project_columns(batch: &ColumnBatch, positions: &[usize], custody: Select
                 start = end;
             }
             let detached = Column::Selected(SelectedColumn::new(sources, Arc::new(cells)));
-            lease.grow_to(lease.bytes().checked_add(detached.retained_bytes()?).ok_or_else(size_error)?)?;
+            lease.extend(detached.retained_bytes()?)?;
             columns.push(detached);
         } else {
-            lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
+            lease.extend(column.retained_bytes()?)?;
             columns.push(column.duplicate());
         }
     }
@@ -149,7 +149,7 @@ pub fn gather_rows(
         let (column, _scratch) = gather_column_cells(source, rows.iter().copied().map(Some), rows.len(), position, custody == GatherCustody::RetainSources, memory)?;
         let retained = column.retained_bytes()?;
         let lease = sole_charge(&mut reservation)?;
-        lease.grow_to(lease.bytes().checked_add(retained).ok_or_else(size_error)?)?;
+        lease.extend(retained)?;
         columns.push(column);
     }
     ColumnBatch::settled(columns, rows.len(), reservation)

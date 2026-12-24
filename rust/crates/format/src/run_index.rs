@@ -5,7 +5,7 @@ use rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN, frame_digest};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 
 use crate::{
-    field, iid_block,
+    iid_block,
     ipc::PageDecoder,
     trie::proto,
     metadata::MetadataNode,
@@ -18,6 +18,8 @@ use one_parent::OneParent;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod page_leaves;
 use page_leaves::PageLeaves;
+mod header;
+use header::Header;
 mod prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod topology;
@@ -27,9 +29,9 @@ use topology::ABSENT_CHILD;
 const LEGACY: &[u8; 8] = b"RTDBIDX1";
 const MAGIC: &[u8; 8] = b"RTDBIDX2";
 
-const HEADER_LENGTH: usize = prefix::HEADER as usize;
+const _: () = assert!(u64::from_le_bytes(*LEGACY) == header::FIRST && u64::from_le_bytes(*MAGIC) == header::SECOND);
 
-pub(crate) fn has_magic(bytes: &[u8]) -> bool { bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY) }
+pub(crate) fn has_magic(bytes: &[u8]) -> bool { header::begins(bytes) }
 
 /// The topology prefix length is all a catalog records of the meta file beyond its object.
 /// The meta file is a sealed unit, and its object's catalog digest is over its sealed bytes, so the catalog, which
@@ -252,18 +254,9 @@ impl PointDirectory {
         if charge.bytes() < Self::allocation_bound(bytes.len())? {
             return Err(invalid("Run index reservation does not cover its prefix"));
         }
-        let (header, body) = bytes.split_first_chunk::<HEADER_LENGTH>().ok_or_else(|| damaged("Run index header is truncated"))?;
-        if !has_magic(header) || prefix_length(header)? != bytes.len() {
-            return Err(damaged("Invalid run index prefix header"));
-        }
-        let exact = header.starts_with(MAGIC);
-        let mut header = header.get(12..).unwrap_or_default();
-        let node_count = take_u32(&mut header)? as usize;
-        let directory_length = take_u32(&mut header)? as usize;
-        let (directory, topology) = body.split_at_checked(directory_length)
-            .ok_or_else(|| damaged("Run index directory is truncated"))?;
+        let Header { exact, nodes, directory, topology } = header::read(bytes).map_err(misread)?;
         let (pages, decoder) = PageDirectory::decode_bytes(directory, charge)?;
-        let read = topology::read(topology, node_count, decoder.page_count(), exact, bytes.len() as u64)
+        let read = topology::read(topology, nodes as usize, decoder.page_count(), exact, bytes.len() as u64)
             .map_err(|why| damaged(why.reason()))?;
         let mut blocks = read.blocks;
         blocks.sort_unstable_by_key(|block| block.page);
@@ -274,12 +267,9 @@ impl PointDirectory {
     }
 }
 
-pub(crate) fn prefix_length(header: &[u8]) -> Result<usize> {
-    let mut after_magic = header.get(MAGIC.len()..).unwrap_or_default();
-    let length = field::u32_le(&mut after_magic).ok_or_else(|| damaged("Run index header is truncated"))?;
-    if !prefix::is_formed(length) { return Err(damaged("Run index prefix has an invalid length")); }
-    Ok(length as usize)
-}
+pub(crate) fn prefix_length(header: &[u8]) -> Result<usize> { Ok(header::length(header).map_err(misread)? as usize) }
+
+fn misread(why: header::Misread) -> Anomaly { damaged(why.reason()) }
 
 pub(crate) struct StatisticsReader<R> {
     inner: R,
@@ -313,8 +303,6 @@ fn put_u32(bytes: &mut Vec<u8>, value: usize) -> Result<()> {
     bytes.extend_from_slice(&u32::try_from(value).map_err(invalid)?.to_le_bytes());
     Ok(())
 }
-
-fn take_u32(bytes: &mut &[u8]) -> Result<u32> { field::u32_le(bytes).ok_or_else(|| damaged("Run index topology is truncated")) }
 
 const NOT_ONE_PARENT: &str = "Run index child must precede its parent and have one parent";
 const NOT_ONE_LEAF: &str = "Run index leaf must name a page of the file that has no other leaf";

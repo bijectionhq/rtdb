@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
-use {crate::field::taken, vstd::prelude::*};
+use {rtdb_value::field::taken, vstd::prelude::*};
 
 /// The format of a directory, which its first bytes name.
 #[derive(Clone, Copy)]

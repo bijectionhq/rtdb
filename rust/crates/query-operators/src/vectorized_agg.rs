@@ -21,7 +21,7 @@ use arrow_array::types::{Float64Type, Int64Type};
 use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, NullArray, PrimitiveArray, StringArray};
 use arrow_buffer::{NullBuffer, ScalarBuffer};
 use arrow_schema::DataType;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch, PredicateSelection};
 use rtdb_plan::{AggregateExpr, AggregateFunction, Field as PlanField};
 use rtdb_value::{
@@ -407,7 +407,7 @@ impl VectorizedAccumulator {
     fn settle(&mut self) -> Result<()> {
         let bytes = self.storage_bytes_for(self.len())?;
         let lease = crate::sole(&mut self.reservation)?;
-        if bytes > lease.bytes() { lease.grow_to(bytes) } else { lease.shrink_to(bytes) }
+        lease.settle_to(bytes)
     }
 
     /// Accumulates `batch` into this vectorized accumulator.
@@ -437,12 +437,12 @@ impl VectorizedAccumulator {
         mapping: GroupMapping<'_>,
         filter: Option<&PredicateSelection>,
         group_count: usize,
-        mut winners: Option<(&mut Vec<usize>, usize)>,
+        mut winners: Option<(&mut PaidVec<usize>, usize)>,
         work: &impl BatchWork,
     ) -> Result<bool> {
         let Some(array) = self.input(batch, argument) else { return Ok(false) };
         self.ensure(group_count)?;
-        if let Some((rows, _)) = &mut winners && rows.len() < group_count { rows.resize(group_count, usize::MAX); }
+        if let Some((rows, _)) = &mut winners { rows.fill_to(group_count, usize::MAX)?; }
         // Every aggregate here skips a NULL.
         if batch.len == 0 || array.data_type() == &DataType::Null { return Ok(true); }
         let is_min = self.kind.is_min();
@@ -899,33 +899,21 @@ pub(crate) enum ParallelAggTarget<'a> {
 
 enum WorkerAggState {
     Counts {
-        values: Vec<i64>,
-        reservation: Arc<MemoryReservation>,
+        values: PaidVec<i64>,
     },
     Vectorized {
         acc: VectorizedAccumulator,
-        f64_best_rows: Option<Vec<usize>>,
+        f64_best_rows: Option<PaidVec<usize>>,
     },
 }
 
 impl WorkerAggState {
     fn ensure(&mut self, count: usize) -> Result<()> {
         match self {
-            Self::Counts { values, reservation } => {
-                if values.len() < count {
-                    let bytes = count.checked_mul(size_of::<i64>()).ok_or_else(agg_size_error)?;
-                    let lease = crate::sole(reservation)?;
-                    if bytes > lease.bytes() {
-                        lease.grow_to(bytes)?;
-                    }
-                    values.resize(count, 0);
-                }
-            }
+            Self::Counts { values } => values.fill_to(count, 0)?,
             Self::Vectorized { acc, f64_best_rows } => {
                 acc.ensure(count)?;
-                if let Some(rows) = f64_best_rows && rows.len() < count {
-                    rows.resize(count, usize::MAX);
-                }
+                if let Some(rows) = f64_best_rows { rows.fill_to(count, usize::MAX)?; }
             }
         }
         Ok(())
@@ -980,14 +968,11 @@ fn init_worker_aggs(
     for spec in specs {
         match spec {
             TargetSpec::Counts { .. } => {
-                aggs.push(WorkerAggState::Counts {
-                    values: Vec::new(),
-                    reservation: memory.reserve(0)?,
-                });
+                aggs.push(WorkerAggState::Counts { values: PaidVec::new(memory) });
             }
             TargetSpec::Vectorized { template, .. } => {
                 let acc = template.new_empty_like()?;
-                let f64_best_rows = acc.is_f64_extremum().then(Vec::new);
+                let f64_best_rows = acc.is_f64_extremum().then(|| PaidVec::new(memory));
                 aggs.push(WorkerAggState::Vectorized { acc, f64_best_rows });
             }
         }
@@ -1037,7 +1022,7 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
             for (agg, spec) in worker_aggs.iter_mut().zip(&specs) {
                 match (agg, spec) {
                     (
-                        WorkerAggState::Counts { values, .. },
+                        WorkerAggState::Counts { values },
                         TargetSpec::Counts { all, argument, filter },
                     ) => {
                         let sel = filter.map(|f| execution.filter_selection(&view, f)).transpose()?;
@@ -1097,11 +1082,10 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
             match (target, agg) {
                 (
                     ParallelAggTarget::Counts { counts, .. },
-                    WorkerAggState::Counts { values, reservation },
+                    WorkerAggState::Counts { values },
                 ) => {
                     let count = crate::grouped::state_at(&mut counts.values, 0)?;
                     *count = values.iter().fold(*count, |count, &more| count.wrapping_add(more));
-                    drop(reservation);
                 }
                 (
                     ParallelAggTarget::Vectorized { acc, .. },
@@ -1122,8 +1106,7 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
 
 struct WorkerGroupState {
     table: GroupTable,
-    first_row: Vec<usize>,
-    first_row_res: Arc<MemoryReservation>,
+    first_row: PaidVec<usize>,
     aggs: Vec<WorkerAggState>,
     mapping: Vec<i32>,
     _mapping_res: Arc<MemoryReservation>,
@@ -1181,12 +1164,10 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
                 return Ok(MorselOutcome::Fallback);
             };
             let mapping_res = memory.reserve(morsel_cap.saturating_mul(size_of::<i32>()))?;
-            let first_row_res = memory.reserve(0)?;
             let aggs = init_worker_aggs(&specs, memory)?;
             Ok(MorselOutcome::Done(WorkerGroupState {
                 table,
-                first_row: Vec::new(),
-                first_row_res,
+                first_row: PaidVec::new(memory),
                 aggs,
                 mapping: Vec::with_capacity(morsel_cap),
                 _mapping_res: mapping_res,
@@ -1201,18 +1182,13 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             let row_offset = range.start;
             let admitted = state.table.try_admit_batch(&view, group_positions, &work, |row, lgid, is_new| {
                 if is_new {
-                    state.first_row.push(row_offset + row);
+                    state.first_row.push(row_offset + row)?;
                 }
                 state.mapping.push(lgid as i32);
                 Ok(true)
             })?;
             if !admitted {
                 return Ok(MorselOutcome::Fallback);
-            }
-            let first_row_bytes = state.first_row.capacity().saturating_mul(size_of::<usize>());
-            let lease = crate::sole(&mut state.first_row_res)?;
-            if first_row_bytes > lease.bytes() {
-                lease.grow_to(first_row_bytes)?;
             }
             if let Some(cap) = per_worker_spill_cap
                 && state.table.retained_bytes() > cap
@@ -1225,7 +1201,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
                 agg.ensure(local_groups)?;
                 match (agg, spec) {
                     (
-                        WorkerAggState::Counts { values, .. },
+                        WorkerAggState::Counts { values },
                         TargetSpec::Counts { all, argument, filter },
                     ) => {
                         let sel = filter.map(|f| execution.filter_selection(&view, f)).transpose()?;
@@ -1335,14 +1311,13 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             match (target, agg) {
                 (
                     ParallelAggTarget::Counts { counts, .. },
-                    WorkerAggState::Counts { values, reservation },
+                    WorkerAggState::Counts { values },
                 ) => {
                     if values.len() > id_map.len() { return Err(crate::broken("A worker group has no merged group")); }
                     for (v, &group) in values.into_iter().zip(id_map) {
                         let count = crate::grouped::state_at(&mut counts.values, group as usize)?;
                         *count = count.wrapping_add(v);
                     }
-                    drop(reservation);
                 }
                 (
                     ParallelAggTarget::Vectorized { acc, .. },

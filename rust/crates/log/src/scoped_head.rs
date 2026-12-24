@@ -1464,12 +1464,6 @@ pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
     decode(bytes).map(|(record, _, _, _, _)| record)
 }
 
-#[cfg(feature = "test-fixtures")]
-pub fn decode_private_restore_head(bytes: &[u8]) -> Option<HeadRecord> {
-    let (working, Some(_)) = restore::select(bytes, false)? else { return None; };
-    decode_head_record(working)
-}
-
 impl BirthEvidence<'_> {
     fn after_seal(self, head: &Head, epoch: u64) -> Self {
         let epoch_predecessor = match head {

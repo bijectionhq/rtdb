@@ -3,11 +3,12 @@
 use std::num::NonZeroU64;
 
 use async_trait::async_trait;
+use rtdb_effects::{page_read, plan::drive};
 use rtdb_store::register::{
     Cell, DEFAULT_CAS_BUDGET, GrantClass, Register, RegisterFamily, RegisterKey, RegisterStore,
     UpdateOutcome, WriteDiscipline, decode_envelope,
 };
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, page::PageSize};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 
 pub const CELL_ACCOUNTS: RegisterFamily = RegisterFamily::new(
@@ -79,20 +80,26 @@ impl AccountRecords {
         let limit = (if limit == 0 { DEFAULT_PAGE_SIZE } else { limit }) as usize;
         let prefix = self.register.prefix(self.cell.as_str(), &[])?;
         let after = after.map(|account| account_key(self.cell.as_str(), account)).transpose()?;
-        let keys = self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit + 1).await?;
-        let has_more = keys.len() > limit;
-        let mut accounts = Vec::with_capacity(keys.len().min(limit));
-        for key in keys.into_iter().take(limit) {
-            let account = key.strip_prefix(prefix.as_str()).and_then(|id| AccountId::parse(id).ok())
+        let listed = drive(
+            page_read::begin(after.as_ref().map(RegisterKey::as_str), PageSize(limit)),
+            |asked| self.register.list_page(&prefix, asked.after, asked.count),
+        ).await?;
+        let account_of = |key: &String| {
+            key.strip_prefix(prefix.as_str()).and_then(|id| AccountId::parse(id).ok())
                 .filter(|account| account != home)
                 .ok_or_else(|| Anomaly::from_code(crate::issuer_records::errors::CELL_ACCOUNT_RECORD,
-                    "Invalid key in the cell's cell account registers"))?;
+                    "Invalid key in the cell's cell account registers"))
+        };
+        let next_after = listed.resume().map(account_of).transpose()?;
+        let keys = listed.into_items();
+        let mut accounts = Vec::with_capacity(keys.len());
+        for key in keys {
+            let account = account_of(&key)?;
             let record = self.current(&account).await?.ok_or_else(|| {
                 Anomaly::from_code(crate::issuer_records::errors::CELL_ACCOUNT_RECORD, "Listed cell account register is missing")
             })?;
             accounts.push((account, record));
         }
-        let next_after = if has_more { accounts.last().map(|(account, _)| account.clone()) } else { None };
         Ok(CellAccountPage { accounts, next_after })
     }
 }

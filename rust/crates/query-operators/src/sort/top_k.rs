@@ -317,7 +317,7 @@ impl TopKHeap {
                 .checked_mul(size_of::<Option<Source>>() + size_of::<u32>())
                 .ok_or_else(sort_size_error)?;
             let lease = crate::sole(&mut self.reservation)?;
-            lease.grow_to(lease.bytes().checked_add(growth).ok_or_else(sort_size_error)?)?;
+            lease.extend(growth)?;
             self.sources.reserve_exact(target - capacity);
             self.free_slots.reserve_exact(target - self.free_slots.len());
         }

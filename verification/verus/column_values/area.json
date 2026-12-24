@@ -1,0 +1,89 @@
+{
+  "summary": "The stored values of an integer, a text or byte, and a boolean column. An integer column is read exactly where each row has a step in its one stored form that leads to an i64. A column of cells is read exactly where each row has a length, no offset passes u32, and the bytes behind the lengths are as many as these add up to. Bits are read exactly from the words that their number needs. Floats are the areas of the decimal and XOR pages, and that text is UTF-8 is read off the caller.",
+  "caller_sources": [
+    "rust/crates/format/src/timeseries.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::column_values::one_more_is_led": "rust/crates/format/src/timeseries/column_values.rs",
+    "proof::column_values::read_integers": "rust/crates/format/src/timeseries/column_values.rs",
+    "proof::column_values::read_lengths": "rust/crates/format/src/timeseries/column_values.rs",
+    "proof::column_values::read_cells": "rust/crates/format/src/timeseries/column_values.rs",
+    "proof::column_values::read_bits": "rust/crates/format/src/timeseries/column_values.rs",
+    "proof::laws::each_row_is_read": "verification/verus/column_values/laws.rs",
+    "proof::laws::each_row_has_its_value": "verification/verus/column_values/laws.rs",
+    "proof::laws::written_integers_read_back": "verification/verus/column_values/laws.rs"
+  },
+  "controls": {
+    "each_step_starts_at_zero": {
+      "defect": "An integer is read as its step from zero, not from the value before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "find": "match follow(before, code)",
+          "replace": "match follow(0, code)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "function": "read_integers",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_length_is_cut_to_32_bits": {
+      "defect": "A cell longer than an offset can name is taken for a shorter one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "find": "        if length > u32::MAX as u64 { return Err(Misread::Length); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "function": "read_lengths",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "more_than_one_word_is_refused": {
+      "defect": "A column of more than 64 booleans is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "find": "bytes.len() / 8 != count {",
+          "replace": "bytes.len() / 8 != count || count > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "function": "read_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_column_without_rows_is_refused": {
+      "defect": "A column without a row is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "find": "    let mut rest = input;\n    let cuts = match",
+          "replace": "    if rows == 0 { return Err(Misread::Cells); }\n    let mut rest = input;\n    let cuts = match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_values.rs",
+          "function": "read_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

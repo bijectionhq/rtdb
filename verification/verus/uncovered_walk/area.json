@@ -1,0 +1,178 @@
+{
+  "summary": "The walk over the uncovered positions that a caller asks about. With true answers every asked position ends as opened, as below the own log, or as listed with evidence that it is lost, and nothing else is listed. An opened record that may owe an erase and an opened position of the last segment are always told. The walk is refused only for an end that is not this log's drop or for a range outside the log.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/unread.rs"
+  ],
+  "required_functions": {
+    "proof::walk::begin": "rust/crates/log/src/unread/walk.rs",
+    "proof::walk::enter": "rust/crates/log/src/unread/walk.rs",
+    "proof::walk::with_lost": "rust/crates/log/src/unread/walk.rs",
+    "proof::walk::stays_said": "rust/crates/log/src/unread/walk.rs",
+    "proof::walk::whole_range": "rust/crates/log/src/unread/walk.rs",
+    "proof::walk::Walk::advance": "rust/crates/log/src/unread/walk.rs",
+    "proof::walk::Walk::take": "rust/crates/log/src/unread/walk.rs",
+    "proof::laws::every_position_has_an_answer": "verification/verus/uncovered_walk/laws.rs"
+  },
+  "controls": {
+    "an_opened_last_segment_is_not_told": {
+      "defect": "A last segment that opened now is not reported, so its loss could be recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "find": "last_segment_opens: last_segment_opens || (of_last && opens),",
+          "replace": "last_segment_opens,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "function": "take",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_owed_erase_is_not_told": {
+      "defect": "An opened record that may owe an erase is not reported.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "find": "owes_erase: owes_erase || owes,",
+          "replace": "owes_erase,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "function": "take",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unread_rest_is_not_listed": {
+      "defect": "The part of a segment that did not open is listed nowhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "find": "                        unreadable.push(UnreadableRange { from, through, evidence });\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "function": "take",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_lost_range_is_not_listed": {
+      "defect": "The evidence for a lost range is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "find": "        longer.push(UnreadableRange { from, through, evidence: proof });\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "function": "with_lost",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_range_beyond_the_end_is_walked": {
+      "defect": "A range that reaches past the end of the log is not refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "find": "if from == 0 || from > last || last > ended {",
+          "replace": "if from == 0 || from > last {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_another_cut_is_taken": {
+      "defect": "An end that this log's head does not name starts a walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "find": " || head.end != given.end {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ranges_left_out_are_not_told": {
+      "defect": "The ranges that were not asked about are reported nowhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "find": "unreadable: Vec::new(), not_asked, owes_erase: false",
+          "replace": "unreadable: Vec::new(), not_asked: Vec::new(), owes_erase: false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_is_opened_from_its_base": {
+      "defect": "The account is asked from the first position of the segment and not from where the walk stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "find": "Ask::Account { segment, end, from: self.at, last: self.last }",
+          "replace": "Ask::Account { segment, end, from: base, last: self.last }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_stays_where_it_was": {
+      "defect": "After an answer the walk asks about the same position again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "find": "Walk { at: next, held: None, ..self }",
+          "replace": "Walk { held: None, ..self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

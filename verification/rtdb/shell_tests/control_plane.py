@@ -1138,13 +1138,18 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "row-deadline-move", "the destination arms what the moved head owes only after it adopted it",
-            "self.stage_moved_dues(&guard, fence.id()?, &log, &adopted.head).await?;",
+            "self.stage_moved_dues(guard, fence.id()?, log, &head.head).await?;",
             ("",),
         )
-        for mutant in ("", "self.registers.timers().stage_database_move(&guard, db).await?;"):
+        for original, mutant in (
+            ("self.stage_moved_dues(guard, fence.id()?, log, &head.head).await?;", ""),
+            ("self.stage_moved_dues(guard, fence.id()?, log, &head.head).await?;",
+             "self.registers.timers().stage_database_move(guard, fence.database).await?;"),
+            ("adopt_run::begin(expected_version, step, Arc::clone(&old))",
+             "adopt_run::begin(expected_version, MoveStep::Fenced, Arc::clone(&old))"),
+        ):
             self.check_rejected_replacements(
-                "pool-due-move", "a retried move arms what an earlier attempt left out",
-                "self.stage_moved_dues(&guard, fence.id()?, &log, &old.head).await?;", (mutant,),
+                "pool-due-move", "a retried move arms what an earlier attempt left out", original, (mutant,),
             )
         for law, original, mutant in (
             ("a stager checks its move again after its last write and takes back what a finished move left",
@@ -1161,7 +1166,7 @@ class ControlPlaneShellTests(ShellCase):
              "                guard.check().await?;\n                self.store.delete_tagged(&key, &tag).await?;",
              "                self.store.delete_tagged(&key, &tag).await?;"),
             ("a move is taken off the head only after the source's copies are gone",
-             "        selected.check().await?;\n", "        guard.check().await?;\n"),
+             "                selected.check().await?;\n", "                guard.check().await?;\n"),
             ("a settled disposal is proof only once its writer's last write has landed",
              "leases.after_late_writes().filter(", "Some(leases).filter("),
             ("a released loss is proof only once the last write of its fenced writer has landed",
@@ -1179,8 +1184,8 @@ class ControlPlaneShellTests(ShellCase):
              "let writer_epoch = self.database.prepare_park().await?;",
              ("let writer_epoch = self.database.authority()?;",)),
             ("the destination pulls only the checked parked version from its admitted source",
-             "log.adopt_move_at(&old, fence.id()?).await",
-             ("from_log.adopt_move_at(&old, fence.id()?).await",)),
+             "log.adopt_move_at(old, fence.id()?).await",
+             ("from_log.adopt_move_at(old, fence.id()?).await",)),
             ("publication and cleanup follow successful adoption",
              '_ => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool adopt did not confirm the prepared source")),\n        };\n        Ok(LifecycleOutcome::PoolMoved',
              ("_ => 0,\n        };\n        Ok(LifecycleOutcome::PoolMoved",)),
@@ -1601,7 +1606,8 @@ class ControlPlaneShellTests(ShellCase):
              "SealOp::CommitStanding { expected_version: version, next_standing }",
              ("SealOp::CommitStanding { expected_version: self.heads.read_standing(db).await?.0, next_standing }",)),
             ("a source is marked only once no head selects its move",
-             "if phase != MoveStep::Adopted { return Err(log_error(Refusal::Busy)); }", ("",)),
+             "Told::Selected { step, head: SelectingHead { adopted, fence } }",
+             ("Told::Selected { step: MoveStep::Adopted, head: SelectingHead { adopted, fence } }",)),
             ("a source is marked only once no head selects its move",
              "held.is_none_or(|(held, _)| held != id)", ("true",)),
             ("a head that selects a move answers no refusal of it",
@@ -3860,7 +3866,9 @@ class ControlPlaneShellTests(ShellCase):
             ("a key at or below the watermark or beyond the skew is refused",
              "if key.issued_at_millis <= expired_through {", "if key.issued_at_millis < expired_through {"),
             ("the watermark only advances",
-             "if current.is_some_and(|&v| v >= through_millis) {", "if false {"),
+             "Some(held) if *held >= at => Ruling::Keep,", "Some(held) if *held == at => Ruling::Keep,"),
+            ("the receipt watermark of a pool changes only by the raising step",
+             "raise_step::raising(held, through_millis)", "Ruling::Write(through_millis)"),
             ("a receipt begins only on an absent key",
              "let mut prepared = reg.prepare_create(&reg_key, record)?;", "let mut prepared = reg.prepare_put(&reg_key, record)?;"),
             ("an outcome is recorded only on an unfinished receipt of the same request",
@@ -4642,6 +4650,10 @@ class ControlPlaneShellTests(ShellCase):
              "Ok(line.version(head.recorded())? != Version(0))", ("Ok(head.recorded().0 > 0)",)),
             ("terminal-successor", "a parked terminal seal checks time and successor before ordering",
              "let opened = self.sign_birth(db, &tenancy, version).await?;", ("let opened = version;",)),
+            ("terminal-successor", "a parked terminal seal checks time and successor before ordering",
+             "if prepared.is_err() && opened != version { self.give_up_signer(db, &tenancy).await; }", ("",)),
+            ("suspension", "suspend returns the original fence selected by the Park seal",
+             "if suspended.is_err() && signed != version { self.give_up_signer(db, &tenancy).await; }", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -4754,14 +4766,14 @@ class ControlPlaneShellTests(ShellCase):
             ("adoption bounds carried floor evidence by the moved cut",
              "if at > through || annex.floor_lsn.is_some_and", "if annex.floor_lsn.is_some_and"),
             ("cold move rechecks the raised floor seal before the destination CAS",
-             "&from_log, &old, Some(&history), Version(floor.position),", "&from_log, &old, Some(&history), Version(1),"),
+             "from_log, old, Some(&history), Version(floor.position),", "from_log, old, Some(&history), Version(1),"),
             ("cold move rechecks the raised floor seal before the destination CAS",
              "floor_frame.as_ref())?;", "floor_frame.as_ref());"),
             ("the shared head keeps the cut when its recorded position holds",
              "if current.head.recorded() == at { return Ok(*cut); }", ""),
             ("pool adoption passes its checked source head for cut evidence",
-             "log.adopt_move_at(&old, fence.id()?).await",
-             "from_log.adopt_move_at(&old, fence.id()?).await"),
+             "log.adopt_move_at(old, fence.id()?).await",
+             "from_log.adopt_move_at(old, fence.id()?).await"),
             ("a moved cut retains its time and digest from the checked source observation",
              "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;",
              "let encoded = encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version)?;"),
@@ -5629,8 +5641,8 @@ class ControlPlaneShellTests(ShellCase):
              'now > self.not_after.saturating_add(skew_ceil_micros)',
              ('now > self.not_after',)),
             ('The embedded member merges windows by the exclusive logical row key',
-             '.sort_by(|(left, _), (right, _)| Keyset::compare(&order, left, right));',
-             ('.reverse();',)),
+             'page.merge(part, size, |left, right| Keyset::compare(&order, left, right).is_lt())',
+             ('page.merge(part, size, |left, right| Keyset::compare(&order, left, right).is_gt())', 'page')),
             ('MR clips ordered section entries to the certified cell window',
              'sections.retaining(|entry| window.contains(Cell::At(Iid(entry.version.iid).cell())))',
              ('sections',)),

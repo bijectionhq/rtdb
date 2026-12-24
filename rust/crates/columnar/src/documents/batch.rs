@@ -115,7 +115,7 @@ impl DecodedDocumentLayout {
                 .and_then(|bytes| bytes.checked_add(column.capacity())).ok_or_else(overflow)
         })?;
         let lease = sole_charge(&mut reservation)?;
-        if retained > lease.bytes() { lease.grow_to(retained)?; } else { lease.shrink_to(retained)?; }
+        lease.settle_to(retained)?;
         Ok(Arc::new(Self { physical: fields.clone(), columns, types, _reservation: reservation }))
     }
 }
@@ -579,11 +579,11 @@ impl ArrowDocuments {
             } else {
                 if !matches!(physical.logical_type()?, LogicalType::Scalar(_)) { return Ok(None); }
                 let read_bound = crate::estimate_read_cell_bytes(cell.field, cell.array, cell.row)?;
-                lease.grow_to(lease.bytes().checked_add(read_bound).ok_or_else(overflow)?)?;
+                lease.extend(read_bound)?;
                 let mut value = crate::read_value(cell.field, cell.array, cell.row)?;
                 value.admit_object_dates()?;
                 let bytes = value.text_allocation_bound()?;
-                lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(overflow)?)?;
+                lease.extend(bytes)?;
                 rtdb_value::canonical_size::value_to_diagnostic_json(&value)?
             }))
         }
