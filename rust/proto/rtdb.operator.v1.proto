@@ -245,6 +245,13 @@ message RegionRecoveryImportRequest {
 // objects, its recovery images in every region, its log on the keepers and the
 // keys of each. Every erase of a fork family imported from that cell waits for
 // the statement, so a false one reports rows as purged that still exist.
+//
+// The lost cell can have acknowledged commits above the certified cut that the
+// replacement has not. A legal hold may cover them, and RTDB does not know the
+// holds. So the owner of the holds decides BEFORE anything is destroyed, and
+// the statement carries that decision. A request without one is refused, which
+// stops nothing but this statement: the replacement serves, and the erases
+// that wait for the lost cell go on waiting.
 message RecordDestroyedRegionRequest {
   // A database of this cell whose family was imported from the lost cell.
   bytes database_id = 1;
@@ -253,6 +260,34 @@ message RecordDestroyedRegionRequest {
   bytes loss_operation_id = 3;
   // How it is known, in 1 to 1024 bytes.
   string statement = 4;
+  // Required.
+  RegionHoldDecision holds = 5;
+}
+
+// What the owner of the legal holds decided about everything that the lost
+// cell held above its certified cut, for every database of that cell. "A hold
+// stands" is no decision and is not sent.
+message RegionHoldDecision {
+  // No hold stands, and nobody was ever told of one that the owner's own
+  // record lacks. RTDB checks only that the holds were read after the
+  // certified cut of the named database's family.
+  message NoneStands {
+    // The 32-byte digest of the owner's list of the databases with the version
+    // at which it read each. RTDB cannot give the list back.
+    bytes readings_digest = 1;
+    // The commit time of the earliest reading.
+    sint64 read_micros = 2;
+  }
+  // The holds that stand were released for this loss by a signed statement,
+  // named by its 32-byte digest. RTDB checks no signature.
+  message Released { bytes statement_digest = 1; }
+  // No database of the cell belonged to an installation.
+  message NoInstallation {}
+  oneof decision {
+    NoneStands none_stands = 1;
+    Released released = 2;
+    NoInstallation no_installation = 3;
+  }
 }
 
 // The statement on record, which covers every family imported by that loss for
@@ -262,10 +297,12 @@ message DestroyedRegion {
   bytes loss_operation_id = 2;
   string replacement_cell = 3;
   string statement = 4;
-  // Control's detached COSE_Sign1 over the four fields above.
+  // Control's detached COSE_Sign1 over the statement: the four fields above,
+  // `holds`, and the cell that an image carried it from.
   bytes signature = 5;
   // When the cell recorded it, by the keepers' clock.
   sint64 recorded_micros = 6;
+  RegionHoldDecision holds = 7;
 }
 
 // SetCellAccount. Control records the AWS account after provisioning it, or

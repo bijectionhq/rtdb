@@ -4285,6 +4285,11 @@ class ControlPlaneShellTests(ShellCase):
              "if named.loss != lost.loss() || named.source_cell != lost.cell() { return Err(malformed()); }", ("",)),
             ("a disposal names the lost regions before the sweep forgets the family",
              "collector.name_lost_regions(ended.db()).await?;", ("",)),
+            ("a statement taken here is refused where the holds were read at or before the certified cut",
+             "    if named.carried_from.is_none() { named.holds.read_after(lost)?; }\n", ("",)),
+            ("a destroyed region is stated only with a decision about legal holds",
+             'None => return Err(invalid_request_status("The owner of the legal holds has to decide before a lost region is stated destroyed")),',
+             ("None => RegionHoldDecision::NoInstallation,",)),
             ("the issuer's follow-up stays armed while a lost region is outstanding",
              "match regions { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },", ("",)),
         ):

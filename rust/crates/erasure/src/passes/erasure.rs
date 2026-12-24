@@ -870,9 +870,9 @@ impl ErasureIncident {
                 (IncidentKind::CensusKeyErased, Some(*database))
             }
             Self::LostRegionHeld { database, erase, regions } => {
-                tracing::error!(metric = IncidentKind::LostRegionHeld.metric(), %database, position = ?erase.map(|(at, _)| at),
+                tracing::warn!(metric = IncidentKind::LostRegionHeld.metric(), %database, position = ?erase.map(|(at, _)| at),
                     erase_by = ?erase.map(|(_, by)| by.0), ?regions,
-                    "A region that this family was imported from still holds copies of what is to be destroyed. Destroy everything each lost Cell stored, then record it with `rtdb destroyed-region`");
+                    "A region that this family was imported from still holds copies, and also commits that nobody else has. Ask the owner of the legal holds first. While a hold stands or nobody can tell, destroy nothing: the wait is then in order. After a decision, destroy everything each lost Cell stored and record both with `rtdb destroyed-region`");
                 (IncidentKind::LostRegionHeld, Some(*database))
             }
             Self::LedgerShort { issuer, code, refusal } => {

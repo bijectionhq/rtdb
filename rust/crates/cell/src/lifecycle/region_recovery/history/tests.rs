@@ -319,10 +319,12 @@ async fn a_second_loss_keeps_the_first_region_until_each_is_stated_destroyed() {
 
     let statement = async |cell: &str, loss| fixture.history.sign_destroyed(DestroyedRegion {
         source_cell: cell.into(), loss: Uuid::from_u128(loss), replacement_cell: "partner".into(), statement: "Closed.".into(),
+        holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::NoInstallation,
         carried_from: None,
     }).await.unwrap();
     let foreign = DestroyedRegion {
         source_cell: "source".into(), loss: Uuid::from_u128(4), replacement_cell: "partner".into(), statement: "Closed.".into(),
+        holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::NoInstallation,
         carried_from: None,
     };
     let stranger = partner_control().await;
@@ -347,6 +349,7 @@ async fn an_import_takes_over_the_statements_that_its_image_carries() {
     let earlier = ReplacedRegion::new("first", Uuid::from_u128(3), "west", Timestamp(5), Timestamp(5)).unwrap();
     let told = DestroyedRegion {
         source_cell: "first".into(), loss: Uuid::from_u128(3), replacement_cell: "source".into(), statement: "Closed.".into(),
+        holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::NoInstallation,
         carried_from: None,
     };
     let carried = ReplacedRegions::default().followed_by(earlier.clone()).unwrap();
