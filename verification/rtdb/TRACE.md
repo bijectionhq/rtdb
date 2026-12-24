@@ -1329,7 +1329,7 @@ The table says what is registered. A run record says what passed.
 | [`row_mask`](../verus/row_mask/area.json) | 2 | 2 | `rust/crates/eval/src/row_mask.rs` |
 | [`row_need`](../verus/row_need/area.json) | 5 | 5 | `rust/crates/plan/src/row_need.rs` |
 | [`row_placing`](../verus/row_placing/area.json) | 13 | 7 | `rust/crates/value/src/id/place.rs`, `rust/crates/value/src/id/placement_class.rs`, `rust/crates/value/src/id/placing.rs` |
-| [`row_runs`](../verus/row_runs/area.json) | 17 | 15 | `rust/crates/columnar/src/row_runs.rs` |
+| [`row_runs`](../verus/row_runs/area.json) | 18 | 17 | `rust/crates/columnar/src/row_runs.rs` |
 | [`row_shown`](../verus/row_shown/area.json) | 3 | 5 | `rust/crates/tx/src/transact/row_shown.rs` |
 | [`row_slice`](../verus/row_slice/area.json) | 8 | 6 | `rust/crates/query-operators/src/row_slice.rs` |
 | [`row_tiles`](../verus/row_tiles/area.json) | 14 | 14 | `rust/crates/query-operators/src/morsel/config.rs`, `rust/crates/query-operators/src/row_tiles.rs` |

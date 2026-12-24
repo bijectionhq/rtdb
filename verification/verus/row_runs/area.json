@@ -1,5 +1,5 @@
 {
-  "summary": "The runs of rows that a view of a page keeps: a row is placed in the one run that holds it, at its place there, and a run that is added moves no row that was there.",
+  "summary": "The runs of rows that a view of a page keeps: a row is placed in the one run that holds it, at its place there, and a run that is added moves no row that was there. Rows count as one place after another only where each has a run of its own.",
   "caller_sources": [
     "rust/crates/columnar/src/batch.rs",
     "rust/crates/columnar/src/spans.rs",
@@ -21,6 +21,7 @@
     "proof::row_runs::RowRuns::part": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::at": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::place": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::stepping": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::push": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::lengthen": "rust/crates/columnar/src/row_runs.rs",
     "proof::laws::one_run_holds_a_row": "verification/verus/row_runs/laws.rs",
@@ -285,6 +286,40 @@
           "file": "verification/verus/row_runs/laws.rs",
           "function": "an_added_run_moves_no_row",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_run_counts_as_a_row": {
+      "defect": "Runs of two, none and one rows count as three runs of one row, so the second row reads the empty run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "            if row < self.start(run) || self.end(run) <= row { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "stepping",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_skipped_place_steps": {
+      "defect": "Rows count as adjacent though a place between them is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "            if said < from || said - from != row - start { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "stepping",
+          "category": "assertion failed"
         }
       ]
     }

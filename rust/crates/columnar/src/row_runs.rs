@@ -52,6 +52,14 @@ impl<T> RowRuns<T> {
     }
 }
 
+proof fn one_run<T>(runs: RowRuns<T>, a: int, b: int, row: int)
+    requires runs.well(), runs.holds(a, row), runs.holds(b, row),
+    ensures a == b,
+{
+    if a < b { assert(runs.ends(a) <= runs.ends(b - 1)); }
+    if b < a { assert(runs.ends(b) <= runs.ends(a - 1)); }
+}
+
 }
 
 /// How many of the `length` rows from `first` on lie before `row`.
@@ -178,6 +186,53 @@ impl<T> RowRuns<T> {
         (run, row - self.start(run))
     }
 
+    /// The place of the row `start`, where the rows `start..end` have one place after another. `place` gives the place of a
+    /// run, which all its rows have. An empty run among the rows gives `None`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(placed): Ghost<spec_fn(T) -> int>
+        requires
+            self.well(),
+            forall|item: &T| #[trigger] place.requires((item,)),
+            forall|item: &T, said: usize| #[trigger] place.ensures((item,), said) ==> said == placed(*item),
+        ensures out matches Some(first) ==> start < end <= self.total()
+            && forall|run: int, row: int| start <= row < end && #[trigger] self.holds(run, row)
+                ==> placed(self.items()[run]) == first + (row - start),
+    ))]
+    pub fn stepping<F: Fn(&T) -> usize>(&self, start: usize, end: usize, place: F) -> Option<usize> {
+        if start >= end || end > self.rows() { return None; }
+        let first = self.at(start);
+        let from = place(self.item(first));
+        let mut row = start;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                self.well(), start <= row <= end, end <= self.total(), first + (row - start) <= self.size(),
+                forall|item: &T| #[trigger] place.requires((item,)),
+                forall|item: &T, said: usize| #[trigger] place.ensures((item,), said) ==> said == placed(*item),
+                forall|run: int, at: int| start <= at < row && #[trigger] self.holds(run, at)
+                    ==> placed(self.items()[run]) == from + (at - start),
+            decreases end - row,
+        ))]
+        while row < end {
+            let count = self.count();
+            let run = first + (row - start);
+            if run >= count { return None; }
+            if row < self.start(run) || self.end(run) <= row { return None; }
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(self.holds(run as int, row as int)); }
+            let said = place(self.item(run));
+            if said < from || said - from != row - start { return None; }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|other: int, at: int| start <= at < row + 1 && #[trigger] self.holds(other, at)
+                    implies placed(self.items()[other]) == from + (at - start) by {
+                    if at == row { one_run(*self, other, run as int, at); }
+                }
+            }
+            row += 1;
+        }
+        Some(from)
+    }
+
     /// Adds a run of `rows` rows. `false`, and no run, where the rows can no longer be counted.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(self).well(),
@@ -277,6 +332,22 @@ mod tests {
         assert_eq!(placed, [('b', 0), ('b', 1), ('d', 0), ('d', 1), ('d', 2)]);
         assert_eq!((runs.at(5), runs.length(2), runs.start(3), runs.end(3)), (4, 0, 2, 5));
         assert!(runs.reaches(1, 2) && !runs.reaches(1, 3) && !runs.reaches(4, 0));
+    }
+
+    #[test]
+    fn rows_step_only_where_each_has_a_run_of_its_own() {
+        let runs = |lengths: &[(usize, usize)]| {
+            let mut runs = RowRuns::new();
+            for &(rows, outer) in lengths { assert!(runs.push(rows, outer)); }
+            runs
+        };
+        let outer = |outer: &usize| *outer;
+        assert_eq!(runs(&[(1, 4), (1, 5), (1, 6)]).stepping(1, 3, outer), Some(5));
+        assert_eq!(runs(&[(2, 0), (0, 1), (1, 2)]).stepping(0, 3, outer), None, "the rows are 0, 0 and 2");
+        assert_eq!(runs(&[(1, 0), (1, 2)]).stepping(0, 2, outer), None);
+        assert_eq!(runs(&[(3, 7)]).stepping(1, 2, outer), Some(7));
+        assert_eq!(runs(&[(1, 0)]).stepping(0, 2, outer), None);
+        assert_eq!(runs(&[(1, 0)]).stepping(1, 1, outer), None);
     }
 
     #[test]

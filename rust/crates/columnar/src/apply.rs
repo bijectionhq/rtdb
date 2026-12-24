@@ -40,18 +40,7 @@ impl ApplySpans {
     }
 
     pub(super) fn outer_range(&self, rows: Range<usize>) -> Option<Range<usize>> {
-        if rows.is_empty() {
-            return None;
-        }
-        let first = self.spans.at(rows.start);
-        let last = self.spans.at(rows.end - 1);
-        if last >= self.spans.count() {
-            return None;
-        }
-        let outer = self.spans.item(first).outer;
-        (last - first + 1 == rows.len()
-            && (first..=last).all(|span| self.spans.item(span).outer == outer + (span - first)))
-        .then(|| outer..outer + rows.len())
+        self.spans.stepping(rows.start, rows.end, |span| span.outer).map(|outer| outer..outer + rows.len())
     }
 }
 
