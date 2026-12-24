@@ -3490,7 +3490,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_resume_rejects_stale_grants(self):
         self.check_rejected_replacements(
             "standing", "Resume cannot complete using a different held grant or an old epoch",
-            "|| version != expected.0 || observed.writer_epoch.0 < writer_epoch)", (")",),
+            "same: held.kind == kind && held.grant == grant,", ("same: true,",),
         )
 
     def test_point_directory_calls_pass_decoded_database_identities(self):
@@ -4664,9 +4664,9 @@ class ControlPlaneShellTests(ShellCase):
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",
              "if self.heads.needs_empty_epoch(db, expected_version, &evidence, ledgers).await? {", ("if false {",)),
             ("a wake reads the erase ledgers before it moves the head, and only a lost entry refuses it",
-             "if let Ok(Some(lost)) = lost_entry { return Err(lost); }", ("", "lost_entry?;")),
+             "lost: match lost_entry { Ok(lost) => lost, Err(_) => None },", ("lost: None,", "lost: lost_entry?,")),
             ("a wake reads the erase ledgers before it moves the head, and only a lost entry refuses it",
-             "kept_root?;", ("let _ = kept_root;",)),
+             "unkept: kept_root.err(),", ("unkept: None,",)),
             ("an order over a head that nobody can suspend ends only an epoch without a commit",
              "(tail.is_some() || committed.sealed_at != committed.writer_epoch)", ("tail.is_some()", "true")),
             ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",

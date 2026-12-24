@@ -1,0 +1,402 @@
+{
+  "summary": "The acts of one seat. It sends one seal, and only over the head that it was decided on, with the standing that its grant was judged from, no lost ledger entry, its root kept, and what a writer opens from read below it, while this node holds no writer. A writer whose replay met an equivocation, or that the head does not find, is closed and never seated.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/wake.rs"
+  ],
+  "required_functions": {
+    "proof::seat_run::begin": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+    "proof::seat_run::go": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+    "proof::seat_run::judge": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+    "proof::seat_run::SeatRun::on": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+    "proof::seat_run::SeatRun::step": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+    "proof::laws::a_seat_seals_once_over_the_head_that_it_judged": "verification/verus/seat_run/laws.rs",
+    "proof::laws::a_resume_takes_no_other_writer": "verification/verus/seat_run/laws.rs",
+    "proof::laws::a_replayed_resume_has_its_epoch": "verification/verus/seat_run/laws.rs",
+    "proof::laws::an_unseated_writer_is_closed": "verification/verus/seat_run/laws.rs",
+    "proof::laws::a_closed_writer_is_told": "verification/verus/seat_run/laws.rs"
+  },
+  "controls": {
+    "a_seat_begins_at_the_head": {
+      "defect": "The seat reads the head first and never asks whether this node holds a writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "    Next::Ask(Act::Hold, SeatRun { order, stage: Stage::Holding })\n",
+          "replace": "    Next::Ask(Act::Read, SeatRun { order, stage: Stage::Holding })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_step_asks_at_another_stage": {
+      "defect": "The step gives the next act with a stage that waits for another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "    Next::Ask(act, SeatRun { order, stage })\n}\n\n/// Judges",
+          "replace": "    Next::Ask(act, SeatRun { order, stage: Stage::Holding })\n}\n\n/// Judges"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "function": "go",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_goes_over_another_standing": {
+      "defect": "The contract and the step pass over a standing that changed since the grant was judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "    if !found.standing {\n        ends(",
+          "replace": "    if false {\n        ends("
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "    if !found.standing { return",
+          "replace": "    if false && !found.standing { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_seat_seals_once_over_the_head_that_it_judged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_seat_goes_over_another_version": {
+      "defect": "The contract and the step pass over a head that is not at the version the seat was decided on.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "    } else if found.version != order.expected {",
+          "replace": "    } else if false {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "    if found.version != order.expected { return",
+          "replace": "    if false && found.version != order.expected { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_seat_seals_once_over_the_head_that_it_judged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_seat_goes_over_an_ended_head": {
+      "defect": "The contract and the step pass over a head that has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "    } else if found.ended {",
+          "replace": "    } else if false {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "    if found.ended { return",
+          "replace": "    if false && found.ended { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_seat_seals_once_over_the_head_that_it_judged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_seat_goes_over_a_lost_entry": {
+      "defect": "The contract and the step seal over a head whose ledger lost an entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "            (Some(why), _, _) => ends(Err(Unfinished::Failed(why))),\n            (None, Err(why), _) =>",
+          "replace": "            (_, Err(why), _) =>"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "            (None, Ok(_), Some(why)) => ends(",
+          "replace": "            (_, Ok(_), Some(why)) => ends("
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "            (None, Ok(over), None) => goes(",
+          "replace": "            (_, Ok(over), None) => goes("
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "        (Some(why), _, _) => Next::Done(Err(Unfinished::Failed(why))),\n        (None, Err(why), _) =>",
+          "replace": "        (_, Err(why), _) =>"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "        (None, Ok(_), Some(why)) => Next::Done(",
+          "replace": "        (_, Ok(_), Some(why)) => Next::Done("
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "        (None, Ok(over), None) => go(",
+          "replace": "        (_, Ok(over), None) => go("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_seat_seals_once_over_the_head_that_it_judged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_seat_loses_the_parked_root": {
+      "defect": "The contract and the step seal over a parked head whose root could not be kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "            (None, Ok(_), Some(why)) => ends(Err(Unfinished::Failed(why))),\n            (None, Ok(over), None) =>",
+          "replace": "            (None, Ok(over), _) =>"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "        (None, Ok(_), Some(why)) => Next::Done(Err(Unfinished::Failed(why))),\n",
+          "replace": "        // The root is passed over.\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "        (None, Ok(over), None) => go(",
+          "replace": "        (None, Ok(over), _) => go("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_seat_seals_once_over_the_head_that_it_judged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_judge_tells_another_reason": {
+      "defect": "The step tells an ended head as one that this node does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "    if found.ended { return Next::Done(Err(Unfinished::Ended)); }",
+          "replace": "    if found.ended { return Next::Done(Err(Unfinished::NotHeld)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_seals_beside_a_held_writer": {
+      "defect": "The contract and the step read the head while the seat of the old writer still stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "(Stage::Holding, Told::Left) => goes(self.order, Act::Release, Stage::Releasing),",
+          "replace": "(Stage::Holding, Told::Left) => goes(self.order, Act::Read, Stage::Reading),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "(Stage::Holding, Told::Left) => go(order, Act::Release, Stage::Releasing),",
+          "replace": "(Stage::Holding, Told::Left) => go(order, Act::Read, Stage::Reading),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_seat_seals_once_over_the_head_that_it_judged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_resume_takes_any_held_writer": {
+      "defect": "The contract and the step answer a Resume with whatever writer this node holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "    !order.resuming || (same && version == order.expected && order.floor <= epoch)\n",
+          "replace": "    true\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "                if !order.resuming || (same && version == order.expected && order.floor <= epoch) {",
+          "replace": "                if true || (same && version == order.expected && order.floor <= epoch) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_resume_takes_no_other_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resume_answers_for_another_epoch": {
+      "defect": "The contract and the step answer with a recorded Resume of another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "                if version == self.order.floor { Ok(End::Sealed(answer)) }",
+          "replace": "                if true { Ok(End::Sealed(answer)) }"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "(Stage::Sealing, Told::Replayed { version, answer }) => if version == order.floor {",
+          "replace": "(Stage::Sealing, Told::Replayed { version, answer }) => if true || version == order.floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_replayed_resume_has_its_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equivocation_is_not_heeded": {
+      "defect": "The contract and the step seat a writer without asking whether its replay met an equivocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "(Stage::Opening, Told::Opened(writer)) => goes(self.order, Act::Heed(writer), Stage::Heeding),",
+          "replace": "(Stage::Opening, Told::Opened(writer)) => goes(self.order, Act::Confirm(writer), Stage::Confirming),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "(Stage::Opening, Told::Opened(writer)) => go(order, Act::Heed(writer), Stage::Heeding),",
+          "replace": "(Stage::Opening, Told::Opened(writer)) => go(order, Act::Confirm(writer), Stage::Confirming),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_seat_seals_once_over_the_head_that_it_judged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_equivocated_writer_stays_open": {
+      "defect": "The contract and the step tell the equivocation and leave its writer open.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "            (Stage::Heeding, Told::Equivocated(writer, report)) =>\n                goes(self.order, Act::Close(writer), Stage::Closing(Why::Equivocated(report))),",
+          "replace": "            (Stage::Heeding, Told::Equivocated(_, report)) => ends(Ok(End::Equivocated(report))),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "            (Stage::Heeding, Told::Equivocated(writer, report)) =>\n                go(order, Act::Close(writer), Stage::Closing(Why::Equivocated(report))),",
+          "replace": "            (Stage::Heeding, Told::Equivocated(_, report)) => Next::Done(Ok(End::Equivocated(report))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_seat_seals_once_over_the_head_that_it_judged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_refused_writer_stays_open": {
+      "defect": "The contract and the step tell why the head refused the fresh writer and leave it open.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "            (Stage::Confirming, Told::Refused(writer, why)) =>\n                goes(self.order, Act::Close(writer), Stage::Closing(Why::Refused(why))),",
+          "replace": "            (Stage::Confirming, Told::Refused(_, why)) => ends(Err(Unfinished::Failed(why))),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "            (Stage::Confirming, Told::Refused(writer, why)) =>\n                go(order, Act::Close(writer), Stage::Closing(Why::Refused(why))),",
+          "replace": "            (Stage::Confirming, Told::Refused(_, why)) => Next::Done(Err(Unfinished::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "an_unseated_writer_is_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_strayed_writer_is_told_as_a_move": {
+      "defect": "The contract and the step tell a writer that withdrew as a head that ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "                Why::Strayed => Err(Unfinished::NotHeld),",
+          "replace": "                Why::Strayed => Err(Unfinished::Ended),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
+          "find": "                Why::Strayed => Next::Done(Err(Unfinished::NotHeld)),",
+          "replace": "                Why::Strayed => Next::Done(Err(Unfinished::Ended)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_run/laws.rs",
+          "function": "a_closed_writer_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

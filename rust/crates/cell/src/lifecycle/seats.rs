@@ -63,6 +63,7 @@ pub mod refused_open;
 mod restore;
 mod retire_run;
 mod roll_run;
+mod seat_run;
 #[cfg(test)]
 mod look_tests;
 #[cfg(test)]

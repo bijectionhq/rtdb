@@ -11163,3 +11163,10 @@ verification/verus/decimal_shape/area.json	-	verus	keep	r-w4-query	The type of a
 verification/verus/decimal_shape/area.json	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
 verification/verus/decimal_shape/proof.rs	-	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
 verification/verus/decimal_shape/proof.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
+rust/crates/cell/src/lifecycle/seats/seat_run.rs	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
+verification/verus/seat_run/area.json	-	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
+verification/verus/seat_run/area.json	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
+verification/verus/seat_run/laws.rs	-	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
+verification/verus/seat_run/laws.rs	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
+verification/verus/seat_run/proof.rs	-	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
+verification/verus/seat_run/proof.rs	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active

@@ -4,6 +4,7 @@ use std::convert::Infallible;
 
 use super::*;
 use super::roll_run::{self, Act, End, Told, Unfinished};
+use super::seat_run::{self, Order};
 use super::super::ledger_loss::LedgerReads;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_writer::{WriterHandle, recovery::Withdrawn};
@@ -25,6 +26,49 @@ impl KeptLook {
         self.0.take().filter(|looked| looked.way.is_of(version))
     }
 }
+
+/// What a seat was asked for: the standing that its caller decided on, and the grant that this standing admits.
+struct Asked<'a> {
+    db: Db,
+    permit: Permit,
+    kind: SeatKind,
+    grant: SeatGrant,
+    standing: &'a Standing,
+    order: Order,
+}
+
+/// Where a seat stands: the version of the head, its end and the writer epoch.
+struct Answer {
+    version: u64,
+    lsn: u64,
+    epoch: u64,
+}
+
+/// The head that was judged, with what a writer opens from below it.
+struct Below {
+    current: HeadObservation,
+    looked: Looked,
+    loss_predecessor: Option<DatabaseId>,
+}
+
+/// The head that the seal of a seat installed, with the only capability that writes its segment.
+struct WonHead {
+    head: Versioned<Head>,
+    writer: Box<dyn LogWriter>,
+    looked: Looked,
+    tenure: SealedTenure,
+}
+
+/// The writer that a seat opened, before it is seated.
+struct Fresh {
+    seat: Arc<Seat>,
+    opened: Opened,
+    tenure: SealedTenure,
+    recorded: u64,
+}
+
+type SeatAct = seat_run::Act<HeadObservation, SealOver, Below, WonHead, Fresh>;
+type SeatTold = seat_run::Told<HeadObservation, SealOver, Below, WonHead, Fresh, Answer, rtdb_writer::EquivocationReport, Anomaly>;
 
 /// What a roll holds for the sessions of its database while no writer is seated.
 struct Gap {
@@ -53,128 +97,158 @@ impl Seats {
     pub async fn seat(
         &self, db: Db, expected_version: u64, permit: Permit, writer_epoch: u64, next_standing: &Standing, kept: &mut KeptLook,
     ) -> Result<SealOutcome> {
-        let expected = HeadVersion(expected_version);
         let kind = seat_kind(next_standing);
         let grant = seat_grant(next_standing, kind, &self.pool, &self.cell)?;
-        if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
-            let observed = self.observe(db).await?.ok_or_else(no_head)?;
-            let named = self.names_tenure(&observed, &held.seat, held.writer_epoch());
-            if Serving::read(occupancy(&held.seat).epoch(), named).is_some() {
-                let version = observed.head.version.0;
-                if matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. })
-                    && (held.kind != kind || held.grant != grant
-                        || version != expected.0 || observed.writer_epoch.0 < writer_epoch)
-                {
-                    return Err(log_error(Refusal::Busy));
-                }
-                return Ok(SealOutcome::Sealed {
-                    version, lsn: observed.head.value.recorded().0, writer_epoch: observed.writer_epoch.0,
-                });
-            }
-            // Storage withdrew it on its own (an adapter handoff whose successor never sealed), or the head left its
-            // tenure (parked, taken by another node, or won again by this one): seal onward from the head.
-            self.release(db).await;
-        }
-        let current = self.observe(db).await?.ok_or_else(no_head)?;
+        let resuming = matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. });
+        let order = Order { expected: expected_version, floor: writer_epoch, resuming };
+        let asked = &Asked { db, permit, kind, grant, standing: next_standing, order };
+        let Ok((end, _)) = drive(lent(seat_run::begin(asked.order), kept), |(act, kept)| async move {
+            let told = self.seat_act(asked, act, kept).await;
+            Ok::<_, Infallible>((told.unwrap_or_else(seat_run::Told::Failed), kept))
+        }).await;
+        use seat_run::{End, Unfinished};
+        Err(match end {
+            Ok(End::Sealed(Answer { version, lsn, epoch })) => return Ok(SealOutcome::Sealed { version, lsn, writer_epoch: epoch }),
+            Ok(End::Equivocated(report)) => return Ok(SealOutcome::Equivocated(report)),
+            Err(Unfinished::Failed(error)) => error,
+            Err(Unfinished::Busy) => log_error(Refusal::Busy),
+            Err(Unfinished::Restood) => head_moved(db, "the standing this seat was decided on changed"),
+            Err(Unfinished::Moved(found)) => head_moved(db, format!("expected version {expected_version}, found {found}")),
+            Err(Unfinished::Ended) => ended(db),
+            Err(Unfinished::OtherResume) => head_moved(db, "the recorded Resume epoch differs from its selection"),
+            Err(Unfinished::Outside(_)) if resuming => head_moved(db, "the sealed Resume epoch differs from its selection"),
+            Err(Unfinished::Outside(epoch)) => Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {epoch}, below the retired floor's successor {writer_epoch}")),
+            Err(Unfinished::NotHeld) => not_held(db),
+            Err(Unfinished::Unsettled) =>
+                Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s seat answered another one")),
+        })
+    }
+
+    /// Carries out one act of the seat that was `asked` for. The [`seat_run`] says which one is next.
+    async fn seat_act(&self, asked: &Asked<'_>, act: SeatAct, kept: &mut KeptLook) -> Result<SeatTold> {
+        use seat_run::{Act, Found, Told};
+
+        let Asked { db, permit, kind, grant, standing, order } = *asked;
         let log = self.log(db);
-        let ledgers = LedgerReads::of(self.databases.opener());
-        let buffers = self.databases.opener().buffers();
-        let (moving, lost_entry, kept_root) = logkeeper_contract::effects::join3(
-            log.require_not_moving(&current.head), ledgers.lost_entry(db, &current.head.value),
-            rtdb_writer::recovery::keep_parked_root(buffers.object_store(), log.database(), &current.head),
-        ).await;
-        moving.map_err(log_error)?;
-        // The grant was judged from this standing. Another one, such as a quarantine its old writer recorded, is a fact
-        // nobody judged for this seat.
-        if Standing::read_live(&self.log(db), &current.head).await? != *next_standing {
-            return Err(head_moved(db, "the standing this seat was decided on changed"));
-        }
-        let is_resume = matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. });
-        if current.head.version != expected {
-            return Err(head_moved(db, format!("expected version {}, found {}", expected.0, current.head.version.0)));
-        }
-        if let Place::Ended { .. } = decide::place(&current.head, self.me, &self.pool) {
-            return Err(ended(db));
-        }
-        // No writer opens over a lost entry, so a seal here would leave a parked head Hot with no writer to park it again.
-        // Nothing else is decided by this read. The open judges every other state, and puts a lost mark back.
-        if let Ok(Some(lost)) = lost_entry { return Err(lost); }
-        let over = self.seal_over(db, &current.head, permit)?;
-        // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over
-        // it, and the parking node, which alone cached them, may be gone.
-        if let Head::Cold(..) = &current.head.value {
-            self.databases.opener().parent_roots().remember(log.db.clone(), &current.head.value, self.own.verifier.as_ref());
-        }
-        // The seal replaces the parked head, which can be the only place that holds its root.
-        kept_root?;
-        let loss_predecessor = match &current.head.value {
-            Head::Cold(image) => loss_predecessor(image)?,
-            _ => None,
-        };
-        // The seal takes the head away, so what it opens is read first. A refusal leaves the head as it is, for a later try,
-        // another node or another build.
-        let looked = match kept.take_at(current.head.version) {
-            Some(looked) => looked,
-            None => self.look(db, &log, &current.head).await?,
-        };
-        let sealed = if is_resume {
-            use rtdb_log::database_scope::ResumeSeat;
-            match log.resume_seat_at(&current).await.map_err(write_error)? {
-                ResumeSeat::Installed { head, writer } => Sealed::Hot { head, writer },
-                ResumeSeat::Replayed(head) if head.version.0 == writer_epoch => {
-                    return Ok(SealOutcome::Sealed {
-                        version: head.version.0, lsn: head.value.recorded().0, writer_epoch,
-                    });
-                }
-                ResumeSeat::Replayed(_) => return Err(head_moved(db, "the recorded Resume epoch differs from its selection")),
-            }
-        } else {
-            match self.seal_hot(db, over, &current.head, &looked.way, loss_predecessor).await? {
-                Ok(sealed) => sealed,
-                Err(refusal) => {
-                    if matches!(refusal, Refusal::NotSilent { .. }) { kept.0 = Some(looked); }
-                    return Err(super::seat_refused_with_rate(db, refusal, log.clock_bounds().max_rate_ppm));
+        Ok(match act {
+            Act::Hold => {
+                let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return Ok(Told::Vacant) };
+                let observed = self.observe(db).await?.ok_or_else(no_head)?;
+                let named = self.names_tenure(&observed, &held.seat, held.writer_epoch());
+                if Serving::read(occupancy(&held.seat).epoch(), named).is_none() { return Ok(Told::Left); }
+                let (version, epoch) = (observed.head.version.0, observed.writer_epoch.0);
+                Told::Named {
+                    same: held.kind == kind && held.grant == grant,
+                    version, epoch, answer: Answer { version, lsn: observed.head.value.recorded().0, epoch },
                 }
             }
-        };
-        let Sealed::Hot { head: won, writer } = sealed else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT, "A seat installed a head that is not Hot"));
-        };
-        // A wake, a failover and a handoff each begin a tenure, whose epoch is the version of its seal.
-        let seated_epoch = won.version.0;
-        let Some(sealed_tenure) = SealedTenure::select(seated_epoch, writer_epoch, is_resume) else {
-            if is_resume { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {seated_epoch}, below the retired floor's successor {writer_epoch}")));
-        };
-        let (sealed_at, recorded) = (won.version, won.value.recorded());
-        let (serving, opened) = self.open(db, log.clone(), won, writer, looked, grant).await?;
-        if let Some(report) = serving.writer().take_equivocation().await? {
-            // Owed until the act that asked records it, so a caller that leaves during the close loses nothing.
-            let tenancy = self.residency.tenancy(db);
-            tenancy.owe_incident(report.clone());
-            self.close(&tenancy, &serving).await;
-            return Ok(SealOutcome::Equivocated(report));
-        }
-        let Role::Writer(WriterEpoch(opened_epoch)) = serving.writer().status().role else {
-            self.close(&self.residency.tenancy(db), &serving).await;
-            return Err(not_held(db));
-        };
-        // The seal carried the decided standing, so the head at its exact version still holds it.
-        let confirmed = self.reobserve(db, &serving, seated_epoch).await.and_then(|(version, found)| {
-            sealed_tenure.confirm(opened_epoch, version.0, found)
-                .ok_or_else(|| head_moved(db, "the writer or standing changed while opening"))
-        });
-        let tenure = match confirmed {
-            Ok(tenure) => tenure,
-            Err(error) => {
-                self.close(&self.residency.tenancy(db), &serving).await;
-                return Err(error);
+            Act::Release => {
+                self.release(db).await;
+                Told::Released
             }
-        };
-        self.residency.tenancy(db).swap_state(TenancyState::Held(Seated {
-            tenure, grant, seat: serving, opened, kind,
-        }));
-        Ok(SealOutcome::Sealed { version: sealed_at.0, lsn: recorded.0, writer_epoch: tenure.epoch() })
+            Act::Read => {
+                let current = self.observe(db).await?.ok_or_else(no_head)?;
+                let ledgers = LedgerReads::of(self.databases.opener());
+                let buffers = self.databases.opener().buffers();
+                let (moving, lost_entry, kept_root) = logkeeper_contract::effects::join3(
+                    log.require_not_moving(&current.head), ledgers.lost_entry(db, &current.head.value),
+                    rtdb_writer::recovery::keep_parked_root(buffers.object_store(), log.database(), &current.head),
+                ).await;
+                moving.map_err(log_error)?;
+                let found = Found {
+                    version: current.head.version.0,
+                    standing: Standing::read_live(&log, &current.head).await? == *standing,
+                    ended: matches!(decide::place(&current.head, self.me, &self.pool), Place::Ended { .. }),
+                    // Nothing else is decided by this read. The open judges every other state, and puts a lost mark back.
+                    lost: match lost_entry { Ok(lost) => lost, Err(_) => None },
+                    over: self.seal_over(db, &current.head, permit),
+                    unkept: kept_root.err(),
+                };
+                Told::Head(current, found)
+            }
+            Act::Look(current) => {
+                // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over
+                // it, and the parking node, which alone cached them, may be gone.
+                if let Head::Cold(..) = &current.head.value {
+                    self.databases.opener().parent_roots().remember(log.db.clone(), &current.head.value, self.own.verifier.as_ref());
+                }
+                let loss_predecessor = match &current.head.value {
+                    Head::Cold(image) => loss_predecessor(image)?,
+                    _ => None,
+                };
+                let looked = match kept.take_at(current.head.version) {
+                    Some(looked) => looked,
+                    None => self.look(db, &log, &current.head).await?,
+                };
+                Told::Looked(Below { current, looked, loss_predecessor })
+            }
+            Act::Seal { look: Below { current, looked, loss_predecessor }, over } => {
+                let sealed = if order.resuming {
+                    use rtdb_log::database_scope::ResumeSeat;
+                    match log.resume_seat_at(&current).await.map_err(write_error)? {
+                        ResumeSeat::Installed { head, writer } => Sealed::Hot { head, writer },
+                        ResumeSeat::Replayed(head) => {
+                            let version = head.version.0;
+                            let answer = Answer { version, lsn: head.value.recorded().0, epoch: version };
+                            return Ok(Told::Replayed { version, answer });
+                        }
+                    }
+                } else {
+                    match self.seal_hot(db, over, &current.head, &looked.way, loss_predecessor).await? {
+                        Ok(sealed) => sealed,
+                        Err(refusal) => {
+                            if matches!(refusal, Refusal::NotSilent { .. }) { kept.0 = Some(looked); }
+                            return Err(super::seat_refused_with_rate(db, refusal, log.clock_bounds().max_rate_ppm));
+                        }
+                    }
+                };
+                let Sealed::Hot { head, writer } = sealed else {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT, "A seat installed a head that is not Hot"));
+                };
+                // A wake, a failover and a handoff each begin a tenure, whose epoch is the version of its seal.
+                match SealedTenure::select(head.version.0, order.floor, order.resuming) {
+                    Some(tenure) => Told::Won(WonHead { head, writer, looked, tenure }),
+                    None => Told::Outside(head.version.0),
+                }
+            }
+            Act::Open(WonHead { head, writer, looked, tenure }) => {
+                let recorded = head.value.recorded().0;
+                let (seat, opened) = self.open(db, log, head, writer, looked, grant).await?;
+                Told::Opened(Fresh { seat, opened, tenure, recorded })
+            }
+            Act::Heed(fresh) => match fresh.seat.writer().take_equivocation().await {
+                Ok(Some(report)) => {
+                    // Owed until the act that asked records it, so a caller that leaves during the close loses nothing.
+                    self.residency.tenancy(db).owe_incident(report.clone());
+                    Told::Equivocated(fresh, report)
+                }
+                Ok(None) => Told::Clean(fresh),
+                Err(error) => Told::Refused(fresh, error),
+            },
+            Act::Confirm(fresh) => {
+                let Role::Writer(WriterEpoch(opened_epoch)) = fresh.seat.writer().status().role else {
+                    return Ok(Told::Strayed(fresh));
+                };
+                // The seal carried the decided standing, so the head at its exact version still holds it.
+                let confirmed = self.reobserve(db, &fresh.seat, fresh.tenure.epoch()).await.and_then(|(version, found)| {
+                    fresh.tenure.confirm(opened_epoch, version.0, found)
+                        .ok_or_else(|| head_moved(db, "the writer or standing changed while opening"))
+                });
+                let tenure = match confirmed {
+                    Ok(tenure) => tenure,
+                    Err(error) => return Ok(Told::Refused(fresh, error)),
+                };
+                let answer = Answer { version: fresh.tenure.epoch(), lsn: fresh.recorded, epoch: tenure.epoch() };
+                self.residency.tenancy(db).swap_state(TenancyState::Held(Seated {
+                    tenure, grant, seat: fresh.seat, opened: fresh.opened, kind,
+                }));
+                Told::Seated(answer)
+            }
+            Act::Close(fresh) => {
+                self.close(&self.residency.tenancy(db), &fresh.seat).await;
+                Told::Closed
+            }
+        })
     }
 
     /// Reads what a seat over `head` opens from, down to a root that this build decodes, and changes nothing.
