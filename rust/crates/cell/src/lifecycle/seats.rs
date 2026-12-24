@@ -373,6 +373,16 @@ impl Seats {
         Ok((segment, through))
     }
 
+    /// The parts in which the attached writer's state differs from a replay of its own log.
+    #[cfg(feature = "test-support")]
+    pub async fn simulated_replay_differences(&self, scope: &ServingScope) -> Result<Vec<String>> {
+        let seat = self.writer_for(scope.r#ref.database_id)?;
+        self.observed_seat(scope, &seat).await?;
+        let differences = seat.writer().replay_differences().await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(differences)
+    }
+
     /// Opens a logical cut through the attached writer, refusing a seat change during the read.
     #[cfg(feature = "test-support")]
     pub async fn simulated_frame(&self, scope: &ServingScope, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {

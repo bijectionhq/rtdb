@@ -879,6 +879,15 @@ impl WriterHandle {
         self.call_control(WriterControl::AppliedHead).await
     }
 
+    /// The parts in which the applied state differs from a replay of its own log. The replay runs on the caller's task.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn replay_differences(&self) -> Result<Vec<String>> {
+        let (served, log, catalogs, retention) = self.capture_answer_custody(|core| {
+            Ok((core.require_prefix()?.served(), core.db_log.clone(), core.catalogs().clone(), core.options.adapter_receipt_retention))
+        }).await?;
+        served.differences(&log, &catalogs, retention).await
+    }
+
     pub async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier> {
         Ok(self.call_control(WriterControl::AppliedHead).await?.frontier())
     }

@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-test-support = []
+test-support = ["rtdb-tx/test-support"]
 
 [dependencies]
 rtdb-domain.workspace = true

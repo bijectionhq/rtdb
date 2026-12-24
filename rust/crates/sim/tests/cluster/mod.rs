@@ -1487,6 +1487,10 @@ impl Cluster {
                     .await;
             self.oracle.verify_strict(&label, &final_read);
 
+            // The writer holds what a replay of its own log reaches.
+            let differences = node_b.simulated_replay_differences(&att_b).await.unwrap();
+            assert!(differences.is_empty(), "{label}: the writer and a replay of its log differ in {differences:#?}");
+
             // 2. Bitemporal monotonicity + ordered index agreement + transfer conservation + erasure check!
             let (mut session, _att) = try_open_session(&node_b, "simdb", &cat_b, &effects)
                 .await

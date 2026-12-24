@@ -54,6 +54,8 @@ pub mod chain;
 mod checkpoint;
 #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "Verus proves that nothing here panics.")]
 mod charges;
+#[cfg(any(test, feature = "test-support"))]
+mod compared;
 mod control_order;
 mod cut;
 mod decided;
@@ -69,6 +71,8 @@ mod staged;
 mod standing;
 mod visit;
 pub use batch::StagedBatch;
+#[cfg(any(test, feature = "test-support"))]
+pub use compared::Served;
 pub use staged::StagedFrame;
 pub(crate) use staged::BoundRows;
 pub use visit::Replayed;
