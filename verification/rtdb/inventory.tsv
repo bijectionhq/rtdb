@@ -8757,3 +8757,13 @@ verification/verus/byte_keys/laws.rs	-	verus	keep	r-w1-core	The order of byte st
 verification/verus/byte_keys/laws.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
 verification/verus/byte_keys/proof.rs	-	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
 verification/verus/byte_keys/proof.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+rust/crates/cell/src/lifecycle/acts/resume_run.rs	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+rust/crates/cell/src/lifecycle/acts/suspension.rs	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+rust/crates/cell/src/lifecycle/acts/pending_resume.rs	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+rust/crates/effects/src/plan/contract.rs	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+verification/verus/resume_run/area.json	-	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+verification/verus/resume_run/area.json	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+verification/verus/resume_run/laws.rs	-	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+verification/verus/resume_run/laws.rs	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+verification/verus/resume_run/proof.rs	-	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+verification/verus/resume_run/proof.rs	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active

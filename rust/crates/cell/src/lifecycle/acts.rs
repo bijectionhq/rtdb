@@ -567,6 +567,7 @@ mod movement;
 mod parking;
 mod pending_resume;
 mod restoration;
+mod resume_run;
 mod on_writer;
 mod suspension;
 mod terminal;
