@@ -2147,6 +2147,32 @@ async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_nev
     assert!(heads.retired_unborn.lock().contains(&stranded));
 }
 
+/// The first order armed its timer in this pool and stopped before its record. The retry chose another pool.
+#[tokio::test]
+async fn the_unbound_timer_leaves_a_birth_that_another_pool_reserved_to_that_pool() {
+    use rtdb_cell_due::{due::DuePurpose, due_runner::FireOutcome};
+    use rtdb_cell_records::records::{Provisioned, RetryId};
+
+    let (records, heads, _acts, _work, _executor, runner) = due_harness();
+    let (cell, timer) = (Cell::new("c1"), DuePurpose::Unbound { at_micros: 0 });
+    *heads.fork_time_lo.lock() = 10_000;
+    for (id, held_until_micros) in [(911, Some(9_000)), (912, None)] {
+        let db = Db(Uuid::from_u128(id));
+        // The pools share their storage, so the attempt of the other pool shows here.
+        heads.begun_births.lock().insert(db);
+        records.create_named(&cell, db, &NamedRecord {
+            provisioned: Some(Provisioned {
+                owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: Pool::new("p2"), stale_work_bound_micros: None, held_until_micros,
+            }),
+            ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        }).await.unwrap();
+        assert_eq!(runner.fire_purpose(db, &timer).await.unwrap(), FireOutcome::Superseded);
+        assert!(!heads.retired_unborn.lock().contains(&db), "the birth in the other pool can still get its head");
+        assert!(heads.unborn_disposals.lock().is_empty());
+        assert!(records.named(&cell, db).await.unwrap().is_some());
+    }
+}
+
 #[tokio::test]
 async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_accepted_loss_successors() {
     use rtdb_cell_due::due::DuePurpose;

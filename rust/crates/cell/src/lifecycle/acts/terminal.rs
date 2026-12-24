@@ -721,6 +721,7 @@ impl LifecycleActs {
     /// predecessor's `End{Lost}`. It finishes the records of that loss instead ([`Self::finish_loss_into`]). A create whose
     /// caller chose the id is not ended while that caller can continue it: a born one gets its name here, and an unborn one
     /// keeps its id for a bounded time, while its pool takes births. An id under which nothing was ever recorded is not spent either.
+    /// A birth that another pool reserved is left to the timer of that pool.
     pub async fn end_unbound(&self, db: Db) -> Result<UnboundEnd> {
         let ended = {
             let tenancy = self.residency.tenancy(db);
@@ -905,9 +906,14 @@ impl LifecycleActs {
             let awaited = match &named {
                 Some(named) => match &named.provisioned {
                     Some(birth) if birth.pool == self.pool => birth.held_until_micros,
-                    Some(_) => None,
-                    None => GenesisDatabase::awaited_in(&self.records, &self.cell, db, named).await?
-                        .filter(|pool| *pool == self.pool).map(|_| i64::MAX),
+                    // An order stopped here between its timer and its record, and its retry reserved the birth in another
+                    // pool. The timer of that pool judges it. A fence of the id here could refuse that birth.
+                    Some(_) => return Ok(UnboundEnd::Settled),
+                    None => match GenesisDatabase::awaited_in(&self.records, &self.cell, db, named).await? {
+                        Some(pool) if pool == self.pool => Some(i64::MAX),
+                        Some(_) => return Ok(UnboundEnd::Settled),
+                        None => None,
+                    },
                 }.and_then(|until| Some((named.name.as_deref()?, until))),
                 None => None,
             };
