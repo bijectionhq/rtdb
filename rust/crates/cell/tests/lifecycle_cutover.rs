@@ -1681,6 +1681,41 @@ async fn a_router_retirement_wakes_its_cold_issuer_once() {
     assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("after_erase:")).count(), 1);
 }
 
+/// The successor of a lost reader reads the same condemned files, so the rewrite passes to it, along a chain of losses too.
+#[tokio::test]
+async fn a_lost_reader_hands_its_rewrite_to_its_successor_and_a_dropped_one_to_nobody() {
+    use rtdb_cell_due::due::{AfterErase, DuePurpose};
+    use rtdb_cell_due::{due_queue::DueMarker, due_runner::FireOutcome};
+
+    let registers = rtdb_cell_due::due_store::DueStore::in_memory();
+    let (_records, heads, _acts, work, _executor, runner) = due_harness_on(registers.clone());
+    let [issuer, reader, second, last] = [711, 712, 713, 714].map(|id| Db(Uuid::from_u128(id)));
+    let owed = |reader: Db| {
+        AfterErase::rewrite_condemned(issuer.0, 4, reader.0, "c1".to_owned(), rtdb_value::timestamp::Timestamp(9_000_000))
+    };
+    let end = |db: Db, decision| heads.heads.lock().insert(db, (4, 9, 1, Standing::Ended(decision)));
+    end(reader, TerminalDecision::Lost { successor: second.0, end_position: 9 });
+    end(second, TerminalDecision::Lost { successor: last.0, end_position: 9 });
+    heads.insert_live(last, 2, 10, 1);
+
+    let pool = Pool::new("p1");
+    for (lost, successor) in [(reader, second), (second, last)] {
+        assert_eq!(runner.fire_purpose(lost, &DuePurpose::AfterErase(owed(lost))).await.unwrap(), FireOutcome::Superseded);
+        assert_eq!(
+            registers.timers().markers_of(&pool, &successor.to_string()).await.unwrap(),
+            [DueMarker::after_erase(pool.clone(), successor, &owed(successor))],
+        );
+    }
+    assert!(work.ops.lock().is_empty(), "a lost reader runs nothing");
+    assert_eq!(runner.fire_purpose(last, &DuePurpose::AfterErase(owed(last))).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*work.ops.lock(), [format!("after_erase:{last}:4")]);
+
+    let dropped = Db(Uuid::from_u128(715));
+    end(dropped, TerminalDecision::Dropped { end_position: 9 });
+    assert_eq!(runner.fire_purpose(dropped, &DuePurpose::AfterErase(owed(dropped))).await.unwrap(), FireOutcome::Superseded);
+    assert_eq!(work.ops.lock().len(), 1);
+}
+
 #[tokio::test]
 async fn hold_close_wakes_only_its_issuer_and_retries_unreachable_home() {
     use rtdb_cell_due::due::{DuePurpose, HoldFenceClose, ScopeJobDue};

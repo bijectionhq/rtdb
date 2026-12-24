@@ -1508,6 +1508,8 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- The follow-up belongs to the reader's current placement and names the issuer and exact erase position.
     -- It is due at the legal deadline less the rewrite margin.
     -- It remains owed until the reader's registered catalog has no inherited file condemned by that erase.
+    -- A reader that was declared lost hands the follow-up to its successor, at the same due time, before its own is given up.
+    -- A reader that was dropped hands nothing on.
     -- An overdue condemned file still reached by a reader raises the existing erasure incident.
     -- When the shared mask redacts an assertion reached by its attachment, the replacement retains the original event identity and valid-time slice without its payload.
     -- Removal rewrites run first in earliest-deadline order.
