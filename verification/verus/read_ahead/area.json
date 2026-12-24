@@ -101,6 +101,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_idle_scan_keeps_a_place_free": {
+      "defect": "A scan leaves the last place of its window free, so that one with a window of one page never reads.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_ahead/laws.rs",
+          "find": "ahead.start(window, left, bytes)",
+          "replace": "ahead.start(window - 1, left, bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_ahead/laws.rs",
+          "function": "an_idle_scan_reads_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_forgets_its_byte_limit": {
+      "defect": "A scan reads ahead without regard to its configured bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/read_ahead/laws.rs",
+          "find": "ReadAhead::new(most)",
+          "replace": "ReadAhead::new(usize::MAX)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_ahead/laws.rs",
+          "function": "two_pages_fit_and_go",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

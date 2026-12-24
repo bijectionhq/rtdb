@@ -27,11 +27,6 @@ control	rust/crates/fold-persisted/src/history/value_line.rs	owed	ValueLine::new
 control	rust/crates/fold-persisted/src/live/install.rs	owed	ByTable::new		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/live/relation.rs	owed	add_group		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/sections/fields.rs	owed	take		No negative control breaks the promise yet.
-control	rust/crates/format/src/iid_block.rs	owed	in_order intersects		No negative control breaks the promise yet.
-control	rust/crates/format/src/iid_bounds.rs	owed	IidPrefixRange::covering		No negative control breaks the promise yet.
-control	rust/crates/format/src/key_bound.rs	owed	joined		No negative control breaks the promise yet.
-control	rust/crates/format/src/page_facts.rs	owed	PageFold::finish		No negative control breaks the promise yet.
-control	rust/crates/format/src/page_ids.rs	owed	joined		No negative control breaks the promise yet.
 control	rust/crates/geometry/src/cells/id.rs	owed	CellId::faces		No negative control breaks the promise yet.
 control	rust/crates/geometry/src/spatial_key.rs	owed	append_cell_ranges append_cover_ranges		No negative control breaks the promise yet.
 control	rust/crates/history/src/basis/interval.rs	owed	RestoreLink::span RestoreMark::span		No negative control breaks the promise yet.
@@ -71,11 +66,6 @@ control	rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	accepted	Servi
 control	rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	accepted	OwnedNow::installed		The stage holds one settled group, and only the log's acknowledgement forms another. So no body here has another group to pass on.
 control	rust/crates/writer/src/speculation/order.rs	accepted	Pending::contents Queue::entries Queue::new		They lend the fields themselves, and an empty queue has no entry and no key. The types are parameters, so no body here has another value of them.
 control	verification/rtdb/dependencies/packet_cover/natives.rs	accepted	Checkpoint::genesis		A copy of the function of Logkeeper, with its contract and its body. Logkeeper controls the original.
-control	verification/verus/iid_bounds/laws.rs	owed	a_file_records_every_row a_page_of_two_leaves_hides_no_row		No negative control breaks the promise yet.
-control	verification/verus/last_below/laws.rs	owed	last_of_a_file the_last_batch_is_found_in_any_file		No negative control breaks the promise yet.
-control	verification/verus/page_times/laws.rs	owed	a_passed_page_holds_nothing_that_was_looked_for		No negative control breaks the promise yet.
-control	verification/verus/primary_walk/laws.rs	owed	a_point_range_holds_its_key_alone		No negative control breaks the promise yet.
-control	verification/verus/read_ahead/laws.rs	owed	an_idle_scan_reads_on two_pages_fit_and_go		No negative control breaks the promise yet.
 control	verification/verus/typed_value_order/outside.rs	accepted	unkeyed		The body never answers, so no wrong body can break the promise. It says only that the derived order of `Value` is a function of the two values.
 control	verification/verus/typed_value_order/proof.rs	accepted	F64::get F64::order_key		They stand for the two readers of a float in `typed/src/model.rs`. `get` never answers here and names the float it holds. `order_key` calls `float_bits::key`, which the area `float_bits` proves and controls.
 control	verification/verus/header_image/proof.rs	accepted	ClockBounds::is_valid		Stands for the function of Logkeeper's `law/src/clock_bounds.rs`, with its contract. Logkeeper's area `append_claim` proves that one and has three controls that break it.

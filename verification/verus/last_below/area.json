@@ -118,6 +118,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_file_answers_the_first_row_it_meets": {
+      "defect": "A file answers the first row at or below the position, although a later one follows.",
+      "mutate": [
+        {
+          "file": "verification/verus/last_below/laws.rs",
+          "find": "let key = rows[next];\n        if last.wants(key)",
+          "replace": "let key = rows[next];\n        if last.best.is_none() && last.wants(key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/last_below/laws.rs",
+          "function": "last_of_a_file",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_file_with_a_row_ends_the_search": {
+      "defect": "The search stops at the first file that shows a row, although the next one can hold a later row.",
+      "mutate": [
+        {
+          "file": "verification/verus/last_below/laws.rs",
+          "find": "if last.settles(files[next].0) {",
+          "replace": "if last.best.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/last_below/laws.rs",
+          "function": "the_last_batch_is_found_in_any_file",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

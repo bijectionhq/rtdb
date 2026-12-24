@@ -373,6 +373,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_repeated_id_is_refused": {
+      "defect": "A block with two versions of one entity counts as out of order.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "if less(&keys[i], &keys[i - 1]) {",
+          "replace": "if !less(&keys[i - 1], &keys[i]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "in_order",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_selected_id_below_the_next_key_counts": {
+      "defect": "A selected id that the block passes over counts as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "if !less(probe, &keys[i]) {",
+          "replace": "if less(probe, &keys[i]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "intersects",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

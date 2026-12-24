@@ -673,6 +673,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_leaf_without_bounds_makes_an_empty_page": {
+      "defect": "A page to which a leaf without bounds routes is taken for one of the empty key, and is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "(left, right) else { return None; };",
+          "replace": "(left, right) else { return Some((Vec::new(), Vec::new())); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_point_range_holds_the_next_key_too": {
+      "defect": "The range of one key holds the key that follows it as well.",
+      "mutate": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "find": "    let end = after_row(key);\n    proof { lex::order(key@, key@); }",
+          "replace": "    let end = after_row(after_row(key).as_slice());\n    proof { lex::order(key@, key@); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "function": "a_point_range_holds_its_key_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

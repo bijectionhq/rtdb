@@ -134,6 +134,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_page_keeps_the_times_of_its_last_leaf": {
+      "defect": "A page to which many leaves route keeps the times of the last one alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_times/laws.rs",
+          "find": "page = page.joined(leaves[next]);",
+          "replace": "page = leaves[next];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_times/laws.rs",
+          "function": "a_passed_page_holds_nothing_that_was_looked_for",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

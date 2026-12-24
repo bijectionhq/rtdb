@@ -284,6 +284,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_page_ends_where_it_begins": {
+      "defect": "The summary of a page gives the first time of its rows as the last one too.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "first: self.first, last: self.last, erased_before: None",
+          "replace": "first: self.first, last: self.first, erased_before: None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "finish",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

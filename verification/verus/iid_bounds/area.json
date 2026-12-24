@@ -564,6 +564,74 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_range_covers_only_its_first_id": {
+      "defect": "The range of a file from one id to another ends at the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "{ (b.0, a.0) } else { (a.0, b.0) };",
+          "replace": "{ (b.0, a.0) } else { (a.0, a.0) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "covering",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_leaf_without_bounds_is_ignored": {
+      "defect": "A page to which a leaf without bounds routes keeps those of the other leaf, and is passed over for the rows of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "else { return None; };",
+          "replace": "else { return here; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_records_its_last_page_alone": {
+      "defect": "What a file records forgets the pages before the last one.",
+      "mutate": [
+        {
+          "file": "verification/verus/iid_bounds/laws.rs",
+          "find": "IidPrefixRange::joined(held, added)",
+          "replace": "IidPrefixRange::joined(None, added)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/iid_bounds/laws.rs",
+          "function": "a_file_records_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_of_two_leaves_is_read_by_the_first": {
+      "defect": "A read asks a page of two leaves for the ids of the first leaf alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/iid_bounds/laws.rs",
+          "find": "let page = joined(here, there);",
+          "replace": "let page = here;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/iid_bounds/laws.rs",
+          "function": "a_page_of_two_leaves_hides_no_row",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }
