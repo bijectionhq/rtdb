@@ -1,0 +1,307 @@
+{
+  "summary": "Which files and pages a read of keys and histories opens. What a read looks for is one value, what a page records of itself is another one, and one step holds the first against the second. It leaves a page out only where a recorded bound excludes every version that the read looks for: by the keys, by the ids of the rows, by the system time, by the instant from which no version on the page is current, or by the valid time. A bound that is not recorded excludes nothing. A seek leaves out a file only where its partition or the ids it records meet none of its ranges, and the search for the row of a batch passes a file only where the file shows no batch at or below the target. Whether the recorded bounds are those of the page's rows is shown where they are written (page_instants, primary_walk, iid_bounds).",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/seek.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "page_choice",
+    "--verify-module",
+    "laws",
+    "--rlimit",
+    "40"
+  ],
+  "required_functions": {
+    "proof::page_choice::Looks::at": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::page_choice::Looks::opens": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::page_choice::Rows::meet": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::page_choice::Standing::reaches": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::page_choice::overlap": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::page_choice::current_until": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::page_choice::file_meets": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::page_choice::last_shown": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+    "proof::laws::every_wanted_version_stands_on_an_opened_page": "verification/verus/page_choice/laws.rs",
+    "proof::laws::a_version_that_shows_is_never_past": "verification/verus/page_choice/laws.rs",
+    "proof::laws::a_file_left_out_holds_no_row_of_a_window": "verification/verus/page_choice/laws.rs",
+    "proof::laws::a_passed_file_has_no_batch_at_or_below_the_target": "verification/verus/page_choice/laws.rs",
+    "proof::laws::a_plain_read_looks_for_every_version": "verification/verus/page_choice/laws.rs"
+  },
+  "controls": {
+    "a_page_without_known_keys_is_passed_over": {
+      "defect": "A page that records no bounds of its keys is left out of a read of a key range, and its keys are missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "        if !self.rows.meet(page.iids) { return false; }\n",
+          "replace": "        if self.keys.is_some() && page.keys.is_none() { return false; }\n        if !self.rows.meet(page.iids) { return false; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_passed_over_by_the_keys_of_a_delete": {
+      "defect": "A read that takes a delete as well leaves out a page because it has no key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "if self.named && !page.names_keys { return false; }",
+          "replace": "if !page.names_keys { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_of_unknown_rows_is_passed_over": {
+      "defect": "A page that records no row ids is left out of a read of named rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "                Some((least, most)) => selection_meets(few, &least, &most),\n                None => true,",
+          "replace": "                Some((least, most)) => selection_meets(few, &least, &most),\n                None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_that_ends_at_an_earlier_cut_is_passed_over": {
+      "defect": "At an earlier cut a page is left out whose version ends in the instant of the cut and still stands there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "fn reaches(&self, until: i64) -> bool { if self.head { self.floor < until } else { self.floor <= until } }",
+          "replace": "fn reaches(&self, until: i64) -> bool { self.floor < until }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_outside_the_window_is_judged_by_its_newest_version_alone": {
+      "defect": "The time since which a read looks is held against the window of valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "if !page.times.may_reach(since) { return false; }",
+          "replace": "if !page.times.may_meet(since.0, i64::MAX) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_that_begins_in_the_bounds_is_missed": {
+      "defect": "Bounds that hold the first id of a window but not its last one leave no room for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "!before(&last.0, &least.0) && !before(&most.0, &first.0)",
+          "replace": "!before(&last.0, &least.0) && !before(&most.0, &last.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "overlap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cap_leaves_the_end_of_a_page": {
+      "defect": "Under a cap the end that a page records still leaves it out, although the version that closed another one is hidden.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "        (None, _) => None,",
+          "replace": "        (None, page) => page,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "current_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_end_is_not_the_bound": {
+      "defect": "A page takes the earlier one of its end and its file's end, but the choice returns the start of time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "Some(if page < file { page } else { file })",
+          "replace": "Some(if page < file { page } else { i64::MIN })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "current_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_first_window_opens_a_file": {
+      "defect": "A file is held against the first range of a seek alone, and a row of a later range is missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "        at += 1;\n    }\n    false\n",
+          "replace": "        at = windows.len();\n    }\n    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "file_meets",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_file_starts_at_its_end": {
+      "defect": "A file whose first batch is the target itself is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "Some(first) if upper < first => None",
+          "replace": "Some(first) if upper <= first => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "last_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_plain_read_asks_for_a_key": {
+      "defect": "A read of the versions of a row asks for a version with a key, and passes over its deletes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "Self { keys: None, named: false, rows,",
+          "replace": "Self { keys: None, named: true, rows,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_page_is_judged_by_the_first_one": {
+      "defect": "A read holds the first page against its question in the place of each other one.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "find": "if looks.opens(&pages[at])",
+          "replace": "if looks.opens(&pages[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "function": "every_wanted_version_stands_on_an_opened_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_head_shows_what_ended_at_the_cut": {
+      "defect": "A version that another one closed at the cut counts as shown at the head, where the read leaves it out.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "find": "(cut < closed || (!head && cut == closed))",
+          "replace": "(cut < closed || cut == closed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "function": "a_version_that_shows_is_never_past",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_partition_alone_answers_for_a_row": {
+      "defect": "A row outside the ids that a file records is asked of the file.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "find": "==> page_ids::admits(path, #[trigger] rows@[r]) && page_ids::admits(recorded, rows@[r]),",
+          "replace": "==> page_ids::admits(path, #[trigger] rows@[r]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "function": "a_file_left_out_holds_no_row_of_a_window",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_first_batch_above_a_row_of_the_file": {
+      "defect": "A file records a first batch that lies above one of its rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "find": "forall|r: int| 0 <= r < rows@.len() ==> first <= #[trigger] rows@[r]",
+          "replace": "forall|r: int| 1 <= r < rows@.len() ==> first <= #[trigger] rows@[r]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "function": "a_passed_file_has_no_batch_at_or_below_the_target",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_version_after_the_cut_is_looked_for": {
+      "defect": "A version that began after the cut counts as one that the read looks for.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "find": "version@.times.system_from <= cut.0,\n{",
+          "replace": "version@.times.system_from >= cut.0,\n{"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_choice/laws.rs",
+          "function": "a_plain_read_looks_for_every_version",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

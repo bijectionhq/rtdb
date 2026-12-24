@@ -9,6 +9,7 @@ use rtdb_format::{metadata::iid_path::path_contains, table_keys::TableSlug};
 
 use super::*;
 use crate::persisted::{
+    page_choice,
     cold_manifests::matching_cold_tries,
     page_reader::{point_cancelled, route_pages, visit_routed_pages},
     point_routes::Files,
@@ -174,7 +175,7 @@ impl Reader<'_> {
         // More pages than rows: the file parts the history of a row by time, and the newest page comes first.
         drop(routed);
         let mut keyed = self.open_history_file(slug, file).await?;
-        let mut pages: Vec<_> = matching_pages(&keyed.pages, &open)
+        let mut pages: Vec<_> = matching_pages(&keyed.pages, self.looks(page_choice::Rows::Each(&open)))
             .map(|page| (page.page, page.iids, page.times.max_system_from))
             .collect();
         pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(newest.unwrap_or(Timestamp::MAX)));

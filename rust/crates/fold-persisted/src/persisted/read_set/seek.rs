@@ -1,5 +1,7 @@
 use rtdb_value::budget::Budget;
 
+use crate::persisted::page_choice;
+
 use super::*;
 
 mod counted;
@@ -59,11 +61,6 @@ impl KeySeek<'_> {
             EntityId::String(_) | EntityId::Binary(_) => Ok(None),
             _ => Err(unordered_id(table)),
         }
-    }
-
-    pub(super) fn meets(&self, keys: Option<&(Vec<u8>, Vec<u8>)>) -> bool {
-        let Some((lo, hi)) = self.payload() else { return true };
-        keys.is_none_or(|(min, max)| rtdb_format::metadata::byte_bounds_meet((min.as_slice(), max.as_slice()), lo, hi))
     }
 
     /// Recompute after each nomination. Equal live keys and equal truncated
@@ -366,13 +363,9 @@ pub async fn seek_iid_window<T: Send>(
         .showing_from(head.shown_from(table, at)).from_valid(valid_from);
     let lo = Iid((u128::from(cells.start) << 64).to_be_bytes());
     let hi = Iid(((cells.end_wide() - 1) << 64 | u128::from(u64::MAX)).to_be_bytes());
-    let selection = EventSelection::Span(lo, hi);
     let cold_tries = reader.resolve_cold_files(table, None).await?;
     let tries: Vec<_> = reader.history_files(table)?.into_iter().chain(cold_tries.iter()).filter(|trie| {
-        trie.iids.is_none_or(|iids| {
-            let (lo, hi) = iids.bounds();
-            selection.meets(lo, hi)
-        })
+        page_choice::file_meets(None, trie.iids.map(|iids| iids.bounds()), &[(lo, hi)])
     }).collect();
     let mut keyed = reader.open_history_files(table, &tries).await?;
 

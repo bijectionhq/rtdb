@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
-use super::{last_below::LastBelow, page_times::PageTimes, read_ahead::ReadAhead};
+use super::{last_below::LastBelow, page_choice::{self, PageSeen}, page_times::PageTimes, read_ahead::ReadAhead};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::stream::{FuturesOrdered, StreamExt};
@@ -2102,6 +2102,18 @@ impl KeyedPage {
         self.times = self.times.joined(other.times);
         self.current_until = self.current_until.zip(other.current_until).map(|(left, right)| left.max(right));
         self.names_keys |= other.names_keys;
+    }
+
+    /// What a read may choose by. `file_until` is what the page's file says of the end of its versions
+    /// (`CatalogTrie::bounding_recency`).
+    pub(crate) fn seen(&self, file_until: Option<Timestamp>) -> PageSeen<'_> {
+        PageSeen {
+            keys: self.keys.as_ref().map(|(min, max)| (min.as_slice(), max.as_slice())),
+            iids: self.iids,
+            times: self.times,
+            until: page_choice::current_until(file_until.map(|until| until.0), self.current_until.map(|until| until.0)),
+            names_keys: self.names_keys,
+        }
     }
 
     /// The one row that the page holds, where its bounds name one.

@@ -1,3 +1,4 @@
+use crate::persisted::{page_choice::{Looks, PageSeen, Rows}, page_times::PageTimes};
 use super::*;
 
 #[test]
@@ -57,8 +58,13 @@ fn a_seek_prunes_by_payload_bounds_only_within_one_byte_type_and_refuses_an_id_o
     let within = TypedRange::between(&binary(b"b"), Some(&binary(b"d"))).unwrap();
     let seek = KeySeek { range: &within, reverse: false, wanted: None };
     assert_eq!(seek.payload(), Some((&b"b"[..], &b"d"[..])));
-    assert!(!seek.meets(Some(&(b"d".to_vec(), b"e".to_vec()))), "a page above the range");
-    assert!(seek.meets(Some(&(b"a".to_vec(), b"c".to_vec()))));
+    let opens = |seek: &KeySeek<'_>, least: &[u8], most: &[u8]| {
+        let looks = Looks { keys: seek.payload(), ..Looks::at(Timestamp::MAX, Rows::Between(Iid::MIN, Iid::MAX)) };
+        let times = PageTimes { min_system_from: None, max_system_from: None, valid: None };
+        looks.opens(&PageSeen { keys: Some((least, most)), iids: None, times, until: None, names_keys: true })
+    };
+    assert!(!opens(&seek, b"d", b"e"), "a page above the range");
+    assert!(opens(&seek, b"a", b"c"));
     let open = TypedRange::between(&binary(b"b"), None).unwrap();
     assert_eq!(KeySeek { range: &open, ..seek }.payload(), Some((&b"b"[..], &b""[..])), "unbounded above within binary");
 
@@ -70,7 +76,7 @@ fn a_seek_prunes_by_payload_bounds_only_within_one_byte_type_and_refuses_an_id_o
     let everything = TypedRange::new(Vec::new(), None).unwrap();
     let whole = KeySeek { range: &everything, ..seek };
     assert_eq!(whole.payload(), None, "a range across types");
-    assert!(whole.meets(Some(&(b"x".to_vec(), b"y".to_vec()))));
+    assert!(opens(&whole, b"x", b"y"));
     assert!(whole.nominee(&table, &Value::I64(3), Iid::MIN).unwrap().is_some(), "an id the range holds, whatever its type");
     assert!(!whole.settled(&binary(b"a").handle_bytes(), Some(Some(&(b"b".to_vec(), b"c".to_vec()))), None), "settles only past the last page");
 }

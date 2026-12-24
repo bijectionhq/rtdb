@@ -4,6 +4,8 @@ pub mod cold_manifests;
 mod last_below;
 mod open_basis;
 pub mod history;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod page_choice;
 mod page_reader;
 mod page_times;
 pub(crate) mod point_routes;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::persisted::{last_below::LastBelow, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
+use crate::persisted::{last_below::LastBelow, page_choice::{self, Looks, Rows, Standing}, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids, page_walk::{Bounds, Selection}};
@@ -11,11 +11,8 @@ use super::file_choice::{Placed, Wanted, Written, kept};
 /// that inherits the file hides the batches after its cut (`ForkCap::last_version`).
 fn batch_upper_bound(target: Iid, first: Option<Version>, through: Version, cap: Option<rtdb_catalog::ForkCap>) -> Option<Iid> {
     let through = cap.map_or(through.0, |cap| cap.last_version(through.0));
-    let upper = target.min(batch_iid(through));
-    if first.is_some_and(|first| batch_iid(first.0) > upper) {
-        return None;
-    }
-    Some(upper)
+    let first = first.map(|first| number(batch_iid(first.0)));
+    page_choice::last_shown(number(target), first, number(batch_iid(through))).map(|upper| Iid(upper.to_be_bytes()))
 }
 
 impl Selection for EventSelection<'_> {
@@ -160,12 +157,12 @@ impl<'a> Reader<'a> {
     /// version the read can show.
     fn floor(&self) -> Timestamp { self.valid_from.min(self.cut.system_time) }
 
-    /// Whether `page` of `trie` may hold a version that stands somewhere in the times this read shows. A version that ends
-    /// at the instant of an earlier cut can still stand there: the one that closed it can have a later position.
-    fn may_stand(&self, trie: &CatalogTrie, page: &KeyedPage) -> bool {
-        let floor = if self.at_head { self.floor() } else { self.floor().preceding_or_first() };
-        let Some(until) = trie.bounding_recency() else { return true; };
-        floor < page.current_until.map_or(until, |page| page.min(until))
+    /// What the read looks for of `rows`: every version that its cut may admit.
+    pub(super) fn looks<'q>(&self, rows: Rows<'q>) -> Looks<'q> { Looks::at(self.cut.system_time, rows) }
+
+    /// The times in which a version has to stand for a seek that may leave out a key without one.
+    fn standing_from(&self) -> Option<Standing> {
+        self.standing.then(|| Standing { floor: self.floor().0, head: self.at_head })
     }
 
     /// Resolves overlapping cold runs from `table`'s [`rtdb_catalog::ColdArchiveRoot`] through `BufferPool`.
@@ -687,22 +684,8 @@ impl<'a> Reader<'a> {
         let cold_tries = self.resolve_cold_files(table, single_point_iid).await?;
         let mut tries = self.history_files(table)?;
         tries.extend(cold_tries.iter());
-        tries.retain(|trie| {
-            let Ok((path_lo, path_hi)) = rtdb_format::metadata::iid_path::path_range(trie.key.part()) else {
-                return true;
-            };
-            let (trie_lo, trie_hi) = match trie.iids {
-                Some(prefixes) => {
-                    let (lo, hi) = prefixes.bounds();
-                    (path_lo.max(lo), path_hi.min(hi))
-                }
-                None => (path_lo, path_hi),
-            };
-            trie_lo <= trie_hi
-                && seek_iid_bounds
-                    .iter()
-                    .any(|bounds| *bounds.start() <= trie_hi && trie_lo <= *bounds.end())
-        });
+        let windows: Vec<(Iid, Iid)> = seek_iid_bounds.iter().map(|bounds| (*bounds.start(), *bounds.end())).collect();
+        tries.retain(|trie| page_choice::file_meets(path_range(trie.key.part()).ok(), trie.iids.map(|ids| ids.bounds()), &windows));
         let mut keyed = self.open_history_files(table, &tries).await?;
         let compiled_nomination: Vec<Option<rtdb_format::zone_map::CompiledZoneMapQuery>> = keyed
             .iter()
@@ -748,15 +731,11 @@ impl<'a> Reader<'a> {
                 }
                 if !resolve_iids.contains(&target_iid) {
                     let mut persisted_may_match = false;
+                    let target = [target_iid];
+                    let looks = Looks { keys: seek.payload(), ..self.looks(Rows::Each(&target)) };
                     for (trie, opened) in keyed.iter().enumerate() {
                         for page in opened.pages.iter() {
-                            if !seek.meets(page.keys.as_ref()) {
-                                continue;
-                            }
-                            let iids = page.iids.as_ref().map(|(first, last)| (first.0.as_slice(), last.0.as_slice()));
-                            if !rtdb_format::key_bound::may_hold_row(iids, &target_iid.0) {
-                                continue;
-                            }
+                            if !looks.opens(&page.seen(None)) { continue; }
                             if !opened.admits_points(page.page, &[target_iid], &self.memory).await? {
                                 continue;
                             }
@@ -829,16 +808,15 @@ impl<'a> Reader<'a> {
                 }
             }
             let mut pages = Vec::new();
+            // A row that shows a version to this read is named by the page that holds the version.
+            let looks = Looks {
+                keys: seek.payload(), named: true, standing: self.standing_from(),
+                ..self.looks(Rows::Between(*iid_bounds.start(), *iid_bounds.end()))
+            };
             for (trie, opened) in keyed.iter().enumerate() {
-                let source = *numbered(&tries, trie, miss)?;
+                let until = numbered(&tries, trie, miss)?.bounding_recency();
                 for page in opened.pages.iter() {
-                    if !page.names_keys || !seek.meets(page.keys.as_ref()) { continue; }
-                    // A row that shows a version to this read is named by the page that holds the version.
-                    if self.standing && !self.may_stand(source, page) { continue; }
-                    if !page.times.may_show_at(self.cut.system_time) { continue; }
-                    if page.iids.is_some_and(|(first, last)| *iid_bounds.end() < first || last < *iid_bounds.start()) {
-                        continue;
-                    }
+                    if !looks.opens(&page.seen(until)) { continue; }
                     if let Some(compiled) = numbered(&compiled_nomination, trie, miss)?.as_ref() {
                         let decision = opened.evaluate_compiled_zone_map_query(page.page, compiled);
                         if let Some(s) = stats.as_deref_mut() {
@@ -1201,12 +1179,11 @@ impl<'a> Reader<'a> {
             if let Err(Some(error)) = walked { return Err(error); }
         }
         let mut pages = Vec::new();
+        let looks = Looks { named: true, ..self.looks(Rows::Between(lo, hi)) };
         for (index, trie) in keyed.iter().enumerate() {
             for page in trie.pages.iter() {
-                let (first, last) = page.iids.unwrap_or((Iid::MIN, Iid::MAX));
-                if page.names_keys && first <= hi && lo <= last {
-                    pages.push((first, index, page.page, page.only_row()));
-                }
+                if !looks.opens(&page.seen(None)) { continue; }
+                pages.push((page.iids.map_or(Iid::MIN, |(first, _)| first), index, page.page, page.only_row()));
             }
         }
         pages.sort_unstable();
@@ -1319,12 +1296,12 @@ impl<'a> Reader<'a> {
             .iter()
             .map(|keyed| history_zone_map.and_then(|q| keyed.compile_zone_map_query(q)))
             .collect();
+        let looks = self.looks(Rows::Each(iids));
         let mut history_pages: Vec<(usize, usize, Option<(Iid, Iid)>, Option<Timestamp>)> = keyed
             .iter()
             .enumerate()
             .flat_map(|(trie, keyed)| {
-                matching_pages(&keyed.pages, iids)
-                    .filter(|page| page.times.may_show_at(self.cut.system_time))
+                matching_pages(&keyed.pages, looks)
                     .map(move |page| (trie, page.page, page.iids, page.times.max_system_from))
             })
             .collect();
@@ -1365,15 +1342,18 @@ impl<'a> Reader<'a> {
         for (&iid, history) in iids.iter().zip(&mut histories) {
             if !history.in_closure() { continue; }
             let (from, to) = history.window_bounds();
+            let row = [iid];
+            let looks = self.looks(Rows::Each(&row));
             let candidates: Vec<(usize, KeyedPage)> = keyed.iter().enumerate()
                 .flat_map(|(trie, keyed)| keyed.pages.iter()
-                    .filter(|page| page_ids::may_stand(page.iids, &iid) && page.times.may_show_at(self.cut.system_time))
+                    .filter(|page| looks.opens(&page.seen(None)))
                     .map(move |page| (trie, page.clone())))
                 .collect();
             let mut collected = history.take_events();
             let mut read = BTreeSet::new();
             // Every version meeting the window: the pages whose valid bounds meet it.
-            for (trie, page) in candidates.iter().filter(|(_, page)| page.times.may_meet(from, to)) {
+            let inside = Looks { valid: Some((from, to)), ..looks };
+            for (trie, page) in candidates.iter().filter(|(_, page)| inside.opens(&page.seen(None))) {
                 read.insert((*trie, page.page));
                 self.read_iid_page(table, tries, keyed, *trie, page.page, iid, decoded, allowance.as_deref_mut(), open, &admitted, &mut collected).await?;
             }
@@ -1386,9 +1366,9 @@ impl<'a> Reader<'a> {
                 for edge in rtdb_typed::changes::window_edges(&index_of, from, to) {
                     let found = edge.bound(&index_of).map(|position| edge.reach(index_of.span(position)));
                     let than = numbered(&headers, edge.position, miss)?.system_from;
+                    let newer = Looks { since: Some(than), ..looks };
                     let nearest = candidates.iter()
-                        .filter(|(trie, page)| !read.contains(&(*trie, page.page)))
-                        .filter(|(_, page)| page.times.may_reach(than))
+                        .filter(|(trie, page)| !read.contains(&(*trie, page.page)) && newer.opens(&page.seen(None)))
                         .filter(|(_, page)| {
                             let (lower, upper) = page.times.span();
                             edge.may_improve(lower, upper, found)
@@ -1466,10 +1446,11 @@ impl<'a> Reader<'a> {
         let mut read = BTreeMap::new();
         for (index, iid, start, shown) in undecided {
             let mut found = Vec::new();
+            let row = [iid];
+            let looks = Looks { valid: Some((start, from)), since: Some(shown.system_from), ..self.looks(Rows::Each(&row)) };
             for trie in 0..tries.len() {
                 let pages: Vec<usize> = super::numbered(&keyed, trie, miss)?.pages.iter()
-                    .filter(|page| page.times.may_meet(start, from) && page.times.may_reach(shown.system_from))
-                    .filter(|page| page_ids::may_stand(page.iids, &iid))
+                    .filter(|page| looks.opens(&page.seen(None)))
                     .map(|page| page.page)
                     .collect();
                 for page in pages {
@@ -1559,8 +1540,7 @@ impl<'a> Reader<'a> {
         for (trie, keyed_trie) in keyed.iter().enumerate() {
             let source = numbered(tries, trie, miss)?;
             let compiled = history_zone_map.and_then(|q| keyed_trie.compile_zone_map_query(q));
-            let mut pages = matching_pages(&keyed_trie.pages, iids)
-                .filter(|page| page.times.may_show_at(self.cut.system_time))
+            let mut pages = matching_pages(&keyed_trie.pages, self.looks(Rows::Each(iids)))
                 .map(|page| (page.page, page.iids, page.times.max_system_from))
                 .collect::<Vec<_>>();
             pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
@@ -1847,15 +1827,13 @@ impl SeekVersions {
     fn history<E: HistoryEvent>(self) -> VisibleHistory<E> { VisibleHistory::within(self.window()) }
 }
 
-/// The pages that may hold a row of a selected id. They stand in any order and may overlap.
-pub(super) fn matching_pages<'a>(
-    pages: &'a [KeyedPage], iids: &'a [Iid],
-) -> impl Iterator<Item = &'a KeyedPage> {
+/// The pages that may hold a version that the read looks for. They stand in any order and may overlap.
+pub(super) fn matching_pages<'a>(pages: &'a [KeyedPage], looks: Looks<'a>) -> impl Iterator<Item = &'a KeyedPage> {
     pages.iter().enumerate().filter_map(move |(index, page)| {
         if let Some(next) = pages.get(index + 2) {
             rtdb_format::probe::prefetch_read_l1(next);
         }
-        page.iids.is_none_or(|(first, last)| rtdb_format::selection_meets(iids, &first, &last)).then_some(page)
+        looks.opens(&page.seen(None)).then_some(page)
     })
 }
 
@@ -1944,7 +1922,7 @@ mod batch_tests {
             let expected: Vec<_> = pages.iter().filter(|page| page.iids.is_none_or(|(lo, hi)| {
                 probes.iter().any(|key| (lo..=hi).contains(key))
             })).collect();
-            assert_eq!(matching_pages(&pages, &probes).collect::<Vec<_>>(), expected);
+            assert_eq!(matching_pages(&pages, Looks::at(Timestamp::MIN, Rows::Each(&probes))).collect::<Vec<_>>(), expected);
         }
     }
 
