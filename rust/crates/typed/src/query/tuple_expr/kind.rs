@@ -1,7 +1,7 @@
 //! The kinds of values that a comparison of the relation IR takes together.
 //!
 //! One table decides twice: at a row whether two values compare, and before any row whether a comparison of two columns can
-//! fail. So a condition that is planned as safe fails for no row. The Verus area is `value_kind`.
+//! fail. So a condition that is planned as safe fails for no row. The Verus area is `tuple_condition`.
 
 #![allow(unexpected_cfgs)]
 
@@ -54,7 +54,8 @@ impl Kind {
     /// What is known of a value that is of one kind or the other.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            forall|held: Kind| #[trigger] allows(self, held) || allows(other, held) ==> allows(out, held),
+            forall|held: Kind| #[trigger] allows(self, held) ==> allows(out, held),
+            forall|held: Kind| #[trigger] allows(other, held) ==> allows(out, held),
             out is Open ==> self is Open || other is Open || !(self is Null || other is Null || self == other),
     ))]
     pub const fn or(self, other: Self) -> Self {

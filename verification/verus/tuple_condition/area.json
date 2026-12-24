@@ -187,7 +187,7 @@
         {
           "file": "verification/verus/tuple_condition/laws.rs",
           "function": "the_order_of_the_terms_decides_nothing",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },
