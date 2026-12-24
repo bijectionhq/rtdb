@@ -18,37 +18,27 @@ use logkeeper_contract::{DbRef, Head, HeldVotes, Lsn, PositionState, ReadResult,
 use rtdb_history::commit_proof::{MAX_HELD_BYTES, MAX_LINKS};
 
 use crate::DatabaseLog;
+use ledger::MAX_SEGMENTS;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod quorum_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod ledger;
 
 /// The longest one fence waits for its segment's votes to be collected and stored.
 pub const FENCE_WAIT: Duration = Duration::from_millis(250);
 
-/// The newest segments of a database whose votes are kept. A segment lives a day unless its database parks or its writer
-/// changes, and a retry is answered for a day, so older sets serve no retry of a database that stays seated.
-const MAX_SEGMENTS: usize = 16;
-
 const TAG: &[u8] = b"rtdb/held-votes/v1\0";
 
 /// A quorum's votes for the batch of one segment that ends at `last`. Nothing is proved until [`HeldVotes::check`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeptVotes {
-    pub last: Lsn,
-    pub votes: HeldVotes,
-}
+pub type KeptVotes = ledger::Kept<HeldVotes>;
+
+/// One database's stored sets.
+pub(crate) type VoteLedger = ledger::Ledger<HeldVotes>;
 
 impl KeptVotes {
     pub(crate) fn of(append: &VerifiedAppend) -> Option<Self> {
         Some(Self { last: append.end(), votes: HeldVotes::of(append)? })
-    }
-
-    /// The later of two sets of one segment, which also holds every batch of the earlier one.
-    pub(crate) fn latest(held: Option<Self>, next: Self) -> Self {
-        match held {
-            Some(held) if !quorum_step::reaches_past(Some(held.last.0), next.last.0) => held,
-            _ => next,
-        }
     }
 }
 
@@ -60,30 +50,11 @@ fn quorum_end(stamps: &Stamps, quorum: usize) -> Option<Lsn> {
     quorum_step::quorum_end(&open, quorum).map(Lsn)
 }
 
-/// One database's stored sets, the segment stored last at the end.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct VoteLedger(Vec<(SegmentId, KeptVotes)>);
-
 impl VoteLedger {
-    /// Whether the ledger changed: a set at or below the segment's stored one adds nothing.
-    pub(crate) fn keep(&mut self, segment: SegmentId, kept: &KeptVotes) -> bool {
-        if let Some((at, (_, stored))) = self.0.iter().enumerate().find(|(_, (held, _))| *held == segment) {
-            if !quorum_step::reaches_past(Some(stored.last.0), kept.last.0) { return false; }
-            self.0.remove(at);
-        }
-        self.0.push((segment, kept.clone()));
-        if self.0.len() > MAX_SEGMENTS { self.0.remove(0); }
-        true
-    }
-
-    pub(crate) fn of(self, segment: SegmentId) -> Option<KeptVotes> {
-        self.0.into_iter().find(|(held, _)| *held == segment).map(|(_, kept)| kept)
-    }
-
     /// `tag | (segment u128 | last u64 | length u32 | votes)..`
     pub(crate) fn encode(&self) -> Bytes {
         let mut bytes = TAG.to_vec();
-        for (segment, kept) in &self.0 {
+        for (segment, kept) in &self.sets {
             let mut votes = Vec::new();
             kept.votes.put(&mut votes);
             bytes.extend_from_slice(&segment.0.to_be_bytes());
@@ -109,7 +80,7 @@ impl VoteLedger {
             sets.push((SegmentId(u128::from_be_bytes(*segment)), kept));
             rest = tail;
         }
-        Some(Self(sets))
+        Some(Self { sets })
     }
 }
 
@@ -182,12 +153,12 @@ mod tests {
 
     #[test]
     fn a_ledger_keeps_the_latest_set_of_each_of_the_newest_segments() {
-        let mut ledger = VoteLedger::default();
+        let mut ledger = VoteLedger::empty();
         assert!(ledger.keep(SegmentId(1), &kept(4)));
         assert!(!ledger.keep(SegmentId(1), &kept(4)), "the same end adds nothing");
         assert!(!ledger.keep(SegmentId(1), &kept(3)), "an earlier end never replaces a later one");
         assert!(ledger.keep(SegmentId(1), &kept(9)));
-        assert_eq!(VoteLedger::decode(&ledger.encode()), Some(VoteLedger(vec![(SegmentId(1), kept(9))])));
+        assert_eq!(VoteLedger::decode(&ledger.encode()), Some(VoteLedger { sets: vec![(SegmentId(1), kept(9))] }));
         for segment in 2..=MAX_SEGMENTS as u128 + 1 {
             assert!(ledger.keep(SegmentId(segment), &kept(20)));
         }
@@ -197,7 +168,7 @@ mod tests {
         assert_eq!(reopened().of(SegmentId(2)), Some(kept(20)));
         assert_eq!(VoteLedger::decode(&bytes[..bytes.len() - 1]), None);
         assert_eq!(VoteLedger::decode(b""), None);
-        let over = VoteLedger((0..=MAX_SEGMENTS as u128).map(|segment| (SegmentId(segment), kept(20))).collect());
+        let over = VoteLedger { sets: (0..=MAX_SEGMENTS as u128).map(|segment| (SegmentId(segment), kept(20))).collect() };
         assert_eq!(VoteLedger::decode(&over.encode()), None, "no ledger keeps that many sets");
     }
 

@@ -179,7 +179,7 @@ impl ScopedHeadRegisters {
             let (mut ledger, condition) = match self.store.get(&key).await {
                 Ok(Some((bytes, tag))) => (VoteLedger::decode(&bytes).ok_or_else(malformed)?, Condition::Matches(tag)),
                 // A principal that cannot list the bucket reads a missing object as denied. The put below only creates.
-                Ok(None) | Err(RegisterError::Denied { .. }) => (VoteLedger::default(), Condition::Absent),
+                Ok(None) | Err(RegisterError::Denied { .. }) => (VoteLedger::empty(), Condition::Absent),
                 Err(error) => return Err(error),
             };
             if !ledger.keep(segment.id, kept) { return Ok(()); }

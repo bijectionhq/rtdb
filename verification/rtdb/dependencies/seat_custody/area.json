@@ -1,0 +1,239 @@
+{
+  "summary": "What a seat keeps until its appends are settled. A packet that owes an answer keeps one entry per claim in its first place. A verified reply strengthens the entry and a doubt never weakens it. Only the observed reply of the packet ends a verified entry. Of two vote sets of one segment the later one stays, in memory and in the stored ledger, and a ledger holds the sixteen newest sets. The equality of claims, the cloning of votes, their wire form and the store stay outside this area.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "logkeeper_sources": [
+    "contract/src/positions.rs"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/seat.rs",
+    "rust/crates/log/src/held_votes.rs",
+    "rust/crates/log/src/scoped_head/annex_records.rs"
+  ],
+  "required_functions": {
+    "proof::claims::Retained::expectation": "rust/crates/log/src/seat/claims.rs",
+    "proof::claims::Retained::retain": "rust/crates/log/src/seat/claims.rs",
+    "proof::claims::Retained::discharge": "rust/crates/log/src/seat/claims.rs",
+    "proof::ledger::one_place": "rust/crates/log/src/held_votes/ledger.rs",
+    "proof::ledger::Kept::latest": "rust/crates/log/src/held_votes/ledger.rs",
+    "proof::ledger::Ledger::empty": "rust/crates/log/src/held_votes/ledger.rs",
+    "proof::ledger::Ledger::place": "rust/crates/log/src/held_votes/ledger.rs",
+    "proof::ledger::Ledger::keep": "rust/crates/log/src/held_votes/ledger.rs",
+    "proof::ledger::Ledger::of": "rust/crates/log/src/held_votes/ledger.rs",
+    "proof::quorum_step::reaches_past": "rust/crates/log/src/held_votes/quorum_step.rs",
+    "proof::laws::no_later_doubt_weakens_a_reply": "verification/rtdb/dependencies/seat_custody/laws.rs",
+    "proof::laws::a_stored_end_never_falls": "verification/rtdb/dependencies/seat_custody/laws.rs",
+    "proof::laws::the_number_equals_itself": "verification/rtdb/dependencies/seat_custody/laws.rs"
+  },
+  "controls": {
+    "the_claim_of_a_verified_entry_is_kept_weak": {
+      "defect": "A verified reply does not strengthen the uncertain entry of the same packet, so a recovery may exclude a committed packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/claims.rs",
+          "find": "                    claims[at] = self;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/claims.rs",
+          "function": "retain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_doubt_replaces_a_verified_reply": {
+      "defect": "A late doubt replaces the verified entry of the same packet, so a recovery may exclude a committed packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/claims.rs",
+          "find": "                if let Self::Verified(_) = self {\n                    claims[at] = self;\n                }",
+          "replace": "                claims[at] = self;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/claims.rs",
+          "function": "retain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_claim_is_dropped": {
+      "defect": "A packet that no entry names is not kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/claims.rs",
+          "find": "        claims.push(self);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/claims.rs",
+          "function": "retain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_observed_doubt_is_forgotten": {
+      "defect": "The reply of a packet ends an entry whose outcome is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/claims.rs",
+          "find": "Self::Uncertain(_) => false,",
+          "replace": "Self::Uncertain(held) => held == claim,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/claims.rs",
+          "function": "discharge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_older_reply_replaces_a_later_one": {
+      "defect": "Votes of an earlier batch replace the votes of a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "find": "{ next } else { held }",
+          "replace": "{ held } else { next }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_search_stops_past_the_set": {
+      "defect": "A set is looked for from the second place on, so the oldest one is never found.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "find": "        let mut at = 0;",
+          "replace": "        let mut at = if self.sets.len() > 0 { 1 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "function": "place",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "an_old_set_replaces_a_new_one": {
+      "defect": "A set that reaches no further than the stored one takes its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "find": "if !quorum_step::reaches_past(Some(self.sets[at].1.last.0), kept.last.0) { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "function": "keep",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_ledger_grows_without_end": {
+      "defect": "A ledger keeps a set for every segment that ever ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "find": "if self.sets.len() > MAX_SEGMENTS { self.sets.remove(0); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "function": "keep",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_newest_segment_gives_way": {
+      "defect": "A full ledger gives up a set that is not the oldest.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "find": "{ self.sets.remove(0); }",
+          "replace": "{ self.sets.remove(1); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "function": "keep",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_stored_set_is_not_read": {
+      "defect": "The set of a segment is reported as missing although the ledger holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "find": "if at == self.sets.len() { return None; }",
+          "replace": "if at <= 1 || at == self.sets.len() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_claim_is_verified": {
+      "defect": "The contract says that a claim read from an entry was verified.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/claims.rs",
+          "find": "ensures out == self.claim()",
+          "replace": "ensures out == self.claim() && self is Verified"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/claims.rs",
+          "function": "expectation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_ledger_holds_a_set": {
+      "defect": "The contract says that a new ledger holds a set of some segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "find": "ensures out.sets@.len() == 0",
+          "replace": "ensures out.sets@.len() == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/held_votes/ledger.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

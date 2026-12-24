@@ -22,6 +22,8 @@ use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time
 
 use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, roll_lead, segment_log::{Claimed, SealedGroup}};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod claims;
 mod held;
 mod owed;
 mod owned;
@@ -120,34 +122,8 @@ pub struct Seat {
     unpublished_successors: Mutex<Vec<SegmentRef>>,
 }
 
-/// Recovery may exclude an uncertain send. A verified reply already
-/// committed, even while queued behind an earlier missing reply.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RetainedClaim {
-    Uncertain(AppendExpectation),
-    Verified(AppendExpectation),
-}
-
-impl RetainedClaim {
-    /// A snapshot and a delayed completion can name the same obligation.
-    /// Keep its original place and the strongest evidence for that exact packet.
-    fn retain(self, claims: &mut Vec<Self>) {
-        match claims.iter_mut().find(|entry| entry.expectation() == self.expectation()) {
-            Some(entry) => {
-                if matches!(self, Self::Verified(_)) {
-                    *entry = self;
-                }
-            }
-            None => claims.push(self),
-        }
-    }
-
-    fn expectation(self) -> AppendExpectation {
-        match self {
-            Self::Uncertain(claim) | Self::Verified(claim) => claim,
-        }
-    }
-}
+/// One packet that an opening still owes an answer for.
+type RetainedClaim = claims::Retained<AppendExpectation>;
 
 /// Where a seat's capability writes and the segments below it that its reads reach: one value, which a roll replaces
 /// whole, so a reader never sees a segment without the tail that leads to it.
@@ -317,9 +293,7 @@ impl Stand {
         let mut retained = lock(&self.retained_claims);
         // Historical observation cannot discharge an unknown opening on a later recovery attempt.
         if self.unknown_seen() { return; }
-        if let Some(index) = retained.iter().position(|entry| *entry == RetainedClaim::Verified(claim)) {
-            retained.remove(index);
-        }
+        RetainedClaim::discharge(&mut retained, claim);
     }
 
     fn retained_claims(&self) -> Vec<RetainedClaim> { lock(&self.retained_claims).clone() }
