@@ -8954,3 +8954,10 @@ verification/verus/numbers/laws.rs	-	verus	keep	r-w1-core	One arithmetic for pos
 verification/verus/numbers/laws.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
 verification/verus/numbers/proof.rs	-	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
 verification/verus/numbers/proof.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+rust/crates/blob/src/io_region/shared.rs	shared_once	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
+verification/verus/shared_once/area.json	-	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
+verification/verus/shared_once/area.json	shared_once	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
+verification/verus/shared_once/laws.rs	-	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
+verification/verus/shared_once/laws.rs	shared_once	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
+verification/verus/shared_once/proof.rs	-	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
+verification/verus/shared_once/proof.rs	shared_once	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active

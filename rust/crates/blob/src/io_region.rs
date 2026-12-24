@@ -13,6 +13,10 @@ use crate::{
     read_lease::ReadLease,
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod shared;
+use shared::Shared;
+
 /// Explicit per-operation read context replacing the `RETAINED_OWNER`, `READ_LEASE`,
 /// `HELD_VIEW`, `READ_CANCELLATION`, and `IO_CLASS` task-locals (Pass G §3.2).
 ///
@@ -124,6 +128,12 @@ pub struct ReadContextSlot {
     state: Arc<Mutex<ReadContextState>>,
 }
 
+/// Two slots are one where they hold the same state.
+impl Shared for ReadContextSlot {
+    fn same(&self, other: &Self) -> bool { self.state.same(&other.state) }
+    fn share(&self) -> Self { Self { state: self.state.share() } }
+}
+
 struct ReadContextState {
     base: ReadContext,
     entries: Vec<(u64, ReadContext)>,
@@ -187,13 +197,7 @@ impl ReadContextSource {
     }
 
     pub fn overlay(&self, other: &Self) -> Self {
-        let mut slots = self.slots.clone();
-        for slot in &other.slots {
-            if !slots.iter().any(|existing| Arc::ptr_eq(&existing.state, &slot.state)) {
-                slots.push(slot.clone());
-            }
-        }
-        Self { base: self.base.merged_with(&other.base), slots }
+        Self { base: self.base.merged_with(&other.base), slots: shared::joined(self.slots.clone(), &other.slots) }
     }
 }
 
@@ -240,12 +244,7 @@ impl HeldView {
     }
 
     fn nested(parent: Arc<Self>, view: Arc<Self>) -> Arc<Self> {
-        let mut roots = parent.roots.to_vec();
-        for root in view.roots.iter() {
-            if !roots.iter().any(|existing| Arc::ptr_eq(existing, root)) {
-                roots.push(root.clone());
-            }
-        }
+        let roots = shared::joined(parent.roots.to_vec(), &view.roots);
         Arc::new(Self {
             _owners: Arc::from([parent as Arc<dyn Send + Sync>, view]),
             roots: roots.into(),
