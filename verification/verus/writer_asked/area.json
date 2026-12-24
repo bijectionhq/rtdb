@@ -199,7 +199,7 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
           "find": "verus_spec(out => ensures out == self.held())",
-          "replace": "verus_spec(out => ensures exists|other: Deciding<R>| out == other.held())"
+          "replace": "verus_spec(out => ensures exists|other: Deciding<R>| out == #[trigger] other.held())"
         }
       ],
       "expect": [

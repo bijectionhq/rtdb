@@ -198,7 +198,7 @@
         {
           "file": "rust/crates/tx/src/model/effects.rs",
           "find": "ensures match *self { Self::Declare { table, .. } => *out == table }",
-          "replace": "ensures exists|other: TableRef| *out == other"
+          "replace": "ensures match *self { Self::Declare { table, .. } => *out == table || *out != table }"
         }
       ],
       "expect": [
