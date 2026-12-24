@@ -334,7 +334,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "a pre-barrier key retirement ends at a cut its trim basis covers": "pub async fn authorize_pre_barrier_retirement\\([^{]*?basis: &crate::TrimBasis,[\\s\\S]*?\\|\\| barrier\\.end > drop_limit\\s*\\|\\| !basis\\.covers\\(&self\\.db, drop_limit\\)\\s*\\|\\| !accounted\\.covers\\(self\\.database\\(\\), barrier\\.end\\)\\s*\\{\\s*return Ok\\(None\\);[\\s\\S]*?admit_covered_keys\\([^;]*?&self\\.db, drop_limit, basis\\.named\\(\\),"
+        "a pre-barrier key retirement ends at a cut its trim basis covers": "pub async fn authorize_pre_barrier_retirement\\([^{]*?basis: &crate::TrimBasis,[\\s\\S]*?if\\s*!key_step::opens\\(\\s*bounds,\\s*drop_limit\\.0,\\s*basis\\.covers\\(&self\\.db,\\s*drop_limit\\),\\s*accounted\\.covers\\(self\\.database\\(\\),\\s*barrier\\.end\\),\\s*\\)\\s*\\|\\|\\s*!self[\\s\\S]*?admit_covered_keys\\([^;]*?&self\\.db, drop_limit, basis\\.named\\(\\),"
       }
     },
     {

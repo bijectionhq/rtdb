@@ -12,7 +12,6 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::{Version, WriterEpoch};
 use rtdb_value::page::{Page, PageSize};
 use rtdb_value::counter::next_u64;
-use rtdb_value::stretch::Stretch;
 use rtdb_value::tighter_limit::tighter_limit;
 use uuid::Uuid;
 
@@ -31,6 +30,7 @@ mod change_step;
 mod dead_keys;
 mod head_acts;
 mod history_step;
+mod key_step;
 pub use head_acts::HeadActs;
 use head_acts::Route;
 pub(crate) mod keeper_release;
@@ -85,6 +85,24 @@ impl SegmentKeyState {
             Self::Live | Self::Missing | Self::Unsettled | Self::Tombstoned => None,
         }
     }
+
+    fn told(&self) -> key_step::Key {
+        match self {
+            Self::Live => key_step::Key::Live,
+            Self::Missing => key_step::Key::Missing,
+            Self::Unsettled => key_step::Key::Unsettled,
+            Self::Tombstoned => key_step::Key::Tombstoned,
+            Self::Inaccessible(_) => key_step::Key::Unread,
+        }
+    }
+
+    /// Whether the key is gone after a deletion or a reconciliation. A state that can't be read stops the sweep.
+    fn retired(self) -> Result<bool> {
+        match (key_step::after(self.told()), self) {
+            (key_step::After::Refused, Self::Inaccessible(refusal)) => Err(crate::log_error(refusal)),
+            (after, _) => Ok(matches!(after, key_step::After::Retired)),
+        }
+    }
 }
 
 /// Unified retirement probe outcome shared by writer failover (`walk_through`) and parked-segment
@@ -108,10 +126,10 @@ pub enum SegmentRetirementProbe {
 
 impl SegmentRetirementProbe {
     fn observed(key: SegmentKeyState, opened: Option<SegmentRef>, keeper: Option<Refusal>) -> Self {
-        match (key, opened) {
-            (SegmentKeyState::Tombstoned, opened) => Self::Tombstoned { opened },
-            (key, Some(segment)) => Self::Undropped { segment, key },
-            (key, None) => Self::Unresolved { key, keeper },
+        match (key_step::probed(key.told(), opened.is_some()), opened) {
+            (key_step::Probe::Dropped, opened) => Self::Tombstoned { opened },
+            (key_step::Probe::Undropped, Some(segment)) => Self::Undropped { segment, key },
+            (key_step::Probe::Undropped | key_step::Probe::Unresolved, _) => Self::Unresolved { key, keeper },
         }
     }
 
@@ -119,15 +137,13 @@ impl SegmentRetirementProbe {
     /// refusals and retryable keeper refusals without mapping a missing/punctured genesis with a
     /// live/missing key to `Refusal::NotFound` (`UNKNOWN_DATABASE`).
     pub fn unresolved_refusal(key: &SegmentKeyState, keeper: Option<&Refusal>) -> Refusal {
-        if let Some(refusal) = key.refusal() {
-            return refusal;
-        }
-        if key.is_unsettled() {
-            return Refusal::Busy;
-        }
-        match keeper {
-            Some(refusal @ (Refusal::Unreachable | Refusal::Busy)) => refusal.clone(),
-            _ => Refusal::Unreachable,
+        let later = keeper.filter(|refusal| matches!(refusal, Refusal::Unreachable | Refusal::Busy));
+        let keepers = if later.is_some() { key_step::Keepers::Later } else { key_step::Keepers::Other };
+        match key_step::unresolved(key.told(), keepers) {
+            key_step::Unresolved::Key => key.refusal().unwrap_or(Refusal::Unreachable),
+            key_step::Unresolved::Busy => Refusal::Busy,
+            key_step::Unresolved::Keepers => later.cloned().unwrap_or(Refusal::Unreachable),
+            key_step::Unresolved::Unreachable => Refusal::Unreachable,
         }
     }
 }
@@ -1362,13 +1378,9 @@ impl DatabaseLog {
         for segment in segments.into_iter().take(budget) {
             *attempted = Some(segment);
             self.delete_segment_key(&ended.dead_key(segment)).await?;
-            match self.segment_key_state(&self.db, segment).await {
-                SegmentKeyState::Tombstoned => retired.push(segment),
-                SegmentKeyState::Unsettled | SegmentKeyState::Live | SegmentKeyState::Missing => {}
-                SegmentKeyState::Inaccessible(refusal) => return Err(crate::log_error(refusal)),
-            }
+            if self.segment_key_state(&self.db, segment).await.retired()? { retired.push(segment); }
         }
-        let next_after = if truncated { *attempted } else { page.next_after };
+        let next_after = key_step::resumes_after(truncated, *attempted, page.next_after);
         Ok(TerminalKeySweepPage {
             retired,
             next_after,
@@ -1472,17 +1484,15 @@ impl DatabaseLog {
         };
         // Recovery can stop on a tombstone even during a keeper outage. A
         // destructive pass additionally needs evidence the walk really ended.
-        if barrier.end.next() != Some(barrier_parent.genesis.base)
+        let bounds = key_step::Barrier {
+            base: barrier.base.0, end: barrier.end.0, next_base: barrier_parent.genesis.base.0,
+        };
+        if !key_step::opens(
+            bounds, drop_limit.0, basis.covers(&self.db, drop_limit), accounted.covers(self.database(), barrier.end),
+        )
             || !self.segment_key_state(&self.db, barrier.segment).await.is_tombstoned()
             || !matches!(self.segments.genesis(&self.db, barrier.segment, members).await,
                 Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed))
-        {
-            return Ok(None);
-        }
-        if Stretch::new(barrier.base.0, barrier.end.0).is_none()
-            || barrier.end > drop_limit
-            || !basis.covers(&self.db, drop_limit)
-            || !accounted.covers(self.database(), barrier.end)
         {
             return Ok(None);
         }
@@ -1585,9 +1595,9 @@ impl DatabaseLog {
             .filter_map(|key| auth.dead_key(key).map(|dead| (key.segment, Some(dead)))).collect();
         if let Some(page) = unretired_page {
             for id in page.segments {
-                if page_cutoff.is_none_or(|cut| id <= cut)
-                    && !auth.reachability.protects(id) && !live_page_ids.contains(&id)
-                {
+                if key_step::takes_up(
+                    page_cutoff.is_some_and(|cut| id > cut), auth.reachability.protects(id), live_page_ids.contains(&id),
+                ) {
                     work.insert(id, None);
                 }
             }
@@ -1595,10 +1605,10 @@ impl DatabaseLog {
         let mut retired = Vec::new();
         let mut page_unfinished = false;
         let mut attempts = 0;
-        let mut next_after = page_cutoff;
+        let mut stopped = false;
         for (segment, dead) in work {
             if attempts == budget {
-                next_after = *attempted;
+                stopped = true;
                 break;
             }
             *attempted = Some(segment);
@@ -1609,14 +1619,16 @@ impl DatabaseLog {
                 self.delete_segment_key(&dead).await?;
                 dead.db().clone()
             } else {
-                match self.segment_key_state(&self.db, segment).await {
-                    SegmentKeyState::Tombstoned => continue,
-                    SegmentKeyState::Live | SegmentKeyState::Missing => {
+                let state = self.segment_key_state(&self.db, segment).await;
+                match key_step::settles(state.told()) {
+                    key_step::Settle::Gone => continue,
+                    key_step::Settle::Left => {
                         page_unfinished = true;
                         continue;
                     }
-                    SegmentKeyState::Inaccessible(refusal) => return Err(crate::log_error(refusal)),
-                    SegmentKeyState::Unsettled => {}
+                    key_step::Settle::Refused =>
+                        return Err(crate::log_error(state.refusal().unwrap_or(Refusal::Unreachable))),
+                    key_step::Settle::Reconcile => {}
                 }
                 attempts += 1;
                 register(segment).await?;
@@ -1632,10 +1644,10 @@ impl DatabaseLog {
                 }
                 self.db.clone()
             };
-            match self.segment_key_state(&key_db, segment).await {
-                SegmentKeyState::Tombstoned => retired.push(segment),
-                SegmentKeyState::Unsettled | SegmentKeyState::Live | SegmentKeyState::Missing => page_unfinished = true,
-                SegmentKeyState::Inaccessible(refusal) => return Err(crate::log_error(refusal)),
+            if self.segment_key_state(&key_db, segment).await.retired()? {
+                retired.push(segment);
+            } else {
+                page_unfinished = true;
             }
         }
         let lease_deadline = if retired.is_empty() {
@@ -1643,13 +1655,13 @@ impl DatabaseLog {
         } else {
             Some(self.segment_key_lease_deadline().await?)
         };
-        let reconciliation_complete = has_reconciliation_port && !page_unfinished;
-        let more_remaining = page_unfinished || next_after.is_some() || !has_reconciliation_port;
+        let next_after = key_step::resumes_after(stopped, *attempted, page_cutoff);
+        let left = key_step::left(has_reconciliation_port, page_unfinished, next_after.is_some());
         Ok(PreBarrierRetirement {
             retired,
             next_after,
-            more_remaining,
-            reconciliation_complete,
+            more_remaining: left.more,
+            reconciliation_complete: left.complete,
             lease_deadline,
         })
     }

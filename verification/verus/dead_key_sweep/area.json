@@ -1,0 +1,214 @@
+{
+  "summary": "When the data key of a segment may be deleted in a sweep, and when it counts as gone. A key is gone only with a tombstone in both regions, and an unreadable state stops the sweep (after, probed). A key that no list of live keys names is only settled, never deleted (settles, takes_up, an_unlisted_key_dies_by_no_sweep). Keys go only up to the segment in front of the oldest live one, behind the checkpoint, with every record accounted for (opens, a_barrier_stays_behind_the_checkpoint). A pass that stops early goes on after the last key it tried (resumes_after) and says that it is not done (left). A segment that nobody can judge is told as such (unresolved).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/database_scope.rs"
+  ],
+  "required_functions": {
+    "proof::key_step::after": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::key_step::settles": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::key_step::takes_up": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::key_step::left": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::key_step::resumes_after": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::key_step::opens": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::key_step::unresolved": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::key_step::probed": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::laws::an_unlisted_key_dies_by_no_sweep": "verification/verus/dead_key_sweep/laws.rs",
+    "proof::laws::a_barrier_stays_behind_the_checkpoint": "verification/verus/dead_key_sweep/laws.rs"
+  },
+  "controls": {
+    "one_tombstone_counts_as_gone": {
+      "defect": "A tombstone in one region counts as a retired key.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "Key::Tombstoned => After::Retired,\n        Key::Live | Key::Missing | Key::Unsettled => After::Left,",
+          "replace": "Key::Tombstoned | Key::Unsettled => After::Retired,\n        Key::Live | Key::Missing => After::Left,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_key_is_reconciled": {
+      "defect": "A live key that no admission names is touched.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "Key::Live | Key::Missing => Settle::Left,\n        Key::Unsettled => Settle::Reconcile,",
+          "replace": "Key::Missing => Settle::Left,\n        Key::Live | Key::Unsettled => Settle::Reconcile,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_protected_key_is_taken_up": {
+      "defect": "A key that the head needs is taken up.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "!past_cut && !protected && !listed_live\n}",
+          "replace": "!past_cut && !listed_live\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "takes_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_region_completes_a_pass": {
+      "defect": "A pass over one region is told as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "Left { complete: both_regions && !unfinished,",
+          "replace": "Left { complete: !unfinished,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_early_stop_skips_the_rest": {
+      "defect": "A pass that stopped early goes on after the whole page.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "if stopped { tried } else { page_end }\n}",
+          "replace": "if stopped { page_end } else { page_end }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "resumes_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_barrier_leaves_a_gap": {
+      "defect": "The barrier need not touch the oldest live segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "barrier.next_base - 1 == barrier.end\n        && barrier.end <= limit",
+          "replace": "barrier.next_base - 1 >= barrier.end\n        && barrier.end <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_barrier_passes_the_checkpoint": {
+      "defect": "Keys of positions that no checkpoint lets go are deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "barrier.next_base - 1 == barrier.end\n        && barrier.end <= limit && covered",
+          "replace": "barrier.next_base - 1 == barrier.end\n        && covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_half_tombstone_is_told_as_silence": {
+      "defect": "A key that settles is told as unreachable keepers.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "Key::Unsettled => Unresolved::Busy,\n        Key::Live | Key::Missing | Key::Tombstoned => match",
+          "replace": "Key::Unsettled => Unresolved::Unreachable,\n        Key::Live | Key::Missing | Key::Tombstoned => match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "unresolved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_silent_segment_counts_as_there": {
+      "defect": "A segment that nobody described counts as described.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "if described { Probe::Undropped } else { Probe::Unresolved }",
+          "replace": "if described { Probe::Undropped } else { Probe::Undropped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "probed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reconciled_key_counts_without_a_look": {
+      "defect": "A reconciled key is told as retired without reading it again.",
+      "mutate": [
+        {
+          "file": "verification/verus/dead_key_sweep/laws.rs",
+          "find": "(true, matches!(after(reconciled), After::Retired))",
+          "replace": "(true, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/dead_key_sweep/laws.rs",
+          "function": "an_unlisted_key_dies_by_no_sweep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_account_is_not_asked": {
+      "defect": "Keys go though records under them have no pack.",
+      "mutate": [
+        {
+          "file": "verification/verus/dead_key_sweep/laws.rs",
+          "find": "    opens(barrier, limit, covered, accounted)\n",
+          "replace": "    opens(barrier, limit, covered, true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/dead_key_sweep/laws.rs",
+          "function": "a_barrier_stays_behind_the_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

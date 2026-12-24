@@ -10990,3 +10990,11 @@ rust/crates/value/src/scalar_order.rs	equal_keys	verus	keep	r-w4-query	RTDB.Quer
 rust/crates/value/src/timestamp.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
 rust/crates/value/src/truth.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
 rust/crates/value/src/float_bits.rs	shown_sum	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits (matched by reading): a live query shows the sum or the mean that a fresh read shows, or refuses (shown_sum)	design	active
+rust/crates/log/src/database_scope/key_step.rs	dead_key_sweep	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
+rust/crates/log/src/database_scope.rs	dead_key_sweep	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
+verification/verus/dead_key_sweep/area.json	-	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
+verification/verus/dead_key_sweep/area.json	dead_key_sweep	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
+verification/verus/dead_key_sweep/laws.rs	-	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
+verification/verus/dead_key_sweep/laws.rs	dead_key_sweep	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
+verification/verus/dead_key_sweep/proof.rs	-	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
+verification/verus/dead_key_sweep/proof.rs	dead_key_sweep	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
