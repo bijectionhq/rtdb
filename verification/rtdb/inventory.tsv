@@ -9993,3 +9993,10 @@ verification/verus/succession/laws.rs	-	verus	keep	r-w1-core	RTDB.Lineage succes
 verification/verus/succession/laws.rs	succession	verus	keep	r-w1-core	RTDB.Lineage succession: every debt at a cut is taken over with its timer, named as lost or ended with a reason (inherit, timers, takes_over) (succession)	design	active
 verification/verus/succession/proof.rs	-	verus	keep	r-w1-core	RTDB.Lineage succession: every debt at a cut is taken over with its timer, named as lost or ended with a reason (inherit, timers, takes_over) (succession)	design	active
 verification/verus/succession/proof.rs	succession	verus	keep	r-w1-core	RTDB.Lineage succession: every debt at a cut is taken over with its timer, named as lost or ended with a reason (inherit, timers, takes_over) (succession)	design	active
+rust/crates/history/src/frame_header/idle_bound.rs	idle_bound	verus	keep	r-w1-core	An idle Beacon proves the latest time of its rounds, and no round names two histories (idle_bound)	design	active
+verification/verus/idle_bound/area.json	-	verus	keep	r-w1-core	An idle Beacon proves the latest time of its rounds, and no round names two histories (idle_bound)	design	active
+verification/verus/idle_bound/area.json	idle_bound	verus	keep	r-w1-core	An idle Beacon proves the latest time of its rounds, and no round names two histories (idle_bound)	design	active
+verification/verus/idle_bound/laws.rs	-	verus	keep	r-w1-core	An idle Beacon proves the latest time of its rounds, and no round names two histories (idle_bound)	design	active
+verification/verus/idle_bound/laws.rs	idle_bound	verus	keep	r-w1-core	An idle Beacon proves the latest time of its rounds, and no round names two histories (idle_bound)	design	active
+verification/verus/idle_bound/proof.rs	-	verus	keep	r-w1-core	An idle Beacon proves the latest time of its rounds, and no round names two histories (idle_bound)	design	active
+verification/verus/idle_bound/proof.rs	idle_bound	verus	keep	r-w1-core	An idle Beacon proves the latest time of its rounds, and no round names two histories (idle_bound)	design	active

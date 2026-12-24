@@ -2,7 +2,7 @@
 
 use sha2::{Digest as _, Sha256};
 use logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentHeader, SegmentId};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use crate::lineage::Birth;
 use crate::fork_filter::ForkFilter;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
@@ -154,6 +154,8 @@ pub const CONTINUING_FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES + CONT
 pub const FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES + FRAME_HEADER_MAX_BYTES;
 
 mod idle;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod idle_bound;
 mod layout;
 mod wire;
 pub use idle::{IdleRound, RoundJudge};
@@ -199,44 +201,23 @@ pub fn derive_idle_witness(
     judge: RoundJudge<'_>,
     floor: logkeeper_contract::ClockBounds,
 ) -> Option<logkeeper_contract::SafeLowerBound> {
-    if !floor.is_valid() {
-        return None;
-    }
     let (fresh, appends) = rounds.split_last()?;
-    if !fresh.check(genesis, at, judge)
-        || !appends.is_sorted_by(|earlier, later| earlier.through < later.through)
-    {
+    if !floor.is_valid() || !idle_bound::is_fresh(fresh, at) || !fresh.check_members(genesis, judge) {
         return None;
     }
-    let fresh_bound = judge.asked_bound(&fresh.stamps, genesis, floor)?;
-    let mut proven_lo = fresh_bound.as_micros();
-    let mut union_bounds = fresh_bound.clock_bounds();
-    let mut referenced_older = BTreeSet::new();
+    let asked = judge.asked_bound(&fresh.stamps, genesis, floor)?;
+    let mut folded = Vec::with_capacity(appends.len());
     for round in appends {
         let segment = round.stamps.segment;
-        let header = if segment == genesis.id() {
-            Some(genesis)
-        } else {
-            referenced_older.insert(segment);
-            tail.and_then(|tail| tail.get(&segment))
-        }?;
-        if !round.check_append(genesis, header, at, judge) {
+        let header = if segment == genesis.id() { genesis } else { tail?.get(&segment)? };
+        if !header.db.same_database(&genesis.db) || !idle_bound::is_append(round, at) || !round.check_members(header, judge) {
             return None;
         }
-        let append_bound = judge.append_bound(&round.stamps, header, floor).ok()?;
-        proven_lo = proven_lo.max(append_bound.as_micros());
-        union_bounds = union_bounds.union(append_bound.clock_bounds())?;
+        let bound = judge.append_bound(&round.stamps, header, floor).ok()?;
+        folded.push(idle_bound::Folded { through: round.through, segment, bound });
     }
-    if !referenced_older
-        .into_iter()
-        .eq(tail.into_iter().flat_map(|t| t.keys().copied()))
-    {
-        return None;
-    }
-    if proven_lo >= i64::MAX - 1 {
-        return None;
-    }
-    logkeeper_contract::SafeLowerBound::from_widened(proven_lo, union_bounds)
+    let older: Vec<SegmentId> = tail.into_iter().flat_map(|tail| tail.keys().copied()).collect();
+    idle_bound::lower_bound(genesis.id(), at, &older, asked, &folded)
 }
 
 impl FrameHeader {
@@ -258,20 +239,7 @@ impl FrameHeader {
     /// are present.
     pub fn idle_rounds_clock_bounds(&self) -> Option<logkeeper_contract::ClockBounds> {
         let Self::Continuing(next) = self else { return None };
-        let floor = next.idle_floor();
-        if !floor.is_valid() {
-            return None;
-        }
-        let mut bounds: Vec<logkeeper_contract::ClockBounds> = self
-            .idle_rounds()
-            .iter()
-            .flat_map(|round| round.stamps.stamps.iter().map(|stamp| stamp.clock_bounds))
-            .collect();
-        if bounds.is_empty() {
-            return None;
-        }
-        bounds.push(floor);
-        logkeeper_contract::ClockBounds::union_all(&bounds)
+        idle_bound::signed_bounds(next.idle_floor(), &next.idle_rounds)
     }
 
     /// Verifies an idle Beacon header's signed rounds under its durable widening

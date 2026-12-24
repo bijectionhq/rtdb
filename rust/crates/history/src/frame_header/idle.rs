@@ -62,28 +62,12 @@ pub struct IdleRound {
 }
 
 impl IdleRound {
-    fn check_members(&self, segment: &SegmentHeader, judge: RoundJudge<'_>) -> bool {
+    /// Whether a quorum of the segment's members signed this round, each once.
+    pub(super) fn check_members(&self, segment: &SegmentHeader, judge: RoundJudge<'_>) -> bool {
         let replication = judge.replication();
         segment.well_formed_with_replication(replication)
             && self.stamps.keepers() >= replication.quorum() && self.stamps.keepers() == self.stamps.stamps.len()
             && judge.admits(&self.stamps, segment)
-    }
-
-    pub(super) fn check(&self, genesis: &SegmentHeader, at: Lsn, judge: RoundJudge<'_>) -> bool {
-        self.through == at && self.stamps.nonce.is_some_and(|nonce| nonce != ZERO_NONCE)
-            && self.stamps.stamps.iter().all(|stamp| stamp.accepted < at)
-            && self.check_members(genesis, judge)
-    }
-
-    pub(super) fn check_append(
-        &self, genesis: &SegmentHeader, segment: &SegmentHeader, at: Lsn, judge: RoundJudge<'_>,
-    ) -> bool {
-        segment.db.same_database(&genesis.db)
-            && self.through < at && self.stamps.nonce.is_none_or(|nonce| nonce == ZERO_NONCE)
-            && self.stamps.stamps.iter().all(|stamp|
-                self.through <= stamp.accepted && stamp.accepted < at && stamp.nonce == ZERO_NONCE && stamp.state == PositionState::Open)
-            && self.stamps.stamps.is_sorted_by(|left, right| left.accepted != right.accepted || left.chain == right.chain)
-            && self.check_members(segment, judge)
     }
 }
 

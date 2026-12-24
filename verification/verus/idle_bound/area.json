@@ -1,0 +1,272 @@
+{
+  "summary": "When an idle Beacon stands and which time it proves. Its fresh round was asked for this position before any of its keepers had accepted it, its append rounds each stand once, in order and on one history, and its time is the latest that one of the rounds proves. Whether signatures hold, and what a round's clocks prove, is Logkeeper's answer.",
+  "caller_sources": [
+    "rust/crates/history/src/frame_header.rs",
+    "rust/crates/history/src/frame_header/idle.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::idle_bound::same": "rust/crates/history/src/frame_header/idle_bound.rs",
+    "proof::idle_bound::is_unasked": "rust/crates/history/src/frame_header/idle_bound.rs",
+    "proof::idle_bound::is_fresh": "rust/crates/history/src/frame_header/idle_bound.rs",
+    "proof::idle_bound::is_append": "rust/crates/history/src/frame_header/idle_bound.rs",
+    "proof::idle_bound::is_named": "rust/crates/history/src/frame_header/idle_bound.rs",
+    "proof::idle_bound::is_needed": "rust/crates/history/src/frame_header/idle_bound.rs",
+    "proof::idle_bound::lower_bound": "rust/crates/history/src/frame_header/idle_bound.rs",
+    "proof::idle_bound::signed_bounds": "rust/crates/history/src/frame_header/idle_bound.rs",
+    "proof::laws::carries_over": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::the_order_of_the_votes_decides_nothing": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::two_histories_are_refused": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::a_replay_is_never_fresh": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::none_is_later": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::one_of_them_proves_it": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::a_beacon_takes_the_latest_time": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::rounds_ascend": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::no_append_is_folded_twice": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::votes_are_covered": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::rounds_are_covered": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::no_signed_bound_shrinks": "verification/verus/idle_bound/laws.rs"
+  },
+  "controls": {
+    "only_neighbours_are_compared": {
+      "defect": "Votes 5A, 6C, 5B pass: two keepers signed two histories of one segment, and the order of the votes hides it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "        let mut j = 0;\n        #[cfg_attr(verus_keep_ghost, verus_spec(\n            invariant\n                j <= i,",
+          "replace": "        let mut j = if i > 0 { i - 1 } else { 0 };\n        #[cfg_attr(verus_keep_ghost, verus_spec(\n            invariant\n                j <= i,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "is_append",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_keeper_had_accepted_the_beacon": {
+      "defect": "A round that already saw a record at the position says that the log was idle.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "if votes[i].accepted.0 >= at.0 {",
+          "replace": "if votes[i].accepted.0 > at.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "is_fresh",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_replayed_round_is_fresh": {
+      "defect": "A round without a nonce of its own says that the log is idle now.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "if round.through.0 != at.0 || is_unasked(&round.stamps.nonce) { return false; }",
+          "replace": "if round.through.0 != at.0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "is_fresh",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "any_nonce_is_none": {
+      "defect": "A round without a nonce is taken for one that was asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "        None => true,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fresh",
+          "replace": "        None => false,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fresh"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "is_unasked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_digests_are_one": {
+      "defect": "Two chains count as the same history.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "    let same = *one == *other;",
+          "replace": "    let same = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fenced_vote_is_an_append": {
+      "defect": "A vote of a fenced keeper counts as an acknowledgement.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "            || !matches!(vote.state, PositionState::Open)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "is_append",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_round_wins": {
+      "defect": "A later append with an earlier clock turns the time back.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "if low > proven { proven = low; }",
+          "replace": "proven = low;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "lower_bound",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_append_is_folded_twice": {
+      "defect": "One acknowledgement stands twice in a Beacon.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "(i == 0 || rounds[i - 1].through.0 < round.through.0)",
+          "replace": "(i == 0 || rounds[i - 1].through.0 <= round.through.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "lower_bound",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unneeded_membership_passes": {
+      "defect": "A Beacon names the members of a segment of which it folds nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "if !is_needed(older[j], own, rounds) { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "lower_bound",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "no_commit_fits_above": {
+      "defect": "The time is so late that no commit has a time above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "if proven >= i64::MAX - 1 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "lower_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_segment_passes": {
+      "defect": "An append of a segment without named members is folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "            return true;\n        }\n        i += 1;\n    }\n    false\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needed",
+          "replace": "            return true;\n        }\n        i += 1;\n    }\n    true\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "is_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_own_segment_is_an_older_one": {
+      "defect": "The Beacon names its own segment among the earlier ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "if segment.0 == own.0 { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "is_needed",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_signed_bound_is_dropped": {
+      "defect": "Replay takes narrower bounds than the keepers signed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "            under = wider;\n            k += 1;",
+          "replace": "            k += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "signed_bounds",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_beacon_without_votes_has_bounds": {
+      "defect": "A Beacon that nobody signed has bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "if signed { Some(under) } else { None }",
+          "replace": "Some(under)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "signed_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
