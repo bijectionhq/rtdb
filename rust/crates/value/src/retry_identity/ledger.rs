@@ -230,7 +230,7 @@ pub open spec fn window(
                 None => sample.0,
             };
             if h.0 <= lower { RetryWindow::Expired(h) }
-            else if lower + max_micros < h.0 { RetryWindow::TooLong(h) }
+            else if (lower as int) + (max_micros as int) < (h.0 as int) { RetryWindow::TooLong(h) }
             else { RetryWindow::Open }
         },
     }
