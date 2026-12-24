@@ -31,6 +31,74 @@
     "proof::laws::a_fixed_total_stands_until_its_boundary": "verification/verus/section_blocks/laws.rs"
   },
   "controls": {
+    "a_moving_total_stands_for_ever": {
+      "defect": "a total at a moving instant is told without the instant at which it changes",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "                    == shown_moving(entry.from as int, entry.to as int, entry.expiry as int, live, valid, live));\n            }\n        }\n        i += 1;\n    }\n    out\n}",
+          "replace": "                    == shown_moving(entry.from as int, entry.to as int, entry.expiry as int, live, valid, live));\n            }\n        }\n        i += 1;\n    }\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "a_moving_total_stands_until_its_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_sum_holds_nothing": {
+      "defect": "no entry is taken although some stand at the cut",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "        taken\n    }",
+          "replace": "        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "a_kept_sum_holds_what_stands_at_the_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fixed_total_stands_for_ever": {
+      "defect": "a total over a fixed span is told without the instant at which it changes",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "                    == shown(entry.from as int, entry.to as int, from, to, live, entry.expiry as int));\n            }\n        }\n        i += 1;\n    }\n    out\n}",
+          "replace": "                    == shown(entry.from as int, entry.to as int, from, to, live, entry.expiry as int));\n            }\n        }\n        i += 1;\n    }\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "a_fixed_total_stands_until_its_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_bounds_nothing": {
+      "defect": "the bounds of a block hold none of its entries",
+      "mutate": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "find": "    reach\n}",
+          "replace": "    Reach::nothing()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_blocks/laws.rs",
+          "function": "a_block_bounds_its_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_partial_block_passes_for_whole": {
       "defect": "Take the stored sum of a block the range only starts in.",
       "mutate": [

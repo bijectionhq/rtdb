@@ -14,6 +14,23 @@
     "proof::laws::the_first_equal_row_that_stands_is_taken": "verification/verus/take_once/laws.rs"
   },
   "controls": {
+    "a_taken_row_is_not_told": {
+      "defect": "a row is taken and not told",
+      "mutate": [
+        {
+          "file": "verification/verus/take_once/laws.rs",
+          "find": "return Some(row);",
+          "replace": "return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/take_once/laws.rs",
+          "function": "the_first_equal_row_that_stands_is_taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_taken_row_answers_again": {
       "defect": "A row of the second input answers two rows of the first, so EXCEPT ALL removes too many.",
       "mutate": [

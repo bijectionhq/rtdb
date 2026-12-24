@@ -27,6 +27,23 @@
     "proof::production::leaves_gap": "rust/crates/fold-persisted/src/index/section_status.rs"
   },
   "controls": {
+    "each_manifest_answers": {
+      "defect": "a manifest answers although a run of it is missing",
+      "mutate": [
+        {
+          "file": "verification/verus/section_status/laws.rs",
+          "find": "    manifest_answers(through, generation, recorded)",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_status/laws.rs",
+          "function": "a_manifest_that_answers_has_no_missing_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unknown_bound_predates": {
       "defect": "A compacted run without positions is read as predating the generation, so its rows are omitted.",
       "mutate": [

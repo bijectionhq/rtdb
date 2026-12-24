@@ -11,6 +11,23 @@
     "proof::laws::a_selected_version_was_never_undone": "verification/verus/time_span/laws.rs"
   },
   "controls": {
+    "a_selected_version_was_undone": {
+      "defect": "the answer whether a selected version was undone is turned round",
+      "mutate": [
+        {
+          "file": "verification/verus/time_span/laws.rs",
+          "find": "restores[which].span().contains(version)",
+          "replace": "!restores[which].span().contains(version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/time_span/laws.rs",
+          "function": "a_selected_version_was_never_undone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_undone_time_takes_the_cap": {
       "defect": "A time while undone versions were current is refused although the cap had that time.",
       "mutate": [

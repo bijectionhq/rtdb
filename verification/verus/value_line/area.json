@@ -43,6 +43,57 @@
     "proof::value_line::ValueLine::forget_first": "rust/crates/fold-persisted/src/history/value_line.rs"
   },
   "controls": {
+    "a_trim_changes_the_value_at_the_floor": {
+      "defect": "the law says that a trim changes the value at the floor",
+      "mutate": [
+        {
+          "file": "verification/verus/value_line/laws.rs",
+          "find": "standing(final(line).view(), floor.0) == standing(",
+          "replace": "standing(final(line).view(), floor.0) != standing("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_line/laws.rs",
+          "function": "the_value_at_the_floor_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undone_value_stays": {
+      "defect": "a rewind ends at the restore and not at its cap",
+      "mutate": [
+        {
+          "file": "verification/verus/value_line/laws.rs",
+          "find": "    line.rewind(cap);",
+          "replace": "    line.rewind(through);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_line/laws.rs",
+          "function": "an_undone_value_is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entered_value_is_told_as_refused": {
+      "defect": "a value that entered is told as refused",
+      "mutate": [
+        {
+          "file": "verification/verus/value_line/laws.rs",
+          "find": "            true\n        },",
+          "replace": "            false\n        },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_line/laws.rs",
+          "function": "a_higher_value_enters",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_cut_reads_the_first_entry": {
       "defect": "A cut reads the first entry instead of the last one it reaches.",
       "mutate": [

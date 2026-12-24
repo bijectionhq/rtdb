@@ -17,6 +17,23 @@
     "proof::laws::every_span_counts": "verification/verus/undone_versions/laws.rs"
   },
   "controls": {
+    "an_undone_version_stands": {
+      "defect": "the answer whether a version was undone is turned round",
+      "mutate": [
+        {
+          "file": "verification/verus/undone_versions/laws.rs",
+          "find": "    undone.undid(version)",
+          "replace": "    !undone.undid(version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/undone_versions/laws.rs",
+          "function": "every_span_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_nested_span_hides_its_outer_one": {
       "defect": "The markers after a wide span stay below its own.",
       "mutate": [

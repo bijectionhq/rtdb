@@ -16,6 +16,23 @@
     "proof::laws::no_place_holds_past_the_published_number": "verification/verus/plaintext_hold/laws.rs"
   },
   "controls": {
+    "a_place_holds_past_the_published_number": {
+      "defect": "the answer whether a place keeps to the published number is turned round",
+      "mutate": [
+        {
+          "file": "verification/verus/plaintext_hold/laws.rs",
+          "find": "<= 900",
+          "replace": "> 900"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/plaintext_hold/laws.rs",
+          "function": "no_place_holds_past_the_published_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_owner_keeps_its_rows_at_the_end": {
       "defect": "An owner still keeps its rows when their hold is over.",
       "mutate": [

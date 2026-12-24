@@ -14,6 +14,23 @@
     "proof::laws::a_failed_pass_waits": "verification/verus/served_settling/laws.rs"
   },
   "controls": {
+    "a_failed_pass_goes_on": {
+      "defect": "a pass that failed starts again at once",
+      "mutate": [
+        {
+          "file": "verification/verus/served_settling/laws.rs",
+          "find": "    Settling::Pass.turn(SettlingNews::Settled { failed: true }).turn(news)",
+          "replace": "    Settling::Pass"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/served_settling/laws.rs",
+          "function": "a_failed_pass_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_failed_pass_spins": {
       "defect": "Every checked head wakes the settler after a failed pass, and it spins.",
       "mutate": [

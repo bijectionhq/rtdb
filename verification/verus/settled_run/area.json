@@ -22,6 +22,74 @@
     "proof::laws::no_version_of_a_sample_is_lost_or_doubled": "verification/verus/settled_run/laws.rs"
   },
   "controls": {
+    "every_version_is_lost": {
+      "defect": "the packed blocks are not told",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_run/laws.rs",
+          "find": "    Some(packed)\n}",
+          "replace": "    Some(Vec::new())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_run/laws.rs",
+          "function": "no_version_of_a_sample_is_lost_or_doubled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_run_forgets_the_packed_ones": {
+      "defect": "the blocks that were packed before are gone",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_run/laws.rs",
+          "find": "            == packed_by(old(packed)@, start) + kept(old(run).view(), start) by {\n            assert(packed_by(packed@, start) + kept(run.view(), start) =~= packed_by(packed@, start));\n        }\n    }\n",
+          "replace": "            == packed_by(old(packed)@, start) + kept(old(run).view(), start) by {\n            assert(packed_by(packed@, start) + kept(run.view(), start) =~= packed_by(packed@, start));\n        }\n    }\n    packed.clear();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_run/laws.rs",
+          "function": "end_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_block_lies_alone": {
+      "defect": "a run ends although the block fits",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_run/laws.rs",
+          "find": "    run.place(block)",
+          "replace": "    Place::Alone"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_run/laws.rs",
+          "function": "a_run_ends_only_at_a_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_block_lies_alone": {
+      "defect": "the law says that no block is packed alone",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_run/laws.rs",
+          "find": "    ensures\n        forall|r: int| 0 <= r < packed@.len() ==> (#[trigger] packed@[r]).load.packed() || packed@[r].blocks == 1",
+          "replace": "    ensures\n        forall|r: int| 0 <= r < packed@.len() ==> (#[trigger] packed@[r]).load.packed() || packed@[r].blocks == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_run/laws.rs",
+          "function": "a_packed_block_is_within_the_limits_or_one_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_bytes_of_the_run_are_not_counted": {
       "defect": "A packed block takes more memory to decode than a read allows for one block.",
       "mutate": [

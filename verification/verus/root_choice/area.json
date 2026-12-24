@@ -26,6 +26,40 @@
     "proof::root_choice::newest_owned": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs"
   },
   "controls": {
+    "a_search_forgets_what_it_found": {
+      "defect": "the search tells nothing that it found",
+      "mutate": [
+        {
+          "file": "verification/verus/root_choice/laws.rs",
+          "find": "    search\n}",
+          "replace": "    RootSearch::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_choice/laws.rs",
+          "function": "searched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_root_is_not_found": {
+      "defect": "the search ends without a root",
+      "mutate": [
+        {
+          "file": "verification/verus/root_choice/laws.rs",
+          "find": "    out\n}",
+          "replace": "    RootSearch::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_choice/laws.rs",
+          "function": "a_floor_under_every_kept_root_leaves_no_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_superseded_root_below_damage": {
       "defect": "A root whose files can be gone answers below a damaged object.",
       "mutate": [

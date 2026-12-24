@@ -179,6 +179,40 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs"
   },
   "controls": {
+    "two_claims_begin_at_one_ordinal": {
+      "defect": "the second claim begins where the first one does",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "    Some((middle, end))",
+          "replace": "    Some((next, end))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "later_events_take_later_ordinals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_given_time_is_not_told": {
+      "defect": "a time that was granted is not told",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "Ok(assigned) => Some(Ok(assigned.time())),",
+          "replace": "Ok(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "given",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_read_answers_below_its_data": {"defect": "A read's order time leaves out the time of its data.", "mutate": [{"file": "rust/crates/fold-persisted/src/meta/clock.rs", "find": "    latest(ordered, recorded)", "replace": "    ordered"}], "expect": [{"file": "rust/crates/fold-persisted/src/meta/clock.rs", "function": "order_time", "category": "postcondition not satisfied"}]},
     "a_read_orders_by_its_data_alone": {"defect": "After a restore a read's order time falls back to the restored cut.", "mutate": [{"file": "rust/crates/fold-persisted/src/meta/clock.rs", "find": "let ordered = latest(predecessor(head, witness, restore), moment);", "replace": "let ordered = latest(predecessor(recorded, witness, restore), moment);"}], "expect": [{"file": "rust/crates/fold-persisted/src/meta/clock.rs", "function": "order_time", "category": "postcondition not satisfied"}]},
     "the_last_version_follows_itself": {"defect": "The last version answers itself as the next one.", "mutate": [{"file": "rust/crates/value/src/coord/line.rs", "find": "        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return None; }\n        Some(Self(self.0 + 1))\n    }", "replace": "        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return Some(self); }\n        Some(Self(self.0 + 1))\n    }"}], "expect": [{"file": "rust/crates/value/src/coord/line.rs", "function": "next", "category": "postcondition not satisfied"}]},

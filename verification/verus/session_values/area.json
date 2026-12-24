@@ -11,6 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::Tick::saturating_duration_since": "verification/verus/session_values/proof.rs",
+    "proof::Tick::checked_add": "verification/verus/session_values/proof.rs",
+    "proof::Scope::clone": "verification/verus/session_values/proof.rs",
+    "proof::Duration::is_zero": "verification/verus/session_values/proof.rs",
     "proof::submission_key::SubmissionKey::identity": "rust/crates/session/src/txn/submission_key.rs",
     "proof::submission_key::SubmissionKey::resumable": "rust/crates/session/src/txn/submission_key.rs",
     "proof::characteristics::TxnCharacteristics::read_only": "rust/crates/session/src/txn/characteristics.rs",
@@ -52,6 +56,74 @@
     "proof::laws::no_transaction_commits_nothing": "verification/verus/session_values/laws.rs"
   },
   "controls": {
+    "no_time_passes": {
+      "defect": "the time between two ticks is zero",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/proof.rs",
+          "find": "{ Duration(self.0 - earlier.0) }",
+          "replace": "{ Duration(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/proof.rs",
+          "function": "saturating_duration_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_tick_comes_after": {
+      "defect": "no later tick is told",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/proof.rs",
+          "find": "{ Some(Tick(self.0 + passed.0)) } else { None }\n        }\n        pub fn sat",
+          "replace": "{ None } else { None }\n        }\n        pub fn sat"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/proof.rs",
+          "function": "checked_add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scope_is_copied_empty": {
+      "defect": "the copy of a scope is empty",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/proof.rs",
+          "find": "Scope(self.0.clone())",
+          "replace": "Scope(Arc::new(Vec::new()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/proof.rs",
+          "function": "clone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_duration_but_zero_is_zero": {
+      "defect": "the answer whether a duration is zero is turned round",
+      "mutate": [
+        {
+          "file": "verification/verus/session_values/proof.rs",
+          "find": "{ self.0 == 0 }",
+          "replace": "{ self.0 != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_values/proof.rs",
+          "function": "is_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_minted_key_outlives_its_call": {
       "defect": "A key that the session minted for one commit call is held for one that an earlier call may have used.",
       "mutate": [

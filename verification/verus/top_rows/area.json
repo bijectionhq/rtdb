@@ -12,6 +12,23 @@
     "proof::laws::first_rows": "verification/verus/top_rows/laws.rs"
   },
   "controls": {
+    "no_first_row_is_kept": {
+      "defect": "the first rows are not told",
+      "mutate": [
+        {
+          "file": "verification/verus/top_rows/laws.rs",
+          "find": "    (kept, Ghost(gone))",
+          "replace": "    (Vec::new(), Ghost(gone))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/top_rows/laws.rs",
+          "function": "first_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_earlier_row_is_refused": {
       "defect": "The test against the last kept row is turned around.",
       "mutate": [

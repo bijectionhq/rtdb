@@ -7,6 +7,23 @@
     "proof::laws::unknown_position_stays_unknown": "verification/verus/page_summary/laws.rs"
   },
   "controls": {
+    "a_summary_covers_only_one_input": {
+      "defect": "the summary of two pages is the one of the first",
+      "mutate": [
+        {
+          "file": "verification/verus/page_summary/laws.rs",
+          "find": "    join_summary(left, right)",
+          "replace": "    left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_summary/laws.rs",
+          "function": "derived_summary_covers_each_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "summarize_first_valid_from": {
       "mutate": [{
         "file": "rust/crates/format/src/trie/summary_step.rs",

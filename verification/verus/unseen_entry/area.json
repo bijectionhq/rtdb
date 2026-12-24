@@ -16,6 +16,91 @@
     "proof::laws::an_entry_past_the_valid_time_of_a_fork_goes": "verification/verus/unseen_entry/laws.rs"
   },
   "controls": {
+    "a_section_with_a_hidden_entry_stays_closed": {
+      "defect": "a section is not opened although it has an entry that goes",
+      "mutate": [
+        {
+          "file": "verification/verus/unseen_entry/laws.rs",
+          "find": "unseen::may_hide(roots, oldest, newest)",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unseen_entry/laws.rs",
+          "function": "every_section_with_such_an_entry_is_opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_that_no_root_shows_stays": {
+      "defect": "an entry stays although no root shows it",
+      "mutate": [
+        {
+          "file": "verification/verus/unseen_entry/laws.rs",
+          "find": "    requires roots@.len() > 0, forall|i: int| 0 <= i < roots@.len() ==> !(#[trigger] roots@[i]).shows(version, starts),\n    ensures out,\n{\n    unseen::hidden(roots, version, starts)",
+          "replace": "    requires roots@.len() > 0, forall|i: int| 0 <= i < roots@.len() ==> !(#[trigger] roots@[i]).shows(version, starts),\n    ensures out,\n{\n    !unseen::hidden(roots, version, starts)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unseen_entry/laws.rs",
+          "function": "an_entry_that_no_root_shows_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shown_entry_goes": {
+      "defect": "an entry goes although a root shows it",
+      "mutate": [
+        {
+          "file": "verification/verus/unseen_entry/laws.rs",
+          "find": "    requires 0 <= root < roots@.len(), roots@[root].shows(version, starts),\n    ensures !out,\n{\n    unseen::hidden(roots, version, starts)",
+          "replace": "    requires 0 <= root < roots@.len(), roots@[root].shows(version, starts),\n    ensures !out,\n{\n    !unseen::hidden(roots, version, starts)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unseen_entry/laws.rs",
+          "function": "an_entry_that_a_root_shows_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_goes_without_a_root": {
+      "defect": "an entry goes although no root was asked",
+      "mutate": [
+        {
+          "file": "verification/verus/unseen_entry/laws.rs",
+          "find": "    requires roots@.len() == 0,\n    ensures !out,\n{\n    unseen::hidden(roots, version, starts)",
+          "replace": "    requires roots@.len() == 0,\n    ensures !out,\n{\n    !unseen::hidden(roots, version, starts)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unseen_entry/laws.rs",
+          "function": "an_entry_stays_where_no_root_was_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_past_a_fork_stays": {
+      "defect": "an entry after the valid time of every fork stays",
+      "mutate": [
+        {
+          "file": "verification/verus/unseen_entry/laws.rs",
+          "find": "    requires roots@.len() > 0, forall|i: int| 0 <= i < roots@.len() ==> (#[trigger] roots@[i]).until < starts,\n    ensures out,\n{\n    unseen::hidden(roots, version, starts)",
+          "replace": "    requires roots@.len() > 0, forall|i: int| 0 <= i < roots@.len() ==> (#[trigger] roots@[i]).until < starts,\n    ensures out,\n{\n    !unseen::hidden(roots, version, starts)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unseen_entry/laws.rs",
+          "function": "an_entry_past_the_valid_time_of_a_fork_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_undone_version_counts_as_shown": {
       "defect": "The key of a version that a restore undid stays in an index section for ever.",
       "mutate": [

@@ -75,6 +75,91 @@
     "proof::transitions::revisit": "verification/verus/physical_admission/transitions.rs"
   },
   "controls": {
+    "a_payment_is_refused": {
+      "defect": "a closed admission is not paid",
+      "mutate": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "find": "    Some((target, tag, bytes))",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "function": "payment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_close_is_refused": {
+      "defect": "an admission that can be closed is not",
+      "mutate": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "find": "    decision\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "function": "close",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_drops_its_guard": {
+      "defect": "a change is written without the tag of what it read",
+      "mutate": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "find": "    next\n}",
+          "replace": "    match next { Some((_, bytes)) => Some((None, bytes)), None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/physical_admission/transitions.rs",
+          "function": "change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reopened_admission_is_told_as_settled": {
+      "defect": "an admission that is read back is told as settled",
+      "mutate": [
+        {
+          "file": "verification/verus/physical_admission/proof.rs",
+          "find": "    recovered\n}",
+          "replace": "    Admission::Settled\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/physical_admission/proof.rs",
+          "function": "reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drained_admission_is_told_as_settled": {
+      "defect": "an admission that owes no answer is told as settled",
+      "mutate": [
+        {
+          "file": "verification/verus/physical_admission/proof.rs",
+          "find": "    state\n}",
+          "replace": "    Admission::Settled\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/physical_admission/proof.rs",
+          "function": "drain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "premature_payment": {
       "defect": "Dispatch an erase from an open sample.",
       "mutate": [

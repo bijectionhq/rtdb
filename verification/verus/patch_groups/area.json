@@ -12,6 +12,23 @@
     "proof::laws::every_document_has_one_place": "verification/verus/patch_groups/laws.rs"
   },
   "controls": {
+    "no_document_has_a_place": {
+      "defect": "the groups are empty",
+      "mutate": [
+        {
+          "file": "verification/verus/patch_groups/laws.rs",
+          "find": "    out\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/patch_groups/laws.rs",
+          "function": "every_document_has_one_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_document_is_dropped": {
       "defect": "A document lands in no group, so its patch is lost.",
       "mutate": [

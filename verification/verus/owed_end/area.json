@@ -14,6 +14,40 @@
     "proof::laws::each_sample_ends_at_the_next_edit": "verification/verus/owed_end/laws.rs"
   },
   "controls": {
+    "a_last_sample_ends_anywhere": {
+      "defect": "the last sample may have an end before the live one",
+      "mutate": [
+        {
+          "file": "verification/verus/owed_end/laws.rs",
+          "find": "    match held { Some(end) => end.is_live(), None => true }",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owed_end/laws.rs",
+          "function": "each_sample_ends_at_the_next_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_end_is_forgotten": {
+      "defect": "the end that is still owed is not told",
+      "mutate": [
+        {
+          "file": "verification/verus/owed_end/laws.rs",
+          "find": "    Some(owed)\n",
+          "replace": "    Some(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owed_end/laws.rs",
+          "function": "at_most_one_settled_sample_is_unsealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_displaced_sample_stays_open": {
       "defect": "A head that shows a sample which an edit of the floor displaced is accepted.",
       "mutate": [

@@ -21,6 +21,57 @@
     "proof::laws::a_page_that_a_scan_skips_by_its_times_shows_no_row": "verification/verus/page_instants/laws.rs"
   },
   "controls": {
+    "a_search_swaps_the_two_answers_of_a_page": {
+      "defect": "the answer for the valid time stands for the one of the system time",
+      "mutate": [
+        {
+          "file": "verification/verus/page_instants/laws.rs",
+          "find": "    Some((meets, reaches))\n",
+          "replace": "    Some((reaches, meets))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_instants/laws.rs",
+          "function": "a_row_that_is_looked_for_keeps_its_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewrite_swaps_the_two_answers_of_a_page": {
+      "defect": "the answer for the valid time stands for the one of the system time",
+      "mutate": [
+        {
+          "file": "verification/verus/page_instants/laws.rs",
+          "find": "    (admitted, meets, reaches)\n",
+          "replace": "    (admitted, reaches, meets)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_instants/laws.rs",
+          "function": "a_row_that_a_rewrite_admits_was_never_passed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_skipped_whatever_its_times_say": {
+      "defect": "a scan skips a page that may show a row",
+      "mutate": [
+        {
+          "file": "verification/verus/page_instants/laws.rs",
+          "find": "    !shows\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_instants/laws.rs",
+          "function": "a_page_that_a_scan_skips_by_its_times_shows_no_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_greatest_time_is_the_last_one": {
       "defect": "A page whose greatest time stands before its last row gets a bound below it.",
       "mutate": [

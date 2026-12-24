@@ -40,6 +40,57 @@
     "proof::truth_rows::packed": "rust/crates/query-operators/src/truth_rows.rs"
   },
   "controls": {
+    "a_stage_keeps_no_row": {
+      "defect": "a stage keeps none of its rows",
+      "mutate": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "find": "    kept\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "function": "a_stage_keeps_the_rows_that_are_true",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "not_in_keeps_the_matches": {
+      "defect": "NOT IN keeps the rows that IN keeps",
+      "mutate": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "find": "rows.negated().passing(Definite::IsTrue)",
+          "replace": "rows.passing(Definite::IsTrue)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "function": "a_page_leaves_out_as_its_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_comparison_keeps_the_false_rows": {
+      "defect": "a comparison keeps the rows for which it is false",
+      "mutate": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "find": "rows.passing(Definite::IsTrue)",
+          "replace": "rows.passing(Definite::IsFalse)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "function": "a_page_compares_as_its_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_null_row_answers_its_cell": {
       "defect": "A comparison without its presence words answers from the cell of a null row.",
       "mutate": [

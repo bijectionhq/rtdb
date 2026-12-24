@@ -12,6 +12,23 @@
     "proof::laws::no_candidate_is_asked_out_of_its_place": "verification/verus/text_chunk/laws.rs"
   },
   "controls": {
+    "the_chunks_stop_where_they_began": {
+      "defect": "the candidates are told as not consumed",
+      "mutate": [
+        {
+          "file": "verification/verus/text_chunk/laws.rs",
+          "find": "    at\n}",
+          "replace": "    Progress { len: at.len, ordered: at.ordered, consumed: resumed, resumed: at.resumed }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_chunk/laws.rs",
+          "function": "the_chunks_reach_every_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_chunk_runs_past_the_order": {
       "defect": "The chunk ends after the ordered part, and the page lists hits that a better one still precedes.",
       "mutate": [

@@ -215,6 +215,295 @@
     "proof::owned::a_name_stays_with_its_owner": "verification/verus/page_reach/owned.rs"
   },
   "controls": {
+    "a_visit_turns_its_answer_round": {
+      "defect": "the answer whether candidates are left is turned round",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "find": "Ok(more) => more,",
+          "replace": "Ok(more) => !more,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_has_no_family": {
+      "defect": "no name has a family",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/routing.rs",
+          "find": "    result\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/routing.rs",
+          "function": "route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "complete_attempts_are_told_as_full": {
+      "defect": "the attempts are told as cut off although each was made",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/retry.rs",
+          "find": "    (i, after, End::Complete)",
+          "replace": "    (i, after, End::Full)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/retry.rs",
+          "function": "attempts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_is_named_as_its_register": {
+      "defect": "the name of an entry is the one of its register",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/register.rs",
+          "find": "    key\n}",
+          "replace": "    admission()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/register.rs",
+          "function": "entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_catalog_page_is_of_another_family": {
+      "defect": "the law says that a page of the catalog is of another family",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/register.rs",
+          "find": "== Some(KeyFamily::CatalogPage)",
+          "replace": "!= Some(KeyFamily::CatalogPage)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/register.rs",
+          "function": "catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_register_is_a_catalog_leaf": {
+      "defect": "the register of admissions has the name of a leaf of the catalog",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/register.rs",
+          "find": "    ObjectKey::validated(ADMISSION.to_owned()).ok().unwrap()",
+          "replace": "    let _ = ObjectKey::validated(ADMISSION.to_owned()).ok().unwrap();\n    crate::mounted::leaf(&[0u8; 32], 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/register.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_finds_no_candidate": {
+      "defect": "a walk tells no candidate",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/proof.rs",
+          "find": "    keys\n}",
+          "replace": "    BTreeSet::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/proof.rs",
+          "function": "walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_page_is_refused": {
+      "defect": "a page whose entries are all admitted is refused",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "    (i, Some((next, billed)))",
+          "replace": "    (i, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "consume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_that_fits_is_refused": {
+      "defect": "no name under a directory is made",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "find": "    Some(key)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "function": "under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_directory_is_named_as_its_leaf": {
+      "defect": "the name of a directory is the one of its first leaf",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "find": "    proof { spelling(space@, 0); }\n    ObjectKey::validated(name).ok().unwrap()",
+          "replace": "    proof { spelling(space@, 0); }\n    let _ = ObjectKey::validated(name).ok().unwrap();\n    leaf(space, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "function": "scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_keeps_the_register_in_its_name": {
+      "defect": "a page that is listed keeps the name of its record in the register",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "find": "    listed\n}",
+          "replace": "    record\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "function": "reproject",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_is_named_as_its_directory": {
+      "defect": "the name of a record is the one of its directory",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "find": "    ObjectKey::validated(text).ok().unwrap()",
+          "replace": "    let _ = ObjectKey::validated(text).ok().unwrap();\n    scope(space)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_is_named_as_its_directory": {
+      "defect": "the name of a leaf is the one of its directory",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "find": "    proof { spelling(space@, seq); }\n    ObjectKey::validated(name).ok().unwrap()",
+          "replace": "    proof { spelling(space@, seq); }\n    let _ = ObjectKey::validated(name).ok().unwrap();\n    scope(space)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "function": "leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_listed_name_keeps_its_mount": {
+      "defect": "a listed name keeps the root of the provider",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "find": "        row.ok().unwrap().unwrap()\n    } else",
+          "replace": "        written\n    } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "function": "flat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_address_that_fits_is_refused": {
+      "defect": "no address is made",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "find": "    ObjectKey::located(storage, space, key, |_| String::new()).ok()",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "function": "addressed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_listing_is_told_as_whole": {
+      "defect": "a listing without its last page is told as whole",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/gathering.rs",
+          "find": "    is_whole(progress)",
+          "replace": "    !is_whole(progress)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/gathering.rs",
+          "function": "gathered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_reading_is_told_as_an_earlier_one": {
+      "defect": "the answer whether every reading began later is turned round",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/gathering.rs",
+          "find": "    began_after(since, seen)",
+          "replace": "    !began_after(since, seen)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/gathering.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_text_has_one_digit_a_byte": {
       "defect": "The text of a digest is given half the room that it needs.",
       "mutate": [

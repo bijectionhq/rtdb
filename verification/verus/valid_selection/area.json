@@ -38,6 +38,57 @@
     "proof::valid_time::ValidTime::stored": "rust/crates/typed/src/model/valid_time.rs"
   },
   "controls": {
+    "the_writes_leave_nothing": {
+      "defect": "no slice is left after the writes",
+      "mutate": [
+        {
+          "file": "verification/verus/valid_selection/laws.rs",
+          "find": "    row_slices\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/valid_selection/laws.rs",
+          "function": "an_instant_has_what_the_last_write_over_it_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_clears_the_row": {
+      "defect": "no slice is left after a write",
+      "mutate": [
+        {
+          "file": "verification/verus/valid_selection/laws.rs",
+          "find": "    out\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/valid_selection/laws.rs",
+          "function": "a_write_changes_only_the_instants_it_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retract_ends_no_slice": {
+      "defect": "a retract tells no slice that it ends",
+      "mutate": [
+        {
+          "file": "verification/verus/valid_selection/laws.rs",
+          "find": "    ends\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/valid_selection/laws.rs",
+          "function": "a_retract_ends_the_slices_within_its_interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_present_select_stays_a_point": {
       "defect": "A selection of what is present is not widened to a span.",
       "mutate": [

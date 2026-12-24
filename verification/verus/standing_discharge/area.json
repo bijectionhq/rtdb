@@ -13,6 +13,40 @@
     "proof::laws::a_yes_rests_on_the_named_job": "verification/verus/standing_discharge/laws.rs"
   },
   "controls": {
+    "a_later_pass_withdraws_a_discharge": {
+      "defect": "a discharge no longer stands after a later pass",
+      "mutate": [
+        {
+          "file": "verification/verus/standing_discharge/laws.rs",
+          "find": "    }\n    standing::still_stands(archived, now)",
+          "replace": "    }\n    !standing::still_stands(archived, now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/standing_discharge/laws.rs",
+          "function": "no_later_pass_withdraws_a_discharge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_discharge_stands": {
+      "defect": "a discharge stands although no pass of its job is left",
+      "mutate": [
+        {
+          "file": "verification/verus/standing_discharge/laws.rs",
+          "find": "{\n    standing::still_stands(archived, now)",
+          "replace": "{\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/standing_discharge/laws.rs",
+          "function": "a_yes_rests_on_the_named_job",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_later_rewrite_withdraws_a_clear_member": {
       "defect": "An erase never retires, because a later pass rewrote a member that the receipt names as clear.",
       "mutate": [

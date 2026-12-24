@@ -66,6 +66,23 @@
     "proof::varint::encoded_len": "rust/crates/value/src/varint.rs"
   },
   "controls": {
+    "a_payload_has_no_length": {
+      "defect": "the length of a staged payload is told as zero",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "find": "    Some(total)\n",
+          "replace": "    Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "partial_reference_free": {
       "defect": "A short final page has no reference cost.",
       "mutate": [

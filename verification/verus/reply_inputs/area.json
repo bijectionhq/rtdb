@@ -44,6 +44,57 @@
     "proof::actor::of_authority": "rust/crates/trust/src/actor/layout.rs"
   },
   "controls": {
+    "a_part_forgets_the_ones_before": {
+      "defect": "a part takes the place of the ones before it",
+      "mutate": [
+        {
+          "file": "verification/verus/reply_inputs/hashing.rs",
+          "find": "        proof { assert(self@ =~= old(self)@ + part@); }\n",
+          "replace": "        proof { assert(self@ =~= old(self)@ + part@); }\n        self.0.clear();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reply_inputs/hashing.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_digest_forgets_its_domain": {
+      "defect": "the domain is not part of the input",
+      "mutate": [
+        {
+          "file": "verification/verus/reply_inputs/hashing.rs",
+          "find": "        Self(bytes)",
+          "replace": "        Self(Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reply_inputs/hashing.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_digest_is_not_the_one_of_its_input": {
+      "defect": "the digest does not belong to the bytes",
+      "mutate": [
+        {
+          "file": "verification/verus/reply_inputs/hashing.rs",
+          "find": "        out\n    }",
+          "replace": "        [1u8; 32]\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reply_inputs/hashing.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "principal_unhashed": {
       "defect": "The receipt key leaves out the principal, so two principals share a receipt.",
       "mutate": [

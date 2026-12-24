@@ -35,6 +35,91 @@
     "proof::laws::reaches": "verification/verus/witness_record/laws.rs"
   },
   "controls": {
+    "a_renewal_ends_the_grant": {
+      "defect": "a renewal ends the grant at once",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_record/laws.rs",
+          "find": "    until\n}",
+          "replace": "    i64::MIN\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_record/laws.rs",
+          "function": "no_renewal_shortens_a_grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exposure_loses_its_name": {
+      "defect": "the exposure at the same height names another one",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_record/laws.rs",
+          "find": "            ExposureStep::Move => { held = next; }\n            _ => {}\n        }\n        at = at + 1;\n    }\n    held\n}",
+          "replace": "            ExposureStep::Move => { held = next; }\n            _ => {}\n        }\n        at = at + 1;\n    }\n    (0, first.1)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_record/laws.rs",
+          "function": "an_exposure_never_goes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_newest_falls_back": {
+      "defect": "the newest instant falls back to zero",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_record/laws.rs",
+          "find": "    newest\n}",
+          "replace": "    (first.0, 0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_record/laws.rs",
+          "function": "an_expired_newest_rules_out_the_older",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_loss_is_admitted": {
+      "defect": "a loss is admitted although a newer cut was named",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_record/laws.rs",
+          "find": "    (lost, newest)\n}",
+          "replace": "    (true, newest)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_record/laws.rs",
+          "function": "an_admitted_loss_keeps_naming_the_newest_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_stays_where_it_began": {
+      "defect": "a higher floor is not taken",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_record/laws.rs",
+          "find": "            PageStep::Write => { held = floor; }\n            _ => {}\n        }\n        at = at + 1;\n    }\n    held\n}",
+          "replace": "            PageStep::Write => { held = floor; }\n            _ => {}\n        }\n        at = at + 1;\n    }\n    first\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_record/laws.rs",
+          "function": "a_floor_never_goes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_passed_grant_is_admitted": {
       "defect": "A grant whose expiry has already passed is recorded.",
       "mutate": [

@@ -23,6 +23,57 @@
     "proof::laws::a_denied_probe_has_a_place_in_no_container": "verification/verus/run_container/laws.rs"
   },
   "controls": {
+    "a_value_of_a_run_is_denied": {
+      "defect": "the answer of a run is turned round",
+      "mutate": [
+        {
+          "file": "verification/verus/run_container/laws.rs",
+          "find": "Some(admitted.holds(low))",
+          "replace": "Some(!admitted.holds(low))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_container/laws.rs",
+          "function": "no_value_of_a_run_is_denied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_of_a_list_is_denied": {
+      "defect": "the answer of a list is turned round",
+      "mutate": [
+        {
+          "file": "verification/verus/run_container/laws.rs",
+          "find": "Some(admitted.holds(wanted))",
+          "replace": "Some(!admitted.holds(wanted))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_container/laws.rs",
+          "function": "no_value_of_a_list_is_denied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_probe_is_denied": {
+      "defect": "a probe is denied although each of its places is held",
+      "mutate": [
+        {
+          "file": "verification/verus/run_container/laws.rs",
+          "find": "    Some(all)\n}",
+          "replace": "    Some(false)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_container/laws.rs",
+          "function": "a_denied_probe_has_a_place_in_no_container",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "touching_runs_are_admitted": {
       "defect": "A run may start right behind the one before it.",
       "mutate": [

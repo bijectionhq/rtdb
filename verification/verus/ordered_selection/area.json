@@ -131,6 +131,40 @@
     "proof::laws::a_page_without_an_end_depends_on_its_whole_ranges": "verification/verus/ordered_selection/laws.rs"
   },
   "controls": {
+    "a_lesser_value_is_told_as_the_greater": {
+      "defect": "the lesser of two values is told as the greater one",
+      "mutate": [
+        {
+          "file": "verification/verus/ordered_selection/keys.rs",
+          "find": "    out\n}",
+          "replace": "    match out { Ordering::Less => Ordering::Greater, other => other }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ordered_selection/keys.rs",
+          "function": "values_compare_as_their_entries_sort",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_has_its_ends_swapped": {
+      "defect": "the range of a comparison begins at its end",
+      "mutate": [
+        {
+          "file": "verification/verus/ordered_selection/keys.rs",
+          "find": "    range\n}",
+          "replace": "    (range.1, range.0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ordered_selection/keys.rs",
+          "function": "a_comparison_reads_the_rows_that_answer_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "compare_numbers_backwards": {
       "defect": "Compare two integers in the other direction than their keys sort.",
       "mutate": [

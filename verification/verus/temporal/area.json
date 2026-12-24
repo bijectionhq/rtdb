@@ -6,6 +6,7 @@
     "40"
   ],
   "required_functions": {
+    "proof::laws::one_split": "verification/verus/temporal/laws.rs",
     "proof::events::admit_at": "rust/crates/fold-core/src/temporal/event_step.rs",
     "proof::link_projection::genesis_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::events::admit": "rust/crates/fold-core/src/temporal/event_step.rs",
@@ -61,6 +62,125 @@
     "proof::laws::genesis_admits_only_erases_at_or_before_its_seen_head": "verification/verus/temporal/laws.rs"
   },
   "controls": {
+    "a_split_swaps_its_two_columns": {
+      "defect": "the bounds of the valid time stand for the ones of the system time",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "    (valid, system)\n",
+          "replace": "    (system, valid)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "one_split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_event_survives_an_erase": {
+      "defect": "an event before an erase is read",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "    applies(true, erase, time, upper)",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "no_older_event_survives_a_preceding_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_position_is_visible": {
+      "defect": "a position after the cut is visible",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "position_visible(Some(later), selected, false)",
+          "replace": "position_visible(Some(later), selected, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "exact_cut_excludes_a_later_position_and_applies_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clipped_window_has_its_ends_swapped": {
+      "defect": "the window of cells begins at its end",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "    out\n}",
+          "replace": "    (out.1, out.0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "clipping_never_skips_a_queried_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_future_event_is_read": {
+      "defect": "an event after the asked instant is read",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "    applies(false, false, system_from, Some(query_upper))",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "an_ordinary_future_event_is_excluded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_point_is_pruned": {
+      "defect": "the bound of the recency lies below a point that is live",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "    system_point: i64,\n) -> (i64, bool) {\n    recency_step(previous, start, end, system_end)",
+          "replace": "    system_point: i64,\n) -> (i64, bool) {\n    (i64::MIN, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "recency_cannot_prune_a_live_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_early_stop_bounds_nothing": {
+      "defect": "a walk stops early with a bound below every interval",
+      "mutate": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "find": "    earlier_end: i64,\n) -> (i64, bool) {\n    recency_step(previous, start, end, system_end)",
+          "replace": "    earlier_end: i64,\n) -> (i64, bool) {\n    (i64::MIN, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "an_early_recency_stop_bounds_all_preceding_valid_intervals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "dispatch_erase_at_read_cut": {
       "mutate": [{
         "file": "rust/crates/fold-core/src/temporal/event_step.rs",

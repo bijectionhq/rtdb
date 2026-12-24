@@ -22,6 +22,23 @@
     "proof::laws::a_recount_measures_every_instant": "verification/verus/timeline_overwrite/laws.rs"
   },
   "controls": {
+    "a_write_counts_nowhere": {
+      "defect": "a write with a valid time leaves the timeline as it was",
+      "mutate": [
+        {
+          "file": "verification/verus/timeline_overwrite/laws.rs",
+          "find": "    Some(((lower, upper), e))",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/timeline_overwrite/laws.rs",
+          "function": "a_write_counts_exactly_in_its_valid_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_old_version_does_not_resume": {
       "defect": "After a bounded write ends, the key counts the written version for ever.",
       "mutate": [

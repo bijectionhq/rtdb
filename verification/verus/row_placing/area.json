@@ -24,6 +24,23 @@
     "proof::laws::tables_under_one_name_share_a_place": "verification/verus/row_placing/laws.rs"
   },
   "controls": {
+    "one_name_has_two_places": {
+      "defect": "the law says that two tables under one name lie apart",
+      "mutate": [
+        {
+          "file": "verification/verus/row_placing/laws.rs",
+          "find": "ensures out.0 == out.1,",
+          "replace": "ensures out.0 != out.1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_placing/laws.rs",
+          "function": "tables_under_one_name_share_a_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_missing_value_places_by_id": {
       "defect": "A put without a locality value is placed by its _id, where no reader looks for it.",
       "mutate": [

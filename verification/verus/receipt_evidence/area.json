@@ -51,6 +51,23 @@
     "proof::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
   },
   "controls": {
+    "a_receipt_of_another_prefix_opens": {
+      "defect": "a receipt is said to be read at the prefix that is applied",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_evidence/laws.rs",
+          "find": "    let recorded = Recorded::at(read, receipt);",
+          "replace": "    let recorded = Recorded::at(applied, receipt);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_evidence/laws.rs",
+          "function": "opened_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "server_of_another_database": {
       "defect": "A writer that serves another database is a ground for this one.",
       "mutate": [

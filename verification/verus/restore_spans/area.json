@@ -249,6 +249,363 @@
     "proof::lookup::last_undo": "rust/crates/fold-persisted/src/history/restore/lookup.rs"
   },
   "controls": {
+    "a_scope_is_not_found": {
+      "defect": "no scope is read back",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "    Some((raw.len(), reply))",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "scope_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_history_has_no_length": {
+      "defect": "the length of a history is told as zero",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "    Some((bytes.len(), answer))",
+          "replace": "    Some((0, answer))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_history_is_refused": {
+      "defect": "a history that is there as a whole is refused",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "    Some(got)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "partial_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_head_is_dropped": {
+      "defect": "a head that is settled is dropped",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "find": "RestoreDebt::Settled => head,",
+          "replace": "RestoreDebt::Settled => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_position_is_undone": {
+      "defect": "no position is told as undone",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "find": "    marks::undone(&head.prior, head.last.mark(), position)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "function": "query",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_restore_leaves_no_head": {
+      "defect": "a restore is published without a head",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "find": "    Some(Held { prior, last: row.link, slot: row.slot })",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "function": "publish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replay_ends_below_its_own_epoch": {
+      "defect": "the law says that no record is of the epoch of the writer",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "out.authority() <= world.epoch",
+          "replace": "out.authority() < world.epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_head_changes_the_serving": {
+      "defect": "the settling of a head changes whether the cell serves",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "World { head, ..world }",
+          "replace": "World { head, serving: !world.serving, ..world }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_forgets_its_head": {
+      "defect": "a run ends without a head",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "    (last.head, done)",
+          "replace": "    (None, done)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_that_died_goes_on": {
+      "defect": "a writer that did not outlive its restore serves",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "serving: lived, rows: Ghost(rows),",
+          "replace": "serving: !lived, rows: Ghost(rows),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_release_changes_the_serving": {
+      "defect": "a release changes whether the cell serves",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "World { log, floor: limit, ..world }",
+          "replace": "World { log, floor: limit, serving: !world.serving, ..world }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reclaim_changes_the_serving": {
+      "defect": "a reclaim changes whether the cell serves",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "    release(world, limit)\n",
+          "replace": "    let left = release(world, limit);\n    World { serving: !left.serving, ..left }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "reclaim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_takes_the_first_row": {
+      "defect": "a read by a marker takes the first row",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "    log[i]\n}",
+          "replace": "    log[0]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_debt_is_told_as_diverged": {
+      "defect": "a head is told as diverged",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "    restore_debt(held, last)",
+          "replace": "    RestoreDebt::Diverged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "debt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_forgets_every_row": {
+      "defect": "a copy has no rows",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "    proof { assert(out@ =~= rows@); }\n    out\n}",
+          "replace": "    proof { assert(out@ =~= rows@); }\n    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_ends_the_serving": {
+      "defect": "a cell stops serving at a checkpoint",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "find": "covered: end, end, acknowledged, epoch, prefix_epoch, serving, rows }",
+          "replace": "covered: end, end, acknowledged, epoch, prefix_epoch, serving: false, rows }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/reclaim.rs",
+          "function": "checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_that_does_not_follow_is_installed": {
+      "defect": "each restore is installed",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/proof.rs",
+          "find": "    reopened\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/proof.rs",
+          "function": "install",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undone_position_survives": {
+      "defect": "the position that was asked for is told although it was undone",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/proof.rs",
+          "find": "    at\n}",
+          "replace": "    asked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/proof.rs",
+          "function": "first_surviving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_field_has_no_length": {
+      "defect": "the length of a field is told as zero",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/proof.rs",
+          "find": "    Some((read, count))",
+          "replace": "    Some((read, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/proof.rs",
+          "function": "compact_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_refuses_the_one_before": {
+      "defect": "a page that goes on in an earlier one is refused",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/pages.rs",
+          "find": "return RestoreStep::Earlier(next);",
+          "replace": "return RestoreStep::Discontinuous;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/pages.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_split_history_turns_its_answer_round": {
+      "defect": "a history in two pages is refused where it is legal",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/pages.rs",
+          "find": "    matches!(end, RestoreStep::Birth)\n}",
+          "replace": "    !matches!(end, RestoreStep::Birth)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/pages.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_cut_at_the_cap_hides_the_restore": {
       "defect": "A fork cut exactly at the position to which its parent was restored reports no restore, so a row that the restore undid passes for one that was never written.",
       "mutate": [

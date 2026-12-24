@@ -226,6 +226,210 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
+    "a_stored_receipt_is_not_written": {
+      "defect": "no receipt is written",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "        body::recover(p, fields);\n    }\n    #[verus_spec(with Ghost(Some(p)))] fields.encode(n, write)",
+          "replace": "        body::recover(p, fields);\n    }\n    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_declared_record_is_not_written": {
+      "defect": "no record of a declared length is written",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "    #[verus_spec(with Ghost(supplied))] fields.encode(declared, write)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_logged_record_is_not_written": {
+      "defect": "no record is written",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "    #[verus_spec(with Ghost(Some(p)), Ghost(Some(suffix@)))]\n        recorded::encode_record(&fields.fingerprint, length, suffix.len(), receipt, tail)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "logged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_receipt_is_not_written": {
+      "defect": "no receipt with a kept answer is written",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "        recorded::recover(origin.stamp(), answer@);\n    }\n    #[verus_spec(with Ghost(Some(p)))] fields.encode(n, write)",
+          "replace": "        recorded::recover(origin.stamp(), answer@);\n    }\n    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_payload_is_not_written": {
+      "defect": "no payload is written",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "    Some(bytes)\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_install_forgets_every_row": {
+      "defect": "no row is left after a prefetch",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "        lemma_btree_map_insert_ensures_if_obeys_cmp_deep_eq(&before, rows, id, fetched, prior);\n    }\n",
+          "replace": "        lemma_btree_map_insert_ensures_if_obeys_cmp_deep_eq(&before, rows, id, fetched, prior);\n    }\n    *rows = BTreeMap::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "install",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_miss_is_not_told": {
+      "defect": "a row that is not there is not asked for",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "    query::require(fetched, misses)",
+          "replace": "    fetched"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "fetch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_passes_are_not_counted": {
+      "defect": "what the passes paid is not counted",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "    account\n}",
+          "replace": "    Account::EMPTY\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "accumulated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_row_is_selected": {
+      "defect": "no row wins",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/proof.rs",
+          "find": "    select(rows, valid, system, read, Ghost(rows@))",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/proof.rs",
+          "function": "selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_ancestries_are_told_as_one": {
+      "defect": "two ancestries that differ have no witness",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/proof.rs",
+          "find": "    Some(p)\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/proof.rs",
+          "function": "issuer_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retry_ignores_its_receipt": {
+      "defect": "a retry runs again although it has a receipt",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "    deliver(version, intent, key_horizon, expire, Ghost(expiry), lookup, Ghost(mask), scope, key)",
+          "replace": "    Ok(ReceiptStep::Proceed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "retry_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_forgets_the_document": {
+      "defect": "a read of a put gives no document",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "        (document, answer)\n",
+          "replace": "        (None, answer)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_receipt_answers_another_request": {
       "defect": "A receipt answers a request that it did not decide.",
       "mutate": [

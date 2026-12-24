@@ -64,6 +64,108 @@
     "proof::laws::the_newest_event_covers_each_that_was_shown": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "a_write_names_no_image": {
+      "defect": "a write tells none of the images that it replaced",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "            }\n        }\n    }\n    out\n}",
+          "replace": "            }\n        }\n    }\n    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "a_write_names_the_images_it_replaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_version_is_left_out": {
+      "defect": "a version is left out although it is needed",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "    (takes, reads)\n",
+          "replace": "    (false, reads)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "a_version_left_out_is_spare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_row_shows_its_winners": {
+      "defect": "the winners are not told",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "            the_first_definer_wins(ranks(keys@), versions, i, at);\n        }\n    }\n    out\n}",
+          "replace": "            the_first_definer_wins(ranks(keys@), versions, i, at);\n        }\n    }\n    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "a_row_shows_its_winners",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_row_shows_its_timeline": {
+      "defect": "the rows are told without their slices",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "        i += 1;\n    }\n    out\n}",
+          "replace": "        i += 1;\n    }\n    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "a_row_shows_its_timeline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closure_keeps_nothing": {
+      "defect": "no version is kept for a window",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "    window_step::kept(&found, start, end, from, to)",
+          "replace": "    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "a_closure_decides_the_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_page_is_read_for_a_start": {
+      "defect": "a page is passed over although a version of it may stand",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "may_stand(least_from, recency, floor, cut, cap)",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "a_closed_run_moves_no_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "prior_slices_forget_their_span": {
       "defect": "The slices before a change start with an empty span.",
       "mutate": [

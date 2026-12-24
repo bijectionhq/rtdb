@@ -22,6 +22,91 @@
     "proof::laws::using_a_plan_keeps_every_entry": "verification/verus/shared_plans/laws.rs"
   },
   "controls": {
+    "a_used_plan_is_not_moved": {
+      "defect": "a plan that was used does not become the newest",
+      "mutate": [
+        {
+          "file": "verification/verus/shared_plans/laws.rs",
+          "find": "    touch(entries, index);",
+          "replace": "    let _ = index;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shared_plans/laws.rs",
+          "function": "using_a_plan_keeps_every_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_evicted_entry_is_not_told": {
+      "defect": "the entry that left is not told",
+      "mutate": [
+        {
+          "file": "verification/verus/shared_plans/laws.rs",
+          "find": "    evict_oldest(entries)",
+          "replace": "    { let _ = evict_oldest(entries); None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shared_plans/laws.rs",
+          "function": "eviction_releases_the_oldest_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_too_many_is_kept": {
+      "defect": "one entry more than the limit is kept",
+      "mutate": [
+        {
+          "file": "verification/verus/shared_plans/laws.rs",
+          "find": "value, 128)",
+          "replace": "value, 129)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shared_plans/laws.rs",
+          "function": "admitting_keeps_one_bounded_entry_per_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_plan_is_replayed": {
+      "defect": "a plan is replayed although an answer has changed",
+      "mutate": [
+        {
+          "file": "verification/verus/shared_plans/laws.rs",
+          "find": "Ok(same) => same,",
+          "replace": "Ok(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shared_plans/laws.rs",
+          "function": "a_replayed_plan_saw_every_recorded_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_key_misses": {
+      "defect": "an entry of an equal key is not found",
+      "mutate": [
+        {
+          "file": "verification/verus/shared_plans/laws.rs",
+          "find": "    find(entries, key)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shared_plans/laws.rs",
+          "function": "a_hit_is_the_entry_of_an_equal_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "hit-on-another-key": {
       "defect": "A lookup returns the first entry whose key differs.",
       "mutate": [

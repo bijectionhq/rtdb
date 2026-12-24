@@ -21,6 +21,23 @@
     "proof::the_stamp_is_the_last_commit_that_moved_the_counter": "verification/verus/sql_resolution_candidate/proof.rs"
   },
   "controls": {
+    "no_bounded_sum_is_made": {
+      "defect": "a sum within its bounds is refused",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "find": "    bounded_add::checked(current, delta, minimum, maximum)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "function": "bounded_add_projects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_counter_moves_without_its_stamp": {
       "defect": "An add that changes the value writes no put, so the stamp stays behind it.",
       "mutate": [

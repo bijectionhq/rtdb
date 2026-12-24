@@ -275,6 +275,23 @@
     "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs"
   },
   "controls": {
+    "an_acknowledged_end_is_not_told": {
+      "defect": "a group that moves the end is acknowledged without it",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "    out\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "acknowledge_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_answer_leaves_as_a_replay": {
       "defect": "The caller of a first write is told that it repeated one.",
       "mutate": [

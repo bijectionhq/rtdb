@@ -22,6 +22,74 @@
     "proof::laws::a_row_with_a_wanted_value_satisfies_the_membership": "verification/verus/page_skip/laws.rs"
   },
   "controls": {
+    "a_page_that_may_match_is_skipped": {
+      "defect": "a page is skipped although it may have a match",
+      "mutate": [
+        {
+          "file": "verification/verus/page_skip/laws.rs",
+          "find": "                a_refuted_test_fails(*test, sees, meets, accepts_of(meaning@, row));\n            }\n        }\n    }\n    out\n}",
+          "replace": "                a_refuted_test_fails(*test, sees, meets, accepts_of(meaning@, row));\n            }\n        }\n    }\n    Ok(false)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_skip/laws.rs",
+          "function": "a_skipped_page_has_no_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_membership_forgets_its_values": {
+      "defect": "the test of a membership has none of the values",
+      "mutate": [
+        {
+          "file": "verification/verus/page_skip/laws.rs",
+          "find": "            assert(holds(out, accepts));\n        }\n    }\n    out\n}",
+          "replace": "            assert(holds(out, accepts));\n        }\n    }\n    any(Vec::new())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_skip/laws.rs",
+          "function": "a_row_with_a_wanted_value_satisfies_the_membership",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_counted_page_misses_no_value": {
+      "defect": "a page with a count of rows is told as one without a missing value",
+      "mutate": [
+        {
+          "file": "verification/verus/page_skip/laws.rs",
+          "find": "    holds_every_row(rows, count)",
+          "replace": "    rows.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_skip/laws.rs",
+          "function": "a_page_without_a_missing_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_built_test_forgets_its_parts": {
+      "defect": "a test that is built of parts has none of them",
+      "mutate": [
+        {
+          "file": "verification/verus/page_skip/laws.rs",
+          "find": "                assert(!holds(given[i], accepts));\n            }\n        }\n    }\n    out\n}",
+          "replace": "                assert(!holds(given[i], accepts));\n            }\n        }\n    }\n    any(Vec::new())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_skip/laws.rs",
+          "function": "a_built_test_keeps_its_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_with_a_missing_value_is_said_to_have_none": {
       "defect": "A page is skipped for a missing value though one of its rows lacks one.",
       "mutate": [

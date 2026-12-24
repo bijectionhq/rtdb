@@ -13,6 +13,57 @@
     "proof::laws::a_kept_snapshot_is_read_once": "verification/verus/read_restarts/laws.rs"
   },
   "controls": {
+    "another_failure_is_treated_as_an_erase": {
+      "defect": "another failure is told as an erase",
+      "mutate": [
+        {
+          "file": "verification/verus/read_restarts/laws.rs",
+          "find": "Loss::Other",
+          "replace": "Loss::Erased"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_restarts/laws.rs",
+          "function": "another_failure_is_told_at_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_restarts_once_more": {
+      "defect": "a read starts a fifth time",
+      "mutate": [
+        {
+          "file": "verification/verus/read_restarts/laws.rs",
+          "find": "    restarts\n}",
+          "replace": "    restarts + 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_restarts/laws.rs",
+          "function": "a_read_restarts_four_times_at_most",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_snapshot_is_treated_as_a_renewed_one": {
+      "defect": "a read of a kept snapshot starts again",
+      "mutate": [
+        {
+          "file": "verification/verus/read_restarts/laws.rs",
+          "find": "Snapshot::Kept",
+          "replace": "Snapshot::Renewed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_restarts/laws.rs",
+          "function": "a_kept_snapshot_is_read_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unreadable_unit_restarts_for_ever": {
       "defect": "A restart for an unreadable unit is not counted.",
       "mutate": [

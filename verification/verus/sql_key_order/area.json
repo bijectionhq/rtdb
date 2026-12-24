@@ -24,6 +24,40 @@
     "proof::float_bits::bounds_a_range": "rust/crates/value/src/float_bits.rs"
   },
   "controls": {
+    "a_lesser_order_is_read_as_greater": {
+      "defect": "the order Less is read as Greater",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "find": "Ordering::Less => Order::Less",
+          "replace": "Ordering::Less => Order::Greater"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "function": "from_native",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_float_walk_goes_down": {
+      "defect": "the next float of a walk is told as the smaller one",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "find": "    floats(numeric(first), numeric(next))",
+          "replace": "    Order::Greater"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "function": "a_float_walk_is_in_sql_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_zero_bounds_a_range": {
       "defect": "A comparison with zero is answered by the range of one zero, so x = 0.0 loses the rows that hold -0.0.",
       "mutate": [

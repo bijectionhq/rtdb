@@ -19,6 +19,23 @@
     "proof::laws::a_padded_prefix_is_read": "verification/verus/page_leaves/laws.rs"
   },
   "controls": {
+    "a_page_of_the_list_without_a_leaf_passes": {
+      "defect": "a list of leaves is accepted although a page has none",
+      "mutate": [
+        {
+          "file": "verification/verus/page_leaves/laws.rs",
+          "find": "Some(_) => false,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_leaves/laws.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_has_two_leaves": {
       "defect": "A page gets a second leaf.",
       "mutate": [

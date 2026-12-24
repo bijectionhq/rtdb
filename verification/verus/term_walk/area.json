@@ -13,6 +13,40 @@
     "proof::laws::each_term_adds_once": "verification/verus/term_walk/laws.rs"
   },
   "controls": {
+    "a_version_with_every_term_is_passed_over": {
+      "defect": "a version that has every term is told as one that has none",
+      "mutate": [
+        {
+          "file": "verification/verus/term_walk/laws.rs",
+          "find": "    met\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/term_walk/laws.rs",
+          "function": "no_version_with_every_term_is_passed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_term_adds": {
+      "defect": "no term of the query adds to the score",
+      "mutate": [
+        {
+          "file": "verification/verus/term_walk/laws.rs",
+          "find": "    added\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/term_walk/laws.rs",
+          "function": "each_term_adds_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_second_slice_puts_a_version_out": {
       "defect": "A version with two slices of one term is out, and its document is missing from the answer.",
       "mutate": [

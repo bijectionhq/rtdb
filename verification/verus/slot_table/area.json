@@ -35,6 +35,40 @@
     "proof::slot_table::Vacancy::hash": "rust/crates/query-operators/src/slot_table.rs"
   },
   "controls": {
+    "growth_forgets_a_cell": {
+      "defect": "a cell is not found after the table has grown",
+      "mutate": [
+        {
+          "file": "verification/verus/slot_table/laws.rs",
+          "find": "Some(wide) => Some(a_stored_cell_is_found(&wide, of, hash, cell))",
+          "replace": "Some(_) => Some(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/slot_table/laws.rs",
+          "function": "growth_forgets_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_cell_is_not_found": {
+      "defect": "a cell that is stored is not found",
+      "mutate": [
+        {
+          "file": "verification/verus/slot_table/laws.rs",
+          "find": "Ok(found) => Some(found)",
+          "replace": "Ok(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/slot_table/laws.rs",
+          "function": "a_stored_cell_is_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_walk_does_not_wrap": {
       "defect": "The walk stays at the last cell.",
       "mutate": [

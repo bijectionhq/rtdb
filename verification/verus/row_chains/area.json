@@ -33,6 +33,40 @@
     "proof::laws::a_known_key_grows_by_its_row": "verification/verus/row_chains/laws.rs"
   },
   "controls": {
+    "a_started_run_is_told_as_refused": {
+      "defect": "a row that started its run is told as refused",
+      "mutate": [
+        {
+          "file": "verification/verus/row_chains/laws.rs",
+          "find": "                    assert(runs.starts(first) && more[first] == keys@[first]);\n                }\n            }\n        }\n    }\n    out\n}",
+          "replace": "                    assert(runs.starts(first) && more[first] == keys@[first]);\n                }\n            }\n        }\n    }\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_chains/laws.rs",
+          "function": "a_new_key_starts_its_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_longer_run_is_told_as_refused": {
+      "defect": "a row that joined its run is told as refused",
+      "mutate": [
+        {
+          "file": "verification/verus/row_chains/laws.rs",
+          "find": "                    assert(runs.starts(start) && more[start] == keys@[start]);\n                }\n            }\n        }\n    }\n    out\n}",
+          "replace": "                    assert(runs.starts(start) && more[start] == keys@[start]);\n                }\n            }\n        }\n    }\n    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_chains/laws.rs",
+          "function": "a_known_key_grows_by_its_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_appended_row_is_not_linked": {
       "defect": "A row behind another is stored and no walk reaches it.",
       "mutate": [

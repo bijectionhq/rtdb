@@ -33,6 +33,40 @@
     "proof::open::last_erase": "rust/crates/fold-persisted/src/history/erasure/open.rs"
   },
   "controls": {
+    "a_retired_erase_has_no_last_effect": {
+      "defect": "no instant is told for the last effect of a retired erase",
+      "mutate": [
+        {
+          "file": "verification/verus/told_erases/laws.rs",
+          "find": "    last_effect(shared, through, reflected)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told_erases/laws.rs",
+          "function": "no_retired_erase_takes_effect_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_erase_is_told": {
+      "defect": "a reader learns no erase",
+      "mutate": [
+        {
+          "file": "verification/verus/told_erases/laws.rs",
+          "find": "    open.told_above(position)",
+          "replace": "    Some(Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told_erases/laws.rs",
+          "function": "a_reader_learns_every_recorded_erase_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_reader_inside_a_joined_entry_is_given_a_part": {
       "defect": "A reader inside an entry of several erases is told nothing of them and is not refused.",
       "mutate": [

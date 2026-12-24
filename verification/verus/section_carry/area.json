@@ -19,6 +19,23 @@
     "proof::laws::storing_runs_ends_within_the_limit": "verification/verus/section_carry/laws.rs"
   },
   "controls": {
+    "what_is_held_stays_below_the_limit": {
+      "defect": "the law says that the held runs never reach the limit",
+      "mutate": [
+        {
+          "file": "verification/verus/section_carry/laws.rs",
+          "find": "ensures held_sum(left@) <= limit",
+          "replace": "ensures held_sum(left@) < limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_carry/laws.rs",
+          "function": "storing_runs_ends_within_the_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_closing_mask_carries_every_key": {
       "defect": "A merge under a mask that closes a unit carries keys that are content of rows of the unit.",
       "mutate": [

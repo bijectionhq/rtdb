@@ -20,6 +20,8 @@
     "60"
   ],
   "required_functions": {
+    "proof::leaf::text": "verification/verus/ranked_answer/leaf.rs",
+    "proof::leaf::float": "verification/verus/ranked_answer/leaf.rs",
     "proof::framing::count_word": "rust/crates/value/src/framing.rs",
     "proof::framing::half_binds": "rust/crates/value/src/framing.rs",
     "proof::framing::framed_ends": "rust/crates/value/src/framing.rs",
@@ -43,6 +45,57 @@
     "proof::laws::equal_digests_show_equal_answers": "verification/verus/ranked_answer/laws.rs"
   },
   "controls": {
+    "every_text_is_empty": {
+      "defect": "each text is written without its bytes",
+      "mutate": [
+        {
+          "file": "verification/verus/ranked_answer/leaf.rs",
+          "find": "    value.0.as_slice()",
+          "replace": "    { let _ = value; &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ranked_answer/leaf.rs",
+          "function": "text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_float_is_zero": {
+      "defect": "each float is written as zero",
+      "mutate": [
+        {
+          "file": "verification/verus/ranked_answer/leaf.rs",
+          "find": "    value.0\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ranked_answer/leaf.rs",
+          "function": "float",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_digest_is_compared_with_itself": {
+      "defect": "the digest of the earlier answer stands for the one of the later",
+      "mutate": [
+        {
+          "file": "verification/verus/ranked_answer/laws.rs",
+          "find": "    out\n}",
+          "replace": "    (digest(domain, before), digest(domain, before))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ranked_answer/laws.rs",
+          "function": "equal_digests_show_equal_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "statistics_left_out": {
       "defect": "The digest leaves the corpus statistics out.",
       "mutate": [

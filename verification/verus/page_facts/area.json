@@ -30,6 +30,74 @@
     "proof::laws::a_folded_page_skipped_by_its_stems_has_no_answer": "verification/verus/page_facts/laws.rs"
   },
   "controls": {
+    "a_page_is_skipped_whatever_its_stems_say": {
+      "defect": "a page is skipped although it may have an answer",
+      "mutate": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "find": "                assert(!holds(wanted.list(), held.list()[at]@));\n            }\n        }\n    }\n    a_skipped_page_has_no_answer(page, asked, closes, misses, names, rows, question)",
+          "replace": "                assert(!holds(wanted.list(), held.list()[at]@));\n            }\n        }\n    }\n    let _ = a_skipped_page_has_no_answer(page, asked, closes, misses, names, rows, question);\n    ZoneMapDecision::SkipEmpty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "function": "a_page_skipped_by_its_stems_has_no_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_skipped_whatever_its_slots_say": {
+      "defect": "a page is skipped although it may have an answer",
+      "mutate": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "find": "                }\n            }\n        }\n    }\n    a_skipped_page_has_no_answer(page, asked, closes, misses, names, rows, question)",
+          "replace": "                }\n            }\n        }\n    }\n    let _ = a_skipped_page_has_no_answer(page, asked, closes, misses, names, rows, question);\n    ZoneMapDecision::SkipEmpty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "function": "a_page_skipped_by_its_slots_has_no_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_skipped_whatever_its_marks_say": {
+      "defect": "a page is skipped although it may have an answer",
+      "mutate": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "find": "    a_skipped_page_has_no_answer(&page, asked, closes, misses, names, rows, question)",
+          "replace": "    let _ = a_skipped_page_has_no_answer(&page, asked, closes, misses, names, rows, question);\n    ZoneMapDecision::SkipEmpty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "function": "a_page_skipped_by_its_marks_has_no_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_skipped_whatever_its_stems_of_a_fold_say": {
+      "defect": "a page is skipped although it may have an answer",
+      "mutate": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "find": "    a_page_skipped_by_its_stems_has_no_answer(&page, &held, query, asked, closes, names, rows, question)",
+          "replace": "    let _ = a_page_skipped_by_its_stems_has_no_answer(&page, &held, query, asked, closes, names, rows, question);\n    ZoneMapDecision::SkipEmpty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "function": "a_folded_page_skipped_by_its_stems_has_no_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_ends_with_its_last_row": {
       "defect": "The latest end is that of the last row seen.",
       "mutate": [

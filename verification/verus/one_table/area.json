@@ -11,6 +11,23 @@
     "proof::laws::a_change_leaves_every_other_table": "verification/verus/one_table/laws.rs"
   },
   "controls": {
+    "a_change_reaches_another_table": {
+      "defect": "the law says that a change of one table changes another one",
+      "mutate": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "find": "final(tables).held(other@) == old",
+          "replace": "final(tables).held(other@) != old"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "a_change_leaves_every_other_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_refusal_is_told_as_done": {
       "defect": "A refused change answers that it was made.",
       "mutate": [

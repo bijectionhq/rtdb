@@ -14,6 +14,23 @@
     "proof::laws::a_conservative_page_is_opened": "verification/verus/zone_skip/laws.rs"
   },
   "controls": {
+    "each_page_is_skipped": {
+      "defect": "a page is skipped although it may have an answer",
+      "mutate": [
+        {
+          "file": "verification/verus/zone_skip/laws.rs",
+          "find": "    out\n}",
+          "replace": "    ZoneMapDecision::SkipEmpty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/zone_skip/laws.rs",
+          "function": "a_skipped_page_has_no_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unlabelled_row_is_lost": {
       "defect": "A page is skipped for its labels though one of its rows has none.",
       "mutate": [

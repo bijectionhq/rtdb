@@ -16,6 +16,23 @@
     "proof::laws::more_steps": "verification/verus/one_parent/laws.rs"
   },
   "controls": {
+    "a_node_without_a_parent_passes": {
+      "defect": "a tree is accepted although a node has no parent",
+      "mutate": [
+        {
+          "file": "verification/verus/one_parent/laws.rs",
+          "find": "    whole\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_parent/laws.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_child_is_taken_twice": {
       "defect": "A node gets a second parent.",
       "mutate": [

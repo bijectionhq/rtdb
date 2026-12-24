@@ -13,6 +13,23 @@
     "proof::laws::a_register_loses_only_what_its_discipline_gives_up": "verification/verus/write_discipline/laws.rs"
   },
   "controls": {
+    "each_register_is_lost": {
+      "defect": "a register is empty whatever its discipline says",
+      "mutate": [
+        {
+          "file": "verification/verus/write_discipline/laws.rs",
+          "find": "    held\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/write_discipline/laws.rs",
+          "function": "a_register_loses_only_what_its_discipline_gives_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_record_written_once_is_deleted": {
       "defect": "A register that is written once is deleted.",
       "mutate": [
