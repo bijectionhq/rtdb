@@ -12,7 +12,10 @@
 //!   bounds.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_time;
+pub use key::{DecimalCoeff, OrderKey, TotalF64};
 pub use local_time::{LocalTime, TimePlace};
 use local_time::{day_instant, instants};
 
@@ -34,11 +37,6 @@ use crate::truth::{self, Relation};
 use crate::logical::TimeUnit;
 use crate::zone::ZoneId;
 
-/// Binary64 with a mathematical total order compatible with exact integers and decimals:
-/// `-inf < finite < +inf < NaN`, `-0.0 == +0.0`, and all `NaN`s are equal.
-#[derive(Clone, Copy, Debug)]
-pub struct TotalF64(f64);
-
 impl TotalF64 {
     /// Canonicalizes `-0.0` to `+0.0` and any `NaN` to canonical `f64::NAN`.
     pub fn new(value: f64) -> Self {
@@ -48,7 +46,6 @@ impl TotalF64 {
     pub const fn get(self) -> f64 {
         self.0
     }
-
 }
 
 impl PartialEq for TotalF64 {
@@ -90,26 +87,11 @@ impl<'de> Deserialize<'de> for TotalF64 {
     }
 }
 
-/// Signed two's-complement decimal coefficient, borrowing Arrow/Value storage without allocation when possible.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum DecimalCoeff<'a> {
-    I128(i128),
-    /// Big-endian two's-complement bytes (at least 1 byte; empty is treated as 0).
-    Bytes(Cow<'a, [u8]>),
-}
-
 impl<'a> DecimalCoeff<'a> {
     pub fn into_owned(self) -> DecimalCoeff<'static> {
         match self {
             Self::I128(v) => DecimalCoeff::I128(v),
             Self::Bytes(b) => DecimalCoeff::Bytes(Cow::Owned(b.into_owned())),
-        }
-    }
-
-    pub fn as_borrowed(&self) -> DecimalCoeff<'_> {
-        match self {
-            Self::I128(v) => DecimalCoeff::I128(*v),
-            Self::Bytes(b) => DecimalCoeff::Bytes(Cow::Borrowed(b.as_ref())),
         }
     }
 
@@ -175,46 +157,10 @@ impl LocalTime {
     }
 }
 
-/// Structural order key: the sole total order over RTDB values.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum OrderKey<'a> {
-    Null,
-    Bool(bool),
-    Int(i128),
-    Decimal { unscaled: DecimalCoeff<'a>, scale: i32 },
-    Float(TotalF64),
-    Day(i64),
-    Local(LocalTime),
-    Instant(Instant),
-    TimeNanos(i128),
-    DurationNanos(i128),
-    IntervalYearMonth(i32),
-    IntervalDayNanos(i128),
-    IntervalDayTime { days: i32, millis: i32 },
-    IntervalMonthDayNano { months: i32, days: i32, nanos: i64 },
-    Text(Cow<'a, str>),
-    Binary(Cow<'a, [u8]>),
-    Uuid([u8; 16]),
-    Keyword(Cow<'a, str>),
-    Uri(Cow<'a, str>),
-    Oid(i32),
-    RegClass(i32),
-    RegProc(i32),
-    TimestampTzRange { lower: i64, upper: i64 },
-    List(Vec<OrderKey<'a>>),
-    Set(Vec<OrderKey<'a>>),
-    Map(Vec<(OrderKey<'a>, OrderKey<'a>)>),
-    Struct(Vec<(Cow<'a, str>, OrderKey<'a>)>),
-}
-
 /// An owned [`OrderKey`] that can outlive the batch or value it was constructed from.
 pub type OwnedOrderKey = OrderKey<'static>;
 
 impl<'a> OrderKey<'a> {
-    pub fn is_null(&self) -> bool {
-        matches!(self, Self::Null)
-    }
-
     pub fn into_owned(self) -> OwnedOrderKey {
         match self {
             Self::Null => OrderKey::Null,
@@ -317,45 +263,6 @@ impl<'a> OrderKey<'a> {
         }
     }
 
-    /// Coarse type-family rank used to order heterogeneous union keys consistently.
-    /// Numeric variants share one rank (`2`); dates, local times and instants share one temporal rank (`3`).
-    const fn family_rank(&self) -> u8 {
-        match self {
-            Self::Null => 0,
-            Self::Bool(_) => 1,
-            Self::Int(_) | Self::Decimal { .. } | Self::Float(_) => 2,
-            Self::Day(_) | Self::Local(_) | Self::Instant(_) => 3,
-            Self::TimeNanos(_) => 4,
-            Self::DurationNanos(_) => 5,
-            Self::IntervalYearMonth(_) => 6,
-            Self::IntervalDayNanos(_) => 7,
-            Self::IntervalDayTime { .. } => 8,
-            Self::IntervalMonthDayNano { .. } => 9,
-            Self::Text(_) => 10,
-            Self::Binary(_) => 11,
-            Self::Uuid(_) => 12,
-            Self::Keyword(_) => 13,
-            Self::Uri(_) => 14,
-            Self::Oid(_) => 15,
-            Self::RegClass(_) => 16,
-            Self::RegProc(_) => 17,
-            Self::TimestampTzRange { .. } => 18,
-            Self::List(_) => 20,
-            Self::Set(_) => 21,
-            Self::Map(_) => 22,
-            Self::Struct(_) => 23,
-        }
-    }
-
-    fn byte_buffer(&self) -> Option<&[u8]> {
-        match self {
-            Self::Text(text) | Self::Keyword(text) => Some(text.as_bytes()),
-            Self::Binary(bytes) => Some(bytes),
-            Self::Uuid(bytes) => Some(bytes),
-            _ => None,
-        }
-    }
-
     /// The order of SQL's `<`, `<=`, `>`, `>=` and BETWEEN: byte buffers of any kinds by their unsigned bytes, and any
     /// other pair in the total order. Over byte buffers it is a total order whose ties are exactly those of
     /// [`Self::sql_eq`] (`lex::order`, `lex::transitive`).
@@ -363,16 +270,6 @@ impl<'a> OrderKey<'a> {
         match (self.byte_buffer(), other.byte_buffer()) {
             (Some(left), Some(right)) => crate::lex_native::compare(left, right),
             _ => self.cmp(other),
-        }
-    }
-
-    /// The normal form of a date or a time, and `None` for a key of any other family.
-    pub fn time_place(&self) -> Option<TimePlace> {
-        match self {
-            Self::Day(day) => Some(TimePlace::of_day(*day)),
-            Self::Local(local) => Some(local.place()),
-            Self::Instant(instant) => Some(TimePlace::at(*instant)),
-            _ => None,
         }
     }
 

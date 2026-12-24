@@ -9036,3 +9036,17 @@ verification/verus/replayed_witness/laws.rs	replayed_witness	verus	keep	r-w1-log
 verification/verus/replayed_witness/proof.rs	-	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
 verification/verus/replayed_witness/proof.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
 rust/crates/log/src/signed_time.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+rust/crates/value/src/truth.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/float_bits.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/scalar_order.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/timestamp.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/instant_text/instant.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/order/local_time.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/order/key.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/order.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	inferred	active
+verification/verus/order_key/area.json	-	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+verification/verus/order_key/area.json	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+verification/verus/order_key/laws.rs	-	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+verification/verus/order_key/laws.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+verification/verus/order_key/proof.rs	-	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+verification/verus/order_key/proof.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
