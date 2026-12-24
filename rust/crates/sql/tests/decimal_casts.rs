@@ -174,9 +174,9 @@ async fn decimal_arithmetic_is_exact_and_has_the_planned_type() {
         ("'0.000001'::DECIMAL(7, 6) / 20", 1, 32, 7, 128),
         ("'-0.000001'::DECIMAL(7, 6) / 20", -1, 32, 7, 128),
         ("'0.000001'::DECIMAL(7, 6) / 21", 0, 32, 7, 128),
-        ("'7.25'::DECIMAL(5, 2) % 2", 125, 5, 2, 128),
-        ("'-7.25'::DECIMAL(5, 2) % 2", -125, 5, 2, 128),
-        ("MOD('7.25'::DECIMAL(5, 2), 2)", 125, 5, 2, 128),
+        ("'7.25'::DECIMAL(5, 2) % 2", 125, 22, 2, 128),
+        ("'-7.25'::DECIMAL(5, 2) % 2", -125, 22, 2, 128),
+        ("MOD('7.25'::DECIMAL(5, 2), 2)", 125, 22, 2, 128),
     ] {
         assert_eq!(query(&format!("SELECT {expression} AS v")).await.unwrap(),
             (LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }), decimal(coefficient, precision, scale, bit_width)), "{expression}");

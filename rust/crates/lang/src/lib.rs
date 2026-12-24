@@ -22,6 +22,7 @@ pub mod cast;
 mod integer_result;
 mod interval_cast;
 pub mod catalog;
+mod common_type;
 pub mod context;
 pub mod decimal_shape;
 pub mod env;

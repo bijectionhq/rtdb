@@ -552,7 +552,7 @@ pub(crate) fn decimal_arithmetic(op: DecimalArithmetic, left: &Value, right: &Va
     }
     let (one, other) = (parts(left)?, parts(right)?);
     Some(if matches!(op, DecimalArithmetic::Remainder) {
-        LogicalType::least_upper_bound(&[left.logical_type(), right.logical_type()])
+        crate::types::least_upper_bound(&[left.logical_type(), right.logical_type()])
             .ok_or_else(overflow)
             .and_then(|common| decimal_remainder((one.0, one.2), (other.0, other.2), &common))
     } else {

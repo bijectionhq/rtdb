@@ -1,0 +1,213 @@
+{
+  "summary": "The common type of two numbers or two times. It is the same in either order (COMMON-TYPE-1), holds every number of two integer types (COMMON-TYPE-2), and over types that are no decimals does not depend on which two of three meet first (COMMON-TYPE-3). A decimal takes the digits of both sides (area decimal_join). Two different zones give UTC. Read, not proved: the conversion between these types and ScalarType in types.rs. Not claimed: that a REAL holds an INTEGER, which SQL avoids with a DOUBLE.",
+  "caller_sources": [
+    "rust/crates/lang/src/types.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::common_type::the_order_of_two_types_decides_nothing": "rust/crates/lang/src/common_type.rs",
+    "proof::common_type::the_common_type_holds_both_integers": "rust/crates/lang/src/common_type.rs",
+    "proof::common_type::the_order_of_three_types_decides_nothing": "rust/crates/lang/src/common_type.rs",
+    "proof::common_type::float": "rust/crates/lang/src/common_type.rs",
+    "proof::common_type::long": "rust/crates/lang/src/common_type.rs",
+    "proof::common_type::exact_digits": "rust/crates/lang/src/common_type.rs",
+    "proof::common_type::mixed_signs": "rust/crates/lang/src/common_type.rs",
+    "proof::common_type::common_number": "rust/crates/lang/src/common_type.rs",
+    "proof::common_type::finer_unit": "rust/crates/lang/src/common_type.rs",
+    "proof::common_type::common_zone": "rust/crates/lang/src/common_type.rs"
+  },
+  "controls": {
+    "a_signed_side_decides_beside_an_unsigned_one": {
+      "defect": "USMALLINT beside TINYINT is TINYINT in one order.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "(Number::Unsigned(a), Number::Signed(b)) => Some(mixed(b, a)),",
+          "replace": "(Number::Unsigned(a), Number::Signed(b)) => Some(Number::Signed(b)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "the_order_of_two_types_decides_nothing",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "the_common_type_holds_both_integers",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "the_order_of_three_types_decides_nothing",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "common_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_half_float_meets_a_bigint_in_a_real": {
+      "defect": "The type of a half float, a BIGINT and a REAL depends on which two meet first.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "Some(if is_long(left) || is_long(right) { Number::Double } else { Number::Real })",
+          "replace": "Some(if !(left is Half) && !(right is Half) && (is_long(left) || is_long(right)) { Number::Double } else { Number::Real })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "the_order_of_three_types_decides_nothing",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "common_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bigint_meets_a_real_in_a_real": {
+      "defect": "A BIGINT is computed in 24 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "_ => Some(if long(left) || long(right) { Number::Double } else { Number::Real }),",
+          "replace": "_ => Some(Number::Real),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "common_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_half_float_is_exact": {
+      "defect": "Two half floats are taken for exact numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "Number::Half | Number::Real | Number::Double => true,",
+          "replace": "Number::Real | Number::Double => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "float",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decimal_is_short": {
+      "defect": "A decimal beside a REAL is computed in 24 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "        Number::Decimal { .. } => true,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "long",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bigint_has_nineteen_digits": {
+      "defect": "An unsigned BIGINT beside a decimal loses its first digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "            Width::W64 => 20,\n        }, 0)),",
+          "replace": "            Width::W64 => 19,\n        }, 0)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "exact_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsigned_integer_is_cut_to_a_signed_one": {
+      "defect": "An unsigned INTEGER beside an INTEGER is computed as an INTEGER.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "        Width::W32 => Number::Signed(Width::W64),\n        Width::W64 => Number::Decimal { precision: 20, scale: 0, bit_width: 128 },\n    }\n}\n\n/// The type that",
+          "replace": "        Width::W32 => Number::Signed(Width::W32),\n        Width::W64 => Number::Decimal { precision: 20, scale: 0, bit_width: 128 },\n    }\n}\n\n/// The type that"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "mixed_signs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wide_decimal_is_stored_in_128_bits": {
+      "defect": "Fifty digits are planned into 128 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "else if precision <= 38 { 128 } else { 256 };",
+          "replace": "else { 128 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "common_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_coarser_unit_is_common": {
+      "defect": "A nanosecond beside a second is cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "(TimeUnit::Nanosecond, _) | (_, TimeUnit::Nanosecond) => TimeUnit::Nanosecond",
+          "replace": "(TimeUnit::Nanosecond, _) | (_, TimeUnit::Nanosecond) => TimeUnit::Microsecond"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "finer_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_of_two_zones_is_kept": {
+      "defect": "Two timestamps with different zones have the zone of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "if same { CommonZone::Named } else { CommonZone::Utc }",
+          "replace": "CommonZone::Named"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/common_type.rs",
+          "function": "common_zone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

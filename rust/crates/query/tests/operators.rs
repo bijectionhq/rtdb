@@ -803,7 +803,7 @@ fn decimal_cell(coefficient: i128, precision: i32, scale: i32, width: u16) -> Va
 }
 
 async fn decimal_total(input_type: LogicalType, rows: Vec<Value>) -> Result<Vec<Vec<Value>>> {
-    let output = LogicalType::least_upper_bound(std::slice::from_ref(&input_type)).unwrap().maybe();
+    let output = rtdb_lang::least_upper_bound(std::slice::from_ref(&input_type)).unwrap().maybe();
     let input = values(0, "v", input_type, rows);
     let sum = agg(1, AggregateFunction::Sum, Some(input.schema().fields()[0].expression()), output);
     collect(aggregate(input, vec![], vec![sum]), query_context(QueryOptions::default())).await
@@ -838,7 +838,7 @@ async fn decimal_sum_accepts_wide_precision_and_rejects_physical_overflow() {
     let ty = LogicalType::from_legs([decimal(32, -100, 128), decimal(32, 100, 128)]);
     assert_eq!(decimal_total(ty, vec![decimal_cell(0, 32, -100, 128), decimal_cell(1, 32, 100, 128)]).await.unwrap(), vec![vec![decimal_cell(1, 232, 100, 256)]]);
     let ty = LogicalType::from_legs([decimal(32, 0, 128), decimal(32, i32::MAX, 128)]);
-    assert_eq!(LogicalType::least_upper_bound(std::slice::from_ref(&ty)), None, "no precision holds both types");
+    assert_eq!(rtdb_lang::least_upper_bound(std::slice::from_ref(&ty)), None, "no precision holds both types");
     let ty = decimal(i32::MAX, 0, 128);
     assert!(decimal_total(ty, vec![decimal_cell(i128::MAX, i32::MAX, 0, 128), decimal_cell(1, i32::MAX, 0, 128)]).await.is_err());
 }

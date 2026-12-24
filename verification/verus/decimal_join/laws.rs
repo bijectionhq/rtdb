@@ -1,4 +1,4 @@
-// What the joined decimal type holds (`rtdb_value::logical::ScalarType::promote`).
+// What the joined decimal type holds (`rtdb_lang::promote_scalar`).
 use crate::decimal_join::joined;
 use vstd::prelude::*;
 

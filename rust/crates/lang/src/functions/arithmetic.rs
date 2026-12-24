@@ -99,7 +99,6 @@ fn exact(op: DecimalArithmetic, args: &[Value]) -> Option<Result<Value>> {
 fn remainder_type(args: &[LogicalType]) -> Result<LogicalType> {
     let [left, right] = args else { return Err(type_mismatch("MOD expects 2 arguments")); };
     if args.contains(&LogicalType::Nothing) { return Ok(LogicalType::Nothing); }
-    let real = |leg: &LogicalType| matches!(leg, LogicalType::Scalar(scalar) if crate::types::is_float_scalar(scalar));
     let mut results = Vec::new();
     for left in left.legs() {
         for right in right.legs() {
@@ -107,12 +106,7 @@ fn remainder_type(args: &[LogicalType]) -> Result<LogicalType> {
                 results.push(LogicalType::Null);
                 continue;
             }
-            let pair = [left.clone(), right.clone()];
-            let common = if real(&left) || real(&right) {
-                crate::types::least_upper_bound(&pair)
-            } else {
-                LogicalType::least_upper_bound(&pair).or_else(|| crate::types::least_upper_bound(&pair))
-            };
+            let common = crate::types::least_upper_bound(&[left.clone(), right.clone()]);
             results.push(common.ok_or_else(|| type_mismatch("MOD requires numeric operands"))?);
         }
     }

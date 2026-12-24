@@ -14,20 +14,6 @@ fn decimal_metadata_accepts_signed_precision_and_scale_independently_of_width() 
     assert!(S::Decimal { precision: 1, scale: 0, bit_width: 16 }.validate().is_err());
 }
 
-#[test]
-fn decimal_least_upper_bound_selects_its_width_and_refuses_a_precision_past_the_range() {
-    let decimal = |precision, scale, bit_width| scalar(S::Decimal { precision, scale, bit_width });
-    for (left, right, expected) in [
-        (decimal(32, -100, 128), decimal(32, 100, 128), Some(decimal(232, 100, 256))),
-        (decimal(32, 0, 128), decimal(32, i32::MAX, 128), None),
-        (decimal(32, i32::MIN, 128), decimal(32, 0, 128), None),
-        (decimal(i32::MAX, 0, 256), decimal(1, 1, 32), None),
-        (decimal(i32::MAX, 1, 256), decimal(1, 1, 32), Some(decimal(i32::MAX, 1, 256))),
-    ] {
-        assert_eq!(T::least_upper_bound(&[left.clone(), right.clone()]), expected);
-        assert_eq!(left.join(&right), T::from_legs([left, right]));
-    }
-}
 fn structure(fields: &[(&str, T)]) -> T {
     T::Struct(fields.iter().map(|(name, ty)| ((*name).to_owned(), ty.clone())).collect())
 }
@@ -37,7 +23,6 @@ fn logical_join_retains_scalar_legs_instead_of_promoting_numbers() {
     assert_eq!(T::join_all(std::iter::empty()), T::Nothing);
     assert_eq!(scalar(S::Utf8).join(&scalar(S::Utf8)), scalar(S::Utf8));
     assert_eq!(scalar(S::I32).join(&scalar(S::I64)), T::from_legs([scalar(S::I32), scalar(S::I64)]));
-    assert_eq!(T::least_upper_bound(&[scalar(S::I32), scalar(S::I64)]), Some(scalar(S::I64)));
     assert_eq!(T::Nothing.join(&scalar(S::I64)), scalar(S::I64));
     assert_eq!(T::Nothing.join(&T::Nothing), T::Nothing);
     assert_eq!(T::Nothing.maybe(), T::Null);
@@ -169,13 +154,6 @@ fn raw_keyword_names_roundtrip_without_reparsing_their_spelling() {
         let decoded: Keyword = serde_json::from_str(&serde_json::to_string(&keyword).unwrap()).unwrap();
         assert_eq!(decoded, keyword);
     }
-}
-
-#[test]
-fn unsigned_integers_promote_with_floats_but_not_other_integer_types() {
-    assert_eq!(S::U64.promote(&S::F64), Some(S::F64));
-    assert_eq!(S::F32.promote(&S::U32), Some(S::F32));
-    assert_eq!(S::U64.promote(&S::I64), None);
 }
 
 #[test]

@@ -2,11 +2,14 @@
 //! cast/temporal-field vocabulary in `rtdb-lang` below `rtdb-plan` (Pass I §3.4, M17).
 
 use rtdb_value::{
+    coercion::Width,
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
     logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit},
 };
 use serde::{Deserialize, Serialize};
+
+use crate::common_type::{CommonZone, Number, common_number, common_zone, finer_unit};
 
 /// Only reachable COALESCE arguments contribute result types.
 /// An unbound parameter cannot rule out later arguments.
@@ -836,13 +839,13 @@ pub fn is_temporal_scalar(ty: &ScalarType) -> bool {
     )
 }
 
-/// Numeric and temporal promotion of two scalar types (Pass I §3.4, M17).
+/// The type that two scalar types compute in, the same in either order, or none ([`crate::common_type`]).
 pub fn promote_scalar(left: &ScalarType, right: &ScalarType) -> Option<ScalarType> {
     if left == right {
         return Some(left.clone());
     }
-    if is_numeric_scalar(left) && is_numeric_scalar(right) {
-        return promote_numeric_scalar(left, right);
+    if let (Some(left), Some(right)) = (number_of(left), number_of(right)) {
+        return common_number(left, right).map(scalar_of);
     }
     if is_temporal_scalar(left) && is_temporal_scalar(right) {
         return unify_temporal(left, right);
@@ -861,69 +864,41 @@ pub fn promote_scalar(left: &ScalarType, right: &ScalarType) -> Option<ScalarTyp
     }
 }
 
-fn promote_numeric_scalar(left: &ScalarType, right: &ScalarType) -> Option<ScalarType> {
+fn number_of(ty: &ScalarType) -> Option<Number> {
     use ScalarType as S;
-    if matches!(left, S::F64) || matches!(right, S::F64) {
-        return Some(S::F64);
-    }
-    if matches!(left, S::F32) || matches!(right, S::F32) {
-        return Some(if matches!(left, S::I64 | S::U64 | S::Decimal { .. })
-            || matches!(right, S::I64 | S::U64 | S::Decimal { .. })
-        {
-            S::F64
-        } else {
-            S::F32
-        });
-    }
-    if matches!(left, S::F16) || matches!(right, S::F16) {
-        return Some(S::F32);
-    }
-    if matches!(left, S::Decimal { .. }) || matches!(right, S::Decimal { .. }) {
-        return exact_decimal(left)?.promote(&exact_decimal(right)?);
-    }
-    // Integer + integer
-    let rank = |ty: &S| match ty {
-        S::I8 => (1, true),
-        S::U8 => (1, false),
-        S::I16 => (2, true),
-        S::U16 => (2, false),
-        S::I32 => (3, true),
-        S::U32 => (3, false),
-        S::I64 => (4, true),
-        S::U64 => (4, false),
-        _ => (0, true),
-    };
-    let (lr, ls) = rank(left);
-    let (rr, rs) = rank(right);
-    if ls == rs {
-        Some(if lr >= rr { left.clone() } else { right.clone() })
-    } else {
-        // Mixed signed/unsigned widens to the next signed integer (or Decimal128 for u64 + signed).
-        let max_r = lr.max(rr);
-        match max_r {
-            1 => Some(S::I16),
-            2 => Some(S::I32),
-            3 => Some(S::I64),
-            _ => Some(S::Decimal { precision: 20, scale: 0, bit_width: 128 }),
-        }
-    }
-}
-
-/// The decimal type that holds every value of a decimal or integer type.
-fn exact_decimal(ty: &ScalarType) -> Option<ScalarType> {
-    let precision = match ty {
-        ScalarType::Decimal { .. } => return Some(ty.clone()),
-        ScalarType::I8 | ScalarType::U8 => 3,
-        ScalarType::I16 | ScalarType::U16 => 5,
-        ScalarType::I32 | ScalarType::U32 => 10,
-        ScalarType::I64 | ScalarType::U64 => 20,
+    Some(match ty {
+        S::I8 => Number::Signed(Width::W8),
+        S::I16 => Number::Signed(Width::W16),
+        S::I32 => Number::Signed(Width::W32),
+        S::I64 => Number::Signed(Width::W64),
+        S::U8 => Number::Unsigned(Width::W8),
+        S::U16 => Number::Unsigned(Width::W16),
+        S::U32 => Number::Unsigned(Width::W32),
+        S::U64 => Number::Unsigned(Width::W64),
+        S::F16 => Number::Half,
+        S::F32 => Number::Real,
+        S::F64 => Number::Double,
+        S::Decimal { precision, scale, bit_width } => Number::Decimal { precision: *precision, scale: *scale, bit_width: *bit_width },
         _ => return None,
-    };
-    Some(ScalarType::Decimal { precision, scale: 0, bit_width: 128 })
+    })
 }
 
-fn finer_unit(a: TimeUnit, b: TimeUnit) -> TimeUnit {
-    if a.units_per_second() >= b.units_per_second() { a } else { b }
+fn scalar_of(number: Number) -> ScalarType {
+    use ScalarType as S;
+    match number {
+        Number::Signed(Width::W8) => S::I8,
+        Number::Signed(Width::W16) => S::I16,
+        Number::Signed(Width::W32) => S::I32,
+        Number::Signed(Width::W64) => S::I64,
+        Number::Unsigned(Width::W8) => S::U8,
+        Number::Unsigned(Width::W16) => S::U16,
+        Number::Unsigned(Width::W32) => S::U32,
+        Number::Unsigned(Width::W64) => S::U64,
+        Number::Half => S::F16,
+        Number::Real => S::F32,
+        Number::Double => S::F64,
+        Number::Decimal { precision, scale, bit_width } => S::Decimal { precision, scale, bit_width },
+    }
 }
 
 /// Unifies two date/timestamp scalar types to their common temporal precision and timezone presence.
@@ -937,7 +912,11 @@ pub fn unify_temporal(left: &ScalarType, right: &ScalarType) -> Option<ScalarTyp
             S::Timestamp { unit: ru, timezone: rtz },
         ) => {
             let unit = finer_unit(*lu, *ru);
-            let timezone = ltz.clone().or_else(|| rtz.clone());
+            let timezone = match common_zone(ltz.is_some(), rtz.is_some(), ltz == rtz) {
+                CommonZone::Local => None,
+                CommonZone::Named => ltz.clone().or_else(|| rtz.clone()),
+                CommonZone::Utc => Some("Z".to_owned()),
+            };
             Some(S::Timestamp { unit, timezone })
         }
         (S::DateDay | S::DateMilli, S::Timestamp { unit, timezone })
@@ -1188,11 +1167,41 @@ mod tests {
             (decimal(32, 0, 128), decimal(32, i32::MAX, 128), None),
             (decimal(32, i32::MAX, 128), ScalarType::I64, None),
             (decimal(1, i32::MIN, 128), decimal(1, 0, 128), None),
+            (decimal(32, -100, 128), decimal(32, 100, 128), Some(decimal(232, 100, 256))),
+            (decimal(i32::MAX, 0, 256), decimal(1, 1, 32), None),
+            (decimal(i32::MAX, 1, 256), decimal(1, 1, 32), Some(decimal(i32::MAX, 1, 256))),
         ] {
             assert_eq!(promote_scalar(&left, &right), common, "{left:?} {right:?}");
             assert_eq!(promote_scalar(&right, &left), common, "{right:?} {left:?}");
         }
         assert_eq!(promote_scalar(&decimal(38, 30, 128), &ScalarType::F32), Some(ScalarType::F64));
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_common_type_is_the_same_in_either_order() {
+        use ScalarType as S;
+        let at = |unit, zone: Option<&str>| S::Timestamp { unit, timezone: zone.map(str::to_owned) };
+        let second = |zone| at(TimeUnit::Second, zone);
+        let decimal = |precision, scale, bit_width| S::Decimal { precision, scale, bit_width };
+        for (left, right, common) in [
+            (second(Some("Europe/Paris")), at(TimeUnit::Millisecond, Some("Asia/Tokyo")), Some(at(TimeUnit::Millisecond, Some("Z")))),
+            (second(Some("Europe/Paris")), at(TimeUnit::Millisecond, Some("Europe/Paris")), Some(at(TimeUnit::Millisecond, Some("Europe/Paris")))),
+            (second(Some("Europe/Paris")), second(None), Some(second(Some("Europe/Paris")))),
+            (S::DateDay, second(None), Some(at(TimeUnit::Microsecond, None))),
+            (S::I16, S::I64, Some(S::I64)),
+            (S::I16, S::U8, Some(S::I16)),
+            (S::I8, S::U8, Some(S::I16)),
+            (S::I64, S::U64, Some(decimal(20, 0, 128))),
+            (S::I32, S::F32, Some(S::F32)),
+            (S::I64, S::F32, Some(S::F64)),
+            (S::I64, S::F16, Some(S::F64)),
+            (S::I32, S::F16, Some(S::F32)),
+            (S::I64, S::Utf8, None),
+        ] {
+            assert_eq!(promote_scalar(&left, &right), common, "{left:?} {right:?}");
+            assert_eq!(promote_scalar(&right, &left), common, "{right:?} {left:?}");
+        }
     }
 
     #[test]

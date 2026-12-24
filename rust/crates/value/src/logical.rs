@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::ordered::{StructFields, OrderedSet};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod decimal_join;
+pub mod decimal_join;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod time_unit;
 
@@ -425,39 +425,6 @@ impl LogicalType {
         }))
     }
 
-    /// Returns the computation type in the numeric/temporal promotion order.
-    /// This is separate from the lattice join: joining `I32` and `I64` retains two legs.
-    pub fn least_upper_bound(types: &[Self]) -> Option<Self> {
-        let mut result: Option<Self> = None;
-        let mut any_leg = false;
-        let mut failed = false;
-        for ty in types {
-            ty.visit_unencoded_legs(&mut |leg| {
-                any_leg = true;
-                if failed || leg == Self::Null {
-                    return;
-                }
-                match result.take() {
-                    None => result = Some(leg),
-                    Some(prev) => match (prev, leg) {
-                        (Self::Scalar(left), Self::Scalar(right)) => match left.promote(&right) {
-                            Some(promoted) => result = Some(Self::Scalar(promoted)),
-                            None => failed = true,
-                        },
-                        _ => failed = true,
-                    },
-                }
-            });
-            if failed {
-                return None;
-            }
-        }
-        match result {
-            Some(ty) => Some(ty),
-            None => Some(if !any_leg { Self::Nothing } else { Self::Null }),
-        }
-    }
-
     pub fn validate(&self) -> Result<()> {
         match self {
             Self::Maybe(value) if !matches!(value.as_ref(), Self::Scalar(_) | Self::List { .. } | Self::Struct(_)) => {
@@ -496,51 +463,6 @@ impl LogicalType {
 }
 
 impl ScalarType {
-    fn signed_width(&self) -> Option<u8> {
-        match self { Self::I8 => Some(8), Self::I16 => Some(16), Self::I32 => Some(32), Self::I64 => Some(64), _ => None }
-    }
-    fn float_width(&self) -> Option<u8> {
-        match self { Self::F16 => Some(16), Self::F32 => Some(32), Self::F64 => Some(64), _ => None }
-    }
-    fn is_integer(&self) -> bool { matches!(self, Self::I8 | Self::I16 | Self::I32 | Self::I64 | Self::U8 | Self::U16 | Self::U32 | Self::U64) }
-    /// The type both operands compute in, or none. Two decimals whose common precision is no `i32` have none.
-    pub fn promote(&self, other: &Self) -> Option<Self> {
-        match (self, other) {
-            (left, right) if left.signed_width().is_some() && right.signed_width().is_some() => {
-                Some(if left.signed_width()? >= right.signed_width()? { left.clone() } else { right.clone() })
-            }
-            (left, right) if left.float_width().is_some() && right.float_width().is_some() => {
-                Some(if left.float_width()? >= right.float_width()? { left.clone() } else { right.clone() })
-            }
-            (left, right) if left.is_integer() && right.float_width().is_some() => Some(right.clone()),
-            (left, right) if left.float_width().is_some() && right.is_integer() => Some(left.clone()),
-            (left @ Self::Decimal { .. }, right) if right.is_integer() => Some(left.clone()),
-            (left, right @ Self::Decimal { .. }) if left.is_integer() => Some(right.clone()),
-            (Self::Decimal { .. }, right) if right.float_width().is_some() => Some(right.clone()),
-            (left, Self::Decimal { .. }) if left.float_width().is_some() => Some(left.clone()),
-            (Self::Decimal { precision: lp, scale: ls, .. }, Self::Decimal { precision: rp, scale: rs, .. }) => {
-                let (precision, scale) = decimal_join::joined((*lp, *ls), (*rp, *rs))?;
-                let bit_width = if precision <= 9 { 32 } else if precision <= 18 { 64 } else if precision <= 38 { 128 } else { 256 };
-                Some(Self::Decimal { precision, scale, bit_width })
-            }
-            (Self::Duration(left), Self::Duration(right)) => Some(Self::Duration((*left).max(*right))),
-            (Self::Time { unit: left, .. }, Self::Time { unit: right, .. }) => {
-                let unit = (*left).max(*right);
-                let bit_width = if unit >= TimeUnit::Microsecond { 64 } else { 32 };
-                Some(Self::Time { unit, bit_width })
-            }
-            (Self::Timestamp { unit: left, timezone: lz }, Self::Timestamp { unit: right, timezone: rz }) => {
-                let timezone = match (lz, rz) {
-                    (None, None) => None,
-                    (Some(lz), Some(rz)) => Some(if lz == rz { lz.clone() } else { "Z".to_owned() }),
-                    _ => return None,
-                };
-                Some(Self::Timestamp { unit: (*left).max(*right), timezone })
-            }
-            _ => None,
-        }
-    }
-
     pub fn validate(&self) -> Result<()> {
         let invalid = match self {
             Self::FixedSizeBinary(width) => *width < 0,

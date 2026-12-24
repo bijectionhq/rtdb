@@ -10947,3 +10947,14 @@ verification/verus/directory_told/laws.rs	-	verus	keep	r-w1-core	What a caller h
 verification/verus/directory_told/laws.rs	directory_told	verus	keep	r-w1-core	What a caller hears when a sealed database or a feed did not answer [rtdb-adapter-server]	design	active
 verification/verus/directory_told/proof.rs	-	verus	keep	r-w1-core	What a caller hears when a sealed database or a feed did not answer [rtdb-adapter-server]	design	active
 verification/verus/directory_told/proof.rs	directory_told	verus	keep	r-w1-core	What a caller hears when a sealed database or a feed did not answer [rtdb-adapter-server]	design	active
+rust/crates/value/src/calendar/civil_date.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+rust/crates/value/src/logical/time_unit.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+rust/crates/value/src/logical/decimal_join.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+rust/crates/value/src/coercion.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+rust/crates/value/src/widening.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+rust/crates/lang/src/common_type.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+rust/crates/lang/src/types.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+verification/verus/common_type/area.json	-	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+verification/verus/common_type/area.json	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+verification/verus/common_type/proof.rs	-	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active
+verification/verus/common_type/proof.rs	common_type	verus	keep	r-w4-query	The common type of two types is the same in either order and holds both integers (common_type)	design	active

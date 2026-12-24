@@ -27,7 +27,7 @@ pub open spec fn needed(left: (i32, i32), right: (i32, i32)) -> int {
         out is Some <==> i32::MIN <= needed(left, right) <= i32::MAX,
         out matches Some(joined) ==> joined.0 == needed(left, right) && joined.1 == wider(left.1 as int, right.1 as int),
 ))]
-pub(super) fn joined(left: (i32, i32), right: (i32, i32)) -> Option<(i32, i32)> {
+pub fn joined(left: (i32, i32), right: (i32, i32)) -> Option<(i32, i32)> {
     let scale = if left.1 >= right.1 { left.1 } else { right.1 };
     let (one, other) = (left.0 as i64 - left.1 as i64, right.0 as i64 - right.1 as i64);
     let precision = (if one >= other { one } else { other }) + scale as i64;

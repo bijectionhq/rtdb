@@ -9,7 +9,7 @@ use rtdb_value::{
 };
 
 use crate::catalog::{AggregateId, Nameable};
-use crate::types::is_numeric_scalar;
+use crate::types::{is_numeric_scalar, least_upper_bound};
 
 /// Single definition of one aggregate callable.
 #[derive(Clone)]
@@ -36,11 +36,34 @@ fn count_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> Result
     Ok(LogicalType::Scalar(ScalarType::I64))
 }
 
+/// The common type of the legs of an input, without its NULLs.
+fn common_leg(input: &LogicalType) -> Option<LogicalType> {
+    Some(match least_upper_bound(std::slice::from_ref(input))? {
+        LogicalType::Maybe(inner) => *inner,
+        common => common,
+    })
+}
+
+/// Whether the legs of an input are days beside instants or local times beside zoned ones. They have a common type, but MIN
+/// and MAX refuse them, because their order depends on the zone of the session.
+fn mixes_clocks(input: &LogicalType) -> bool {
+    let (mut day, mut local, mut zoned) = (false, false, false);
+    for leg in input.legs() {
+        match leg {
+            LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli) => day = true,
+            LogicalType::Scalar(ScalarType::Timestamp { timezone: None, .. }) => local = true,
+            LogicalType::Scalar(ScalarType::Timestamp { timezone: Some(_), .. }) => zoned = true,
+            _ => {}
+        }
+    }
+    day && (local || zoned) || local && zoned
+}
+
 fn sum_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
     if matches!(input, LogicalType::Nothing | LogicalType::Null) {
         return Ok(LogicalType::Null);
     }
-    if let Some(promoted) = LogicalType::least_upper_bound(std::slice::from_ref(input)) {
+    if let Some(promoted) = common_leg(input) {
         return Ok(promoted.maybe());
     }
     Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Incomparable types in SUM aggregate: {input:?}")))
@@ -50,7 +73,7 @@ fn avg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<Lo
     if matches!(input, LogicalType::Nothing | LogicalType::Null) {
         return Ok(LogicalType::Scalar(ScalarType::F64).maybe());
     }
-    let promoted = LogicalType::least_upper_bound(std::slice::from_ref(input)).ok_or_else(|| {
+    let promoted = common_leg(input).ok_or_else(|| {
         Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Incomparable types in AVG aggregate: {input:?}"))
     })?;
     match promoted {
@@ -71,7 +94,7 @@ fn avg_or_stat_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> 
 fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
     use LogicalType as T;
     use ScalarType as S;
-    match LogicalType::least_upper_bound(std::slice::from_ref(input)) {
+    match common_leg(input).filter(|_| !mixes_clocks(input)) {
         None => {
             let form = input.type_form()?;
             let data = rtdb_value::type_edn::vector_type_data(&form)?;
