@@ -1,8 +1,8 @@
 //! Create-only archive of the settled R53 receipt, indexed on the issuer's erase ledger.
 
 use crate::erase_ledger::Entry;
-use rtdb_log::terminal_register::{cas, component, read};
-use rtdb_store::register::RegisterStore;
+use rtdb_log::terminal_register::{cas, component, place, read};
+use rtdb_store::register::{Attempts, Exchanged, RegisterStore, unsettled};
 use rtdb_typed::purge::{PurgeEvidence, StoreSurface, destroyed_log_line};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut},
@@ -11,6 +11,12 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+mod receipt_step;
+
+use receipt_step::{Published, preparing, withdrawing};
+
+type Receipt = receipt_step::Receipt<ArchivedPurge>;
 
 const PURGE_ARCHIVE: Code = Code::new("rtdb.erasure/purge-archive", Kind::Fault(FaultKind::CorruptObject));
 
@@ -74,17 +80,6 @@ impl ArchivedPurge {
     pub fn is_settled(&self) -> bool {
         self.check(Uuid::from_bytes(self.erased.basis.database_id()), self.erased.basis.position()).is_ok()
     }
-}
-
-/// A proposal reserves the first complete observation but does not close admission.
-/// Only the publisher after a durable arm, or the invitation itself, makes it visible.
-#[derive(Serialize, Deserialize)]
-enum Receipt {
-    Prepared(ArchivedPurge),
-    // Only reviewed nonmembers remain in evidence.databases on disk.
-    PublishedDelta(ArchivedPurge),
-    /// The proposal that stood here was older than a write or a failed audit of its erase. The next proposal replaces it.
-    Withdrawn,
 }
 
 impl Receipt {
@@ -193,34 +188,22 @@ impl<'a> PurgeArchive<'a> {
         }
         self.check_live(&receipt, issuer, position, entry)?;
         let key = self.key(issuer, position)?;
-        let found = read::<Receipt>(self.registers, &key).await?;
-        let withdrawn = match &found {
-            None => None,
-            Some(record) => match &record.value {
-                Receipt::Withdrawn => Some(&record.tag),
-                Receipt::Prepared(_) | Receipt::PublishedDelta(_) => return Ok(()),
-            },
-        };
-        // Losing this write is safe: publish opens and checks the winner at this same key.
-        let _ = cas(self.registers, &key, withdrawn, &Receipt::Prepared(receipt)).await?;
-        Ok(())
+        match self.registers.exchange(place(&key), Attempts::UpTo(1), |held| preparing(held, &receipt)).await? {
+            // Losing this write is safe: publish opens and checks the winner at this same key.
+            Exchanged::Written(_) | Exchanged::Kept(_) | Exchanged::Contended | Exchanged::Refused(Published) => Ok(()),
+            Exchanged::Unsettled => Err(unsettled(&key)),
+        }
     }
 
     /// Takes back a proposal that is not published, so that nobody publishes it later. Answers the published receipt where
     /// one stands: it is final.
     pub async fn withdraw(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<Option<ArchivedPurge>> {
         let key = self.key(issuer, position)?;
-        loop {
-            let Some(record) = read::<Receipt>(self.registers, &key).await? else { return Ok(None) };
-            match record.value {
-                Receipt::Withdrawn => return Ok(None),
-                Receipt::PublishedDelta(_) => return self.published(issuer, position, entry).await,
-                Receipt::Prepared(_) => {
-                    if cas(self.registers, &key, Some(&record.tag), &Receipt::Withdrawn).await?.applied().is_some() {
-                        return Ok(None);
-                    }
-                }
-            }
+        match self.registers.exchange(place(&key), Attempts::Unbounded, withdrawing).await? {
+            Exchanged::Written(_) | Exchanged::Kept(_) => Ok(None),
+            Exchanged::Refused(Published) => self.published(issuer, position, entry).await,
+            // The withdrawal may have landed. Unbounded attempts never end as contended. A repeat finds what stands.
+            Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(&key)),
         }
     }
 

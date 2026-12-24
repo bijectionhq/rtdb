@@ -8668,3 +8668,12 @@ verification/verus/mark_register/laws.rs	-	verus	keep	r-w1-core	MARK-1..3: no ow
 verification/verus/mark_register/laws.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
 verification/verus/mark_register/proof.rs	-	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
 verification/verus/mark_register/proof.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+rust/crates/store/src/register/exchange.rs	purge_proposal	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active
+rust/crates/erase-ledger/src/purge_archive/receipt_step.rs	purge_proposal	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active
+rust/crates/erase-ledger/src/purge_archive.rs	purge_proposal	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	inferred	active
+verification/verus/purge_proposal/area.json	-	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active
+verification/verus/purge_proposal/area.json	purge_proposal	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active
+verification/verus/purge_proposal/laws.rs	-	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active
+verification/verus/purge_proposal/laws.rs	purge_proposal	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active
+verification/verus/purge_proposal/proof.rs	-	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active
+verification/verus/purge_proposal/proof.rs	purge_proposal	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active

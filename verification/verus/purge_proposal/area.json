@@ -1,0 +1,72 @@
+{
+  "summary": "What the proposer of a purge receipt writes over the record that it read. A published receipt is written over by neither step, a proposal takes only an empty place or a withdrawn one, and a withdrawal takes back only a proposal. Publishing stays with PurgeArchive::publish and the shell purge-receipt.",
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/purge_archive.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::step::preparing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+    "proof::step::withdrawing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+    "proof::laws::a_published_receipt_is_never_written_over": "verification/verus/purge_proposal/laws.rs",
+    "proof::laws::the_first_proposal_wins": "verification/verus/purge_proposal/laws.rs"
+  },
+  "controls": {
+    "a_published_receipt_is_withdrawn": {
+      "defect": "A withdrawal takes a published receipt back.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "Some(Receipt::PublishedDelta(_)) => Ruling::Refuse(Published),",
+          "replace": "Some(Receipt::PublishedDelta(_)) => Ruling::Write(Receipt::Withdrawn),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "withdrawing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_proposal_replaces_the_first": {
+      "defect": "A proposal is written over the one that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "Some(Receipt::Prepared(_) | Receipt::PublishedDelta(_)) => Ruling::Keep,",
+          "replace": "Some(Receipt::Prepared(_) | Receipt::PublishedDelta(_)) => Ruling::Write(Receipt::Prepared(receipt.clone())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "preparing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_lets_a_withdrawal_take_any_receipt": {
+      "defect": "The contract does not say what a withdrawal takes back.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "next is Withdrawn && held matches Some(held) && held is Prepared,",
+          "replace": "next is Withdrawn,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/purge_proposal/laws.rs",
+          "function": "a_published_receipt_is_never_written_over",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
