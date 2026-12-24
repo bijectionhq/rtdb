@@ -2620,6 +2620,18 @@ class TransactionShellTests(ShellCase):
                 "staged-publication", "fresh publication admission cannot precede receipt lookup",
                 refresh, (refresh + "\n        " + gate,),
             )
+        for opened in (
+            "let pages = self.publication_pages().await?;",
+            "self.require_unreleased_publication(id, manifest).await?;",
+        ):
+            self.check_forbidden_replacements(
+                "staged-publication", "the lookup of an earlier Publish decision opens no staging page",
+                refresh, (refresh + "\n        " + opened,),
+            )
+        self.check_rejected_replacements(
+            "staged-publication", "an exact Publish retry is answered by the lookup of its earlier decision",
+            "Told::Found(heard(db.earlier_decision(call).await))", ("Told::Found(Outcome::Done(None))",),
+        )
         self.check_rejected_replacements(
             "staged-publication", "Publish looks for its key on the refreshed serving database",
             "state.retry_publication(reads, &key, intent)", ("state.retry_publication(reads, &key, [0; 32])",),

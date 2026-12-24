@@ -472,6 +472,10 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
+        "an exact Publish retry is answered by the lookup of its earlier decision": "Ask::Lookup => Told::Found\\(heard\\(db\\.earlier_decision\\(call\\)\\.await\\)\\),"
+      },
+      "forbid": {
+        "the lookup of an earlier Publish decision opens no staging page": "async fn earlier_decision\\((?:(?!\\n    \\}\\n)[\\s\\S])*?(?:publication_pages(?:_under)?\\(|require_unreleased_publication\\(|publication::Directory\\b)"
       }
     },
     {

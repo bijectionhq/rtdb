@@ -9164,3 +9164,54 @@ verification/verus/compare_relation/area.json	-	verus	keep	r-w4-query	A typed co
 verification/verus/compare_relation/area.json	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
 verification/verus/compare_relation/proof.rs	-	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
 verification/verus/compare_relation/proof.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/adapter-server/src/data/service/fences.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/blob/src/io_region.rs	shared_once	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
+rust/crates/blob/src/memory.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/cell-records/src/fences/census.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/cell-records/src/records.rs	control_family	verus	keep	r-w1-core	Register families of the control plane (no Lean rule): one name each, a create-only grant never replaces, and one key segment for each grant class and scope (control_family)	design	active
+rust/crates/cell/src/lifecycle/started.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+rust/crates/cell/src/residency.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+rust/crates/crypto/src/row_iid.rs	keyed_message	verus	keep	r-w1-core	Keyed identities of rows and places (no Lean rule): every name follows its length, so two rows, places, ranges or values never give one message (keyed_message)	design	active
+rust/crates/deploy/src/iam/register_access.rs	control_family	verus	keep	r-w1-core	Register families of the control plane (no Lean rule): one name each, a create-only grant never replaces, and one key segment for each grant class and scope (control_family)	design	active
+rust/crates/fold-persisted/src/history/restore.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+rust/crates/format/src/batch_ipc.rs	batch_frames	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active
+rust/crates/format/src/bloom.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+rust/crates/format/src/dod.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+rust/crates/format/src/event.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
+rust/crates/format/src/event/operation.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
+rust/crates/format/src/metadata.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+rust/crates/format/src/page_directory.rs	directory_parts	verus	keep	r-w1-core	Parts of a stored page directory and the summaries of its pages (directory_parts)	design	active
+rust/crates/format/src/run_index.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+rust/crates/format/src/timeseries.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+rust/crates/format/src/zone_map.rs	directory_parts	verus	keep	r-w1-core	Parts of a stored page directory and the summaries of its pages (directory_parts)	design	active
+rust/crates/format/src/zone_map.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/history/src/basis/interval.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+rust/crates/history/src/lineage/restore.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+rust/crates/identity/src/issuer_records/accounts.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/keys/src/keyrings/leases.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+rust/crates/keys/src/lineage.rs	keyed_message	verus	keep	r-w1-core	Keyed identities of rows and places (no Lean rule): every name follows its length, so two rows, places, ranges or values never give one message (keyed_message)	design	active
+rust/crates/log/src/database_scope.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/log/src/ended.rs	drop_read	verus	keep	r-w1-core	A head shows a drop alone, or with the recorded drop of its own decision (drop_read)	design	active
+rust/crates/log/src/ended.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
+rust/crates/log/src/seat.rs	settle_claims	verus	keep	r-w1-core	A seat goes on only when every retained claim was read and agrees with the end (settle_claims)	design	active
+rust/crates/log/src/unread.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
+rust/crates/log/src/unread.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+rust/crates/log/src/unread.rs	stored_nowhere	verus	keep	r-w1-core	A segment is gone only when each member said so or is silent with its store stated destroyed (stored_nowhere)	design	active
+rust/crates/log/src/unread.rs	uncovered_extent	verus	keep	r-w1-core	The extent that holds an uncovered position is found on the chain or on record, and a position is given up only when nothing on record can serve it (uncovered_extent)	design	active
+rust/crates/log/src/unread.rs	uncovered_walk	verus	keep	r-w1-core	Every asked position ends as opened, below the own log or listed as lost (uncovered_walk)	design	active
+rust/crates/store-fs/src/blob_store.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/store/src/register.rs	control_family	verus	keep	r-w1-core	Register families of the control plane (no Lean rule): one name each, a create-only grant never replaces, and one key segment for each grant class and scope (control_family)	design	active
+rust/crates/typed/src/erase/binding.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/typed/src/query/tuple_expr.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+rust/crates/typed/src/query/window.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+rust/crates/value/src/coord/line.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+rust/crates/value/src/error/kind.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
+rust/crates/value/src/outcome.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
+rust/crates/value/src/timestamp.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+rust/crates/writer/src/pipeline/erasure.rs	owed_run	verus	keep	r-w1-core	The masking mark of an erase rises only over a written entry and a settled subtree, and its publication goes only after the mark (owed_run)	design	active
+rust/crates/writer/src/pipeline/writer.rs	writer_asked	verus	keep	r-w1-core	Requests of a writer handle (no Lean rule): the queue takes what the caller's closure made of the caller's reply, and only a lost publication is reported unknown (writer_asked)	design	active
+rust/crates/writer/src/pipeline/writer/ports.rs	writer_asked	verus	keep	r-w1-core	Requests of a writer handle (no Lean rule): the queue takes what the caller's closure made of the caller's reply, and only a lost publication is reported unknown (writer_asked)	design	active
+rust/crates/writer/src/pipeline/writer/publication.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
+rust/crates/writer/src/pipeline/writer/publication.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
