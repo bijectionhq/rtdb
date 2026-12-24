@@ -106,8 +106,9 @@ async fn uncorrelated_build_precedes_needle_and_correlated_build_follows_it() {
     assert_eq!(query("SELECT 1 IN (1,2,3,4,5,6,7,8,CASE WHEN 1/0=0 THEN 9 ELSE 10 END)", vec![]).await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
 }
 
-/// A local time that no calendar date holds. It is a value, and every comparison that reads it is refused, so an answer
-/// says that no comparison did.
+/// A local time that no calendar date holds. No door admits it (`rtdb_value::coercion`), so these tests put it below the
+/// doors. Two values that a door admits are equal or not and never refused, so no such value tells whether a comparison
+/// ran. Every comparison that reads this one is refused, so an answer says that none did.
 fn outside_the_calendar() -> V { V::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: None } }
 
 #[tokio::test]

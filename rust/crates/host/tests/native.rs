@@ -207,6 +207,12 @@ async fn native_sql_and_xtql_admit_unsigned_external_parameters_before_binding()
     for refused in [Value::U8(u8::MAX), Value::list(vec![Value::U8(u8::MAX)])] {
         assert_eq!(session.query_xtql("#(rel [{:v %}] [v])", vec![refused]).await.err().unwrap().code, rtdb_columnar::errors::UNSIGNED_RANGE);
     }
+    // No calendar date holds this local time.
+    let outside = Value::Timestamp { value: i64::MAX, unit: rtdb_value::logical::TimeUnit::Second, timezone: None };
+    for refused in [outside.clone(), Value::list(vec![outside])] {
+        assert_eq!(session.query_sql("SELECT ? AS v", vec![refused.clone()]).await.err().unwrap().code, rtdb_value::errors::INVALID_DATE);
+        assert_eq!(session.query_xtql("#(rel [{:v %}] [v])", vec![refused]).await.err().unwrap().code, rtdb_value::errors::INVALID_DATE);
+    }
     placed.stop().await;
 }
 

@@ -1091,6 +1091,38 @@ class ReadShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("page-exclusion", law, original, mutants)
 
+    def test_a_coercion_refused_at_one_door_is_refused_at_all(self):
+        for law, original, mutant in (
+            ("a cell of a client's batch is refused by the one judge", "match entering_cell(cell).and_then(judged) {",
+             "match entering_cell(cell).and_then(judged).filter(|_| false) {"),
+            ("an Arrow batch is asked about its local times too", "data_type.is_unsigned_integer() || matches!(data_type, DataType::Timestamp(ArrowTimeUnit::Second, None))",
+             "data_type.is_unsigned_integer()"),
+            ("a client's parameter is refused by the one judge", "match first_refused(parameter, &|_| true) {",
+             "match first_refused(parameter, &|entering| matches!(entering, Entering::Unsigned { .. })) {"),
+            ("a door gives the code of the refusal", "Anomaly::from_code(self.why.code(), match self.entering {",
+             "Anomaly::from_code(crate::errors::UNSIGNED_RANGE, match self.entering {"),
+            ("a computed local time is judged where it is made", "if timezone.is_none() && let Some(refused) = refusal(Entering::LocalTime { ticks: value, unit }) { return Err(refused.into()); }",
+             "if false { return Err(crate::coercion::Refusal::OutsideCalendar.into()); }"),
+            ("a cell of a native request is judged", "rtdb_columnar::validate_local_times(&value).map_err(rtdb_wire::grpc::anomaly)?;",
+             "rtdb_columnar::validate_local_times(&Value::Null).map_err(rtdb_wire::grpc::anomaly)?;"),
+            ("a cell is judged before it is stored", "rtdb_columnar::validate_local_times(cell)?;",
+             "rtdb_columnar::validate_local_times(&Value::Null)?;"),
+            ("a cast of a column narrows by the one judge", "narrowed(v.into(), $width).map(|v| v as $native).map_err(Anomaly::from)",
+             "<$native>::try_from(v).map_err(|_| cast_err(\"Cannot cast value to integer\"))"),
+            ("a cast to a timestamp makes it at the judged door", "Value::timestamp(ticks, unit, target_tz.map(ToOwned::to_owned))",
+             "Ok(Value::Timestamp { value: ticks, unit, timezone: target_tz.map(ToOwned::to_owned) })"),
+            ("a shifted timestamp is made at the judged door", "Value::timestamp(value, output, timezone)",
+             "Ok(Value::Timestamp { value, unit: output, timezone })"),
+            ("an element of a series is made at the judged door", "Value::timestamp(value, *unit, timezone.clone())?",
+             "Value::Timestamp { value, unit: *unit, timezone: timezone.clone() }"),
+            ("a cast of a value narrows by the one judge", "narrowed(value, Width::W64)?",
+             "value as i64"),
+            ("an overflow of a number has one code", "fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::OVERFLOW_ERROR,",
+             "fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::NUMBER_FORMAT,"),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("one-refusal", law, original, (mutant,))
+
     def test_embedded_submit_dispatches_authenticated_census_premises(self):
         law = "the embedded Submit judge recognizes the authenticated place census premise (R77)"
         for original in (

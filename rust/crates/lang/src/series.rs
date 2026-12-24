@@ -383,11 +383,7 @@ impl TemporalSeries {
                     *current = next;
                 }
                 scope.reserve(timezone.as_ref().map_or(0, String::len))?;
-                Value::Timestamp {
-                    value,
-                    unit: *unit,
-                    timezone: timezone.clone(),
-                }
+                Value::timestamp(value, *unit, timezone.clone())?
             }
         };
         Ok(Some(result))

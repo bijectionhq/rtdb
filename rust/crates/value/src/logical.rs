@@ -8,6 +8,8 @@ mod decimal_join;
 mod time_unit;
 
 pub use time_unit::TimeUnit;
+#[cfg(verus_keep_ghost)]
+pub(crate) use time_unit::units;
 
 impl TimeUnit {
     pub fn rescale_ticks(self, value: i64, target: Self) -> Result<i64> {

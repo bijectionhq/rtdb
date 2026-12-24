@@ -9111,3 +9111,19 @@ verification/verus/decimal_coefficient/laws.rs	-	verus	keep	r-w1-core	What the b
 verification/verus/decimal_coefficient/laws.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
 verification/verus/decimal_coefficient/proof.rs	-	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
 verification/verus/decimal_coefficient/proof.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/coercion.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/value/src/calendar/civil_date.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/value/src/logical/time_unit.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/columnar/src/client_input.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/lang/src/cast.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/lang/src/functions/arithmetic.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/lang/src/series.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/native-api/src/transact.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/tx/src/transact/candidate.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/value/src/numeric.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/value/src/value.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+verification/verus/coercion/area.json	-	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+verification/verus/coercion/area.json	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+verification/verus/coercion/proof.rs	-	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+verification/verus/coercion/proof.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+verification/rtdb/shells/one-refusal.json	-	shell	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active

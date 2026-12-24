@@ -466,7 +466,7 @@ fn invalid(error: impl fmt::Display) -> Anomaly {
 }
 
 fn overflow() -> Anomaly {
-    Anomaly::from_code(crate::errors::EXPRESSION_OVERFLOW, "data exception - overflow error")
+    Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 /// Failure kind returned when parsing an unqualified SQL interval literal.

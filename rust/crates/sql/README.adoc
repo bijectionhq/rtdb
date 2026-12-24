@@ -480,6 +480,7 @@ SQL has signed integers only, and reads an unsigned cell that the native API sto
 A value above the signed range therefore has two answers: a query that selects the bare column over Flight SQL returns the stored value, and every expression, comparison, sort and text result reads the negative number.
 SQL does not refuse such a cell, because that would take a test of every cell and would leave a table with one of them unreadable.
 An unsigned value of that size in a parameter, a bulk ingest or an Arrow `COPY` is refused with `rtdb/unsigned-range`.
+A local timestamp outside the calendar, such as the largest count of seconds without a zone, is refused with `rtdb.value/invalid-date` in the same places, in a native write and where an expression computes it, so no comparison meets one.
 Store a number that can be larger than the signed range of its width as `DECIMAL`.
 
 == Inline XTQL

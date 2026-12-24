@@ -374,7 +374,9 @@ fn read_ipc_cell<T>(
 }
 
 fn scalar_value(cell: ArrowCell<'_>) -> Result<Value, Status> {
-    rtdb_columnar::read_value(cell.field, cell.array, cell.row).map_err(rtdb_wire::grpc::anomaly)
+    let value = rtdb_columnar::read_value(cell.field, cell.array, cell.row).map_err(rtdb_wire::grpc::anomaly)?;
+    rtdb_columnar::validate_local_times(&value).map_err(rtdb_wire::grpc::anomaly)?;
+    Ok(value)
 }
 
 fn literal(cell_value: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Value, Status> {

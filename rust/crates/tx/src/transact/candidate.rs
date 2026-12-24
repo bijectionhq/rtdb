@@ -1255,6 +1255,7 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
         if name == "_id" { continue; }
         validate_column(name)?;
         definition.schema.admit_value(name, cell)?;
+        rtdb_columnar::validate_local_times(cell)?;
         if definition.indexes.values().any(|index| index.column == *name && index.uses_byte_keys(&definition.schema)) {
             validate_index_key(name, cell)?;
         }

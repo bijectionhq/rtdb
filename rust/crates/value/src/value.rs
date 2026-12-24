@@ -4,6 +4,7 @@ use crate::{calendar_value::CalendarValue, numeric_list::NumericCell};
 use arrow_array::Array;
 use crate::{error::{Anomaly, Result}, id::{EntityId, Keyword}, list_value::{ListValue, ListView}, logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit}};
 use crate::calendar::{CalendarDate, CivilDate, DateUnit};
+use crate::coercion::{Entering, refusal};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -58,6 +59,13 @@ mod float64_bits {
 }
 
 impl Value {
+    /// A timestamp. A local one outside the calendar is refused, so that no comparison meets it: every part that computes or
+    /// reads a timestamp for a query makes it here.
+    pub fn timestamp(value: i64, unit: TimeUnit, timezone: Option<String>) -> Result<Self> {
+        if timezone.is_none() && let Some(refused) = refusal(Entering::LocalTime { ticks: value, unit }) { return Err(refused.into()); }
+        Ok(Self::Timestamp { value, unit, timezone })
+    }
+
     /// Preserves calendar days and unit, using physical storage only when that representation is lossless.
     /// Wide values remain calendar objects until an explicit object or expression admission boundary.
     pub fn calendar_date(date: CivilDate, unit: DateUnit) -> Self {

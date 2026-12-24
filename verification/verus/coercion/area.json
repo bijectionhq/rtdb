@@ -1,0 +1,143 @@
+{
+  "summary": "One judge says what is refused when a number or a local time enters a type, and why: an unsigned cell is refused exactly where the cast of its number is, a wider type refuses nothing more, and one local time is judged alike in every unit.",
+  "caller_sources": [
+    "rust/crates/columnar/src/client_input.rs",
+    "rust/crates/lang/src/cast.rs",
+    "rust/crates/lang/src/functions/arithmetic.rs",
+    "rust/crates/lang/src/series.rs",
+    "rust/crates/native-api/src/transact.rs",
+    "rust/crates/tx/src/transact/candidate.rs",
+    "rust/crates/value/src/numeric.rs",
+    "rust/crates/value/src/value.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::coercion::a_cell_is_refused_where_its_cast_is": "rust/crates/value/src/coercion.rs",
+    "proof::coercion::a_wider_type_admits_more": "rust/crates/value/src/coercion.rs",
+    "proof::coercion::one_time_is_refused_in_every_unit": "rust/crates/value/src/coercion.rs",
+    "proof::coercion::greatest": "rust/crates/value/src/coercion.rs",
+    "proof::coercion::refusal": "rust/crates/value/src/coercion.rs",
+    "proof::coercion::narrowed": "rust/crates/value/src/coercion.rs"
+  },
+  "controls": {
+    "a_cell_and_its_cast_differ": {
+      "defect": "An unsigned cell is judged by one bit more than its cast.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "find": "Entering::Unsigned { value, width } => if fits(value as int, width) { None }",
+          "replace": "Entering::Unsigned { value, width } => if value <= 2 * most(width) + 1 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "function": "a_cell_is_refused_where_its_cast_is",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wider_type_refuses_more": {
+      "defect": "The widest type holds less than the others.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "find": "        Width::W64 => 0x7fff_ffff_ffff_ffff,\n    }\n}\n\npub open spec fn fits(value: int, width: Width) -> bool { -most(width) - 1 <= value <= most(width) }",
+          "replace": "        Width::W64 => 0x7fff_ffff_ffff_ffff,\n    }\n}\n\npub open spec fn fits(value: int, width: Width) -> bool { -most(width) - 1 <= value <= most(width) && (width is W64 ==> value < 0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "function": "a_wider_type_admits_more",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_time_is_judged_by_its_count": {
+      "defect": "A local time is judged by its ticks, whatever they count.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "find": "{ ticks / units(unit) / 86_400 }",
+          "replace": "{ ticks / 86_400 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "function": "one_time_is_refused_in_every_unit",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_second_of_the_calendar_is_refused": {
+      "defect": "The last second that the calendar has is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "find": "ticks > GREATEST_LOCAL_SECOND",
+          "replace": "ticks >= GREATEST_LOCAL_SECOND"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_type_holds_one_value_less": {
+      "defect": "A byte holds no 127.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "find": "        Width::W8 => 0x7f,\n        Width::W16 => 0x7fff,\n        Width::W32 => 0x7fff_ffff,\n        Width::W64 => 0x7fff_ffff_ffff_ffff,\n    }\n}\n\n/// Why `entering` is refused, or nothing where it is admitted.\n#[cfg_attr",
+          "replace": "        Width::W8 => 0x7e,\n        Width::W16 => 0x7fff,\n        Width::W32 => 0x7fff_ffff,\n        Width::W64 => 0x7fff_ffff_ffff_ffff,\n    }\n}\n\n/// Why `entering` is refused, or nothing where it is admitted.\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "function": "greatest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_number_is_cut": {
+      "defect": "A number that does not fit is cut to a smaller one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "find": "        Some(why) => Err(why),",
+          "replace": "        Some(_) => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "function": "narrowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

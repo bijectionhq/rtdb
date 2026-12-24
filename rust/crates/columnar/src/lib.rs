@@ -35,7 +35,7 @@ mod values;
 mod values_funded;
 
 pub use cell::{ArrowCell, lendable_list_child};
-pub use client_input::{validate_client_columns, validate_client_parameters};
+pub use client_input::{validate_client_columns, validate_client_parameters, validate_local_times};
 pub use conform::{DeclaredBatch, DeclaredSchema, arrow_relayout_bound, conform_batch, event_relayout_bound, relayout_arrow_column, relayout_event_column};
 pub use decimal::{map_schema_fields, validate_projected_decimals};
 pub use entity_id::{EntityIdRef, read_entity_id, read_owned_entity_id};
