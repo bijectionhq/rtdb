@@ -17,6 +17,12 @@ use super::{
 };
 
 /// These feed envelopes include positions and evidence for the entire database.
+///
+/// The refusal also keeps a reader of labels from learning of an erase. The answer at the end of a feed does not tell it
+/// (`FeedEnd::Anew`), but three things that a feed does would. Whoever admits a reader of labels here closes all three first:
+/// 1. A `through` that the reader chooses finds the page at which the feed ends.
+/// 2. An opening with `holds_nothing` passes an erase and passes no lost history, so the two causes come apart.
+/// 3. An end at an erase takes a read, and an end at the floor takes none, so their times differ.
 pub fn require_feed_visibility(scope: &rtdb_value::labels::ReaderScope) -> Outcome<()> {
     if *scope != rtdb_value::labels::ReaderScope::Unrestricted {
         return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));

@@ -187,6 +187,24 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-copy-publication", law, original, (mutant,))
 
+    def test_feed_visibility_refusal_mutants(self):
+        for original, mutant in (
+            ("    if *scope != rtdb_value::labels::ReaderScope::Unrestricted {",
+             "    if false {"),
+            ("return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));",
+             "return Ok(());"),
+            ("/// 1. A `through` that the reader chooses finds the page at which the feed ends.\n",
+             ""),
+            ("/// 2. An opening with `holds_nothing` passes an erase and passes no lost history, so the two causes come apart.\n",
+             ""),
+            ("/// 3. An end at an erase takes a read, and an end at the floor takes none, so their times differ.\n",
+             ""),
+        ):
+            self.check_rejected_replacements(
+                "scoped-feed-frontier",
+                "a reader of labels is refused on every typed feed until the three side ways to an erase are closed",
+                original, (mutant,))
+
     def test_raw_change_feed_scope_mutants(self):
         for law, original, mutant in (
             ("native feed refuses before reading a cut",
