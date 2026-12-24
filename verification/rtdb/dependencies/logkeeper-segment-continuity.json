@@ -5,7 +5,7 @@
         "contract/src/recovery_cut.rs"
       ],
       "require": {
-        "a recovery cut names the segment and the policy that its fence was checked under": "let\\s+end:\\s+FenceEnd\\s+=\\s+self\\.checked_fence\\(fence,\\s+policy,\\s+None,\\s+identify,\\s+initial,\\s+check\\)\\?;\\s*(?:#\\[cfg\\(verus_keep_ghost\\)\\]\\s+proof(?:_decl)?!\\s+\\{(?:[^\\n]*\\}\\n|\\n(?:(?!        \\}\\n)[^\\n]*\\n)*        \\}\\n)\\s*)?SelectedCut::of\\(self\\.id,\\s+policy,\\s+end\\)"
+        "a recovery cut names the segment and the policy that its fence was checked under": "let\\s+end:\\s+FenceEnd\\s+=\\s+self\\.checked_fence\\(fence,\\s+policy,\\s+None,\\s+identify,\\s+initial,\\s+check\\)\\?;\\s*(?:#\\[cfg\\((?:verus_keep_ghost|all\\(verus_keep_ghost, not\\(feature = \"verus\"\\)\\))\\)\\]\\s+proof(?:_decl)?!\\s+\\{(?:[^\\n]*\\}\\n|\\n(?:(?!        \\}\\n)[^\\n]*\\n)*        \\}\\n)\\s*)?SelectedCut::of\\(self\\.id,\\s+policy,\\s+end\\)"
       }
     },
     {
@@ -73,7 +73,7 @@
         "net/src/transport/client.rs"
       ],
       "require": {
-        "the member zone is checked on every connection before sending": "let\\s+lease\\s+=\\s+timeout_at\\(deadline,\\s+self\\.channel\\(keeper,\\s+body\\.len\\(\\)\\)\\)\\s+\\.await\\s+\\.map_err\\(\\|_\\|\\s+TransportError::TimedOut\\)\\?\\?;\\s+certified\\(&lease,\\s+keeper,\\s+zone\\)\\?;\\s*(?://[^\\n]*\\s*)*let\\s+waiting\\s+=\\s+lease\\.sends\\(\\);\\s+let\\s+answer\\s+=\\s+timeout_at\\(deadline,\\s+exchange\\(&lease\\.session\\.sender,\\s+body\\.clone\\(\\)\\)\\)\\.await;",
+        "the member zone is checked on every connection before sending": "let\\s+lease\\s+=\\s+match\\s+timeout_at\\(deadline,\\s+self\\.channel\\(keeper,\\s+body\\.len\\(\\)\\)\\)\\.await\\s+\\{\\s+Ok\\(Ok\\(lease\\)\\)\\s+=>\\s+lease,\\s+Ok\\(Err\\(error\\)\\)\\s+=>\\s+return\\s+Came::Unsent\\(error\\),\\s+Err\\(_\\)\\s+=>\\s+return\\s+Came::Unsent\\(TransportError::TimedOut\\),\\s+\\};\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+certified\\(&lease,\\s+keeper,\\s+zone\\)\\s+\\{\\s+return\\s+Came::Unsent\\(error\\);\\s+\\}\\s*(?://[^\\n]*\\s*)*let\\s+waiting\\s+=\\s+lease\\.sends\\(\\);\\s+let\\s+answer\\s+=\\s+timeout_at\\(deadline,\\s+exchange\\(&lease\\.session\\.sender,\\s+body\\.clone\\(\\)\\)\\)\\.await;",
         "zone mismatch is a refused transport call": "fn\\s+certified\\(lease:\\s+&Lease,\\s+keeper:\\s+KeeperId,\\s+zone:\\s+Option<&Zone>\\)\\s+->\\s+Result<\\(\\),\\s+TransportError>\\s+\\{\\s+let\\s+certified:\\s+&Zone\\s+=\\s+&lease\\.session\\.zone;\\s+in_zone\\(certified,\\s+zone\\)\\.map_err\\(\\|member:\\s+&Zone\\|\\s+TransportError::ZoneMismatch\\s+\\{\\s+keeper,\\s+member:\\s+member\\.clone\\(\\),\\s+certified:\\s+certified\\.clone\\(\\),\\s+\\}\\)\\s+\\}"
       }
     },

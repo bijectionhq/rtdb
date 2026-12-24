@@ -14,7 +14,7 @@ default = []
 arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:base64", "dep:half"]
 # Cargo Verus checks this crate with its real dependencies. No other build turns it on. `vstd` is a dependency only in
 # the copy that `verification/verus_workspace.py` makes: named here, every clean machine would clone it.
-verus = []
+verus = ["logkeeper-law/verus"]
 
 [dependencies]
 arrow-array = { workspace = true, optional = true }

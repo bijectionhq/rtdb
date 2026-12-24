@@ -314,6 +314,7 @@ Auto Scaling then fails the running refresh, and starts none while the alarm las
 A retained instance of any zone does the same.
 It rolls nothing back, because more replacements would wait for the same thing.
 Find out what the keeper waits for, in its log or in `logkeeper_start_waits`, and start the refresh again once the alarm is over. A refresh replaces every keeper of its zone, also those that the last one replaced.
+The reason `clock` means that the clock of its host is more than ten minutes past the last time that its disk reserved, and that no other keeper told about the same time yet. Compare the clock with another source. If it is wrong, correct it. If it is right and the whole cell was stopped, start two keepers of the cell. If no other keeper can tell, say the true time on the host with `logkeeper clock --at`, as Logkeeper's operator guide shows.
 A keeper that does not serve within two hours is given up, and the group terminates its instance and starts another one.
 If that keeper never served, its host gives no permission, and the instance can be retained as below.
 The first instances of a new cell can start before the hook exists. They are in service at once.

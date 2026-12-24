@@ -251,7 +251,7 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append position matches the writer chain before the keeper can count toward its quorum": "let\\s+reply\\s+=\\s+reply\\.admitted\\(PortError::Unreachable,\\s+\\|accepted,\\s+stamp\\|\\s+\\{\\s+let\\s+\\(count,\\s+read\\)\\s+=\\s+ends::index\\(ends\\.ends\\(\\)\\);\\s+stamp\\.verifies_append_reply\\(\\s+&self\\.segment,\\s+lane,\\s+accepted,\\s+count,\\s+read,\\s+self\\.verifier\\.now\\(\\),\\s+\\)\\s+\\}\\);\\s+match\\s+reply::keep\\(&mut\\s+pipeline\\.entries,\\s+self\\.segment\\.id,\\s+request,\\s+reply,\\s+degrades\\)\\s+\\{"
+        "an append position matches the writer chain before the keeper can count toward its quorum": "let\\s+reply\\s+=\\s+reply\\.admitted\\(PortError::Unreachable,\\s+\\|accepted,\\s+stamp\\|\\s+\\{\\s+let\\s+\\(count,\\s+read\\)\\s+=\\s+ends::index\\(ends\\.ends\\(\\)\\);\\s+stamp\\.verifies_append_reply\\(\\s+&self\\.segment,\\s+lane,\\s+accepted,\\s+count,\\s+read,\\s+self\\.verifier\\.now\\(\\),\\s+\\)\\s+\\}\\);\\s+match\\s+reply::keep\\(&mut\\s+pipeline\\.entries,\\s+self\\.segment\\.id,\\s+request,\\s+reply\\)\\s+\\{"
       }
     },
     {
@@ -275,7 +275,7 @@
         "src/writer/reply.rs"
       ],
       "require": {
-        "a reply is recorded only at the open entry that it answers": "match\\s+queue::locate\\(entries,\\s+segment,\\s+request\\)\\s+\\{\\s+Location::Foreign\\s+=>\\s+Kept::Foreign,\\s+Location::Retired\\s+=>\\s+Kept::Retired\\(reply\\),\\s+Location::Open\\(index\\)\\s+=>\\s+\\{\\s+#\\[cfg\\(verus_keep_ghost\\)\\]\\s+proof!\\s+\\{\\s+assert\\(asks_at\\(segment,\\s+request,\\s+entries@,\\s+index\\)\\);\\s+\\}\\s+if\\s+reply\\.lane\\s+>=\\s+queue::asked\\(&entries\\[index\\]\\)\\s+\\{\\s+return\\s+Kept::Foreign;\\s+\\}\\s+let\\s+lost\\s+=\\s+degrades\\(&reply\\.answer,\\s+entries\\[index\\]\\.expected\\.last\\(\\)\\);\\s+record\\(entries,\\s+index,\\s+reply\\);"
+        "a reply is recorded only at the open entry that it answers": "match\\s+queue::locate\\(entries,\\s+segment,\\s+request\\)\\s+\\{\\s+Location::Foreign\\s+=>\\s+Kept::Foreign,\\s+Location::Retired\\s+=>\\s+Kept::Retired\\(reply\\),\\s+Location::Open\\(index\\)\\s+=>\\s+\\{\\s+#\\[cfg\\(verus_keep_ghost\\)\\]\\s+proof!\\s+\\{\\s+assert\\(asks_at\\(segment,\\s+request,\\s+entries@,\\s+index\\)\\);\\s+\\}\\s+if\\s+reply\\.lane\\s+>=\\s+queue::asked\\(&entries\\[index\\]\\)\\s+\\{\\s+return\\s+Kept::Foreign;\\s+\\}\\s+record\\(entries,\\s+index,\\s+reply\\);\\s+Kept::Open"
       }
     },
     {
@@ -356,7 +356,7 @@
         "contract/src/member_votes.rs"
       ],
       "require": {
-        "an append accepts only an open signed endpoint from the addressed lane with zero nonce": "(?s)if lane >= members\\.len\\(\\) \\|\\| self\\.accepted\\.0 != observed\\.0 \\|\\| !matches!\\(self\\.state, PositionState::Open\\) \\{\\s*return false;\\s*\\}\\s*if !logkeeper_law::stamp_in_ends\\(\\s*self\\.accepted\\.0, &self\\.chain, count, read,\\s*#\\[cfg\\(verus_keep_ghost\\)\\] ends,\\s*\\) \\{\\s*return false;\\s*\\}\\s*let one = &members\\[lane\\.\\.lane\\+1\\];.*?self\\.certified_member\\(id, one, base, cutoff, Some\\(&ZERO_NONCE\\), check\\)"
+        "an append accepts only an open signed endpoint from the addressed lane with zero nonce": "(?s)if lane >= members\\.len\\(\\) \\|\\| self\\.accepted\\.0 != observed\\.0 \\|\\| !matches!\\(self\\.state, PositionState::Open\\) \\{\\s*return false;\\s*\\}\\s*(?://[^\\n]*\\s*)*(?:#\\[cfg\\(all\\(verus_keep_ghost, feature = \"verus\"\\)\\)\\]\\s*let ends = verus_exec_expr! \\{ Ghost\\(arbitrary\\(\\)\\) \\};\\s*)?if !logkeeper_law::stamp_in_ends\\(\\s*self\\.accepted\\.0, &self\\.chain, count, read,\\s*#\\[cfg\\(verus_keep_ghost\\)\\] ends,\\s*\\) \\{\\s*return false;\\s*\\}\\s*let one = &members\\[lane\\.\\.lane\\+1\\];.*?self\\.certified_member\\(id, one, base, cutoff, Some\\(&ZERO_NONCE\\), check\\)"
       }
     },
     {

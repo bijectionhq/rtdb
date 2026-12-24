@@ -249,7 +249,7 @@ class LogkeeperShellTests(ShellCase):
             ("no recovery source can be selected from a minority",
              "if self.quorum { self.source } else { None }", "self.source"),
             ("the member zone is checked on every connection before sending",
-             "certified(&lease, keeper, zone)?;\n", "\n"),
+             "if let Err(error) = certified(&lease, keeper, zone) {\n            return Came::Unsent(error);\n        }\n", "\n"),
             ("zone mismatch is a refused transport call",
              "in_zone(certified, zone)", "in_zone(certified, None)"),
             ("a member is elsewhere exactly when its zone is not the certified one",

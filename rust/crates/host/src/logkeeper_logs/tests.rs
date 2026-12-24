@@ -201,10 +201,36 @@ fn keeper_hint_publication_requires_native_ipv6_endpoints() {
     }
 }
 
+/// Hints of which one object can go missing, as a damaged or restored store loses it.
+struct LosingHints {
+    kept: keyhome::MemoryKeyBucket,
+    lost: std::sync::OnceLock<String>,
+}
+
+impl logkeeper::Objects for LosingHints {
+    fn get<'a>(
+        &'a self,
+        path: &'a str,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper_proto::Tag)>, logkeeper_proto::RegisterError>> {
+        if self.lost.get().is_some_and(|lost| lost == path) {
+            return Box::pin(async { Ok(None) });
+        }
+        self.kept.get(path)
+    }
+
+    fn put_if<'a>(
+        &'a self,
+        path: &'a str,
+        bytes: Bytes,
+        condition: logkeeper::Condition,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
+        self.kept.put_if(path, bytes, condition)
+    }
+}
+
 #[tokio::test]
 async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone() {
     use logkeeper_proto::{HintBucket, hint_members_key};
-    use logkeeper_proto::Bucket as _;
     let objects = keyhome::MemoryKeyBucket::new("logkeeper");
     let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
     let far = now + 60_000;
@@ -224,7 +250,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     index_hint(&objects, "other", &foreign, now, &mut NamedBuckets::default()).await.unwrap();
     logkeeper::Objects::put_if(&objects, "hint/cell/euw1-az1/b/stray", Bytes::from_static(b"not a hint"), logkeeper::Condition::Absent).await.unwrap();
 
-    let objects = Arc::new(objects);
+    let objects = Arc::new(LosingHints { kept: objects, lost: std::sync::OnceLock::new() });
     let directory = directory_over(objects.clone(), ["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned));
     let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms());
     let (cell, own) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
@@ -242,7 +268,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     }
 
     let root = hint_members_key("cell", &logkeeper_contract::Zone::new("euw1-az1").unwrap(), HintBucket::ROOT);
-    objects.lose(&root);
+    objects.lost.set(root).unwrap();
     assert_eq!(tier.refresh_keepers().await, Err(Refusal::Corrupted),
         "a provisioned zone root the store answers absent fails the refresh, never reads as an empty zone");
 }
