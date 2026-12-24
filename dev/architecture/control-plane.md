@@ -1215,7 +1215,7 @@ An ordered drop is refused while the database owes owner counters (`rtdb.multi/t
 The question comes before the suspension is marked, so the caller can resume the database, settle the counters and order the drop again.
 A counter that the caller parks or retires is no longer owed.
 Owed counters are reported, and they never decide over a deletion for good. The order can say that they are given up (`owed_counters_abandoned`, kept as `DropRecord.counters.abandoned`), and then nothing about them refuses it.
-Without that statement a drop is refused only if the counters were read and one is owed, or if the read failed for a reason that passes: busy, unavailable or a moved head.
+Without that statement a drop is refused only if the counters were read and one is owed, or if the read failed in any way that does not say that the history is lost or damaged. An order can always be repeated with the statement.
 Any other failed read goes on with a warning. So does a database that no writer can open, parked or not, that is quarantined, or whose suspension carries the mark already.
 The answer tells how many were lost (`Dropped.owner_counters_lost`), and leaves the number out where nobody could count them. The disposal of a fence rebuild always gives them up.
 A retry of a counter waits at most one hour. After a change of the writer a counter that was tried can be retired or parked at once.

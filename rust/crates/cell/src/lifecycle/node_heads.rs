@@ -79,7 +79,8 @@ impl NodeHeads {
     }
 
     /// How many owner counters `db` owes at `version`. `None` where nobody can tell or deliver them any more: no writer opens the
-    /// head, or its history can not be read. An error is one that passes, so only then may a Drop wait for the answer.
+    /// head, or its history is lost or damaged. After any other error the count is still not known, and a Drop has to say that it
+    /// gives the counters up.
     async fn owed_counters(&self, db: Db, version: u64, ledgers: LedgerReads<'_>) -> Result<Option<u64>> {
         let told = async {
             if self.heads.never_opens(db, version, ledgers).await? { return Ok(None); }

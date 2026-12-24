@@ -8,7 +8,7 @@ use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
 use rtdb_store::register::Db;
 use rtdb_lineage::lineage::ChildBirth;
-use rtdb_value::error::{Anomaly, AnomalyCategory, ConflictKind, Kind, MovedHead, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, MovedHead, NotFoundKind, Result};
 
 use super::{Seats, head_moved};
 use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
@@ -18,11 +18,11 @@ fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected:
     line.version(observed.head.value.recorded()).is_ok_and(|version| version == expected).then_some(observed.cut)
 }
 
-/// Whether a read of the owner counters failed for a reason that passes: a Drop that needs the answer then waits. Any other
-/// failure would come again, and a Drop never waits for ever for an answer that nobody can give.
+/// Whether a later read of the owner counters can still answer. It can not where the failure says that the history is lost or
+/// damaged. Every other failure refuses a Drop that does not give the counters up, also one that lasts, as wrong credentials of
+/// the store do. The order can be repeated with that statement, so no such failure keeps a database from its end.
 pub(in crate::lifecycle) fn can_pass(kind: &Kind) -> bool {
-    matches!(kind.category(), AnomalyCategory::Busy | AnomalyCategory::Unavailable)
-        || matches!(kind, Kind::Conflict(ConflictKind::HeadMoved))
+    !matches!(kind, Kind::Fault(_) | Kind::NotFound(NotFoundKind::MissingObject))
 }
 
 pub(in crate::lifecycle) fn counters_pending(db: Db) -> Anomaly {
@@ -199,15 +199,19 @@ mod tests {
     use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, HeadVersion, Lsn, RootBasis, Versioned};
 
     #[test]
-    fn a_drop_waits_for_its_counters_only_where_the_failure_passes() {
-        use rtdb_value::error::{BusyKind, FaultKind, NotFoundKind, UnavailableKind};
+    fn a_drop_loses_its_counters_unasked_only_where_their_history_is_lost_or_damaged() {
+        use rtdb_value::error::{BusyKind, FaultKind, UnavailableKind};
 
-        for passes in [Kind::Busy(BusyKind::Busy), Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Conflict(ConflictKind::HeadMoved)] {
+        for passes in [Kind::Busy(BusyKind::Busy), Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Conflict(ConflictKind::HeadMoved),
+            Kind::Conflict(ConflictKind::Conflict)]
+        {
             assert!(can_pass(&passes), "{passes:?}");
+        }
+        for refused in [rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_FORBIDDEN, rtdb_log::errors::REFUSED_NOT_FOUND] {
+            assert!(can_pass(&refused.kind), "{refused:?}");
         }
         for lasts in [
             Kind::Fault(FaultKind::Internal), Kind::Fault(FaultKind::CorruptObject), Kind::NotFound(NotFoundKind::MissingObject),
-            Kind::Conflict(ConflictKind::Conflict),
         ] {
             assert!(!can_pass(&lasts), "{lasts:?}");
         }
