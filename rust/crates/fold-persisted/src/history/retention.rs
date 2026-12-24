@@ -62,15 +62,6 @@ impl Retention {
         Duration::from_micros(readable_window::readable_window_micros(self.window_micros))
     }
 
-    pub fn check_store_purge_retention(&self) -> Result<()> {
-        // Scoped holds use projected bases with a different version line.
-        if !self.scoped.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::PURGE_RETENTION,
-                "A scoped hold still retains history"));
-        }
-        Ok(())
-    }
-
     /// Folds a raise of the history floor to `raised`, which must lie above the floor raised last at both its position
     /// and its time: a raise is monotone, and the writer appends none that would not raise.
     pub(crate) fn raise_floor(&mut self, raised: RaisedFloor) -> Result<()> {
