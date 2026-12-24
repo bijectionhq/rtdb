@@ -6,7 +6,6 @@
 //! so the catalog has one canonical name per callable.
 
 use arrow_array::{BinaryArray, FixedSizeBinaryArray, StringArray, types::Int32Type};
-use regex::RegexBuilder;
 use rtdb_columnar::{ChargedColumn, FundedBinaryBuilder, FundedColumnBuilder, FundedStringBuilder};
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -20,8 +19,6 @@ use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, Resul
 use crate::context::EvalContext;
 use crate::kernel::{Kernel, Operand, RowFn};
 use crate::volatility::Volatility;
-
-const REGEX_SIZE_LIMIT: usize = 10 << 20;
 
 fn is_null(v: &Value) -> bool {
     matches!(v, Value::Null | Value::Undefined)
@@ -609,19 +606,6 @@ fn eval_format(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Utf8(out))
 }
 
-fn compile_like_regex(pattern: &str, escape: Option<char>, case_insensitive: bool) -> Result<regex::Regex> {
-    let re = crate::regex::like_pattern(pattern, escape, case_insensitive)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PATTERN, "LIKE pattern ends with a dangling escape"))?;
-    RegexBuilder::new(&re)
-        .dot_matches_new_line(true)
-        .case_insensitive(case_insensitive)
-        .size_limit(REGEX_SIZE_LIMIT)
-        .build()
-        .map_err(|e| {
-            Anomaly::from_code(crate::errors::REGEX_LIMIT, e.to_string())
-        })
-}
-
 fn eval_like_impl(args: &[Value], case_insensitive: bool, ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) {
         return Ok(Value::Null);
@@ -646,8 +630,10 @@ fn eval_like_impl(args: &[Value], case_insensitive: bool, ctx: &EvalContext<'_>)
         }
         _ => return Err(str_err("LIKE escape must be text")),
     };
-    let re = compile_like_regex(pat, escape, case_insensitive)?;
-    Ok(Value::Bool(re.is_match(text)))
+    let mut patterns = crate::like::LikePatterns::new(escape, case_insensitive, ctx.allocation);
+    let program = patterns.compiled(pat)?
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PATTERN, "LIKE pattern ends with a dangling escape"))?;
+    Ok(Value::Bool(program.is_match(text)))
 }
 
 fn eval_like(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {

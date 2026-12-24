@@ -1613,9 +1613,13 @@ mod tests {
     }
 
     impl World {
-        fn new() -> Self {
+        fn new() -> Self { Self::with_keepers(3) }
+
+        /// `keepers` keepers in three zones. A new segment needs one in each zone, so with three of them no takeover
+        /// succeeds while one is stopped.
+        fn with_keepers(keepers: u128) -> Self {
             let cell = logkeeper_contract::CellId::new("cell").unwrap();
-            let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
+            let keepers = logkeeper_testkit::MemoryKeepers::new(keepers, 3, 1_000).in_cell(cell.clone()).unwrap();
             let keys = Arc::new(logkeeper_testkit::MemorySegmentKeys::new());
             keepers.read_keys(keys.copies());
             Self {
@@ -2216,8 +2220,9 @@ mod tests {
     }
 
     /// A database with a hot segment and its writer.
-    async fn hot() -> (World, Db, DatabaseLog, Box<dyn logkeeper_contract::Writer>) {
-        let world = World::new();
+    async fn hot() -> (World, Db, DatabaseLog, Box<dyn logkeeper_contract::Writer>) { hot_in(World::new()).await }
+
+    async fn hot_in(world: World) -> (World, Db, DatabaseLog, Box<dyn logkeeper_contract::Writer>) {
         let db = Db(uuid::Uuid::from_u128(21));
         let log = world.log(1).database(db.0);
         let born = log.create(Bytes::new()).await.unwrap();
@@ -2769,20 +2774,36 @@ mod tests {
         assert!(disputed.selected().await.2.unwrap().reseals(&honest));
     }
 
-    /// Nobody reported an equivocation, and the next node meets the rival batches while it takes the database over. It
-    /// refuses with evidence that raises an incident, the head stays unmarked, and the takeover succeeds without keeper 1.
+    /// Nobody reported an equivocation, and the next node meets a rival batch with other records while it takes the database
+    /// over. It refuses with evidence that raises an incident, the head stays unmarked, and the takeover succeeds without the
+    /// keeper that holds the rival.
     #[tokio::test(start_paused = true)]
     async fn a_takeover_over_rival_batches_is_an_incident_and_marks_nothing() {
-        use logkeeper_contract::KeeperId;
+        use logkeeper_contract::{NodeId, Record, chain_base, chain_step, plain_root};
+        use logkeeper_proto::{SegReply, SegRequest};
         use crate::lifecycle::incident::{contradicts, raised::Raised, report_contradicted_fence};
 
         let (raised, _watch) = Raised::watch();
-        let (world, db, log, writer) = hot().await;
+        let (world, db, log, writer) = hot_in(World::with_keepers(6)).await;
         let segment = writer.segment().clone();
-        world.keepers.forge_appends(segment.id, world.writer_key(&segment), &[KeeperId(1)]);
+        let [deceived, _, silent] = segment.genesis.members.as_slice() else { panic!("a segment has three members") };
+        world.keepers.cut([1; 32], deceived.keeper, true);
         writer.send(Lsn(1), vec![frame(writer.as_ref(), 1), frame(writer.as_ref(), 2)]).unwrap().await.unwrap();
         drop(writer);
-        world.keepers.stop(KeeperId(3));
+        world.keepers.cut([1; 32], deceived.keeper, false);
+
+        // The thief signs two other records with the writer's key, for the one keeper that has none.
+        let records: Vec<Record> = [7, 8].map(|byte| Record::plain(vec![byte; 64], [byte; 32])).into();
+        let base = chain_base(segment.id);
+        let chain = records.iter().fold(base, |chain, record| chain_step(&chain, record));
+        let root = plain_root(Lsn(1), records.iter().map(|record| record.plain_commit)).unwrap();
+        let seal = BatchSeal::sign_batch(&world.writer_key(&segment), segment.id, Lsn(2), Lsn(0), base, chain, root, Lsn(0));
+        let forged = SegRequest::Append { max_wall_us: None, segment: segment.id, at: Lsn(1), records, seal };
+        let thief = world.keepers.port([1; 32], NodeId(1), world.cell.clone(), world.pool.clone());
+        let taken = thief.call_member(deceived, forged).await.unwrap();
+        assert!(matches!(taken, SegReply::Accepted { accepted: Lsn(2), .. }), "{taken:?}");
+
+        world.keepers.stop(silent.keeper);
         Disputed::silence().await;
         let before = log.head().await.unwrap();
         for _ in 0..2 {
@@ -2801,8 +2822,8 @@ mod tests {
         }
         assert_eq!(log.head().await.unwrap(), before);
 
-        world.keepers.restart(KeeperId(3));
-        world.keepers.stop(KeeperId(1));
+        world.keepers.restart(silent.keeper);
+        world.keepers.stop(deceived.keeper);
         Disputed::silence().await;
         let Sealed::Hot { head, .. } = world.log(2).database(db.0).seal_hot_at(before.version).await.unwrap() else { panic!() };
         assert_eq!(head.value.recorded(), Lsn(2));
@@ -2810,6 +2831,23 @@ mod tests {
             report_contradicted_fence(db, &before.value, &passing);
             assert!(raised.take().is_empty(), "{passing:?} is no incident");
         }
+    }
+
+    /// The thief signs the writer's own records in two batches. The history is the same, so a takeover that hears only that
+    /// keeper and one of the writer's keeps every record.
+    #[tokio::test(start_paused = true)]
+    async fn a_takeover_over_the_same_records_in_other_batches_keeps_them() {
+        let (world, db, log, writer) = hot_in(World::with_keepers(6)).await;
+        let segment = writer.segment().clone();
+        let [deceived, _, silent] = segment.genesis.members.as_slice() else { panic!("a segment has three members") };
+        world.keepers.forge_appends(segment.id, world.writer_key(&segment), &[deceived.keeper]);
+        writer.send(Lsn(1), vec![frame(writer.as_ref(), 1), frame(writer.as_ref(), 2)]).unwrap().await.unwrap();
+        drop(writer);
+        world.keepers.stop(silent.keeper);
+        Disputed::silence().await;
+        let before = log.head().await.unwrap();
+        let Sealed::Hot { head, .. } = world.log(2).database(db.0).seal_hot_at(before.version).await.unwrap() else { panic!() };
+        assert_eq!(head.value.recorded(), Lsn(2));
     }
 
     /// The stolen key's batch reached the quorum. The End names it, and the incident still names the writer's send.

@@ -2,7 +2,7 @@
 //!
 //! `rtdb-eval` sits above `rtdb-plan` and `rtdb-lang` and owns:
 //! - [`Program::bind`]: binds a typed `Expr` and input `Schema` into `Lowered | RowOnly` nodes
-//!   with lazy run-constant slot assignment (M12b) and per-program regex compilation.
+//!   with lazy run-constant slot assignment (M12b) and per-program compilation of `LIKE` patterns.
 //! - [`ProgramRun`]: single-owner transient runner over `ColumnBatch` returning `ChargedColumn`,
 //!   with lazy run-constant memoisation (`Slot::{Pending, Ready}`, errors uncached) and
 //!   short-circuiting active-row-mask selection.
@@ -17,7 +17,6 @@
 pub mod fold;
 pub mod parameters;
 pub mod program;
-pub mod regex_cache;
 pub mod run;
 mod row_mask;
 pub mod selection;
@@ -28,7 +27,6 @@ pub use parameters::{ParameterValues, Parameters};
 pub use program::{
     LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, is_compute_expr,
 };
-pub use regex_cache::{REGEX_SIZE_LIMIT, compile_like_pattern};
 pub use run::{ExpressionRow, ProgramRun, RowInput};
 pub use row_mask::RowMask;
 pub use selection::SelectionNode;

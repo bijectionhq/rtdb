@@ -8,9 +8,8 @@
 //! - Every constant subtree whose volatility is at most `Volatility::Stable` (including inside
 //!   conditional selection branches) receives a [`RunConstSlot`] for lazy memoisation on first reach.
 
-use regex::Regex;
 use rtdb_lang::{
-    CastPlan, ComputeDispatch, FunctionCatalog, ScalarId, Selected, Volatility,
+    CastPlan, ComputeDispatch, FunctionCatalog, ScalarId, Selected, Volatility, like::LikeProgram,
 };
 use rtdb_plan::{
     BinaryOp, ColumnId, Expr, Schema, SubscriptBase, UnaryOp, parameters::ParameterIndex,
@@ -22,7 +21,6 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::regex_cache::compile_like_pattern;
 use crate::selection::SelectionNode;
 
 /// The overloads for the admitted operand types, including nullable and union legs.
@@ -116,7 +114,7 @@ pub struct RunConstSlot(pub usize);
 /// Compiled or dynamic pattern for `LIKE` / `ILIKE` evaluation.
 #[derive(Clone, Debug)]
 pub enum LikePattern {
-    Compiled(Regex),
+    Compiled(LikeProgram),
     Dynamic(Box<ProgramNode>),
 }
 
@@ -334,6 +332,11 @@ pub fn is_compute_expr(_expr: &Expr) -> bool {
     true
 }
 
+/// Refuses a `LIKE` pattern whose last character escapes nothing.
+pub(crate) fn dangling_escape() -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_ESCAPE_SEQUENCE, "LIKE pattern ends with a dangling escape character")
+}
+
 fn program_size_error() -> Anomaly {
     Anomaly::from_code(crate::errors::PROGRAM_SIZE, "Bound program exceeds addressable memory")
 }
@@ -410,8 +413,8 @@ fn node_retained_bytes(node: &ProgramNode) -> Result<usize> {
                         .checked_add(node_retained_bytes(input)?)
                         .ok_or_else(program_size_error)?;
                     match pattern {
-                        LikePattern::Compiled(_) => {
-                            bytes = bytes.checked_add(256).ok_or_else(program_size_error)?;
+                        LikePattern::Compiled(program) => {
+                            bytes = bytes.checked_add(program.retained_bytes()).ok_or_else(program_size_error)?;
                         }
                         LikePattern::Dynamic(p) => {
                             bytes = bytes
@@ -993,7 +996,7 @@ impl<'a> ProgramBinder<'a> {
                 let (input, inf) = self.bind_node(inner)?;
                 let (pat, pat_facts) = match pattern.as_ref() {
                     Expr::Literal(Value::Utf8(text)) => {
-                        let compiled = compile_like_pattern(text, *escape, *case_insensitive)?;
+                        let compiled = LikeProgram::new(text, *escape, *case_insensitive).ok_or_else(dangling_escape)?;
                         (
                             LikePattern::Compiled(compiled),
                             NodeFacts {

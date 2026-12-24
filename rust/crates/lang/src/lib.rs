@@ -26,6 +26,7 @@ pub mod env;
 pub mod functions;
 pub mod kernel;
 pub mod lift;
+pub mod like;
 pub mod pg_catalog;
 pub mod regex;
 pub mod series;

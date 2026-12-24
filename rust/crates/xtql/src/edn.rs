@@ -296,15 +296,22 @@ fn numeric_token(value: &str) -> bool {
     value.chars().next().and_then(rtdb_value::decimal_text::decimal_digit).is_some()
 }
 
+/// The most digits of an exact number. The time to read one grows with the square of its digits.
+const MAX_DIGITS: usize = 1024;
+const TOO_LONG: &str = "An exact number has at most 1024 digits";
+
 fn parse_number(value: &str) -> std::result::Result<EdnKind, &'static str> {
     if !value.is_ascii() { return Err("Invalid numeric literal"); }
     if let Some(value) = value.strip_suffix('M') {
+        if value.len() > MAX_DIGITS { return Err(TOO_LONG); }
         if rtdb_value::decimal_text::decimal_text_scale(value).is_err() { return Err("Invalid decimal literal"); }
         return Ok(EdnKind::Decimal(value.into()));
     }
     if let Some(value) = value.strip_suffix('N') { return Ok(EdnKind::BigInteger(integer_token(value)?.to_string())); }
-    if let Ok(parsed) = integer_token(value) {
-        return Ok(match parsed.to_i64() { Some(value) => EdnKind::Integer(value), None => EdnKind::BigInteger(parsed.to_string()) });
+    match integer_token(value) {
+        Ok(parsed) => return Ok(match parsed.to_i64() { Some(value) => EdnKind::Integer(value), None => EdnKind::BigInteger(parsed.to_string()) }),
+        Err(TOO_LONG) => return Err(TOO_LONG),
+        Err(_) => {}
     }
     if let Some((numerator, denominator)) = value.split_once('/') {
         return parse_ratio(numerator, denominator);
@@ -318,6 +325,7 @@ fn parse_ratio(numerator: &str, denominator: &str) -> std::result::Result<EdnKin
     if unsigned.is_empty() || denominator.is_empty() || !unsigned.bytes().chain(denominator.bytes()).all(|byte| byte.is_ascii_digit()) {
         return Err("Invalid ratio literal");
     }
+    if unsigned.len().max(denominator.len()) > MAX_DIGITS { return Err(TOO_LONG); }
     let numerator = numerator.parse::<BigInt>().map_err(|_| "Invalid ratio numerator")?;
     let denominator = denominator.parse::<BigInt>().map_err(|_| "Invalid ratio denominator")?;
     if denominator.is_zero() { return Err("Ratio denominator is zero"); }
@@ -355,6 +363,7 @@ fn integer_token(value: &str) -> std::result::Result<BigInt, &'static str> {
         else if let Some(octal) = unsigned.strip_prefix('0').filter(|octal| !octal.is_empty()) { (octal, 8) }
         else { (unsigned, 10) };
     if digits.is_empty() || !digits.chars().all(|ch| ch.is_ascii_alphanumeric() && ch.to_digit(radix).is_some()) { return Err("Invalid integer literal"); }
+    if digits.len() > MAX_DIGITS { return Err(TOO_LONG); }
     let parsed = BigInt::parse_bytes(digits.as_bytes(), radix).ok_or("Invalid integer literal")?;
     Ok(if negative { -parsed } else { parsed })
 }
@@ -375,6 +384,18 @@ fn same_form(left: &Edn, right: &Edn) -> bool {
 mod credit_tests {
     use super::*;
     use rtdb_budget::{credit::Credit, memory::MemoryBudget};
+
+    #[test]
+    fn an_exact_number_has_a_limit_on_its_digits() {
+        let digits = |count: usize| "9".repeat(count);
+        for number in [digits(1024), digits(1024) + "N", digits(1023) + "M", format!("0x{}", "e".repeat(1024)), format!("{}/7", digits(1024))] {
+            assert!(parse_number(&number).is_ok(), "{number}");
+        }
+        for number in [digits(1025), digits(1025) + "N", digits(1025) + "M", format!("0x{}", "e".repeat(1025)), format!("{}/7", digits(1025)), format!("1/{}", digits(1025))] {
+            assert_eq!(parse_number(&number).err(), Some(TOO_LONG), "{number}");
+        }
+        assert!(matches!(parse_number(&format!("0.{}", digits(2000))), Ok(EdnKind::Float(_))));
+    }
 
     #[test]
     fn read_in_charges_credit_and_refuses_when_budget_is_exhausted() {

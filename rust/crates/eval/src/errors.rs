@@ -30,10 +30,6 @@ pub const INVALID_ESCAPE_SEQUENCE: Code = Code::new(
     "rtdb.lang/invalid-escape-sequence",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_REGEX: Code = Code::new(
-    "rtdb.lang/invalid-regex",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const PARAMETER_SIZE: Code = Code::new(
     "rtdb.query/parameter-size",
     Kind::Incorrect(IncorrectKind::Invalid),

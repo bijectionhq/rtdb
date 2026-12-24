@@ -47,6 +47,7 @@ Use SQL `PERCENTILE_CONT` or `PERCENTILE_DISC` with `WITHIN GROUP` for the order
 The XTQL planner reports an invalid expression for these calls.
 
 The native scalar registry covers a subset of JVM functions, casts, temporal operations and collection operations.
+An exact number has at most 1024 digits, and each part of a constant ratio at most 16384 bits. A longer one is refused with that limit.
 Reader evaluation, reader conditionals, automatic namespace aliases, unreadable Java objects and regex objects are outside the native text surface.
 The host executes the resulting logical plan through the shared query engine.
 See link:../sql/tests/inline_xtql.rs[SQL integration examples] and link:tests/contracts.rs[query plan tests].
