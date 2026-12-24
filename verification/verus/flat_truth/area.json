@@ -233,6 +233,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_scan_of_a_page_forgets_its_rows": {
+      "defect": "The scan against a constant gives no word for any row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "find": "    let words = decided_words(cells.len(), pack, pulse);\n    words\n",
+          "replace": "    let words = decided_words(cells.len(), pack, pulse);\n    Ok(Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "function": "integers_against",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_of_two_columns_forgets_its_rows": {
+      "defect": "The scan of two columns gives no word for any row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "find": "    let words = decided_words(left.len(), pack, pulse);\n    words\n",
+          "replace": "    let words = decided_words(left.len(), pack, pulse);\n    Ok(Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/flat_scan.rs",
+          "function": "integers_beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_constant_on_the_left_is_read_as_it_stands": {
+      "defect": "The law keeps the operator of a comparison whose sides are exchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "find": "    let out = flat_truth::mirrored(relation);\n",
+          "replace": "    let out = relation;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "function": "a_constant_on_the_left_mirrors",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_negated_comparison_keeps_its_operator": {
+      "defect": "The law reads a negated comparison as the comparison.",
+      "mutate": [
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "find": "    let out = flat_truth::negated(relation);\n",
+          "replace": "    let out = relation;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "function": "a_negated_comparison_is_the_negation",
+          "category": "precondition not satisfied"
+        }
+      ]
     }
   }
 }
