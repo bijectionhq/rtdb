@@ -1,0 +1,302 @@
+{
+  "summary": "The order of dates, local timestamps and instants. A reading that its zone skipped stands just before the transition and ties with no instant, any other reading stands where its zone puts it, and a day at its midnight in UTC. Two of them tie exactly when they have one place, which is what a hash reads. A count of ticks becomes nanoseconds without loss.",
+  "caller_sources": [
+    "rust/crates/value/src/order.rs",
+    "rust/crates/value/src/logical.rs",
+    "rust/crates/value/src/instant_text.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::local_time::instants": "rust/crates/value/src/order/local_time.rs",
+    "proof::local_time::day_instant": "rust/crates/value/src/order/local_time.rs",
+    "proof::local_time::TimePlace::at": "rust/crates/value/src/order/local_time.rs",
+    "proof::local_time::TimePlace::of_day": "rust/crates/value/src/order/local_time.rs",
+    "proof::local_time::LocalTime::instant": "rust/crates/value/src/order/local_time.rs",
+    "proof::local_time::LocalTime::cmp_instant": "rust/crates/value/src/order/local_time.rs",
+    "proof::local_time::LocalTime::place": "rust/crates/value/src/order/local_time.rs",
+    "proof::instant::Instant::seconds": "rust/crates/value/src/instant_text/instant.rs",
+    "proof::instant::Instant::nanos": "rust/crates/value/src/instant_text/instant.rs",
+    "proof::instant::Instant::counts_its_nanoseconds": "rust/crates/value/src/instant_text/instant.rs",
+    "proof::time_unit::nanos": "rust/crates/value/src/logical/time_unit.rs",
+    "proof::laws::instants_order_as_time": "verification/verus/time_order/laws.rs",
+    "proof::laws::a_day_is_its_midnight": "verification/verus/time_order/laws.rs",
+    "proof::laws::a_tie_is_one_place": "verification/verus/time_order/laws.rs",
+    "proof::laws::a_place_keeps_the_order_of_instants": "verification/verus/time_order/laws.rs"
+  },
+  "controls": {
+    "nanoseconds_do_not_order": {
+      "defect": "Two instants of one second tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "        scalar_order::integers(left.nanos() as i128, right.nanos() as i128),",
+          "replace": "        scalar_order::integers(0, 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "function": "instants",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_day_has_an_hour_less": {
+      "defect": "A day is placed as if it had 23 hours.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "scalar_order::integers((day as i128) * 86_400,",
+          "replace": "scalar_order::integers((day as i128) * 82_800,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "function": "day_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_forgets_the_nanoseconds": {
+      "defect": "The place of an instant is its second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "as i128, nanos: instant.nanos() }",
+          "replace": "as i128, nanos: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_day_is_placed_as_a_second": {
+      "defect": "A day is placed at the second of its number.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "Self::At { seconds: (day as i128) * 86_400, nanos: 0 }",
+          "replace": "Self::At { seconds: day as i128, nanos: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "function": "of_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reading_is_given_for_the_instant": {
+      "defect": "The reading is given for the instant that it resolves to.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "pub const fn instant(self) -> Instant { self.instant }",
+          "replace": "pub const fn instant(self) -> Instant { self.reading }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "function": "instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_skipped_reading_equals_its_transition": {
+      "defect": "A skipped reading equals its transition.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "scalar_order::then(instants(transition, instant), Order::Less)",
+          "replace": "scalar_order::then(instants(transition, instant), Order::Equal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "function": "cmp_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_skipped_reading_is_placed_where_it_resolves": {
+      "defect": "A skipped reading has the place of the instant that it resolves to.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "TimePlace::Skipped { seconds: self.reading.seconds() as i128, nanos: self.reading.nanos() }",
+          "replace": "TimePlace::at(self.instant)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_has_no_seconds": {
+      "defect": "The seconds of an instant are not given.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "find": "pub fn seconds(self) -> i64 { self.seconds }",
+          "replace": "pub fn seconds(self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "function": "seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_has_no_nanoseconds": {
+      "defect": "The nanoseconds of an instant are not given.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "find": "pub fn nanos(self) -> u32 { self.nanos }",
+          "replace": "pub fn nanos(self) -> u32 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "function": "nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_epoch_counts_microseconds": {
+      "defect": "The time since the epoch counts microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "find": "self.seconds * 1_000_000_000 + self.nanos }",
+          "replace": "self.seconds * 1_000_000 + self.nanos }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "function": "counts_its_nanoseconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ticks_become_microseconds": {
+      "defect": "A count of ticks becomes microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/time_unit.rs",
+          "find": "(ticks as i128) * each",
+          "replace": "ticks as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/time_unit.rs",
+          "function": "nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_of_instants_ignores_nanoseconds": {
+      "defect": "The rule orders instants by their seconds alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "int_order(left.nano() as int, right.nano() as int))",
+          "replace": "Order::Equal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/time_order/laws.rs",
+          "function": "instants_order_as_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_of_days_has_shorter_days": {
+      "defect": "The rule gives a day 23 hours.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "then_order(int_order(day * 86_400,",
+          "replace": "then_order(int_order(day * 82_800,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/time_order/laws.rs",
+          "function": "a_day_is_its_midnight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_lets_a_skipped_reading_tie": {
+      "defect": "The rule lets a skipped reading tie with its transition.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "{ Order::Greater } else { Order::Less },",
+          "replace": "{ Order::Greater } else { instant_order(transition, instant) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/time_order/laws.rs",
+          "function": "a_tie_is_one_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_puts_a_skipped_reading_last": {
+      "defect": "The rule puts a skipped reading after every instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "if instant_order(transition, instant) is Greater { Order::Greater } else { Order::Less }",
+          "replace": "if instant_order(transition, instant) is Greater { Order::Less } else { Order::Greater }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/time_order/laws.rs",
+          "function": "a_place_keeps_the_order_of_instants",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reading_meets_an_instant_as_stored": {
+      "defect": "A reading meets an instant as it is stored, and not where its zone puts it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "            None => instants(self.instant, instant),",
+          "replace": "            None => instants(self.reading, instant),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "function": "cmp_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

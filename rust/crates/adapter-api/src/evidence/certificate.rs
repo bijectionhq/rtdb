@@ -294,9 +294,10 @@ pub struct BirthCut {
 impl BirthCut {
     /// The database whose declared loss this one succeeds. A branch is refused: it continues a database that still stands.
     ///
-    /// This is the proof of a loss for a client. The refusal of the lost database, with the successor and the cut that it
-    /// names, is only the server's word and carries no certificate. The successor's writer signed both in this birth. The
-    /// caller compares the lost database and the cut with those of the refusal.
+    /// A client can prove a loss with this. The refusal of the lost database, with the successor and the cut that it names,
+    /// is only the server's word and carries no certificate. The successor's writer signed both in this birth. A client
+    /// that takes the refusal's word must compare the lost database and the cut with it. No client does so yet: outside
+    /// tests nothing calls this function.
     pub fn succeeds_loss(&self) -> Result<rtdb_value::coord::DatabaseId> {
         match self.birth.origin() {
             rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, .. } => Ok(lost),

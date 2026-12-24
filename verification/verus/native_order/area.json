@@ -1,0 +1,123 @@
+{
+  "summary": "The order type that Verus and Lean read says of two operands what the ordering of the standard library says, both ways, and a float is read back from its order key, with one NaN for all.",
+  "caller_sources": [
+    "rust/crates/value/src/truth.rs",
+    "rust/crates/value/src/float_order.rs",
+    "rust/crates/value/src/order.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::native_order::read": "rust/crates/value/src/native_order.rs",
+    "proof::native_order::native": "rust/crates/value/src/native_order.rs",
+    "proof::native_order::ties": "rust/crates/value/src/native_order.rs",
+    "proof::float_bits::from_key": "rust/crates/value/src/float_bits.rs",
+    "proof::laws::an_order_comes_back": "verification/verus/native_order/laws.rs",
+    "proof::laws::a_float_comes_back": "verification/verus/native_order/laws.rs"
+  },
+  "controls": {
+    "a_native_less_is_read_as_equal": {
+      "defect": "A smaller operand is read as a tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/native_order.rs",
+          "find": "        Ordering::Less => Order::Less,",
+          "replace": "        Ordering::Less => Order::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/native_order.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_greater_order_goes_out_as_less": {
+      "defect": "A greater operand is given to the library as a smaller one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/native_order.rs",
+          "find": "        Order::Greater => Ordering::Greater,",
+          "replace": "        Order::Greater => Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/native_order.rs",
+          "function": "native",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_smaller_operand_ties": {
+      "defect": "A smaller operand ties.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/native_order.rs",
+          "find": "matches!(native, Ordering::Equal)",
+          "replace": "matches!(native, Ordering::Equal | Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/native_order.rs",
+          "function": "ties",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_nans_come_back_as_another_nan": {
+      "defect": "The key of the NaNs gives a NaN that is not the quiet one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "find": "if word == u64::MAX { QUIET_NAN } else { from_retained(word) }",
+          "replace": "from_retained(word)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "function": "from_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_order_may_come_back_as_another": {
+      "defect": "The rule of the way back does not say which order comes back.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/native_order.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures one_order(out, native)))]\n",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures one_order(out, native) || out is Equal))]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/native_order/laws.rs",
+          "function": "an_order_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_float_may_come_back_as_another": {
+      "defect": "The rule of the way back holds for the NaNs alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "find": "key_of(bits) == word ==> out ==",
+          "replace": "key_of(bits) == word && nan(bits) ==> out =="
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/native_order/laws.rs",
+          "function": "a_float_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

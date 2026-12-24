@@ -31,6 +31,8 @@ impl TimeUnit {
         value.checked_add(offset.checked_mul(per_second).ok_or_else(tick_overflow)?).ok_or_else(tick_overflow)
     }
 
+    pub fn nanos(self, ticks: i64) -> i128 { time_unit::nanos(self, ticks) }
+
     pub fn units_per_second(self) -> i64 { time_unit::per_second(self) }
 }
 

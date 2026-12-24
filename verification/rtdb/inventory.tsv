@@ -8842,3 +8842,59 @@ rust/crates/value/src/lex.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Rep
 rust/crates/value/src/byte_order_keys.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr.Layout.OrderedRead leafOrder/leaf_merge_unique: merging leaves sorted in IID-then-descending-index order gives the unique sorted list of every input occurrence (mergeStreams_refines_sort)	design	active
 rust/crates/value/src/lex.rs	trie_insert	verus	keep	r-w10-system	RTDB.Read.LiveFold a_row_is_found_by_its_key (insertRows, Grows) and RTDB.Repr.Layout.MemoryTrie addAll_preserves_rows: an insertion keeps every row once, in the leaf its IID leads to	design	active
 rust/crates/value/src/byte_order_keys.rs	trie_insert	verus	keep	r-w10-system	RTDB.Read.LiveFold a_row_is_found_by_its_key (insertRows, Grows) and RTDB.Repr.Layout.MemoryTrie addAll_preserves_rows: an insertion keeps every row once, in the leaf its IID leads to	design	active
+rust/crates/value/src/truth.rs	native_order	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	design	active
+rust/crates/value/src/float_bits.rs	native_order	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	design	active
+rust/crates/value/src/native_order.rs	native_order	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	design	active
+rust/crates/value/src/float_order.rs	native_order	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	inferred	active
+rust/crates/value/src/order.rs	native_order	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	inferred	active
+verification/verus/native_order/area.json	-	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	design	active
+verification/verus/native_order/area.json	native_order	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	design	active
+verification/verus/native_order/laws.rs	-	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	design	active
+verification/verus/native_order/laws.rs	native_order	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	design	active
+verification/verus/native_order/proof.rs	-	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	design	active
+verification/verus/native_order/proof.rs	native_order	verus	keep	r-w1-core	The order type that Lean reads is the library's ordering, and a float is read back from its key (native_order)	design	active
+rust/crates/value/src/truth.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+rust/crates/value/src/float_bits.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+rust/crates/value/src/scalar_order.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+rust/crates/value/src/timestamp.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+rust/crates/value/src/instant_text/instant.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+rust/crates/value/src/logical/time_unit.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+rust/crates/value/src/order/local_time.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+rust/crates/value/src/order.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	inferred	active
+rust/crates/value/src/logical.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	inferred	active
+rust/crates/value/src/instant_text.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	inferred	active
+verification/verus/time_order/area.json	-	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+verification/verus/time_order/area.json	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+verification/verus/time_order/laws.rs	-	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+verification/verus/time_order/laws.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+verification/verus/time_order/proof.rs	-	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+verification/verus/time_order/proof.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+rust/crates/history/src/basis/restored_at.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/area.json	-	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/area.json	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/laws.rs	-	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/laws.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/proof.rs	-	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/proof.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+rust/crates/store/src/register/exchange.rs	fence_step	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
+rust/crates/cell-records/src/fences/step.rs	fence_step	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
+rust/crates/cell-records/src/fences.rs	fence_step	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	inferred	active
+verification/verus/fence_step/area.json	-	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
+verification/verus/fence_step/area.json	fence_step	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
+verification/verus/fence_step/laws.rs	-	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
+verification/verus/fence_step/laws.rs	fence_step	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
+verification/verus/fence_step/proof.rs	-	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
+verification/verus/fence_step/proof.rs	fence_step	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
+rust/crates/value/src/lex.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+rust/crates/value/src/index_key/bound.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+rust/crates/value/src/algebra/heap.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+rust/crates/typed/src/ordered_merge/selection.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+rust/crates/typed/src/ordered_merge/page.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+rust/crates/typed/src/ordered_merge/position.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+rust/crates/typed/src/ordered_merge/keyset.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+rust/crates/typed/src/filter.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	inferred	active
+rust/crates/typed/src/erase/binding.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	inferred	active
+verification/verus/keyset_order/area.json	-	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+verification/verus/keyset_order/area.json	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+verification/verus/keyset_order/proof.rs	-	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+verification/verus/keyset_order/proof.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active

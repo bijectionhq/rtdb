@@ -2702,7 +2702,7 @@ class HistoryShellTests(ShellCase):
             ("puncture names the unit at the frame's address", "Ok(Some(_)) => {}", "Ok(Some(_)) => return Ok(()),"),
             ("restored control fields bind the shared restore cap time",
              "rtdb_history::lineage::restore::restore_cap_time_micros(restored.cap, restored.scope_change.as_ref())", "Some(restored.cap)"),
-            ("one restore cap time function", "(cap_micros != i64::MIN).then_some(cap_micros)", "Some(cap_micros)"),
+            ("one restore cap time function", "crate::basis::restored_at::cap_time(cap_micros, scope_change.map(|scope| scope.cut_time_micros))", "Some(cap_micros)"),
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
 
@@ -2710,8 +2710,9 @@ class HistoryShellTests(ShellCase):
         for law, original, mutants in (
             ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
              "log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {", ("log.adopt_fork_with_feed_key(image.root.clone(), basis, roots, feed_key).await {",)),
-            ("a Lost reply verifies its surviving predecessor prefix before accepting the certificate (R79 §6)",
-             "Some(wire) => verify_wire(wire, database, cut.position, &coverage(), &ReadKind::Coverage, state).map(Some),", ("Some(_) => Ok(None),",)),
+            ("a birth shows a succeeded loss and refuses a branch in its place (R79 §6)",
+             "rtdb_history::lineage::ForkOrigin::Branch { .. } => Err(Invalid::Loss.anomaly()),",
+             ("rtdb_history::lineage::ForkOrigin::Branch { .. } => Ok(rtdb_value::coord::DatabaseId([0; 16])),",)),
         ):
             self.check_rejected_replacements("r79-lineage-head", law, original, mutants)
 

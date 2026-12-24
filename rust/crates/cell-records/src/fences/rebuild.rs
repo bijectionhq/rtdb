@@ -3,14 +3,15 @@
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
-use rtdb_store::register::{CasOutcome, Tagged};
+use rtdb_store::register::{Attempts, CasOutcome, Ruling, Tagged};
 use rtdb_typed::fence::{FenceNamespace, LineageStamp};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    FenceEnrollment, FenceEnrollments, FenceLineages, HeldFenceLineage, hex_bytes, parse_namespace, register_error, registers_unavailable,
+    FenceEnrollment, FenceEnrollments, FenceLineages, HeldFenceLineage, change, hex_bytes, parse_namespace, read_error,
+    registers_unavailable, write_error,
 };
 
 const REBUILD_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
@@ -53,14 +54,19 @@ impl FenceRebuildDrain<'_> {
         directory.create(self.namespace, enrollment, Some(self.rebuild)).await
     }
 
-    pub async fn publish(self, stamp: &LineageStamp) -> Result<()> {
-        self.lineages.publish_rebuilt(self.namespace, stamp).await?;
+    /// Ends the rebuild with the lineage that the ledgers gave, or with the one that stands where no ledger recorded a later one.
+    pub async fn publish(self, recovered: Option<&LineageStamp>) -> Result<LineageStamp> {
+        let settled = self.lineages.publish_rebuilt(self.namespace, recovered).await?;
         self.lineages.settle_installation(self.namespace).await?;
-        self.lineages.complete_rebuild(self.namespace, self.rebuild, &self.tag, stamp).await
+        self.lineages.complete_rebuild(self.namespace, self.rebuild, &self.tag, &settled).await?;
+        Ok(settled)
     }
 }
 
 impl FenceLineages {
+    /// Marks the lineage as draining for `rebuild`, or finds that mark. While it stands the cell refuses every read, switch and
+    /// ordinary enrollment of the lineage, and the writers that were drained refuse its fence writes. Only the same
+    /// rebuild, repeated, ends that. Another rebuild of the lineage is refused until then.
     pub async fn begin_rebuild(&self, namespace: FenceNamespace, rebuild: Uuid) -> Result<FenceRebuild<'_>> {
         let Tagged { value, tag } = self.start_rebuild(namespace, rebuild).await?;
         Ok(match value {
@@ -76,11 +82,11 @@ impl FenceLineages {
         let mut seen_tokens = BTreeSet::new();
         let mut cursor = None;
         loop {
-            let page = self.rebuilds.list_children(&prefix, ChildRequest { limit: REBUILD_PAGE, cursor }).await.map_err(register_error)?;
+            let page = self.rebuilds.list_children(&prefix, ChildRequest { limit: REBUILD_PAGE, cursor }).await.map_err(read_error)?;
             if page.unreadable != 0 || page.missing_names { return Err(registers_unavailable()); }
             // The family also keeps the censuses and the cursor of the disposal index, which no lineage names.
             for key in page.keys.iter().filter(|key| key.as_str().strip_prefix(prefix.as_str()).and_then(parse_namespace).is_some()) {
-                if let Some(Tagged { value: RebuildStatus::Draining { rebuild }, .. }) = self.rebuilds.read(key).await.map_err(register_error)? {
+                if let Some(Tagged { value: RebuildStatus::Draining { rebuild }, .. }) = self.rebuilds.read(key).await.map_err(read_error)? {
                     open.insert(rebuild);
                 }
             }
@@ -97,7 +103,7 @@ impl FenceLineages {
 
     pub(super) async fn require_available(&self, namespace: FenceNamespace) -> Result<Option<rtdb_blob::Tag>> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
-        match self.rebuilds.read(&key).await.map_err(register_error)? {
+        match self.rebuilds.read(&key).await.map_err(read_error)? {
             Some(Tagged { value: RebuildStatus::Draining { .. }, .. }) => Err(registers_unavailable()),
             Some(Tagged { tag, .. }) => Ok(Some(tag)),
             None => Ok(None),
@@ -106,26 +112,12 @@ impl FenceLineages {
 
     async fn start_rebuild(&self, namespace: FenceNamespace, rebuild: Uuid) -> Result<Tagged<RebuildStatus>> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
-        loop {
-            let held = self.rebuilds.read(&key).await.map_err(register_error)?;
-            let prior = match held {
-                None => None,
-                Some(held) => match &held.value {
-                    RebuildStatus::Draining { rebuild: active } if *active != rebuild => {
-                        return Err(registers_unavailable());
-                    }
-                    RebuildStatus::Draining { .. } => return Ok(held),
-                    RebuildStatus::Published { rebuild: prior, .. } if *prior == rebuild => return Ok(held),
-                    _ => Some(held.tag),
-                },
-            };
-            let value = RebuildStatus::Draining { rebuild };
-            if let CasOutcome::Applied(tag) = self.rebuilds.cas(
-                &key, prior.as_ref(), &value,
-            ).await.map_err(register_error)? {
-                return Ok(Tagged { tag, value });
-            }
-        }
+        change(&self.rebuilds, &key, Attempts::Unbounded, |held| match held {
+            Some(RebuildStatus::Draining { rebuild: active }) if *active != rebuild => Ruling::Refuse(registers_unavailable()),
+            Some(RebuildStatus::Draining { .. }) => Ruling::Keep,
+            Some(RebuildStatus::Published { rebuild: prior, .. }) if *prior == rebuild => Ruling::Keep,
+            Some(RebuildStatus::Published { .. }) | None => Ruling::Write(RebuildStatus::Draining { rebuild }),
+        }).await?.ok_or_else(registers_unavailable)
     }
 
     async fn complete_rebuild(
@@ -133,25 +125,23 @@ impl FenceLineages {
     ) -> Result<()> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         let value = RebuildStatus::Published { rebuild, lineage: HeldFenceLineage::from(stamp) };
-        if let CasOutcome::Applied(_) = self.rebuilds.cas(&key, Some(drain_tag), &value).await.map_err(register_error)? {
-            return Ok(());
+        // The tag names this drain. The same rebuild can drain again after another one was published.
+        let refused = match self.rebuilds.cas(&key, Some(drain_tag), &value).await {
+            Ok(CasOutcome::Applied(_)) => return Ok(()),
+            Ok(CasOutcome::Conflict) => registers_unavailable(),
+            Err(error) => write_error(error),
+        };
+        match self.rebuilds.read(&key).await {
+            Ok(Some(Tagged { value: RebuildStatus::Published { rebuild: prior, lineage }, .. }))
+                if prior == rebuild && lineage.clone().stamp().is_ok_and(|known| &known == stamp) => Ok(()),
+            // A write without an answer stays without one, whatever this read says.
+            Ok(_) | Err(_) => Err(refused),
         }
-        if self.rebuilds.read(&key).await.map_err(register_error)?.is_some_and(|held| {
-            match held.value {
-                RebuildStatus::Published { rebuild: prior, lineage } if prior == rebuild => {
-                    lineage.stamp().is_ok_and(|known| &known == stamp)
-                }
-                _ => false,
-            }
-        }) {
-            return Ok(());
-        }
-        Err(registers_unavailable())
     }
 
     async fn require_rebuild(&self, namespace: FenceNamespace, drain_tag: &rtdb_blob::Tag) -> Result<()> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
-        if self.rebuilds.read(&key).await.map_err(register_error)?.is_some_and(|held| &held.tag == drain_tag) {
+        if self.rebuilds.read(&key).await.map_err(read_error)?.is_some_and(|held| &held.tag == drain_tag) {
             return Ok(());
         }
         Err(registers_unavailable())

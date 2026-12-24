@@ -20,12 +20,27 @@ verus! {
 impl Instant {
     /// Nanoseconds since the Unix epoch.
     pub closed spec fn since_epoch(self) -> int { self.seconds * 1_000_000_000 + self.nanos }
+
+    pub closed spec fn second(self) -> i64 { self.seconds }
+
+    pub closed spec fn nano(self) -> u32 { self.nanos }
+
+    pub proof fn counts_its_nanoseconds(self)
+        ensures self.since_epoch() == self.second() * 1_000_000_000 + self.nano(),
+    {
+    }
 }
 
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Instant {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.second()))]
+    pub fn seconds(self) -> i64 { self.seconds }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.nano()))]
+    pub fn nanos(self) -> u32 { self.nanos }
+
     /// Whether this instant is `time` or before it, to the nanosecond.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.since_epoch() <= time.0 * 1_000)))]
     pub fn at_or_before(self, time: Timestamp) -> bool {

@@ -1,0 +1,55 @@
+{
+  "summary": "The order of two positions of an ordered listing that carry any number of values. The values that both carry decide, each in the direction of its key, and of two that tie there the shorter comes first. Where the values have a lawful order, the positions have one: no two come before each other, and what comes before a position comes before everything that does not (KEYSET-ORDER-1). That the order of one typed value is lawful is a premise.",
+  "caller_sources": [
+    "rust/crates/typed/src/filter.rs",
+    "rust/crates/typed/src/erase/binding.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "keyset"
+  ],
+  "required_functions": {
+    "proof::keyset::an_early_difference_stays": "rust/crates/typed/src/ordered_merge/keyset.rs",
+    "proof::keyset::a_mirrored_position": "rust/crates/typed/src/ordered_merge/keyset.rs",
+    "proof::keyset::a_chained_position": "rust/crates/typed/src/ordered_merge/keyset.rs",
+    "proof::keyset::positions_are_ordered": "rust/crates/typed/src/ordered_merge/keyset.rs",
+    "proof::keyset::compare": "rust/crates/typed/src/ordered_merge/keyset.rs"
+  },
+  "controls": {
+    "a_shorter_position_ties": {
+      "defect": "A position ties with a longer one that begins with it, so a page can stop between them and tell one of them twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/keyset.rs",
+          "find": "            } else if left == right {\n                Ordering::Equal\n            } else {\n                Ordering::Greater\n            }",
+          "replace": "            } else {\n                Ordering::Equal\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/keyset.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_longer_position_is_first": {
+      "defect": "Of two positions that tie as far as both go, the longer comes first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/keyset.rs",
+          "find": "            if left < right {\n                Ordering::Less\n            } else if left == right",
+          "replace": "            if left < right {\n                Ordering::Greater\n            } else if left == right"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/keyset.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

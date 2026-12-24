@@ -4,11 +4,6 @@
 
 use std::cmp::Ordering;
 
-const SIGN: u64 = 1 << 63;
-
-/// The binary64 order key reserved for NaNs.
-pub const F64_NAN_KEY: u64 = u64::MAX;
-
 /// The key relation: predicates, keys, groups, orders and extrema.
 pub fn cmp_f64(left: f64, right: f64) -> Ordering {
     crate::scalar_order::floats(left.to_bits(), right.to_bits()).into()
@@ -17,11 +12,8 @@ pub fn cmp_f64(left: f64, right: f64) -> Ordering {
 /// Encodes a binary64 value as an unsigned key ordered by [`cmp_f64`].
 pub fn f64_key(value: f64) -> u64 { crate::float_bits::key(value.to_bits()) }
 
-/// Decodes a binary64 order key, returning a canonical NaN for [`F64_NAN_KEY`].
-pub fn f64_from_key(key: u64) -> f64 {
-    if key == F64_NAN_KEY { return f64::NAN; }
-    f64::from_bits(if key & SIGN == 0 { !key } else { key ^ SIGN })
-}
+/// Decodes a binary64 order key. The key of the NaNs, `u64::MAX`, gives the quiet NaN.
+pub fn f64_from_key(key: u64) -> f64 { f64::from_bits(crate::float_bits::from_key(key)) }
 
 #[cfg(test)]
 mod tests {

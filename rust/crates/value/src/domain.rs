@@ -11,6 +11,8 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod declared;
+#[cfg(verus_keep_ghost)]
+pub(crate) use declared::names_are_ordered;
 pub use declared::{DOMAIN_BUCKETS, DomainBucket, DomainDecl, DomainName, DomainShape, MAX_DOMAIN_NAME, MAX_PARTITION_COLUMNS, PartitionValue};
 
 use crate::error::{Anomaly, Result};

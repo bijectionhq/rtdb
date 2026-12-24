@@ -168,7 +168,7 @@
         "rust/crates/history/src/lineage/restore.rs"
       ],
       "require": {
-        "one restore cap time function": "pub fn restore_cap_time_micros\\(cap_micros: i64, scope_change: Option<&RestoreScopeChange>\\) -> Option<i64> \\{\\s+if let Some\\(scope\\) = scope_change \\{\\s+scope\\.cut_time_micros\\s+\\} else \\{\\s+\\(cap_micros != i64::MIN\\)\\.then_some\\(cap_micros\\)\\s+\\}\\s+\\}"
+        "one restore cap time function": "pub fn restore_cap_time_micros\\(cap_micros: i64, scope_change: Option<&RestoreScopeChange>\\) -> Option<i64> \\{\\s+crate::basis::restored_at::cap_time\\(cap_micros, scope_change\\.map\\(\\|scope\\| scope\\.cut_time_micros\\)\\)\\s+\\}"
       }
     },
     {

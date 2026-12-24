@@ -27,7 +27,7 @@ pub fn a_boxed_control_carries_its_own_reply(reply: u64) {
 }
 
 /// The writer answers the caller that waits, also through the reply of a publication.
-pub fn a_deciding_reply_is_the_callers(reply: Deciding<u64>) -> (out: u64)
+fn a_deciding_reply_is_the_callers(reply: Deciding<u64>) -> (out: u64)
     ensures out == reply.held(),
 {
     reply.into_reply()

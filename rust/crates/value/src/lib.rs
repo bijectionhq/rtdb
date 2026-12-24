@@ -133,6 +133,8 @@ pub mod numeric;
 #[cfg(feature = "arrow")]
 pub mod numeric_list;
 pub mod object;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod native_order;
 pub mod order;
 pub mod order_time;
 pub mod ordered;

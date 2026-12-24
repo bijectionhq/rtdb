@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use rtdb_history::basis::{RestoreLink, UndoneSpan};
+use rtdb_history::basis::{RestoreLink, UndoneSpan, restored_at};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
@@ -91,8 +91,7 @@ pub struct FeedBound {
 
 impl<K> Restore<K> {
     pub fn mark(&self) -> RestoreMark {
-        let cap = self.scope_change.as_ref().map_or(self.cap, |scope| scope.cut_time_micros.map_or(Timestamp::MIN, Timestamp));
-        RestoreMark { position: self.position, cap, at: self.at }
+        restored_at::restored(self.position, self.cap, self.at, self.scope_change.as_ref().map(|scope| scope.cut_time_micros))
     }
 
     pub fn link(&self) -> RestoreLink {

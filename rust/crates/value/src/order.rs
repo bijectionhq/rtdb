@@ -8,8 +8,13 @@
 //! - Two dates or local timestamps compare as stored, and two zoned timestamps as instants.
 //!   Only a date or local timestamp beside a zoned one is placed in an explicit [`ZoneId`].
 //! - Nested collections (`List`, `Set`, `Map`, `Struct`) have a stated lexicographic total order.
-//! - [`TotalOrder`], [`RowOrderKey`], and [`OrderBound`] provide the `(OrderKey, Iid)` total order
-//!   with explicit [`Direction`] used by sorts, cursors, and side-index bounds.
+//! - [`Direction`] and [`OrderBound`] provide the `(OrderKey, Iid)` total order used by sorts, cursors, and side-index
+//!   bounds.
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod local_time;
+pub use local_time::{LocalTime, TimePlace};
+use local_time::{day_instant, instants};
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -44,22 +49,11 @@ impl TotalF64 {
         self.0
     }
 
-    pub fn is_nan(self) -> bool {
-        self.0.is_nan()
-    }
-
-    pub fn is_infinite(self) -> bool {
-        self.0.is_infinite()
-    }
-
-    pub fn is_finite(self) -> bool {
-        self.0.is_finite()
-    }
 }
 
 impl PartialEq for TotalF64 {
     fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == Ordering::Equal
+        crate::native_order::ties(self.cmp(other))
     }
 }
 
@@ -169,22 +163,6 @@ impl<'a> DecimalCoeff<'a> {
     }
 }
 
-/// A date or local timestamp: the reading as stored, and where the session zone places it.
-///
-/// A zone can skip a reading. Two skipped readings, or a skipped one and a later one, may then resolve to one instant or
-/// to instants in the other order, so the instant never decides between two readings. Beside an instant a reading
-/// takes its place among instants ([`LocalTime::cmp_instant`]) for sorting, `=` and every other comparison alike:
-/// a skipped reading equals no instant and sits just before its transition. No order that keeps two readings apart can
-/// let both equal the instant they resolve to (Lean `Relational.shared_instant_is_no_order`).
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct LocalTime {
-    reading: Instant,
-    /// The instant a predicate compares with a zoned timestamp.
-    instant: Instant,
-    /// The transition that skipped the reading.
-    skipped_at: Option<Instant>,
-}
-
 impl LocalTime {
     fn placed(local: CivilDateTime, zone: ZoneId) -> Result<Self> {
         let second = local.epoch_second();
@@ -195,31 +173,6 @@ impl LocalTime {
             skipped_at: skipped_at.map(|transition| Instant::new(transition, 0)).transpose()?,
         })
     }
-
-    /// The instant the session zone resolves the reading to. It decides no comparison: a skipped reading resolves past
-    /// its transition, out of order with the readings that follow it.
-    pub const fn instant(self) -> Instant {
-        self.instant
-    }
-
-    /// The place among instants that keeps readings in order: a skipped reading comes just before its transition.
-    fn cmp_instant(self, instant: Instant) -> Ordering {
-        match self.skipped_at {
-            Some(transition) => scalar_order::then(instants(transition, instant).into(), truth::Order::Less).into(),
-            None => instants(self.instant, instant),
-        }
-    }
-}
-
-/// The normal form of a date or a time in one session zone: two of them are equal exactly when their places are
-/// (Lean `RTDB.Query.KeyHash.Time.same_iff_place`).
-///
-/// The zone showed every reading that it did not skip, so the instant of such a reading decides it. A skipped reading
-/// equals no instant and no other reading, so it stands for itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TimePlace {
-    At { seconds: i128, nanos: u32 },
-    Skipped { seconds: i128, nanos: u32 },
 }
 
 /// Structural order key: the sole total order over RTDB values.
@@ -415,13 +368,10 @@ impl<'a> OrderKey<'a> {
 
     /// The normal form of a date or a time, and `None` for a key of any other family.
     pub fn time_place(&self) -> Option<TimePlace> {
-        let at = |instant: Instant| TimePlace::At { seconds: instant.seconds().into(), nanos: instant.nanos() };
         match self {
-            Self::Day(day) => Some(TimePlace::At { seconds: i128::from(*day) * 86_400, nanos: 0 }),
-            Self::Local(LocalTime { reading, skipped_at: Some(_), .. }) =>
-                Some(TimePlace::Skipped { seconds: reading.seconds().into(), nanos: reading.nanos() }),
-            Self::Local(local) => Some(at(local.instant)),
-            Self::Instant(instant) => Some(at(*instant)),
+            Self::Day(day) => Some(TimePlace::of_day(*day)),
+            Self::Local(local) => Some(local.place()),
+            Self::Instant(instant) => Some(TimePlace::at(*instant)),
             _ => None,
         }
     }
@@ -568,15 +518,15 @@ impl Ord for OrderKey<'_> {
 
             // Dates and local times compare by their readings, in whatever zone they were placed.
             (Self::Day(a), Self::Day(b)) => scalar_order::integers((*a).into(), (*b).into()).into(),
-            (Self::Local(a), Self::Local(b)) => instants(a.reading, b.reading),
-            (Self::Day(day), Self::Local(local)) => compare_day_instant(*day, local.reading),
-            (Self::Local(local), Self::Day(day)) => compare_day_instant(*day, local.reading).reverse(),
+            (Self::Local(a), Self::Local(b)) => instants(a.reading, b.reading).into(),
+            (Self::Day(day), Self::Local(local)) => day_instant(*day, local.reading).into(),
+            (Self::Local(local), Self::Day(day)) => scalar_order::reversed(day_instant(*day, local.reading)).into(),
             // A key outside UTC holds its date as `Local`, so a bare day meets an instant only at UTC midnight.
-            (Self::Instant(a), Self::Instant(b)) => instants(*a, *b),
-            (Self::Day(d), Self::Instant(inst)) => compare_day_instant(*d, *inst),
-            (Self::Instant(inst), Self::Day(d)) => compare_day_instant(*d, *inst).reverse(),
-            (Self::Local(local), Self::Instant(instant)) => local.cmp_instant(*instant),
-            (Self::Instant(instant), Self::Local(local)) => local.cmp_instant(*instant).reverse(),
+            (Self::Instant(a), Self::Instant(b)) => instants(*a, *b).into(),
+            (Self::Day(d), Self::Instant(inst)) => day_instant(*d, *inst).into(),
+            (Self::Instant(inst), Self::Day(d)) => scalar_order::reversed(day_instant(*d, *inst)).into(),
+            (Self::Local(local), Self::Instant(instant)) => local.cmp_instant(*instant).into(),
+            (Self::Instant(instant), Self::Local(local)) => scalar_order::reversed(local.cmp_instant(*instant)).into(),
 
             (Self::TimeNanos(a), Self::TimeNanos(b))
             | (Self::DurationNanos(a), Self::DurationNanos(b))
@@ -705,46 +655,6 @@ impl Direction {
     }
 }
 
-/// A borrowed `(OrderKey, Iid)` pair for total-order tie breaking.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RowOrderKey<'a> {
-    pub key: OrderKey<'a>,
-    pub iid: Iid,
-}
-
-impl<'a> RowOrderKey<'a> {
-    pub const fn new(key: OrderKey<'a>, iid: Iid) -> Self {
-        Self { key, iid }
-    }
-
-    pub fn into_owned(self) -> RowOrderKey<'static> {
-        RowOrderKey {
-            key: self.key.into_owned(),
-            iid: self.iid,
-        }
-    }
-}
-
-/// The `(OrderKey, Iid)` total order under a fixed [`Direction`] (cross-pass X4').
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct TotalOrder {
-    pub direction: Direction,
-}
-
-impl TotalOrder {
-    pub const fn new(direction: Direction) -> Self {
-        Self { direction }
-    }
-
-    pub fn compare_key<'a>(self, left: &OrderKey<'a>, right: &OrderKey<'a>) -> Ordering {
-        self.direction.compare_key(left, right)
-    }
-
-    pub fn compare_row<'a>(self, left: &RowOrderKey<'a>, right: &RowOrderKey<'a>) -> Ordering {
-        self.direction.compare_row(&left.key, left.iid, &right.key, right.iid)
-    }
-}
-
 /// An owned lower bound on remaining rows in a cursor's direction (cross-pass X4').
 /// Owns its [`OwnedOrderKey`] because it outlives the batch from which it was read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -790,26 +700,10 @@ impl OrderBound {
 // Exact numeric and temporal comparison helpers
 // ---------------------------------------------------------------------------
 
-/// Instants order by their seconds, then their nanoseconds (`scalar_order::then`).
-fn instants(left: Instant, right: Instant) -> Ordering {
-    scalar_order::then(
-        scalar_order::integers(left.seconds().into(), right.seconds().into()),
-        scalar_order::integers(left.nanos().into(), right.nanos().into()),
-    ).into()
-}
-
 /// What a URI compares and hashes by: its normal form, or its text where that does not parse. The texts that do not parse
 /// come after every URI.
 fn uri_form(text: &str) -> std::result::Result<crate::uri::UriForm<'_>, &str> {
     crate::uri::UriParts::parse(text).map(|parts| parts.form()).map_err(|_| text)
-}
-
-/// A day is the instant of its UTC midnight: seconds, then nanoseconds (`scalar_order::then`).
-fn compare_day_instant(day: i64, instant: Instant) -> Ordering {
-    scalar_order::then(
-        scalar_order::integers(i128::from(day) * 86_400, instant.seconds().into()),
-        scalar_order::integers(0, instant.nanos().into()),
-    ).into()
 }
 
 /// Decimals order by value: verified `decimal_order::decimals` within `i128`, and verified `decimal_order::numerals`
@@ -1061,12 +955,12 @@ impl<'a> OrderKey<'a> {
 
     /// Converts a time-of-day tick count into [`OrderKey::TimeNanos`].
     pub fn from_time(value: i64, unit: TimeUnit) -> Self {
-        Self::TimeNanos(i128::from(value) * (1_000_000_000_i128 / i128::from(unit.units_per_second())))
+        Self::TimeNanos(unit.nanos(value))
     }
 
     /// Converts a duration tick count into [`OrderKey::DurationNanos`].
     pub fn from_duration(value: i64, unit: TimeUnit) -> Self {
-        Self::DurationNanos(i128::from(value) * (1_000_000_000_i128 / i128::from(unit.units_per_second())))
+        Self::DurationNanos(unit.nanos(value))
     }
 }
 
@@ -1854,13 +1748,13 @@ mod tests {
     }
 
     #[test]
-    fn total_order_and_order_bound_respect_direction_and_iid_tie_break() {
+    fn directions_and_order_bounds_break_ties_by_iid() {
         let iid_lo = Iid([0; 16]);
         let iid_hi = Iid([1; 16]);
 
-        let asc = TotalOrder::new(Direction::ASC_NULLS_LAST);
+        let asc = Direction::ASC_NULLS_LAST;
         assert_eq!(
-            asc.compare_row(&RowOrderKey::new(OrderKey::Int(1), iid_lo), &RowOrderKey::new(OrderKey::Int(1), iid_hi)),
+            asc.compare_row(&OrderKey::Int(1), iid_lo, &OrderKey::Int(1), iid_hi),
             Ordering::Less
         );
         assert_eq!(
@@ -1868,13 +1762,13 @@ mod tests {
             Ordering::Greater
         );
 
-        let desc = TotalOrder::new(Direction::DESC_NULLS_FIRST);
+        let desc = Direction::DESC_NULLS_FIRST;
         assert_eq!(
             desc.compare_key(&OrderKey::Null, &OrderKey::Int(1)),
             Ordering::Less
         );
         assert_eq!(
-            desc.compare_row(&RowOrderKey::new(OrderKey::Int(1), iid_lo), &RowOrderKey::new(OrderKey::Int(1), iid_hi)),
+            desc.compare_row(&OrderKey::Int(1), iid_lo, &OrderKey::Int(1), iid_hi),
             Ordering::Greater
         );
 

@@ -55,6 +55,25 @@ pub(super) fn floor_micros(unit: TimeUnit, ticks: i64) -> Option<i64> {
     }
 }
 
+/// The nanoseconds of a count of ticks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out * units(unit) == ticks * 1_000_000_000))]
+pub(super) fn nanos(unit: TimeUnit, ticks: i64) -> i128 {
+    let each: i128 = match unit {
+        TimeUnit::Second => 1_000_000_000,
+        TimeUnit::Millisecond => 1_000_000,
+        TimeUnit::Microsecond => 1_000,
+        TimeUnit::Nanosecond => 1,
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(1 <= each <= 1_000_000_000 && each * units(unit) == 1_000_000_000);
+        assert(-0x8000_0000_0000_0000 * 1_000_000_000 <= ticks * each <= 0x8000_0000_0000_0000 * 1_000_000_000) by (nonlinear_arith)
+            requires 1 <= each <= 1_000_000_000, -0x8000_0000_0000_0000 <= ticks <= 0x8000_0000_0000_0000;
+        assert((ticks * each) * units(unit) == ticks * (each * units(unit))) by (nonlinear_arith);
+    }
+    (ticks as i128) * each
+}
+
 #[cfg(test)]
 #[test]
 fn a_tick_is_in_the_microsecond_that_holds_it() {
