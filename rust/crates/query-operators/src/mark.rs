@@ -175,7 +175,16 @@ impl BatchMembership {
         let mut held = PaidVec::new(memory);
         let mut writer = None::<BlockWriter>;
         let mut count = 0i64;
-        while let Some(batch) = poll_nested_batch(build.as_mut()).await? {
+        loop {
+            let batch = match poll_nested_batch(build.as_mut()).await {
+                Ok(Some(batch)) => batch,
+                Ok(None) => break,
+                // Without a probe row, no row asks for the build side.
+                Err(error) => {
+                    probe.without_rows_or(error).await?;
+                    return Ok(MembershipState::Done);
+                }
+            };
             batch.validate_readable(context)?;
             if batch.len == 0 { continue; }
             let column = crate::column_at(&batch, build_key)?;
@@ -483,6 +492,7 @@ impl SharedBatchMark {
         }
     }
 
+    /// The rows of `build`, or its failure, which counts only where the probe side has a row.
     async fn candidates(&mut self, build: ProbeInput) -> Result<CandidatePages> {
         let context = self.work.as_ref();
         let memory = context.memory();
@@ -591,7 +601,13 @@ impl BatchCursor for SharedBatchMark {
             self.work.check_cancelled()?;
             match std::mem::replace(&mut self.state, SharedState::Done) {
                 SharedState::Unopened { build, probe } => {
-                    let candidates = self.candidates(build).await?;
+                    let candidates = match self.candidates(build).await {
+                        Ok(candidates) => candidates,
+                        Err(error) => {
+                            probe.without_rows_or(error).await?;
+                            continue;
+                        }
+                    };
                     let probe = BatchMembership::open(probe).await?.batches;
                     self.state = SharedState::Open { candidates, probe };
                 }

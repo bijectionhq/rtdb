@@ -25,9 +25,21 @@ impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.work.check_cancelled()?;
         let state = std::mem::replace(&mut self.state,State::Done);
-        if let State::Pending { mut left,right } = state {
+        if let State::Pending { mut left,mut right } = state {
             let mut pages = PaidVec::new(self.work.memory());
-            while let Some(page) = poll_nested_batch(left.as_mut()).await? {
+            loop {
+                let page = match poll_nested_batch(left.as_mut()).await {
+                    Ok(Some(page)) => page,
+                    Ok(None) => break,
+                    // The product is empty without a right row, whatever the left side is.
+                    Err(error) => {
+                        while let Some(page) = poll_nested_batch(right.as_mut()).await? {
+                            if page.len > 0 { return Err(error); }
+                        }
+                        self.work.check_cancelled()?;
+                        return Ok(None);
+                    }
+                };
                 self.work.check_cancelled()?;
                 pages.push(page)?;
             }
@@ -38,7 +50,13 @@ impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
         let State::Ready { left,right,current,next_left } = &mut self.state else { return Ok(None); };
         if current.is_none() || *next_left == left.len() {
             *current = None;
-            *current = poll_nested_batch(right.as_mut()).await?;
+            *current = match poll_nested_batch(right.as_mut()).await {
+                Err(_) if left.iter().all(|page| page.len == 0) => {
+                    self.work.check_cancelled()?;
+                    None
+                }
+                page => page?,
+            };
             *next_left = 0;
         }
         let (Some(left),Some(right)) = (left.get(*next_left),current.as_ref()) else { self.state = State::Done;return Ok(None); };
@@ -251,12 +269,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn later_left_page_failure_precedes_all_output_and_does_not_poll_right() {
+    async fn later_left_page_failure_precedes_all_output_once_the_right_side_has_a_row() {
         let context = context();let (mut left,_,left_closed) = input(vec![vec![1]],&context);left.fail_at = Some(1);
         let (right,polls,right_closed) = input(vec![vec![1]],&context);
         let mut cursor = CrossBatchJoin::new(Box::new(left),Box::new(right),Arc::clone(&context));
-        assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"test/input");assert_eq!(polls.load(Ordering::SeqCst),0);
+        assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"test/input");assert_eq!(polls.load(Ordering::SeqCst),1);
         assert!(left_closed.load(Ordering::SeqCst));assert!(right_closed.load(Ordering::SeqCst));assert_eq!(context.memory.used_bytes(),0);
+    }
+
+    #[tokio::test]
+    async fn a_failure_of_one_side_counts_only_where_the_other_has_a_row() {
+        for left_fails in [true, false] {
+            let context = context();
+            let (mut left, _, _) = input(vec![vec![]], &context);
+            let (mut right, _, _) = input(vec![vec![]], &context);
+            if left_fails { left.fail_at = Some(1); } else { right.fail_at = Some(0); }
+            let mut cursor = CrossBatchJoin::new(Box::new(left), Box::new(right), Arc::clone(&context));
+            assert!(cursor.next_batch().await.unwrap().is_none());
+            drop(cursor); assert_eq!(context.memory.used_bytes(), 0);
+        }
     }
 
     #[tokio::test]

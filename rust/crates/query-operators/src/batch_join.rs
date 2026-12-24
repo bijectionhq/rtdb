@@ -229,9 +229,9 @@ impl ProbeInput {
         self.open_with(pushdowns).await
     }
 
-    /// This input, which has no row, for a join whose key failed with `error` on the other side. With a row, `error` is the
-    /// failure of the join, because the pair of the two rows needs the key.
-    async fn without_rows_or(self, error: rtdb_value::error::Anomaly) -> Result<Self> {
+    /// This input, which has no row, for a join whose other side failed with `error`, in a key or in its plan. With a row,
+    /// `error` is the failure of the join: the row needs the other side, and its pair needs the key.
+    pub(crate) async fn without_rows_or(self, error: rtdb_value::error::Anomaly) -> Result<Self> {
         let (runtime, shape) = (Arc::clone(&self.runtime), self.shape);
         if let Some(BatchInput { batches: mut input, .. }) = self.open().await? {
             while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
@@ -489,6 +489,10 @@ impl Spec {
     fn tracks_build(&self) -> bool {
         extends_side(self.kind, self.swapped)
     }
+    /// Whether a probe row is in the answer while the build side has none.
+    fn reads_probe_alone(&self) -> bool {
+        self.kind == JoinKind::Anti || self.preserves_probe()
+    }
     fn cell(&self, column: &Column, row: usize, side: usize) -> Result<Value> {
         let mut value = column.value(row)?;
         let shape = if side == 0 { self.shape[0] } else { self.shape[1] };
@@ -502,14 +506,23 @@ impl Spec {
         let threshold = self.work.join_build_rows();
         let mut batches = PaidVec::new(&memory);
         let mut rows = 0usize;
-        while let Some((batch, failed)) = build.next_held().await? {
+        loop {
+            let (batch, failed) = match build.next_held().await {
+                Ok(Some(keyed)) => keyed,
+                Ok(None) => break,
+                Err(error) if !self.tracks_build() => {
+                    probe.without_rows_or(error).await?;
+                    return Ok(State::Done);
+                }
+                Err(error) => return Err(error),
+            };
             self.work.check_cancelled()?;
             if let Some(error) = failed { probe = probe.without_rows_or(error).await?; }
             batch.validate_readable(self.work.as_ref())?;
             rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
             batches.push(batch)?;
             if i64::try_from(rows).map_or(true, |rows| rows > threshold) {
-                return self.spill_arrow(batches, build, probe, &layout).await.map(State::Disk);
+                return Ok(self.spill_arrow(batches, build, probe, &layout).await?.map_or(State::Done, State::Disk));
             }
         }
         let mut table = self.table(batches, rows)?;
@@ -527,9 +540,11 @@ impl Spec {
         }
         let filters = filters.finish(&memory)?;
         let pushdowns = Pushdowns::merge(probe.pushdowns.as_ref(), filters, &memory)?;
-        let probe_batches = match probe.open_with(pushdowns).await? {
-            Some(input) => input.batches,
-            _ => return Err(rtdb_value::error::Anomaly::from_code(crate::errors::BATCH_JOIN, "A batch join's probe input did not open as batches")),
+        let probe_batches = match probe.open_with(pushdowns).await {
+            Err(_) if rows == 0 && !self.reads_probe_alone() => return Ok(State::Done),
+            Err(error) => return Err(error),
+            Ok(Some(input)) => input.batches,
+            Ok(None) => return Err(rtdb_value::error::Anomaly::from_code(crate::errors::BATCH_JOIN, "A batch join's probe input did not open as batches")),
         };
         if self.tracks_build() {
             let charge = memory.reserve(rows)?;
@@ -632,13 +647,23 @@ impl Spec {
         Ok(Some(hash))
     }
 
+    /// The join of a build side with more rows than fit. None where the build side fails and the probe side has no row.
     async fn spill_arrow(
         &mut self, held: PaidVec<ColumnBatch>, mut rest: crate::join_key::KeyedBatches, mut probe: ProbeInput, layout: &JoinLayout,
-    ) -> Result<DiskJoin> {
+    ) -> Result<Option<DiskJoin>> {
         let context = self.work.as_ref();
         let mut build = BlockWriter::new(&layout.left.schema, context).await?;
         for batch in held { build.append(batch, context).await?; }
-        while let Some((batch, failed)) = rest.next_held().await? {
+        loop {
+            let (batch, failed) = match rest.next_held().await {
+                Ok(Some(keyed)) => keyed,
+                Ok(None) => break,
+                Err(error) if !extends_side(self.kind, self.swapped) => {
+                    probe.without_rows_or(error).await?;
+                    return Ok(None);
+                }
+                Err(error) => return Err(error),
+            };
             if let Some(error) = failed { probe = probe.without_rows_or(error).await?; }
             batch.validate_readable(context)?;
             build.append(batch, context).await?;
@@ -659,7 +684,7 @@ impl Spec {
         }
         let probe = probe.finish_counted(context, bytes_written.as_deref_mut()).await?;
         let probe = probe.shuffle_keys(build.count(), context, &self.probe_keys, self.shape[1], self.hash, bytes_written).await?;
-        Ok(DiskJoin { walk: Walk::new(build.nesting(&probe)?), build, probe, table: None, ready: None })
+        Ok(Some(DiskJoin { walk: Walk::new(build.nesting(&probe)?), build, probe, table: None, ready: None }))
     }
 
     fn key_hash(&self, batch: &ColumnBatch, row: usize, side: usize) -> Result<u32> {
@@ -1271,7 +1296,16 @@ impl BatchCursor for BatchJoin {
                         self.state = State::Probe { table, probe, pending, pending_reservation };
                         return Ok(Some(output));
                     }
-                    let Some(batch) = poll_nested_batch(probe.as_mut()).await? else { return self.spec.unmatched_build(&table) };
+                    let batch = match poll_nested_batch(probe.as_mut()).await {
+                        Ok(Some(batch)) => batch,
+                        Ok(None) => return self.spec.unmatched_build(&table),
+                        // With no build row, no row asks for the probe side.
+                        Err(_) if table.rows == 0 && !self.spec.reads_probe_alone() => {
+                            self.spec.work.check_cancelled()?;
+                            return Ok(None);
+                        }
+                        Err(error) => return Err(error),
+                    };
                     let mut outputs = self.spec.probe_batch(&mut table, batch).await?;
                     if outputs.is_empty() {
                         self.state = State::Probe { table, probe, pending, pending_reservation };

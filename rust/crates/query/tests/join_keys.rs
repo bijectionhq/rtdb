@@ -152,6 +152,37 @@ async fn a_key_that_fails_fails_the_join_only_when_the_other_side_has_a_row() {
 }
 
 #[tokio::test]
+async fn a_side_that_fails_fails_the_join_only_when_a_row_of_the_other_side_asks_for_it() {
+    let column = |input: &Arc<Relation>| input.schema().fields()[0].expression();
+    let failing = |id: u32| {
+        let input = numbers(id, "v", &[1, 1, 0]);
+        let inverse = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), column(&input));
+        Arc::new(input.filter(Expr::binary(BinaryOp::Gt, inverse, Expr::Literal(Value::I64(0)))).unwrap())
+    };
+    // Whether the failure of the left side, and of the right side, is held while the other has no row.
+    for (kind, of_left, of_right) in [
+        (JoinKind::Inner, true, true), (JoinKind::Left, false, true), (JoinKind::Right, true, false), (JoinKind::Full, false, false),
+        (JoinKind::Semi, true, true), (JoinKind::Anti, false, true), (JoinKind::Single, false, true),
+    ] {
+        for join_build_rows in [i64::MAX, 1] {
+            for (left_fails, held) in [(true, of_left), (false, of_right)] {
+                let context = join_context(&CancellationToken::new(), join_build_rows);
+                let plan = |other: bool| {
+                    let left = if left_fails { failing(0) } else { kept(0, &[1], other) };
+                    let right = if left_fails { kept(1, &[1], other) } else { failing(1) };
+                    let condition = Expr::binary(BinaryOp::Eq, column(&left), column(&right));
+                    join(left, right, kind, condition)
+                };
+                let alone = collect(&plan(false), &context).await;
+                if held { assert!(alone.unwrap().is_empty(), "{kind:?} {left_fails}"); } else { assert!(alone.is_err(), "{kind:?} {left_fails}"); }
+                assert!(collect(&plan(true), &context).await.is_err(), "{kind:?} {left_fails} {join_build_rows}");
+                support::assert_spill_released(|| context.spill_bytes()).await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_condition_that_fails_is_asked_only_for_the_pairs_of_the_other_key() {
     let (left, right) = (kept(0, &[0, 1], true), kept(1, &[1], true));
     let [first, second] = [&left, &right].map(|input| input.schema().fields()[0].expression());
