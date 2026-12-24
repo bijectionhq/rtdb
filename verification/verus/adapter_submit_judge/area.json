@@ -18,6 +18,7 @@
     "rust/crates/index/src/projection.rs",
     "rust/crates/typed/src/index_projection.rs",
     "rust/crates/typed/src/judge/bounds.rs",
+    "rust/crates/typed/src/bound/account.rs",
     "rust/crates/typed/src/bound/ledger.rs",
     "rust/crates/typed/src/bound.rs",
     "rust/crates/typed/src/bound/timeline.rs",
